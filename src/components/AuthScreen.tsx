@@ -16,6 +16,7 @@ export default function AuthScreen({
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [nickname, setNickname] = useState('');
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -111,14 +112,25 @@ export default function AuthScreen({
             )}
             {mode !== 'reset' && (
               <Field label="Password" hint={mode === 'signup' ? 'At least 6 characters.' : undefined}>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                    className="pr-14"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg px-2.5 py-1 text-xs font-medium text-mist-500 hover:text-glow-300"
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
               </Field>
             )}
             {error && (
