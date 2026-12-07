@@ -21,6 +21,12 @@ import {
   useSyncedSettings,
 } from '../hooks/useSyncedSettings';
 import {
+  DEFAULT_REMINDER,
+  readCheckInReminder,
+  saveCheckInReminder,
+  type CheckInReminderSettings,
+} from '../hooks/useCheckInReminder';
+import {
   Card,
   Field,
   GhostButton,
@@ -71,6 +77,11 @@ export default function Settings() {
   const [exportMsg, setExportMsg] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [wipeWord, setWipeWord] = useState('');
+
+  // Daily check-in reminder (local only — nothing leaves this device).
+  const [reminder, setReminder] = useState<CheckInReminderSettings>(readCheckInReminder);
+  const [reminderMsg, setReminderMsg] = useState('');
+  const [reminderError, setReminderError] = useState('');
 
   useEffect(() => {
     setKeySaved(getStoredKey().length > 0);
@@ -212,6 +223,54 @@ export default function Settings() {
     }
   };
 
+  const toggleReminder = async (on: boolean) => {
+    setReminderError('');
+    setReminderMsg('');
+    if (on) {
+      if (!('Notification' in window)) {
+        setReminderError(
+          'This browser does not support notifications, so reminders cannot appear in the background. Try the app in a recent Chrome, Edge, Firefox, or Safari tab.',
+        );
+        return;
+      }
+      if (Notification.permission === 'denied') {
+        setReminderError(
+          'Notifications are blocked for this site in your browser settings. Allow notifications for this site, then try again.',
+        );
+        return;
+      }
+      if (Notification.permission === 'default') {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          setReminderError(
+            'Reminders need notification permission. You can try again anytime here in Settings.',
+          );
+          return;
+        }
+      }
+      const next: CheckInReminderSettings = {
+        enabled: true,
+        time: reminder.time || DEFAULT_REMINDER.time,
+      };
+      saveCheckInReminder(next);
+      setReminder(next);
+      setReminderMsg('Reminder set — see you tomorrow.');
+      window.setTimeout(() => setReminderMsg(''), 3000);
+    } else {
+      const next = { ...reminder, enabled: false };
+      saveCheckInReminder(next);
+      setReminder(next);
+      setReminderMsg('Reminders turned off.');
+      window.setTimeout(() => setReminderMsg(''), 3000);
+    }
+  };
+
+  const changeReminderTime = (time: string) => {
+    const next = { ...reminder, time };
+    saveCheckInReminder(next);
+    setReminder(next);
+  };
+
   const savePlan = async () => {
     if (!uid) return;
     await setUserDoc(uid, 'plans', 'safety-plan', {
@@ -332,6 +391,47 @@ export default function Settings() {
             ))}
           </div>
         </fieldset>
+      </Card>
+
+      <Card className="mb-4">
+        <h3 className="font-display text-lg text-mist-50 mb-1">Daily check-in reminder</h3>
+        <p className="text-xs text-mist-600 mb-3 leading-relaxed">
+          A gentle nudge at a time you choose, to come back for your check-in
+          or a short practice. Reminders only fire while the app is open in a
+          browser tab (browsers cannot run timers after the tab is closed) and
+          can arrive a little late when the tab is busy. Nothing is sent to
+          any server — this lives entirely on your device.
+        </p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-medium text-mist-100">
+              {reminder.enabled ? 'Reminder on' : 'Reminder off'}
+            </span>
+            <input
+              type="time"
+              value={reminder.time}
+              onChange={(event) => changeReminderTime(event.target.value)}
+              aria-label="Reminder time"
+              className="w-auto"
+            />
+          </div>
+          <button
+            onClick={() => toggleReminder(!reminder.enabled)}
+            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
+              reminder.enabled ? 'bg-glow-400 border-glow-400' : 'bg-night-700 border-white/10'
+            }`}
+            aria-pressed={reminder.enabled}
+            aria-label="Toggle daily check-in reminder"
+          >
+            <span
+              className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
+                reminder.enabled ? 'translate-x-6' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+        </div>
+        {reminderMsg && <p role="status" className="text-sm text-glow-300 mt-2">{reminderMsg}</p>}
+        {reminderError && <p role="alert" className="text-sm text-rosesoft-300 mt-2">{reminderError}</p>}
       </Card>
 
       <Card className="mb-4">

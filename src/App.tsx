@@ -3,7 +3,7 @@
  * and a floating "need help now" button visible on every screen.
  * Also listens for emergency alert events.
  */
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AuthScreen from './components/AuthScreen';
 import Dashboard from './components/Dashboard';
@@ -17,6 +17,7 @@ import ThoughtJournal from './components/ThoughtJournal';
 import { AppearanceProvider } from './context/AppearanceContext';
 import { IconGround, IconHelp } from './components/icons';
 import { LogoMark } from './components/ui';
+import { useCheckInReminder } from './hooks/useCheckInReminder';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
 
@@ -57,6 +58,38 @@ function Shell() {
     window.addEventListener('open-emergency-alert', handleEmergencyAlert);
     return () => {
       window.removeEventListener('open-emergency-alert', handleEmergencyAlert);
+    };
+  }, []);
+
+  // Daily check-in reminder (opt-in, set in Settings). Only signed-in users
+  // get reminded, and only while the page is hidden — never mid-session.
+  const userRef = useRef(user);
+  userRef.current = user;
+  useCheckInReminder(() => {
+    if (!userRef.current) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') {
+      return;
+    }
+    const notification = new Notification('A gentle check-in', {
+      body: 'When you have a quiet moment, drop by for your check-in or a short practice.',
+      tag: 'psw-checkin-reminder',
+    });
+    notification.onclick = () => {
+      window.focus();
+      window.dispatchEvent(new Event('open-checkin-reminder'));
+      notification.close();
+    };
+  });
+
+  useEffect(() => {
+    const openCheckIn = () => {
+      setMoreView(null);
+      setTab('practice');
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('open-checkin-reminder', openCheckIn);
+    return () => {
+      window.removeEventListener('open-checkin-reminder', openCheckIn);
     };
   }, []);
 
