@@ -223,6 +223,96 @@ export default function Settings() {
     window.setTimeout(() => setPlanMsg(''), 3000);
   };
 
+  const planText = () => {
+    const sections = [
+      { label: 'My coping steps', value: steps },
+      { label: 'Trusted contacts', value: contacts },
+      { label: 'Emergency notes', value: emergency },
+    ];
+    return sections
+      .map(
+        (section) =>
+          `${section.label}\n${'-'.repeat(section.label.length)}\n${section.value.trim() || '(none)'}`,
+      )
+      .join('\n\n');
+  };
+
+  const escapeHtml = (value: string) =>
+    value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  // Prints a clean, app-chrome-free copy of the plan in a separate window.
+  // Nothing is uploaded or sent — the copy stays entirely on this device.
+  const printPlan = () => {
+    const win = window.open('', '_blank', 'width=860,height=900');
+    if (!win) {
+      setPlanMsg('Your browser blocked the print window. Allow pop-ups for this site and try again.');
+      window.setTimeout(() => setPlanMsg(''), 5000);
+      return;
+    }
+    const dateStr = new Date().toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
+    const section = (label: string, value: string) => `
+    <section style="margin:0 0 1.5rem 0;">
+      <h2 style="margin:0 0 .4rem;font-size:.95rem;letter-spacing:.08em;text-transform:uppercase;color:#555;">${escapeHtml(label)}</h2>
+      <div style="white-space:pre-wrap;font-size:1.05rem;line-height:1.65;color:#111;">${escapeHtml(value.trim() || '(none)')}</div>
+    </section>`;
+    win.document.write(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>My safety plan</title>
+<style>
+  @page { margin: 2cm; }
+  html { font-size: 15px; }
+  body { font-family: Georgia, 'Times New Roman', serif; color: #111; margin: 0; }
+  h1 { font-size: 1.7rem; margin: 0 0 .3rem; }
+  .date { color: #555; font-size: .85rem; margin: 0 0 2rem; }
+</style></head>
+<body>
+  <h1>My safety plan</h1>
+  <p class="date">Printed on ${dateStr}.</p>
+  ${section('My coping steps', steps)}
+  ${section('Trusted contacts', contacts)}
+  ${section('Emergency notes', emergency)}
+</body></html>`);
+    win.document.close();
+    win.focus();
+    win.onafterprint = () => {
+      try {
+        win.close();
+      } catch {
+        /* window already closed */
+      }
+    };
+    win.print();
+  };
+
+  const copyPlan = async () => {
+    const text = `My safety plan\n\n${planText()}`;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Fallback for browsers where the Clipboard API needs a secure
+      // context or permission.
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setPlanMsg('Safety plan copied as text.');
+    window.setTimeout(() => setPlanMsg(''), 3000);
+  };
+
   const doExport = async () => {
     if (!uid) return;
     const data = await exportUserData(uid);
@@ -452,7 +542,15 @@ export default function Settings() {
             placeholder="e.g. National emergency: 999"
           />
         </Field>
-        <PrimaryButton onClick={savePlan}>Save safety plan</PrimaryButton>
+        <div className="flex flex-wrap gap-2">
+          <PrimaryButton onClick={savePlan} className="flex-1 min-w-[10rem]">Save safety plan</PrimaryButton>
+          <GhostButton onClick={printPlan} className="flex-1 min-w-[10rem]">Print</GhostButton>
+          <GhostButton onClick={copyPlan} className="flex-1 min-w-[10rem]">Copy as text</GhostButton>
+        </div>
+        <p className="text-xs text-mist-600 mt-2 leading-relaxed">
+          Printing and copying stay on this device — the app never uploads or
+          sends your plan anywhere.
+        </p>
         {planMsg && <p role="status" className="text-sm text-glow-300 mt-2">{planMsg}</p>}
       </Card>
 
