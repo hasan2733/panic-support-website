@@ -78,28 +78,62 @@ function Timer({
   const [left, setLeft] = useState(total);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(false);
+  // The timestamp the current run ends at; null while paused or idle.
+  const endAtRef = useRef<number | null>(null);
+  const completedRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  // One tick per second while running; completion fires exactly once.
+  // While running, derive the remaining seconds from the target end
+  // timestamp instead of counting one-second decrements: a throttled
+  // background tab can delay setTimeout ticks, but Date.now() keeps
+  // advancing, so the timer still ends on time. Completion fires once.
   useEffect(() => {
     if (!running) return;
-    if (left <= 0) {
-      setRunning(false);
-      setDone(true);
-      onCompleteRef.current();
-      return;
-    }
-    const id = window.setTimeout(() => setLeft((l) => l - 1), 1000);
-    return () => window.clearTimeout(id);
-  }, [running, left]);
+    let id = 0;
+    const tick = () => {
+      const endAt = endAtRef.current;
+      if (endAt === null) return;
+      const rem = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      setLeft(rem);
+      if (rem === 0) {
+        window.clearInterval(id);
+        endAtRef.current = null;
+        setRunning(false);
+        if (!completedRef.current) {
+          completedRef.current = true;
+          setDone(true);
+          onCompleteRef.current();
+        }
+      }
+    };
+    id = window.setInterval(tick, 250);
+    // Coming back to a visible tab re-checks immediately, so a countdown
+    // that finished while hidden completes right away instead of waiting
+    // for the next throttled tick.
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [running]);
 
   const start = () => {
     setDone(false);
+    endAtRef.current = Date.now() + left * 1000;
     setRunning(true);
   };
-  const pause = () => setRunning(false);
+  const pause = () => {
+    const endAt = endAtRef.current;
+    setLeft(endAt === null ? left : Math.max(0, Math.ceil((endAt - Date.now()) / 1000)));
+    endAtRef.current = null;
+    setRunning(false);
+  };
   const reset = () => {
+    endAtRef.current = null;
     setRunning(false);
     setLeft(total);
     setDone(false);
