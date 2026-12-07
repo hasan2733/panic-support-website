@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
 import { IconClose, IconGround, IconHeart, IconSend } from './icons';
@@ -27,6 +27,9 @@ function parseContacts(value: string): EmergencyContact[] {
 
 export function EmergencyNotification({ onClose }: { onClose: () => void }) {
   const { user } = useAuth();
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const contactsStorageKey = `psw_emergency_contacts_${user?.uid ?? 'guest'}`;
   const [location, setLocation] = useState<{
     latitude: number;
@@ -99,12 +102,61 @@ export function EmergencyNotification({ onClose }: { onClose: () => void }) {
     );
   };
 
+  // Modal keyboard and focus behaviour: move focus into the dialog, trap
+  // Tab inside it, close on Escape, restore the opener's focus and stop
+  // background scrolling while the dialog is open.
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialogRef.current?.querySelector<HTMLElement>('#emergency-title')?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
+  }, []);
+
   return (
     <div
       className="fixed inset-0 z-[60] overflow-y-auto bg-night-950/80 p-4 backdrop-blur-sm sm:grid sm:place-items-center"
       onClick={onClose}
     >
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="emergency-title"
@@ -114,7 +166,7 @@ export function EmergencyNotification({ onClose }: { onClose: () => void }) {
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
             <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-rosesoft-300">Emergency support</p>
-            <h2 id="emergency-title" className="font-display text-2xl text-mist-50">Prepare an alert</h2>
+            <h2 id="emergency-title" tabIndex={-1} className="font-display text-2xl text-mist-50 outline-none">Prepare an alert</h2>
             <p className="mt-2 text-sm leading-relaxed text-mist-400">
               We’ll open a pre-filled email to your saved contacts. Review it and press Send in your email app.
             </p>
