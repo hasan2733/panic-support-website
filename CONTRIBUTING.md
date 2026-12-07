@@ -18,6 +18,10 @@ Thank you for your interest in contributing to this project! Every thoughtful im
    ```bash
    npm run build
    ```
+   Automated checks run on every pull request and push to `main` — the
+   `Typecheck and build` CI workflow installs dependencies and runs
+   `npm run build` (which typechecks). CI must pass before your pull
+   request can be merged.
 
 ## How to Submit a Pull Request
 
