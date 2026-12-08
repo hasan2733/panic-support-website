@@ -232,6 +232,32 @@ export default function PanicMode({
   const [cardLoadFailed, setCardLoadFailed] = useState(false);
   const [savingCard, setSavingCard] = useState(false);
 
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<Element | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    // PanicMode only mounts while open, so whatever is focused now is the
+    // button that opened the overlay. Move focus inside, and put it back
+    // when the overlay unmounts.
+    openerRef.current = document.activeElement;
+    closeButtonRef.current?.focus();
+
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('keydown', onEscape);
+      const opener = openerRef.current;
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     getUserDoc<CopingCard>(user.uid, 'copingCards', 'default')
@@ -267,7 +293,12 @@ export default function PanicMode({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-night-950/95 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="panic-mode-title"
+      className="fixed inset-0 z-50 bg-night-950/95 overflow-y-auto"
+    >
       <div className="ambient" aria-hidden="true" />
       <div className="relative max-w-lg mx-auto px-5 pt-7 pb-16">
         <div className="flex items-start justify-between gap-4 mb-7">
@@ -275,7 +306,10 @@ export default function PanicMode({
             <p className="text-[11px] uppercase tracking-[0.2em] text-glow-400/80 mb-2 font-medium">
               You are here
             </p>
-            <h1 className="font-display text-3xl text-mist-50 font-medium">
+            <h1
+              id="panic-mode-title"
+              className="font-display text-3xl text-mist-50 font-medium"
+            >
               You are safe.
             </h1>
             <p className="text-mist-500 text-sm mt-2 leading-relaxed max-w-[34ch]">
@@ -284,6 +318,7 @@ export default function PanicMode({
             </p>
           </div>
           <button
+            ref={closeButtonRef}
             onClick={onClose}
             aria-label="Close panic mode"
             className="w-10 h-10 rounded-full border border-white/10 text-mist-500 hover:text-mist-100 grid place-items-center shrink-0"
