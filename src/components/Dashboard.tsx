@@ -34,6 +34,16 @@ const SMALL_STEPS = [
   'Drink a full glass of water, slowly and mindfully.',
   'Take a 10-minute walk without headphones.',
   'Name one thing you are grateful for, out loud.',
+  'Unclench your jaw, drop your shoulders, and breathe out slowly.',
+  'Put on one song that always grounds you, and just listen.',
+  'Hold something cool in your hands for a full minute.',
+  'Stretch your arms overhead and yawn on purpose.',
+  'Write a one-sentence note to your future self.',
+  'Count five things you can see right now, slowly.',
+  'Splash cool water on your face and wrists.',
+  'Open a window and take three deep breaths of fresh air.',
+  'Pick up one piece of clutter and put it in its place.',
+  'Eat a small snack, chewing each bite slowly.',
 ];
 
 /** Gentle lines shown once per day, chosen by date so they stay stable. */
@@ -44,6 +54,14 @@ const CALM_LINES = [
   'Progress is not zero anxiety; it is doing more while afraid.',
   'Your breath is always with you, and it is always free.',
   'Noticing how you feel is itself a kind of courage.',
+  'Slow is still forward. You are allowed to move at your own pace.',
+  'A hard moment is a moment, not a verdict on the day.',
+  'It is okay if today looked nothing like a plan.',
+  'You have survived every hard moment you have met so far.',
+  'Asking for a moment of quiet is not asking for too much.',
+  'Your body is doing its best to protect you, even when it feels awful.',
+  'Small, kind steps still count, especially on hard days.',
+  'This feeling is passing through you, not setting up home.',
 ];
 
 /** Mood options for the one-tap check-in, with a calm color for each. */
