@@ -19,6 +19,7 @@ import { IconGround, IconHelp } from './components/icons';
 import { LogoMark } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
+import OfflineNotice from './components/OfflineNotice';
 
 // Heavier, less frequently visited screens are split into their own chunks
 // and only downloaded the first time they are opened.
@@ -147,6 +148,9 @@ function Shell() {
       {showEmergencyAlert && (
         <EmergencyNotification onClose={() => setShowEmergencyAlert(false)} />
       )}
+
+      {/* Calm banner when the device is offline (network-only features unavailable) */}
+      <OfflineNotice />
 
       <TabBar
         tab={tab}
