@@ -100,7 +100,12 @@ export async function exportUserData(
   const out: Record<string, unknown[]> = {};
   for (const col of USER_COLLECTIONS) {
     const snap = await getDocs(query(userCol(uid, col)));
-    out[col] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    out[col] = snap.docs.map((d) => {
+      const data = { id: d.id, ...d.data() } as Record<string, unknown>;
+      // Never put a synced API key into an export file the user may share.
+      if (col === 'settings' && 'key' in data) data.key = '[redacted]';
+      return data;
+    });
   }
   return out;
 }

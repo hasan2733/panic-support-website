@@ -1,16 +1,30 @@
 rules_version = '2';
 
 // Panic Support Website — Firestore security rules.
-// Every user's personal data lives under users/{uid}/... and only that
-// authenticated user may read or write their own tree. Nothing is shared
-// between users, and anonymous (logged-out) access is fully denied.
+// Every user's personal data lives under users/{uid}/<collection>/<doc>
+// and only that authenticated user may access their own documents.
+// Anonymous access is denied, unknown collections/nested paths are
+// denied, and oversized documents are rejected to limit quota abuse.
 //
 // Deploy with:  firebase deploy --only firestore:rules
 // (or paste into Firebase console → Firestore Database → Rules → Publish)
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+    function isKnownCollection(collection) {
+      return collection in [
+        'thoughtRecords', 'episodes', 'reflections', 'practiceSessions',
+        'favorites', 'faithNotes', 'chatMessages', 'plans', 'copingCards',
+        'moodLogs', 'sleepLogs', 'settings'
+      ];
+    }
+    match /users/{userId}/{collection}/{document} {
+      allow read, delete: if isOwner(userId) && isKnownCollection(collection);
+      allow create, update: if isOwner(userId)
+        && isKnownCollection(collection)
+        && request.resource.size() < 262144;
     }
   }
 }

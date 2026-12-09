@@ -40,9 +40,10 @@ export function friendlyAuthError(code: string): string {
       return 'That email address does not look right. Please check it and try again.';
     case 'auth/user-not-found':
     case 'auth/invalid-credential':
-      return 'No account found with those details. Check your email and password, or create a new account.';
     case 'auth/wrong-password':
-      return 'The password is not correct. Try again or reset your password.';
+      // One generic message so the form does not reveal whether an
+      // account exists for an email address.
+      return 'Those sign-in details did not work. Check your email and password, or reset your password.';
     case 'auth/email-already-in-use':
       return 'An account with this email already exists. Try signing in instead.';
     case 'auth/weak-password':
@@ -127,7 +128,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }),
     signIn: (email, password) =>
       wrap(() => signInWithEmailAndPassword(auth, email, password)),
-    logOut: () => wrap(() => signOut(auth)),
+    logOut: () =>
+      wrap(async () => {
+        const uid = auth.currentUser?.uid;
+        await signOut(auth);
+        // Do not leave this account's API key or emergency contacts in
+        // browser storage for the next person on a shared device.
+        try {
+          localStorage.removeItem('psw_openrouter_key');
+          localStorage.removeItem('psw_openrouter_model');
+          localStorage.removeItem('psw_sync_key');
+          localStorage.removeItem('psw_chat_provider');
+          if (uid) localStorage.removeItem(`psw_emergency_contacts_${uid}`);
+        } catch {
+          /* storage may be unavailable; sign-out already succeeded */
+        }
+      }),
     resetPassword: (email) => wrap(() => sendPasswordResetEmail(auth, email)),
     updateNickname: (nickname) =>
       wrap(async () => {
