@@ -153,7 +153,11 @@ function Shell() {
         <button
           onClick={openPanic}
           aria-label="Open a calm help space"
-          className="fixed z-40 right-4 bottom-[calc(5.85rem+env(safe-area-inset-bottom))] h-12 pl-3 pr-4 rounded-full glass-dock text-glow-300 text-sm font-medium flex items-center gap-2 hover:bg-white/5"
+          className={`fixed z-40 right-4 h-12 pl-3 pr-4 rounded-full glass-dock text-glow-300 text-sm font-medium flex items-center gap-2 hover:bg-white/5 ${
+            tab === 'chat' && !moreView
+              ? 'bottom-[calc(16.5rem+env(safe-area-inset-bottom))] lg:bottom-[calc(13.5rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(5.85rem+env(safe-area-inset-bottom))]'
+          }`}
         >
           <span className="w-7 h-7 rounded-full bg-glow-400/15 text-glow-300 grid place-items-center">
             <IconHelp className="w-4 h-4" />
