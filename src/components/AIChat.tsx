@@ -534,8 +534,8 @@ export default function AIChat({
         </p>
       )}
 
-      <div className="sticky bottom-[calc(5.4rem+env(safe-area-inset-bottom))] rounded-3xl border border-white/10 bg-night-950/95 p-3 pb-2 shadow-xl backdrop-blur">
-        <div className="flex items-end gap-2">
+      <div className="sticky bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-30 box-border w-full max-w-full overflow-hidden rounded-3xl border border-white/10 bg-night-950/95 p-3 pb-2 shadow-xl backdrop-blur lg:bottom-4">
+        <div className="flex w-full min-w-0 items-end gap-2">
           <button
             type="button"
             onClick={toggleListening}
@@ -571,14 +571,14 @@ export default function AIChat({
             placeholder="Write what's on your mind…"
             disabled={sending || !canSend}
             aria-label="Chat message"
-            className="!py-3.5 resize-none max-h-40 overflow-y-auto"
+            className="!w-auto min-w-0 flex-1 resize-none overflow-y-auto !py-3.5 max-h-40"
           />
           <button
             onClick={send}
             disabled={sending || !canSend || !input.trim()}
             aria-label={sending ? 'Sending' : 'Send'}
             aria-busy={sending}
-            className="shrink-0 w-12 rounded-2xl bg-glow-400 hover:bg-glow-300 disabled:opacity-50 text-night-950 grid place-items-center"
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-glow-400 text-night-950 hover:bg-glow-300 disabled:opacity-50"
           >
             {sending ? (
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-night-950/30 border-t-night-950" />
