@@ -22,6 +22,7 @@ import {
   setChatProvider,
   type ChatProvider,
 } from '../lib/chatProvider';
+import { buildChatRequest } from '../lib/chatRequest';
 import type { ChatMessage } from '../types';
 import { Card, EmptyState, GhostButton, PageHeader, SafetyNote, Screen } from './ui';
 import { IconChat, IconCheck, IconKey, IconMic, IconSend, IconSent, IconSpeaker } from './icons';
@@ -261,30 +262,16 @@ export default function AIChat({
       history.push({ role: 'user', content: text });
       const messages = [{ role: 'system', content: SYSTEM_PROMPT }, ...history];
 
-      // Keyless: Pollinations Classic API, no key, prompt in POST body only.
-      // Own key: OpenRouter with the user's key. The key is never sent to
-      // the keyless provider.
-      const res =
-        provider === 'keyless'
-          ? await fetch('https://text.pollinations.ai/openai', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ model: 'openai', messages, max_tokens: 600 }),
-            })
-          : await fetch('https://openrouter.ai/api/v1/chat/completions', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${key}`,
-                'HTTP-Referer': window.location.origin,
-                'X-Title': 'Panic Support Website',
-              },
-              body: JSON.stringify({
-                model: getStoredModel(),
-                messages,
-                max_tokens: 600,
-              }),
-            });
+      // Keyless: Pollinations, prompt in POST body only, built without
+      // the own key. Own key: OpenRouter only. See lib/chatRequest.ts.
+      const request = buildChatRequest(
+        provider,
+        key,
+        getStoredModel(),
+        messages,
+        window.location.origin,
+      );
+      const res = await fetch(request.url, request.init);
 
       if (!res.ok) {
         if (provider === 'keyless' && (res.status === 402 || res.status === 429)) {
@@ -316,10 +303,11 @@ export default function AIChat({
         );
       }
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      const rawReply = data?.choices?.[0]?.message?.content;
+      // AI text is rendered as plain text; cap oversized payloads too.
       const reply: string =
-        data?.choices?.[0]?.message?.content?.trim() ||
-        'I could not generate a reply just now. Please try again.';
+        (typeof rawReply === 'string' ? rawReply.trim().slice(0, 12000) : '') || 'I could not generate a reply just now. Please try again.';
       // Save only after a successful reply, so retrying a failed send does
       // not duplicate the user's message in the saved history.
       await addItem(uid, 'chatMessages', {

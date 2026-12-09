@@ -12,6 +12,9 @@
  */
 import { useEffect, useState } from 'react';
 import { Card, GhostButton } from './ui';
+import { cleanExternalText, safeHttpsUrl } from '../lib/externalContent';
+
+const ARTICLE_HOSTS = ['doi.org', 'pubmed.ncbi.nlm.nih.gov', 'europepmc.org'] as const;
 
 const CACHE_KEY = 'psw_latest_articles_v1';
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -44,10 +47,7 @@ interface EuropePmcResult {
 }
 
 function stripHtml(text: string): string {
-  return text
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanExternalText(text, 20000);
 }
 
 /** Short summary from the abstract: first sentences, capped in length. */
@@ -68,22 +68,26 @@ function summariseAbstract(abstract: string | undefined): string | null {
 }
 
 function toArticle(r: EuropePmcResult): Article | null {
-  if (!r.title) return null;
-  const url = r.doi
-    ? `https://doi.org/${r.doi}`
-    : r.pmid
-      ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`
-      : r.id && r.source
-        ? `https://europepmc.org/article/${r.source}/${r.id}`
-        : null;
+  if (!r.title || typeof r.title !== 'string') return null;
+  // Build the link only from validated identifiers, then re-check the
+  // final URL against the expected article hosts.
+  const rawUrl =
+    r.doi && /^10\.\d{4,9}\/\S+$/.test(r.doi)
+      ? `https://doi.org/${encodeURI(r.doi)}`
+      : r.pmid && /^\d+$/.test(r.pmid)
+        ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`
+        : r.id && r.source && /^[A-Za-z0-9_-]+$/.test(r.id) && /^[A-Za-z]+$/.test(r.source)
+          ? `https://europepmc.org/article/${r.source}/${encodeURIComponent(r.id)}`
+          : null;
+  const url = rawUrl ? safeHttpsUrl(rawUrl, ARTICLE_HOSTS) : null;
   if (!url) return null;
   const pubTypes = (r.pubTypeList?.pubType ?? []).join(' ').toLowerCase();
   return {
     id: `${r.source ?? ''}:${r.id ?? r.doi ?? r.title}`,
-    title: stripHtml(r.title),
-    authors: r.authorString ?? '',
-    journal: r.journalInfo?.journal?.title ?? '',
-    date: r.firstPublicationDate ?? r.pubYear ?? '',
+    title: cleanExternalText(r.title, 300),
+    authors: cleanExternalText(r.authorString, 300),
+    journal: cleanExternalText(r.journalInfo?.journal?.title, 160),
+    date: cleanExternalText(r.firstPublicationDate ?? r.pubYear, 32),
     summary: summariseAbstract(r.abstractText),
     url,
     isPreprint: r.source === 'PPR' || pubTypes.includes('preprint'),
@@ -96,7 +100,26 @@ function readCache(): Article[] | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { savedAt: number; articles: Article[] };
     if (Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
-    return Array.isArray(parsed.articles) ? parsed.articles : null;
+    if (!Array.isArray(parsed.articles)) return null;
+    // Re-validate cached entries: a tampered cache must not be able to
+    // smuggle unsafe links or markup back into the page.
+    return parsed.articles
+      .map((a) => {
+        const url = safeHttpsUrl(a?.url, ARTICLE_HOSTS);
+        const title = cleanExternalText(a?.title, 300);
+        if (!url || !title) return null;
+        return {
+          id: cleanExternalText(a.id, 120) || url,
+          title,
+          authors: cleanExternalText(a.authors, 300),
+          journal: cleanExternalText(a.journal, 160),
+          date: cleanExternalText(a.date, 32),
+          summary: a.summary ? cleanExternalText(a.summary, 500) : null,
+          url,
+          isPreprint: a.isPreprint === true,
+        } satisfies Article;
+      })
+      .filter((a): a is Article => a !== null);
   } catch {
     return null;
   }
@@ -135,7 +158,10 @@ export default function LatestArticles() {
       const data = (await res.json()) as {
         resultList?: { result?: EuropePmcResult[] };
       };
-      const results = (data.resultList?.result ?? [])
+      const rawResults = Array.isArray(data?.resultList?.result)
+        ? data.resultList.result.slice(0, 25)
+        : [];
+      const results = rawResults
         .map(toArticle)
         .filter((a): a is Article => a !== null)
         .sort((a, b) => b.date.localeCompare(a.date))
@@ -207,16 +233,16 @@ export default function LatestArticles() {
           <div className="space-y-3">
             {articles.map((a) => (
               <Card key={a.id}>
-                <h3 className="font-semibold leading-snug text-mist-100">{a.title}</h3>
-                <p className="mt-1 text-xs leading-relaxed text-mist-600">
+                <h3 className="break-words font-semibold leading-snug text-mist-100 [overflow-wrap:anywhere]">{a.title}</h3>
+                <p className="mt-1 break-words text-[13px] leading-relaxed text-mist-600">
                   {[a.date, a.journal, a.isPreprint ? 'Preprint — not yet peer reviewed' : '']
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
                 {a.authors && (
-                  <p className="mt-0.5 line-clamp-1 text-xs text-mist-600">{a.authors}</p>
+                  <p className="mt-0.5 line-clamp-2 break-words text-[13px] leading-relaxed text-mist-600">{a.authors}</p>
                 )}
-                <p className="mt-2 text-sm leading-relaxed text-mist-300">
+                <p className="mt-2 break-words text-sm leading-relaxed text-mist-300 [overflow-wrap:anywhere]">
                   {a.summary ? (
                     <>
                       <span className="font-medium text-mist-100">Summary: </span>
@@ -229,7 +255,7 @@ export default function LatestArticles() {
                 <a
                   href={a.url}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
                   aria-label={`Read original article: ${a.title}`}
                 >

@@ -383,7 +383,10 @@ export default function Settings() {
           Your own OpenRouter API key. Stored in this browser by default. If
           account sync is enabled, it is also stored in your private account
           settings and copied to your signed-in devices. The key is sent to
-          OpenRouter when you chat.
+          OpenRouter when you chat. It is never sent to the keyless
+          provider. Honest note: browser storage is not a vault — anyone
+          with access to this unlocked browser profile could read it, so
+          use a key with a spending limit and remove it on shared devices.
         </p>
         {keySaved ? (
           <div className="flex items-center justify-between gap-2">
@@ -402,7 +405,10 @@ export default function Settings() {
               value={key}
               onChange={(e) => setKey(e.target.value)}
               placeholder="sk-or-v1-…"
-              autoComplete="off"
+              autoComplete="new-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               aria-label="OpenRouter API key"
             />
             <button

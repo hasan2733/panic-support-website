@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { rotatedNotes, type WebNote } from '../data/webNotes';
 import { Card } from './ui';
+import { safeHttpsUrl } from '../lib/externalContent';
 
 export default function WebNotes({
   notes,
@@ -21,26 +22,33 @@ export default function WebNotes({
   return (
     <div className="mb-8">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label={ariaLabel}>
-        {shown.map((note) => (
-          <Card key={note.id}>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">
+        {shown.map((note) => {
+          const sourceUrl = safeHttpsUrl(note.sourceUrl);
+          return (
+          <Card key={note.id} className="min-w-0">
+            <p className="mb-2 break-words text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">
               {note.label}
             </p>
-            <p className="mb-3 text-base leading-relaxed text-mist-100">{note.summary}</p>
-            <p className="text-xs leading-relaxed text-mist-500">
+            <p className="mb-3 break-words text-base leading-relaxed text-mist-100 [overflow-wrap:anywhere]">{note.summary}</p>
+            <p className="break-words text-[13px] leading-relaxed text-mist-500">
               Summarised from {note.speaker} ·{' '}
+              {sourceUrl ? (
               <a
-                href={note.sourceUrl}
+                href={sourceUrl}
                 target="_blank"
-                rel="noreferrer"
-                className="font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
-                aria-label={`View source for ${note.speaker} note: ${note.sourceName}`}
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center break-words font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
+                aria-label={`View source for ${note.speaker} note: ${note.sourceName} (opens in a new tab)`}
               >
                 {note.sourceName} ↗
               </a>
+              ) : (
+                <span>{note.sourceName}</span>
+              )}
             </p>
           </Card>
-        ))}
+          );
+        })}
       </div>
       {notes.length > shown.length && (
         <button
