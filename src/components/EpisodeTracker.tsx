@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
-import { addItem, deleteItem } from '../lib/db';
+import { addItem, deleteItem, updateItem } from '../lib/db';
 import type { Episode, EpisodeClassification, WithId } from '../types';
 import {
   Card,
@@ -56,6 +56,9 @@ export default function EpisodeTracker() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | EpisodeClassification>('all');
 
   const toggleSymptom = (s: string) => {
     setError(null);
@@ -63,6 +66,15 @@ export default function EpisodeTracker() {
       prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s],
     );
   };
+
+  const query = search.trim().toLowerCase();
+  const visible = newestFirst.filter(
+    (e) =>
+      (filter === 'all' || e.classification === filter) &&
+      (!query ||
+        e.context.toLowerCase().includes(query) ||
+        e.afterwards.toLowerCase().includes(query)),
+  );
 
   const reset = () => {
     setSymptoms([]);
@@ -74,6 +86,21 @@ export default function EpisodeTracker() {
     setError(null);
     setWriteError(null);
     setShowForm(false);
+    setEditingId(null);
+  };
+
+  const startEdit = (e: WithId<Episode>) => {
+    setSymptoms(e.symptoms);
+    setIntensity(e.intensity);
+    setContext(e.context);
+    setAfterwards(e.afterwards);
+    setClassification(e.classification);
+    setMinutes(e.minutesToNormal === null ? '' : String(e.minutesToNormal));
+    setError(null);
+    setWriteError(null);
+    setEditingId(e.id);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const save = async () => {
@@ -91,14 +118,19 @@ export default function EpisodeTracker() {
     setBusy(true);
     setWriteError(null);
     try {
-      await addItem(uid, 'episodes', {
+      const data = {
         symptoms,
         intensity,
         context: context.trim(),
         afterwards: afterwards.trim(),
         classification,
         minutesToNormal: mins,
-      });
+      };
+      if (editingId) {
+        await updateItem(uid, 'episodes', editingId, data);
+      } else {
+        await addItem(uid, 'episodes', data);
+      }
       reset();
     } catch {
       setWriteError("Couldn't save this episode. Your entry is still here — please try again.");
@@ -159,7 +191,7 @@ export default function EpisodeTracker() {
         </PrimaryButton>
       ) : (
         <Card className="mb-5">
-          <h3 className="font-display text-lg text-mist-50 mb-4">Log an episode</h3>
+          <h3 className="font-display text-lg text-mist-50 mb-4">{editingId ? 'Edit episode' : 'Log an episode'}</h3>
 
           <Field label="What did you feel? (tick all that apply)">
             <div className="grid grid-cols-1 gap-1.5">
@@ -263,7 +295,7 @@ export default function EpisodeTracker() {
           <div className="flex gap-2 mt-2">
             <GhostButton onClick={reset}>Cancel</GhostButton>
             <PrimaryButton onClick={save} disabled={busy}>
-              {busy ? 'Saving…' : 'Save episode'}
+              {busy ? 'Saving…' : editingId ? 'Save changes' : 'Save episode'}
             </PrimaryButton>
           </div>
         </Card>
@@ -276,6 +308,30 @@ export default function EpisodeTracker() {
       )}
 
       <SectionTitle>History</SectionTitle>
+      {items.length > 0 && (
+        <>
+          <Field label="Search episodes">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search context or afterwards…"
+            />
+          </Field>
+          <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Filter by classification">
+            {(['all', 'yes', 'no', 'unsure'] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                aria-pressed={filter === f}
+                className={`min-h-11 rounded-full border px-4 text-xs ${filter === f ? 'border-glow-500/50 bg-glow-500/15 text-glow-300' : 'border-white/10 text-mist-300'}`}
+              >
+                {f === 'all' ? 'All' : f === 'yes' ? 'Was panic' : f === 'no' ? 'Not panic' : 'Unsure'}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {loading ? (
         <p className="text-mist-600 text-sm">Loading…</p>
       ) : items.length === 0 ? (
@@ -286,9 +342,17 @@ export default function EpisodeTracker() {
             body="After a difficult moment, record what happened. Over time this becomes proof of your resilience."
           />
         </Card>
+      ) : visible.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<IconChart className="w-5 h-5" />}
+            title="No matching episodes"
+            body="Try a different search or filter to see other entries."
+          />
+        </Card>
       ) : (
         <div className="space-y-3">
-          {newestFirst.map((e) => (
+          {visible.map((e) => (
             <Card key={e.id}>
               <div className="flex items-center justify-between mb-2">
                 <p className="text-xs text-mist-600">{fmtDateTime(e.createdAt)}</p>
@@ -323,6 +387,12 @@ export default function EpisodeTracker() {
                   {e.afterwards}
                 </p>
               )}
+              <button
+                onClick={() => startEdit(e)}
+                className="inline-flex min-h-11 items-center px-2 text-xs text-glow-300 mt-3"
+              >
+                Edit
+              </button>
               <button
                 onClick={() => remove(e.id)}
                 className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80 mt-3"

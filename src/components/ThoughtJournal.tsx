@@ -86,6 +86,16 @@ export default function ThoughtJournal() {
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+
+  const query = search.trim().toLowerCase();
+  const visible = query
+    ? newestFirst.filter(
+        (r) =>
+          r.situation.toLowerCase().includes(query) ||
+          r.automaticThought.toLowerCase().includes(query),
+      )
+    : newestFirst;
 
   const set = (key: keyof typeof EMPTY, value: string) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -182,6 +192,16 @@ export default function ThoughtJournal() {
       )}
 
       <SectionTitle sub="Look back to spot recurring patterns.">Previous entries</SectionTitle>
+      {items.length > 0 && (
+        <Field label="Search notes">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search situation or thought…"
+          />
+        </Field>
+      )}
       {loading ? (
         <p className="text-mist-600 text-sm">Loading…</p>
       ) : items.length === 0 ? (
@@ -192,9 +212,17 @@ export default function ThoughtJournal() {
             body="When an anxious thought shows up, capture it here and work through it step by step."
           />
         </Card>
+      ) : visible.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<IconJournal className="w-5 h-5" />}
+            title="No matching notes"
+            body="Try a different word, or clear the search to see all entries."
+          />
+        </Card>
       ) : (
         <div className="space-y-3">
-          {newestFirst.map((r) => (
+          {visible.map((r) => (
             <Card key={r.id}>
               <p className="text-xs text-mist-600 mb-2">{fmtDateTime(r.createdAt)}</p>
               <p className="text-sm mb-1 wrap-anywhere">
