@@ -260,7 +260,7 @@ export default function AIChat({
         }
       }
       history.push({ role: 'user', content: text });
-      const messages = [{ role: 'system', content: SYSTEM_PROMPT }, ...history];
+      const messages: ApiMsg[] = [{ role: 'system', content: SYSTEM_PROMPT }, ...history];
 
       // Keyless: Pollinations, prompt in POST body only, built without
       // the own key. Own key: OpenRouter only. See lib/chatRequest.ts.
