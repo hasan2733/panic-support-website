@@ -84,6 +84,15 @@ export interface MoodLog {
   createdAt: number;
 }
 
+"/** A quick daily sleep entry: last night's hours + quality, logged on `date`. */
+export interface SleepLog {
+  /** Local calendar day the entry was logged (YYYY-MM-DD), i.e. wake-up day. */
+  date: string;
+  hours: number;
+  quality: 'poor' | 'okay' | 'good' | 'great';
+  createdAt: number;
+}
+
 /** Firestore document with its id attached (used by the useCollection hook). */
 export type WithId<T> = T & { id: string };
 

@@ -33,6 +33,7 @@ export const USER_COLLECTIONS = [
   'plans',
   'copingCards',
   'moodLogs',
+  'sleepLogs',
   // Account-synced AI settings (opt-in). Included so "delete all my data"
   // also removes a synced OpenRouter key from Firestore.
   'settings',
