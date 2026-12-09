@@ -23,6 +23,7 @@ import {
   IconLeaf,
   IconMood,
 } from './icons';
+import ProgressTrendChart from './ProgressTrendChart';
 import type { ComponentType } from 'react';
 
 const SMALL_STEPS = [
@@ -88,8 +89,8 @@ export default function Dashboard({
   const uid = user?.uid ?? null;
   const { items: sessions } = useCollection<PracticeSession>(uid, 'practiceSessions');
   const { items: records } = useCollection<ThoughtRecord>(uid, 'thoughtRecords');
-  const { items: episodes } = useCollection<Episode>(uid, 'episodes');
-  const { items: moods } = useCollection<MoodLog>(uid, 'moodLogs');
+  const { items: episodes, loading: episodesLoading } = useCollection<Episode>(uid, 'episodes');
+  const { items: moods, loading: moodsLoading } = useCollection<MoodLog>(uid, 'moodLogs');
 
   const hour = new Date().getHours();
   const greeting =
@@ -264,6 +265,12 @@ export default function Dashboard({
               </Card>
             ))}
           </div>
+
+          <ProgressTrendChart
+            moods={moods}
+            episodes={episodes}
+            loading={episodesLoading || moodsLoading}
+          />
 
           <SectionTitle>A small step for today</SectionTitle>
           <Card className="mb-4 border-glow-400/25 bg-glow-500/10">
