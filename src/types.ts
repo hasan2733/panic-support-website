@@ -12,7 +12,21 @@ export interface ThoughtRecord {
   alternativeThought: string;
   balancedResponse: string;
   nextAction: string;
+  /** Quick check-in vs full 7-step CBT record (optional for backwards compatibility). */
+  entryMode?: 'quick' | 'cbt';
+  feelings?: string[];
+  thoughtTags?: string[];
+  behaviors?: string[];
+  intensity?: number;
   createdAt: number;
+}
+
+export interface TrustedContact {
+  id: string;
+  name: string;
+  relation?: string;
+  phone?: string;
+  email?: string;
 }
 
 export type EpisodeClassification = 'yes' | 'no' | 'unsure';

@@ -176,6 +176,8 @@ export default function EpisodeTracker() {
         sub="A calm record — not a symptom check. Patterns here build confidence."
       />
 
+      <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
+        <div>
       <Card className="mb-5 text-center border-glow-400/20">
         <div className="font-display text-4xl text-glow-300">{items.length}</div>
         <div className="text-sm text-mist-500 mt-1">
@@ -195,7 +197,7 @@ export default function EpisodeTracker() {
           <h3 className="font-display text-lg text-mist-50 mb-4">{editingId ? 'Edit episode' : 'Log an episode'}</h3>
 
           <Field label="What did you feel? (tick all that apply)">
-            <div className="grid grid-cols-1 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {SYMPTOMS.map((s) => (
                 <label
                   key={s}
@@ -307,7 +309,9 @@ export default function EpisodeTracker() {
           {writeError}
         </p>
       )}
+        </div>
 
+        <div>
       <LoadErrorNotice message={loadError} />
       <SectionTitle>History</SectionTitle>
       {items.length > 0 && (
@@ -407,6 +411,8 @@ export default function EpisodeTracker() {
           ))}
         </div>
       )}
+        </div>
+      </div>
 
       <SafetyNote />
     </Screen>

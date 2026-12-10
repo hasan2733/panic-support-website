@@ -110,16 +110,20 @@ export async function exportUserData(
   return out;
 }
 
+/** Delete every document in a single per-user collection in batches. */
+export async function clearUserCollection(uid: string, col: string) {
+  const snap = await getDocs(query(userCol(uid, col)));
+  const docs = snap.docs;
+  for (let i = 0; i < docs.length; i += 500) {
+    const batch = writeBatch(db);
+    docs.slice(i, i + 500).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+}
+
 /** Permanently delete EVERYTHING the user has stored. Cannot be undone. */
 export async function wipeUserData(uid: string) {
   for (const col of USER_COLLECTIONS) {
-    const snap = await getDocs(query(userCol(uid, col)));
-    // Firestore batches are limited to 500 writes; chunk just in case.
-    const docs = snap.docs;
-    for (let i = 0; i < docs.length; i += 500) {
-      const batch = writeBatch(db);
-      docs.slice(i, i + 500).forEach((d) => batch.delete(d.ref));
-      await batch.commit();
-    }
+    await clearUserCollection(uid, col);
   }
 }

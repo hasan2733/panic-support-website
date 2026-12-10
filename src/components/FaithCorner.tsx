@@ -1,9 +1,9 @@
 /**
  * Faith Corner — an OPTIONAL, separate space for spiritual reflection.
- * Content is FIXED and verified (see src/data/faith.ts). The app never
- * generates, invents, or paraphrases religious texts anywhere.
+ * General motivational notes and Islamic content remain clearly separated.
+ * Time-by-time auto-updating cards rotate hourly with verified sources.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { addItem, deleteItem } from '../lib/db';
@@ -21,6 +21,13 @@ import {
 } from '../data/faith';
 import { MOTIVATIONAL_NOTES } from '../data/motivationalNotes';
 import { MOTIVATIONAL_WEB_NOTES, SHEIKH_WEB_NOTES } from '../data/webNotes';
+import {
+  VERIFIED_QURAN_VERSES,
+  fetchTimedQuranAyah,
+  pickTimedItem,
+  timeWindowLabel,
+  type VerifiedQuranQuote,
+} from '../lib/timedQuotes';
 import WebNotes from './WebNotes';
 import {
   Card,
@@ -98,11 +105,35 @@ export default function FaithCorner() {
   const uid = user?.uid ?? null;
   const { items, error: loadError } = useCollection<FaithNote>(uid, 'faithNotes');
 
-  // The hook returns documents oldest-first; show the journal newest-first
-  // without mutating the hook's array. The id tie-breaker keeps the order stable.
   const newestFirst = [...items].sort(
     (a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id),
   );
+
+  // Time-by-time auto-updating motivational & verified Islamic quotes
+  const [now, setNow] = useState(() => Date.now());
+  const [motiveOffset, setMotiveOffset] = useState(0);
+  const [quranOffset, setQuranOffset] = useState(0);
+  const [timedQuran, setTimedQuran] = useState<VerifiedQuranQuote>(() =>
+    pickTimedItem(VERIFIED_QURAN_VERSES),
+  );
+  const [quranSource, setQuranSource] = useState<'live' | 'offline'>('offline');
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchTimedQuranAyah(quranOffset, controller.signal).then(({ quote, source }) => {
+      setTimedQuran(quote);
+      setQuranSource(source);
+    });
+    return () => controller.abort();
+  }, [quranOffset, now]);
+
+  const timedMotivation = pickTimedItem(MOTIVATIONAL_NOTES, motiveOffset, now);
+  const windowLabel = timeWindowLabel(new Date(now));
 
   const [text, setText] = useState('');
   const [kind, setKind] = useState<'gratitude' | 'note'>('gratitude');
@@ -139,17 +170,89 @@ export default function FaithCorner() {
   return (
     <Screen>
       <PageHeader
-        kicker="Optional"
-        title="Faith corner"
-        sub="Motivational notes for anyone, with optional Islamic reflections below."
+        kicker="Optional · Auto-updates hourly"
+        title="Quotes & Faith corner"
+        sub="Motivational reflections for anyone, plus optional verified Islamic reflections."
       />
       <LoadErrorNotice message={loadError} />
-      <p className="text-sm text-mist-500 leading-relaxed mb-6">{FAITH_INTRO}</p>
+      <p className="mb-6 text-sm leading-relaxed text-mist-500">{FAITH_INTRO}</p>
+
+      {/* Auto-updating Timed Spotlights (Motivational + Verified Qur'an side by side) */}
+      <div className="mb-8 grid gap-4 lg:grid-cols-2">
+        <Card className="flex flex-col border-glow-400/25 bg-glow-500/10">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">
+              {windowLabel} · Motivational
+            </span>
+            <button
+              type="button"
+              onClick={() => setMotiveOffset((o) => o + 1)}
+              className="rounded-full border border-glow-400/35 px-3 py-1 text-xs font-medium text-glow-300 hover:bg-glow-500/15"
+            >
+              Next quote
+            </button>
+          </div>
+          <p className="mb-1 text-xs font-medium text-mist-500">{timedMotivation.label}</p>
+          <p className="font-display text-lg leading-relaxed text-mist-50">
+            “{timedMotivation.text}”
+          </p>
+          <p className="mt-auto pt-3 text-[11px] text-mist-600">
+            Auto-rotates hourly · non-religious support note
+          </p>
+        </Card>
+
+        <Card className="flex flex-col border-glow-400/25">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">
+              {windowLabel} · {timedQuran.reference}
+            </span>
+            <button
+              type="button"
+              onClick={() => setQuranOffset((o) => o + 1)}
+              className="rounded-full border border-glow-400/35 px-3 py-1 text-xs font-medium text-glow-300 hover:bg-glow-500/15"
+            >
+              Next ayah
+            </button>
+          </div>
+          <p
+            dir="rtl"
+            lang="ar"
+            className="font-arabic mb-3 text-right text-2xl leading-[2.1] text-mist-50"
+          >
+            {timedQuran.arabic}
+          </p>
+          <p className="mb-3 text-sm italic leading-relaxed text-mist-100">
+            “{timedQuran.english}”
+          </p>
+          {timedQuran.audioUrl && (
+            <audio
+              className="audio-player mb-2 w-full"
+              controls
+              preload="none"
+              aria-label={`Listen to ${timedQuran.reference}`}
+              src={timedQuran.audioUrl}
+            />
+          )}
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-[11px] text-mist-500">
+            <span>
+              {quranSource === 'live' ? 'Synced via AlQuran Cloud' : 'Verified offline collection'} · Sahih International
+            </span>
+            <a
+              href={timedQuran.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-glow-300 underline"
+            >
+              Source ↗
+            </a>
+          </div>
+        </Card>
+      </div>
 
       <SectionTitle sub="General supportive notes for anyone in a hard moment — separate from the Islamic content below.">
         Motivational notes
       </SectionTitle>
-      <div className="mb-8 grid gap-3 sm:grid-cols-2">
+      <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {MOTIVATIONAL_NOTES.map((note) => (
           <Card key={note.id}>
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">
@@ -176,7 +279,9 @@ export default function FaithCorner() {
 
       {/* Fixed verified verse */}
       <Card className="mb-6 border-glow-400/25">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">{VERSE.surah}</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">
+          {VERSE.surah}
+        </p>
         <p dir="rtl" lang="ar" className="font-arabic mb-4 text-right text-2xl leading-[2.1] text-mist-50 sm:text-3xl">
           {VERSE.arabic}
         </p>
@@ -269,7 +374,7 @@ export default function FaithCorner() {
       <SectionTitle sub="The supplications and Qur’anic passages you shared, with references.">
         Ism-e-Azam
       </SectionTitle>
-      <div className="mb-8 space-y-3">
+      <div className="mb-8 grid gap-3 lg:grid-cols-2">
         {ISME_AZAM_SUPPLICATIONS.map((dua) => (
           <Card key={dua.id}>
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">
@@ -344,7 +449,7 @@ export default function FaithCorner() {
       <SectionTitle sub="For moments of distress, with sources.">
         Other duas
       </SectionTitle>
-      <div className="mb-8 space-y-3">
+      <div className="mb-8 grid gap-3 lg:grid-cols-2">
         {DUAS.map((d) => (
           <Card key={d.id}>
             <p dir="rtl" lang="ar" className="font-arabic mb-3 text-right text-2xl leading-[2.1] text-mist-50">
@@ -359,99 +464,106 @@ export default function FaithCorner() {
 
       {/* Gratitude + notes journal */}
       <SectionTitle sub="Saved privately, only for you.">Reflection notes</SectionTitle>
-      <Card className="mb-5">
-        <div className="flex gap-2 mb-3">
-          {(
-            [
-              { id: 'gratitude', label: 'Gratitude' },
-              { id: 'note', label: 'Reflection' },
-            ] as const
-          ).map((k) => (
-            <button
-              key={k.id}
-              onClick={() => setKind(k.id)}
-              aria-pressed={kind === k.id}
-              className={`flex-1 rounded-2xl border text-sm font-medium py-2.5 ${
-                kind === k.id
-                  ? 'border-glow-400/50 bg-glow-500/15 text-glow-300'
-                  : 'border-white/10 text-mist-500'
-              }`}
-            >
-              {k.label}
-            </button>
-          ))}
-        </div>
-        <Field
-          label={kind === 'gratitude' ? 'What are you grateful for today?' : 'Your reflection'}
-        >
-          <textarea
-            rows={3}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={
-              kind === 'gratitude'
-                ? 'e.g. A calm morning, a kind message…'
-                : 'e.g. What did I learn about patience today?'
-            }
-          />
-        </Field>
-        <PrimaryButton onClick={save} disabled={busy || !text.trim()}>
-          {busy ? 'Saving…' : 'Save entry'}
-        </PrimaryButton>
-      </Card>
-
-      {error && (
-        <p role="alert" className="text-xs text-rosesoft-300 mb-5">
-          {error}
-        </p>
-      )}
-
-      {items.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={<IconHands className="w-5 h-5" />}
-            title="No entries yet"
-            body="Gratitude and reflection, written in your own words, kept private."
-          />
+      <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+        <Card className="h-fit">
+          <div className="mb-3 flex gap-2">
+            {(
+              [
+                { id: 'gratitude', label: 'Gratitude' },
+                { id: 'note', label: 'Reflection' },
+              ] as const
+            ).map((k) => (
+              <button
+                key={k.id}
+                onClick={() => setKind(k.id)}
+                aria-pressed={kind === k.id}
+                className={`flex-1 rounded-2xl border py-2.5 text-sm font-medium ${
+                  kind === k.id
+                    ? 'border-glow-400/50 bg-glow-500/15 text-glow-300'
+                    : 'border-white/10 text-mist-500'
+                }`}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+          <Field
+            label={kind === 'gratitude' ? 'What are you grateful for today?' : 'Your reflection'}
+          >
+            <textarea
+              rows={3}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={
+                kind === 'gratitude'
+                  ? 'e.g. A calm morning, a kind message…'
+                  : 'e.g. What did I learn about patience today?'
+              }
+            />
+          </Field>
+          <PrimaryButton onClick={save} disabled={busy || !text.trim()}>
+            {busy ? 'Saving…' : 'Save entry'}
+          </PrimaryButton>
+          {error && (
+            <p role="alert" className="mt-3 text-xs text-rosesoft-300">
+              {error}
+            </p>
+          )}
         </Card>
-      ) : (
-        <div className="space-y-3">
-          {gratitude.length > 0 && (
-            <>
-              <h3 className="text-sm font-semibold text-mist-300 mt-2">Gratitude</h3>
-              {gratitude.map((g) => (
-                <Card key={g.id}>
-                  <p className="text-xs text-mist-600 mb-1">{fmtDate(g.createdAt)}</p>
-                  <p className="text-sm text-mist-100 whitespace-pre-line wrap-anywhere">{g.text}</p>
-                  <button
-                    onClick={() => remove(g.id)}
-                    className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80 mt-2"
-                  >
-                    Delete
-                  </button>
-                </Card>
-              ))}
-            </>
-          )}
-          {notes.length > 0 && (
-            <>
-              <h3 className="text-sm font-semibold text-mist-300 mt-2">Reflections</h3>
-              {notes.map((n) => (
-                <Card key={n.id}>
-                  <p className="text-xs text-mist-600 mb-1">{fmtDate(n.createdAt)}</p>
-                  <p className="text-sm text-mist-100 whitespace-pre-line wrap-anywhere">{n.text}</p>
-                  <button
-                    onClick={() => remove(n.id)}
-                    className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80 mt-2"
-                  >
-                    Delete
-                  </button>
-                </Card>
-              ))}
-            </>
+
+        <div>
+          {items.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon={<IconHands className="h-5 w-5" />}
+                title="No entries yet"
+                body="Gratitude and reflection, written in your own words, kept private."
+              />
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {gratitude.length > 0 && (
+                <>
+                  <h3 className="text-sm font-semibold text-mist-300">Gratitude</h3>
+                  {gratitude.map((g) => (
+                    <Card key={g.id}>
+                      <p className="mb-1 text-xs text-mist-600">{fmtDate(g.createdAt)}</p>
+                      <p className="whitespace-pre-line text-sm text-mist-100 wrap-anywhere">
+                        {g.text}
+                      </p>
+                      <button
+                        onClick={() => remove(g.id)}
+                        className="mt-2 inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80"
+                      >
+                        Delete
+                      </button>
+                    </Card>
+                  ))}
+                </>
+              )}
+              {notes.length > 0 && (
+                <>
+                  <h3 className="mt-2 text-sm font-semibold text-mist-300">Reflections</h3>
+                  {notes.map((n) => (
+                    <Card key={n.id}>
+                      <p className="mb-1 text-xs text-mist-600">{fmtDate(n.createdAt)}</p>
+                      <p className="whitespace-pre-line text-sm text-mist-100 wrap-anywhere">
+                        {n.text}
+                      </p>
+                      <button
+                        onClick={() => remove(n.id)}
+                        className="mt-2 inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80"
+                      >
+                        Delete
+                      </button>
+                    </Card>
+                  ))}
+                </>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
 
       <SafetyNote />
     </Screen>

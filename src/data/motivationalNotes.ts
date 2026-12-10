@@ -1,9 +1,8 @@
 /**
  * General motivational notes for anyone having a hard moment.
  *
- * These are original, non-religious notes written for this app. They are
- * intentionally kept separate from the Islamic content in faith.ts and are
- * not attributed to any motivational speaker.
+ * These are original, non-religious notes written for this app covering
+ * panic recovery, anxious overwhelm, and low-energy depression days.
  */
 export const MOTIVATIONAL_NOTES = [
   {
@@ -45,5 +44,25 @@ export const MOTIVATIONAL_NOTES = [
     id: 'hope',
     label: 'For hope',
     text: 'Feelings can feel permanent while they are loud, but they do change. Give the next hour a chance to be different from this one.',
+  },
+  {
+    id: 'low-energy',
+    label: 'For heavy days',
+    text: 'When depression drains your battery, surviving at 20% effort is still showing up. Shrink the task until it feels gentle.',
+  },
+  {
+    id: 'body-alarm',
+    label: 'For panic waves',
+    text: 'A fast heartbeat or shaky hands is adrenaline doing a false alarm drill — uncomfortable, not a sign that you are broken.',
+  },
+  {
+    id: 'no-perfection',
+    label: 'For self-pressure',
+    text: 'Anything worth doing for your healing is worth doing imperfectly — half a walk, two slow breaths, or one checked box.',
+  },
+  {
+    id: 'reconnect',
+    label: 'For connection',
+    text: 'Even a two-word text to someone who cares breaks the isolation that anxiety and low mood feed on.',
   },
 ] as const;

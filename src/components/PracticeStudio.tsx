@@ -1,18 +1,21 @@
 /**
- * Practice studio — techniques with timers and spoken guidance, plus
- * recorded meditations. Every completed session is counted by local date.
+ * Practice studio — synchronized audio + transcript meditations,
+ * step-by-step spoken technique guidance with timers, and calming games.
+ * Every completed session is counted by local date.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { addItem } from '../lib/db';
 import type { PracticeSession } from '../types';
-import { MEDITATIONS } from '../data/meditations';
+import { MEDITATIONS, type Meditation } from '../data/meditations';
 import {
   TECHNIQUES,
   TECHNIQUE_CATEGORIES,
+  type Technique,
   type TechniqueCategory,
 } from '../data/techniques';
+import CalmGames from './CalmGames';
 import { Card, Chip, EmptyState, LoadErrorNotice, PageHeader, SafetyNote, Screen, SectionTitle } from './ui';
 import { IconLeaf, IconHeadphones, IconSearch } from './icons';
 
@@ -27,42 +30,196 @@ function sessionDay(session: PracticeSession) {
   return session.practicedOn?.slice(0, 10) ?? dayKey(new Date(session.createdAt));
 }
 
-function AudioGuidance({ title, steps }: { title: string; steps: string[] }) {
+function fmtClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/** Find the active cue index for a given playback position. */
+export function activeCueIndex(cues: number[], currentTime: number): number {
+  let idx = 0;
+  for (let i = 0; i < cues.length; i += 1) {
+    if (currentTime + 0.15 >= cues[i]) idx = i;
+    else break;
+  }
+  return idx;
+}
+
+/** Synchronized Meditation Card: MP3 playback + live highlighted, clickable transcript. */
+function SyncedMeditationCard({
+  meditation: m,
+  todayCount,
+  totalCount,
+  history,
+  onSavePractice,
+}: {
+  meditation: Meditation;
+  todayCount: number;
+  totalCount: number;
+  history: [string, number][];
+  onSavePractice: () => void;
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const activeLineRef = useRef<HTMLButtonElement>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(m.durationSeconds);
   const [playing, setPlaying] = useState(false);
-  const available = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const [showTranscript, setShowTranscript] = useState(true);
+  const [autoFollow, setAutoFollow] = useState(true);
 
-  useEffect(() => () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-  }, []);
+  const activeIdx = useMemo(
+    () => activeCueIndex(m.cues, currentTime),
+    [m.cues, currentTime],
+  );
 
-  const play = () => {
-    if (!available) return;
-    window.speechSynthesis.cancel();
-    const speech = new SpeechSynthesisUtterance(
-      `${title}. ${steps.map((step, index) => `Step ${index + 1}. ${step}`).join(' ')}`,
-    );
-    speech.onend = () => setPlaying(false);
-    speech.onerror = () => setPlaying(false);
-    setPlaying(true);
-    window.speechSynthesis.speak(speech);
+  useEffect(() => {
+    if (!playing || !autoFollow || !showTranscript) return;
+    activeLineRef.current?.scrollIntoView({
+      block: 'nearest',
+      behavior: 'smooth',
+    });
+  }, [activeIdx, playing, autoFollow, showTranscript]);
+
+  const jumpToCue = (idx: number) => {
+    const audio = audioRef.current;
+    const target = m.cues[idx] ?? 0;
+    setCurrentTime(target);
+    if (!audio) return;
+    audio.currentTime = target;
+    void audio.play().catch(() => {});
   };
 
   return (
-    <div className="mt-3 flex items-center gap-3">
-      <button
-        type="button"
-        onClick={playing ? () => {
-          window.speechSynthesis.cancel();
+    <Card className="flex flex-col">
+      <div className="mb-1 flex items-start justify-between gap-2">
+        <div>
+          <h3 className="font-semibold text-mist-100">{m.title}</h3>
+          <p className="text-xs text-mist-600">
+            {m.minutes} min · {fmtClock(currentTime)} / {fmtClock(duration)}
+          </p>
+        </div>
+        <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] font-medium text-glow-300">
+          {playing ? 'Playing synced' : 'Audio + transcript'}
+        </span>
+      </div>
+
+      <div className="mb-2 flex items-center justify-between gap-3 text-xs text-mist-500">
+        <span>Practiced today: {todayCount}</span>
+        <span>Total: {totalCount}</span>
+      </div>
+
+      <p className="mb-3 text-sm leading-relaxed text-mist-500">{m.description}</p>
+
+      <audio
+        ref={audioRef}
+        controls
+        preload="metadata"
+        src={m.audioSrc}
+        onLoadedMetadata={(e) => {
+          if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+            setDuration(e.currentTarget.duration);
+          }
+        }}
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
           setPlaying(false);
-        } : play}
-        disabled={!available}
-        className="inline-flex items-center gap-2 rounded-full border border-glow-400/30 bg-glow-500/10 px-3.5 py-2 text-sm font-medium text-glow-300 hover:bg-glow-500/15 disabled:cursor-not-allowed disabled:opacity-50"
+          onSavePractice();
+        }}
+        className="mb-3 w-full"
+      />
+
+      {/* Live Currently-Spoken Caption */}
+      <div
+        className="mb-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100"
+        aria-live="polite"
       >
-        <IconHeadphones className="h-4 w-4" />
-        {playing ? 'Stop audio guidance' : 'Listen to audio guidance'}
-      </button>
-      {!available && <span className="text-xs text-mist-600">Audio guidance is not supported in this browser.</span>}
-    </div>
+        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-glow-300">
+          Now speaking · Part {activeIdx + 1} of {m.transcript.length}
+        </span>
+        {m.transcript[activeIdx]}
+      </div>
+
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setShowTranscript((v) => !v)}
+          aria-expanded={showTranscript}
+          className="text-xs font-semibold text-glow-300"
+        >
+          {showTranscript ? 'Hide synced transcript' : 'Show synced transcript'}
+        </button>
+        {showTranscript && (
+          <button
+            type="button"
+            aria-pressed={autoFollow}
+            onClick={() => setAutoFollow((v) => !v)}
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+              autoFollow
+                ? 'border-glow-400/40 bg-glow-500/15 text-glow-300'
+                : 'border-night-700 text-mist-500'
+            }`}
+          >
+            Auto-scroll {autoFollow ? 'on' : 'off'}
+          </button>
+        )}
+      </div>
+
+      {showTranscript && (
+        <div className="mb-3 max-h-56 space-y-1.5 overflow-y-auto rounded-2xl border border-night-700/70 bg-night-950/50 p-2">
+          {m.transcript.map((line, idx) => {
+            const isActive = idx === activeIdx;
+            return (
+              <button
+                key={idx}
+                ref={isActive ? activeLineRef : undefined}
+                type="button"
+                onClick={() => jumpToCue(idx)}
+                className={`block w-full rounded-xl border-l-2 px-3 py-2 text-left text-xs leading-relaxed transition-colors ${
+                  isActive
+                    ? 'border-glow-400 bg-glow-500/15 font-medium text-mist-50'
+                    : 'border-transparent text-mist-500 hover:bg-white/5 hover:text-mist-100'
+                }`}
+              >
+                <span className="mr-2 font-mono text-[10px] text-glow-300/80">
+                  {fmtClock(m.cues[idx] ?? 0)}
+                </span>
+                {line}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="mt-auto">
+        <button
+          type="button"
+          onClick={onSavePractice}
+          className="rounded-full border border-glow-400/30 bg-glow-500/10 px-3.5 py-2 text-xs font-medium text-glow-300 hover:bg-glow-500/15"
+        >
+          Record practice session
+        </button>
+        {history.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {history.map(([date, count]) => (
+              <span
+                key={date}
+                className="rounded-full border border-white/10 px-2.5 py-1 text-[11px] text-mist-300"
+              >
+                {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                })}
+                : {count} {count === 1 ? 'time' : 'times'}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </Card>
   );
 }
 
@@ -81,7 +238,6 @@ function Timer({
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  // One tick per second while running; completion fires exactly once.
   useEffect(() => {
     if (!running) return;
     if (left <= 0) {
@@ -110,16 +266,16 @@ function Timer({
   const pct = Math.round((left / total) * 100);
 
   return (
-    <div className="mt-4 p-3.5 rounded-2xl bg-night-950/50 border border-white/5">
-      <div className="flex items-center justify-between mb-2">
+    <div className="mt-4 rounded-2xl border border-white/5 bg-night-950/50 p-3.5">
+      <div className="mb-2 flex items-center justify-between">
         <span className="font-mono text-2xl text-glow-300">
           {mm}:{ss}
         </span>
         <span className="text-xs text-mist-600">{minutes} min timer</span>
       </div>
-      <div className="h-1.5 rounded-full bg-night-600 mb-3 overflow-hidden">
+      <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-night-600">
         <div
-          className="h-full bg-glow-400 rounded-full transition-all duration-1000"
+          className="h-full rounded-full bg-glow-400 transition-all duration-1000"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -128,26 +284,193 @@ function Timer({
           <button
             onClick={start}
             disabled={done && left === 0}
-            className="flex-1 rounded-xl bg-glow-500/15 border border-glow-400/30 text-glow-300 text-sm font-medium py-2 disabled:opacity-40"
+            className="flex-1 rounded-xl border border-glow-400/30 bg-glow-500/15 py-2 text-sm font-medium text-glow-300 disabled:opacity-40"
           >
             {done ? 'Done ✓' : left < total ? 'Resume' : 'Start'}
           </button>
         ) : (
           <button
             onClick={pause}
-            className="flex-1 rounded-xl border border-white/10 text-mist-300 text-sm font-medium py-2"
+            className="flex-1 rounded-xl border border-white/10 py-2 text-sm font-medium text-mist-300"
           >
             Pause
           </button>
         )}
         <button
           onClick={reset}
-          className="rounded-xl border border-white/10 text-mist-500 text-sm px-4 py-2"
+          className="rounded-xl border border-white/10 px-4 py-2 text-sm text-mist-500"
         >
           Reset
         </button>
       </div>
     </div>
+  );
+}
+
+/** Technique Card with step-by-step synchronized spoken guidance + steps. */
+function TechniqueCard({
+  technique: t,
+  todayCount,
+  totalCount,
+  lastDate,
+  history,
+  onSavePractice,
+}: {
+  technique: Technique;
+  todayCount: number;
+  totalCount: number;
+  lastDate?: string;
+  history: [string, number][];
+  onSavePractice: () => void;
+}) {
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const [activeStep, setActiveStep] = useState<number | null>(null);
+  const [playingAudio, setPlayingAudio] = useState(false);
+  const cancelledRef = useRef(false);
+  const available = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+  useEffect(() => {
+    return () => {
+      cancelledRef.current = true;
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  const stopSpeech = () => {
+    cancelledRef.current = true;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setPlayingAudio(false);
+    setActiveStep(null);
+  };
+
+  const speakFromStep = (startIndex: number) => {
+    if (!available) return;
+    window.speechSynthesis.cancel();
+    cancelledRef.current = false;
+    setStepsOpen(true);
+    setPlayingAudio(true);
+
+    const speakStep = (idx: number) => {
+      if (cancelledRef.current || idx >= t.steps.length) {
+        setPlayingAudio(false);
+        setActiveStep(null);
+        return;
+      }
+      setActiveStep(idx);
+      const prefix = idx === 0 && startIndex === 0 ? `${t.name}. ` : '';
+      const utterance = new SpeechSynthesisUtterance(
+        `${prefix}Step ${idx + 1}. ${t.steps[idx]}`,
+      );
+      utterance.rate = 0.92;
+      utterance.onend = () => {
+        if (!cancelledRef.current) speakStep(idx + 1);
+      };
+      utterance.onerror = () => {
+        setPlayingAudio(false);
+        setActiveStep(null);
+      };
+      window.speechSynthesis.speak(utterance);
+    };
+
+    speakStep(startIndex);
+  };
+
+  return (
+    <Card className="flex flex-col">
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <div>
+          <h3 className="font-semibold text-mist-100">{t.name}</h3>
+          <p className="mt-1 text-sm leading-relaxed text-mist-500">{t.short}</p>
+        </div>
+        <span className="whitespace-nowrap rounded-full border border-white/5 bg-night-900/80 px-2.5 py-1 text-[11px] text-mist-500">
+          {t.category}
+        </span>
+      </div>
+
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-mist-500">
+        <span>Practiced today: {todayCount}</span>
+        <span>Total: {totalCount}</span>
+        {lastDate && <span>Last: {lastDate}</span>}
+      </div>
+
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => (playingAudio ? stopSpeech() : speakFromStep(0))}
+          disabled={!available}
+          className="inline-flex items-center gap-2 rounded-full border border-glow-400/30 bg-glow-500/10 px-3.5 py-2 text-xs font-medium text-glow-300 hover:bg-glow-500/15 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <IconHeadphones className="h-4 w-4" />
+          {playingAudio ? 'Stop synced audio' : 'Play synced audio'}
+        </button>
+        <button
+          type="button"
+          className="px-2 py-2 text-xs font-medium text-glow-300"
+          onClick={() => setStepsOpen((v) => !v)}
+          aria-expanded={stepsOpen}
+        >
+          {stepsOpen ? 'Hide steps' : 'Show steps'}
+        </button>
+      </div>
+
+      {!available && (
+        <span className="mt-1 text-xs text-mist-600">
+          Spoken guidance is not supported in this browser.
+        </span>
+      )}
+
+      {stepsOpen && (
+        <ol className="mt-3 space-y-1.5">
+          {t.steps.map((s, i) => {
+            const active = activeStep === i;
+            return (
+              <li key={i}>
+                <button
+                  type="button"
+                  onClick={() => speakFromStep(i)}
+                  className={`flex w-full items-start gap-2 rounded-xl border px-3 py-2 text-left text-xs leading-relaxed transition-colors ${
+                    active
+                      ? 'border-glow-400/60 bg-glow-500/15 font-medium text-mist-50'
+                      : 'border-transparent bg-night-950/35 text-mist-300 hover:border-night-700'
+                  }`}
+                >
+                  <span className="font-mono text-[11px] text-glow-300">
+                    {i + 1}.
+                  </span>
+                  <span>{s}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {history.length > 0 && (
+        <div className="mt-3 rounded-2xl border border-white/5 bg-night-950/40 p-3">
+          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-mist-500">
+            Recent practice days
+          </p>
+          <ul className="flex flex-wrap gap-1.5">
+            {history.map(([date, count]) => (
+              <li
+                key={date}
+                className="rounded-full border border-white/10 px-2.5 py-0.5 text-[11px] text-mist-300"
+              >
+                {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                })}
+                : {count} {count === 1 ? 'time' : 'times'}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-auto">
+        <Timer minutes={t.minutes} onComplete={onSavePractice} />
+      </div>
+    </Card>
   );
 }
 
@@ -161,31 +484,37 @@ export default function PracticeStudio() {
 
   const [filter, setFilter] = useState<TechniqueCategory | 'all'>('all');
   const [search, setSearch] = useState('');
-  const [openSteps, setOpenSteps] = useState<string | null>(null);
   const [trackingError, setTrackingError] = useState('');
 
   const query = search.trim();
   const normalizedQuery = query.toLowerCase();
+
   const filteredTechniques = useMemo(() => {
-    const base = filter === 'all'
-      ? TECHNIQUES
-      : TECHNIQUES.filter((t) => t.category === filter);
+    const base =
+      filter === 'all'
+        ? TECHNIQUES
+        : TECHNIQUES.filter((t) => t.category === filter);
     return normalizedQuery
       ? base.filter((t) =>
-          `${t.name} ${t.short} ${t.steps.join(' ')}`.toLowerCase().includes(normalizedQuery),
+          `${t.name} ${t.short} ${t.steps.join(' ')}`
+            .toLowerCase()
+            .includes(normalizedQuery),
         )
       : base;
   }, [filter, normalizedQuery]);
+
   const filteredMeditations = useMemo(
-    () => normalizedQuery
-      ? MEDITATIONS.filter((meditation) =>
-          `${meditation.title} ${meditation.description}`.toLowerCase().includes(normalizedQuery),
-        )
-      : MEDITATIONS,
+    () =>
+      normalizedQuery
+        ? MEDITATIONS.filter((meditation) =>
+            `${meditation.title} ${meditation.description}`
+              .toLowerCase()
+              .includes(normalizedQuery),
+          )
+        : MEDITATIONS,
     [normalizedQuery],
   );
 
-  // Sessions grouped by technique for tracking
   const sessionsByTechnique = useMemo(() => {
     const grouped: Record<string, PracticeSession[]> = {};
     sessions.forEach((s) => {
@@ -220,27 +549,20 @@ export default function PracticeStudio() {
     }
   };
 
-  // Count how many times a technique was practiced today
-  const countToday = (techniqueId: string): number => {
-    return (sessionsByTechnique[techniqueId] ?? [])
-      .filter((session) => sessionDay(session) === todayKey).length;
-  };
+  const countToday = (techniqueId: string): number =>
+    (sessionsByTechnique[techniqueId] ?? []).filter(
+      (session) => sessionDay(session) === todayKey,
+    ).length;
 
-  // Count how many times a technique was practiced overall
-  const countTotal = (techniqueId: string): number => {
-    return (sessionsByTechnique[techniqueId] ?? []).length;
-  };
+  const countTotal = (techniqueId: string): number =>
+    (sessionsByTechnique[techniqueId] ?? []).length;
 
-  // Get dates practiced for a technique
-  const practiceDates = (techniqueId: string): string[] => {
-    return [
-      ...new Set(
-        (sessionsByTechnique[techniqueId] ?? []).map(sessionDay),
-      ),
-    ].sort((a, b) => b.localeCompare(a));
-  };
+  const practiceDates = (techniqueId: string): string[] =>
+    [...new Set((sessionsByTechnique[techniqueId] ?? []).map(sessionDay))].sort(
+      (a, b) => b.localeCompare(a),
+    );
 
-  const recentPracticeCounts = (techniqueId: string) => {
+  const recentPracticeCounts = (techniqueId: string): [string, number][] => {
     const counts = new Map<string, number>();
     (sessionsByTechnique[techniqueId] ?? []).forEach((session) => {
       const date = sessionDay(session);
@@ -254,14 +576,22 @@ export default function PracticeStudio() {
       <PageHeader
         kicker="Skills"
         title="Practice studio"
-        sub="Listen to guided instructions, practice at your pace, and see how many times you practiced today and on each recent day."
+        sub="Synchronized audio & transcripts, step-by-step spoken exercises, and calming games."
       />
       <LoadErrorNotice message={loadError} />
       {trackingError && (
-        <p role="alert" className="mb-4 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 p-3 text-sm text-rosesoft-300">
+        <p
+          role="alert"
+          className="mb-4 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 p-3 text-sm text-rosesoft-300"
+        >
           {trackingError}
         </p>
       )}
+
+      {/* Interactive Calm Games right inside Practice Studio */}
+      <div className="mb-8">
+        <CalmGames />
+      </div>
 
       <label className="relative mb-4 block">
         <span className="sr-only">Search techniques and meditations</span>
@@ -270,9 +600,9 @@ export default function PracticeStudio() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search techniques and meditations…"
-          className="w-full !py-3 pl-10 pr-4 text-sm rounded-2xl border border-white/10 bg-night-900/70 text-mist-100 placeholder:text-mist-600 focus:border-glow-400/40 focus:outline-none"
+          className="w-full rounded-2xl border border-white/10 bg-night-900/70 !py-3 pl-10 pr-4 text-sm text-mist-100 placeholder:text-mist-600 focus:border-glow-400/40 focus:outline-none"
         />
-        <IconSearch className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mist-500" />
+        <IconSearch className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-mist-500" />
       </label>
 
       <p id="practice-technique-categories" className="mb-2 text-sm text-mist-500">
@@ -281,7 +611,7 @@ export default function PracticeStudio() {
       <div
         role="group"
         aria-labelledby="practice-technique-categories"
-        className="flex gap-2 overflow-x-auto pb-3 mb-4 -mx-4 px-4"
+        className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-2"
       >
         {TECHNIQUE_CATEGORIES.map((c) => (
           <Chip
@@ -296,9 +626,9 @@ export default function PracticeStudio() {
 
       <div role="status">
         {filteredTechniques.length === 0 && filteredMeditations.length === 0 && (
-          <Card>
+          <Card className="mb-6">
             <EmptyState
-              icon={<IconLeaf className="w-5 h-5" />}
+              icon={<IconLeaf className="h-5 w-5" />}
               title="Nothing matches"
               body={
                 query
@@ -310,152 +640,46 @@ export default function PracticeStudio() {
         )}
       </div>
 
-      <div className="space-y-3 mb-10">
-        {filteredTechniques.map((t) => {
-          const todayCount = countToday(t.id);
-          const totalCount = countTotal(t.id);
-          const dates = practiceDates(t.id);
-          const history = recentPracticeCounts(t.id);
-
-          return (
-            <Card key={t.id}>
-              <div className="flex items-start justify-between gap-2 mb-2">
-                <div>
-                  <h3 className="font-semibold text-mist-100">{t.name}</h3>
-                  <p className="text-sm text-mist-500 mt-1 leading-relaxed">
-                    {t.short}
-                  </p>
-                </div>
-                <span className="text-[11px] text-mist-500 bg-night-900/80 border border-white/5 rounded-full px-2.5 py-1 whitespace-nowrap">
-                  {t.category}
-                </span>
-              </div>
-
-              {/* Tracking info */}
-              <div className="flex items-center justify-between gap-3 mb-2 text-xs text-mist-500">
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-glow-400/30" />
-                  Practiced today: {todayCount}
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-mist-300/15" />
-                  Total: {totalCount}
-                </span>
-                {dates.length > 0 && (
-                  <span className="flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-mist-300/15" />
-                    Last: {dates[0]}
-                  </span>
-                )}
-              </div>
-
-              <button
-                className="text-sm text-glow-300 mt-1"
-                onClick={() => setOpenSteps(openSteps === t.id ? null : t.id)}
-                aria-expanded={openSteps === t.id}
-              >
-                {openSteps === t.id ? 'Hide steps' : 'Show steps'}
-              </button>
-              {openSteps === t.id && (
-                <ol className="mt-2 space-y-1.5 text-sm text-mist-300 list-decimal list-inside">
-                  {t.steps.map((s, i) => (
-                    <li key={i} className="leading-relaxed">
-                      {s}
-                    </li>
-                  ))}
-                </ol>
-              )}
-              <AudioGuidance title={t.name} steps={t.steps} />
-              {history.length > 0 && (
-                <div className="mt-3 rounded-2xl border border-white/5 bg-night-950/40 p-3">
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-mist-500">Recent practice days</p>
-                  <ul className="flex flex-wrap gap-2">
-                    {history.map(([date, count]) => (
-                      <li key={date} className="rounded-full border border-white/10 px-2.5 py-1 text-xs text-mist-300">
-                        {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: {count} {count === 1 ? 'time' : 'times'}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              <Timer
-                minutes={t.minutes}
-                onComplete={() => savePractice(t.id, 'technique', t.minutes)}
-              />
-            </Card>
-          );
-        })}
-      </div>
-
       {filteredMeditations.length > 0 && (
-        <SectionTitle sub="Listen to a guided meditation. Each time you finish, its date and session count are saved.">
-          Guided meditations
-        </SectionTitle>
-      )}
-      <div className="space-y-3">
-        {filteredMeditations.map((m) => {
-          const todayCount = countToday(m.id);
-          const totalCount = countTotal(m.id);
-          const history = recentPracticeCounts(m.id);
-
-          return (
-            <Card key={m.id}>
-              <div className="flex items-start justify-between gap-2 mb-1">
-                <div>
-                  <h3 className="font-semibold text-mist-100">{m.title}</h3>
-                  <p className="text-xs text-mist-600">{m.minutes} minutes</p>
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-3 mb-2 text-xs text-mist-500">
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-glow-400/30" />
-                  Practiced today: {todayCount}
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-mist-300/15" />
-                  Total: {totalCount}
-                </span>
-              </div>
-              <p className="text-sm text-mist-500 mb-3 leading-relaxed">
-                {m.description}
-              </p>
-              <audio
-                controls
-                preload="none"
-                src={m.audioSrc}
-                className="mb-3 w-full"
-                onEnded={() => savePractice(m.id, 'meditation', m.minutes)}
+        <>
+          <SectionTitle sub="Audio plays in sync with the transcript — tap any timestamped line to jump right to it.">
+            Guided meditations (Audio + Transcript Sync)
+          </SectionTitle>
+          <div className="mb-10 grid gap-4 lg:grid-cols-2">
+            {filteredMeditations.map((m) => (
+              <SyncedMeditationCard
+                key={m.id}
+                meditation={m}
+                todayCount={countToday(m.id)}
+                totalCount={countTotal(m.id)}
+                history={recentPracticeCounts(m.id)}
+                onSavePractice={() => savePractice(m.id, 'meditation', m.minutes)}
               />
-              <details className="mb-3">
-                <summary className="text-sm text-glow-300">
-                  Read the transcript
-                </summary>
-                <div className="mt-2 space-y-2 text-sm text-mist-300 leading-relaxed max-h-64 overflow-y-auto pr-1">
-                  {m.transcript.map((line, i) => (
-                    <p key={i}>{line}</p>
-                  ))}
-                </div>
-              </details>
-              <button
-                type="button"
-                onClick={() => savePractice(m.id, 'meditation', m.minutes)}
-                className="rounded-full border border-glow-400/30 bg-glow-500/10 px-3.5 py-2 text-sm font-medium text-glow-300 hover:bg-glow-500/15"
-              >
-                Record another practice
-              </button>
-              {history.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {history.map(([date, count]) => (
-                    <span key={date} className="rounded-full border border-white/10 px-2.5 py-1 text-xs text-mist-300">
-                      {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: {count} {count === 1 ? 'time' : 'times'}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </Card>
-          );
-        })}
-      </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {filteredTechniques.length > 0 && (
+        <>
+          <SectionTitle sub="Play synced spoken steps (each step highlights as it speaks) or run the countdown timer.">
+            Calming techniques
+          </SectionTitle>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {filteredTechniques.map((t) => (
+              <TechniqueCard
+                key={t.id}
+                technique={t}
+                todayCount={countToday(t.id)}
+                totalCount={countTotal(t.id)}
+                lastDate={practiceDates(t.id)[0]}
+                history={recentPracticeCounts(t.id)}
+                onSavePractice={() => savePractice(t.id, 'technique', t.minutes)}
+              />
+            ))}
+          </div>
+        </>
+      )}
 
       <SafetyNote />
     </Screen>

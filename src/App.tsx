@@ -15,7 +15,7 @@ import Settings from './components/Settings';
 import TabBar from './components/TabBar';
 import ThoughtJournal from './components/ThoughtJournal';
 import { AppearanceProvider } from './context/AppearanceContext';
-import { IconGround, IconHelp } from './components/icons';
+import { IconHeart, IconHelp } from './components/icons';
 import { LogoMark } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
@@ -122,7 +122,14 @@ function Shell() {
     if (moreView) return renderMore();
     switch (tab) {
       case 'home':
-        return <Dashboard onTab={goTab} onPanic={openPanic} />;
+        return (
+          <Dashboard
+            onTab={goTab}
+            onMore={goMore}
+            onPanic={openPanic}
+            onEmergency={() => setShowEmergencyAlert(true)}
+          />
+        );
       case 'journal':
         return <ThoughtJournal />;
       case 'practice':
@@ -130,34 +137,58 @@ function Shell() {
       case 'learn':
         return <LearningLibrary />;
       case 'chat':
-        return <AIChat onSettings={() => goMore('settings')} />;
+        return (
+          <AIChat
+            onSettings={() => goMore('settings')}
+            onPanic={openPanic}
+            onEmergency={() => setShowEmergencyAlert(true)}
+          />
+        );
       case 'more':
         return null;
     }
   };
 
+  const onChatScreen = tab === 'chat' && !moreView;
+
   return (
     <div className={`min-h-dvh transition-[padding] ${navExpanded ? 'lg:pl-64' : 'lg:pl-20'}`}>
+      {!onChatScreen && (
+        <div className="sticky top-0 z-30 border-b border-night-700/60 bg-night-950/85 backdrop-blur-md lg:hidden">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
+            <span className="font-display text-sm font-semibold text-mist-50">
+              Panic Support
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={openPanic}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-semibold text-glow-300"
+              >
+                <IconHelp className="h-3.5 w-3.5" />
+                Calm space
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowEmergencyAlert(true)}
+                aria-label="Open support contact alert"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/15 px-3 text-xs font-semibold text-rosesoft-300"
+              >
+                <IconHeart className="h-3.5 w-3.5" />
+                Reach out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <Suspense fallback={<LoadingFallback />}>{renderTab()}</Suspense>
 
-      <button
-        type="button"
-        onClick={() => setShowEmergencyAlert(true)}
-        aria-label="Open emergency email alert"
-        className="fixed right-4 top-4 z-40 grid h-12 w-12 place-items-center rounded-full border border-rosesoft-300/40 bg-rosesoft-300 text-white shadow-lg transition hover:bg-rosesoft-300/90"
-      >
-        <IconGround className="h-6 w-6" />
-      </button>
-
-      {!panicOpen && (
+      {!panicOpen && !onChatScreen && (
         <button
           onClick={openPanic}
           aria-label="Open a calm help space"
-          className={`fixed z-40 right-4 h-12 pl-3 pr-4 rounded-full glass-dock text-glow-300 text-sm font-medium flex items-center gap-2 hover:bg-white/5 ${
-            tab === 'chat' && !moreView
-              ? 'bottom-[calc(16.5rem+env(safe-area-inset-bottom))] lg:bottom-[calc(13.5rem+env(safe-area-inset-bottom))]'
-              : 'bottom-[calc(5.85rem+env(safe-area-inset-bottom))]'
-          }`}
+          className="fixed z-40 right-4 hidden h-12 pl-3 pr-4 rounded-full glass-dock text-glow-300 text-sm font-medium lg:flex items-center gap-2 hover:bg-white/5 bottom-5"
         >
           <span className="w-7 h-7 rounded-full bg-glow-400/15 text-glow-300 grid place-items-center">
             <IconHelp className="w-4 h-4" />
@@ -166,9 +197,15 @@ function Shell() {
         </button>
       )}
 
-      {/* Emergency Alert Modal - shown when floating button is clicked */}
+      {/* Emergency Alert Modal - shown when reach out button is clicked */}
       {showEmergencyAlert && (
-        <EmergencyNotification onClose={() => setShowEmergencyAlert(false)} />
+        <EmergencyNotification
+          onClose={() => setShowEmergencyAlert(false)}
+          onOpenSettings={() => {
+            setShowEmergencyAlert(false);
+            goMore('settings');
+          }}
+        />
       )}
 
       <TabBar
@@ -180,6 +217,8 @@ function Shell() {
         onMoreSelect={goMore}
         navExpanded={navExpanded}
         onNavToggle={() => setNavExpanded((expanded) => !expanded)}
+        onPanic={openPanic}
+        onEmergency={() => setShowEmergencyAlert(true)}
       />
 
       {panicOpen && (
@@ -195,6 +234,10 @@ function Shell() {
             onLogEpisode={() => {
               setPanicOpen(false);
               goMore('episodes');
+            }}
+            onReachSomeone={() => {
+              setPanicOpen(false);
+              setShowEmergencyAlert(true);
             }}
           />
         </Suspense>

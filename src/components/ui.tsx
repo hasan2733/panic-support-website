@@ -11,7 +11,7 @@ export function Screen({
   className?: string;
 }) {
   return (
-    <div className={`relative mx-auto max-w-6xl px-5 pt-8 sm:px-8 lg:px-10 lg:pt-8 tabbar-pad ${className}`}>
+    <div className={`relative mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8 lg:pt-7 tabbar-pad ${className}`}>
       {children}
     </div>
   );
@@ -22,27 +22,29 @@ export function PageHeader({
   title,
   sub,
   action,
+  className = '',
 }: {
   kicker?: string;
   title: ReactNode;
   sub?: string;
   action?: ReactNode;
+  className?: string;
 }) {
   return (
-    <header className="mb-7 rise-in">
+    <header className={`mb-6 rise-in ${className}`}>
       {kicker && (
-        <p className="text-[11px] uppercase tracking-[0.2em] text-glow-400/80 mb-2 font-medium">
+        <p className="text-[11px] uppercase tracking-[0.2em] text-glow-400/80 mb-1.5 font-medium">
           {kicker}
         </p>
       )}
-      <div className="flex items-start justify-between gap-3">
-        <h1 className="font-display text-[1.85rem] sm:text-[2rem] leading-[1.15] text-mist-50 font-medium">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h1 className="font-display text-[1.7rem] sm:text-[2rem] leading-[1.15] text-mist-50 font-medium">
           {title}
         </h1>
         {action}
       </div>
       {sub && (
-        <p className="text-sm text-mist-500 mt-2.5 leading-relaxed max-w-[36ch]">
+        <p className="text-sm text-mist-500 mt-2 leading-relaxed max-w-[56ch]">
           {sub}
         </p>
       )}
@@ -138,13 +140,15 @@ export function Field({
   label,
   children,
   hint,
+  className = '',
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  className?: string;
 }) {
   return (
-    <label className="block mb-4">
+    <label className={`block mb-4 ${className}`}>
       <span className="block text-sm font-medium text-mist-300 mb-1.5">
         {label}
       </span>

@@ -1,16 +1,89 @@
 /**
- * AI chat provider choice: keyless (Pollinations) or own API key
- * (OpenRouter). The choice is stored on this device only.
+ * AI chat provider and keyless model selection.
  *
- * Default: if the user already saved their own OpenRouter key, keep
- * own-key mode so existing behaviour does not change. Otherwise default
- * to keyless so the chat works immediately without a key.
+ * Supports:
+ * - Keyless AI: verified CORS-enabled keyless models (LLM7 free tier +
+ *   Pollinations anonymous models) plus an always-available on-device
+ *   offline CBT guide fallback.
+ * - Own API key: OpenRouter with user-supplied API key and model presets.
  */
 import { getStoredKey } from '../hooks/useSyncedSettings';
 
 export type ChatProvider = 'keyless' | 'own-key';
+export type KeylessBackend = 'llm7' | 'pollinations' | 'local';
+
+export interface KeylessModelOption {
+  /** Stable identifier stored in localStorage, e.g. `llm7:gemma4:31b`. */
+  id: string;
+  backend: KeylessBackend;
+  /** Model ID sent to the upstream endpoint. */
+  model: string;
+  label: string;
+  badge: string;
+  note: string;
+}
+
+export const KEYLESS_MODELS: KeylessModelOption[] = [
+  {
+    id: 'llm7:gemma4:31b',
+    backend: 'llm7',
+    model: 'gemma4:31b',
+    label: 'Gemma 4 31B',
+    badge: 'Warm & clear',
+    note: 'Free via LLM7 · no key needed',
+  },
+  {
+    id: 'llm7:gpt-oss:20b',
+    backend: 'llm7',
+    model: 'gpt-oss:20b',
+    label: 'GPT-OSS 20B',
+    badge: 'Balanced',
+    note: 'Free via LLM7 · no key needed',
+  },
+  {
+    id: 'llm7:mistral-Nemo-Instruct-2407',
+    backend: 'llm7',
+    model: 'mistral-Nemo-Instruct-2407',
+    label: 'Mistral Nemo',
+    badge: 'Fast',
+    note: 'Free via LLM7 · no key needed',
+  },
+  {
+    id: 'pollinations:openai',
+    backend: 'pollinations',
+    model: 'openai',
+    label: 'GPT-Luna (Pollinations)',
+    badge: 'Classic',
+    note: 'Free via Pollinations · ~1 msg / 45s',
+  },
+  {
+    id: 'pollinations:ovh-reasoning',
+    backend: 'pollinations',
+    model: 'ovh-reasoning',
+    label: 'Reasoning (Pollinations)',
+    badge: 'Thoughtful',
+    note: 'Free via Pollinations · ~1 msg / 45s',
+  },
+  {
+    id: 'local:cbt-coach',
+    backend: 'local',
+    model: 'local-cbt',
+    label: 'Offline CBT Guide',
+    badge: 'Instant · Offline',
+    note: 'Runs privately on your device · zero limits',
+  },
+];
+
+export const OPENROUTER_FREE_PRESETS: { id: string; label: string }[] = [
+  { id: 'openai/gpt-oss-20b:free', label: 'GPT-OSS 20B (Free)' },
+  { id: 'openrouter/free', label: 'OpenRouter Auto Free Router' },
+  { id: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B (Free)' },
+  { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (Free)' },
+  { id: 'mistralai/mistral-small-3.1-24b-instruct:free', label: 'Mistral Small 3.1 (Free)' },
+];
 
 const PROVIDER_STORAGE = 'psw_chat_provider';
+const KEYLESS_MODEL_STORAGE = 'psw_keyless_model';
 
 export function getChatProvider(): ChatProvider {
   try {
@@ -27,5 +100,78 @@ export function setChatProvider(provider: ChatProvider) {
     localStorage.setItem(PROVIDER_STORAGE, provider);
   } catch {
     /* storage unavailable */
+  }
+}
+
+export function getKeylessModelId(): string {
+  try {
+    const saved = localStorage.getItem(KEYLESS_MODEL_STORAGE);
+    if (saved) return saved;
+  } catch {
+    /* storage unavailable */
+  }
+  return KEYLESS_MODELS[0].id;
+}
+
+export function setKeylessModelId(id: string) {
+  try {
+    localStorage.setItem(KEYLESS_MODEL_STORAGE, id);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function resolveKeylessModel(
+  id: string,
+  extraModels: KeylessModelOption[] = [],
+): KeylessModelOption {
+  const all = [...KEYLESS_MODELS, ...extraModels];
+  return all.find((m) => m.id === id) ?? KEYLESS_MODELS[0];
+}
+
+interface Llm7ModelEntry {
+  id?: string;
+  tier?: string;
+  model_type?: string;
+  usage_based_only?: boolean;
+}
+
+/**
+ * Discover any additional free (`turbo`) chat models currently exposed by LLM7.
+ * Falls back cleanly to built-in KEYLESS_MODELS if offline or unavailable.
+ */
+export async function fetchLiveKeylessModels(
+  signal?: AbortSignal,
+): Promise<KeylessModelOption[]> {
+  try {
+    const res = await fetch('https://api.llm7.io/v1/models', { signal });
+    if (!res.ok) return [];
+    const payload = (await res.json()) as { data?: Llm7ModelEntry[] };
+    const known = new Set(KEYLESS_MODELS.map((m) => m.id));
+    const discovered: KeylessModelOption[] = [];
+    for (const entry of payload?.data ?? []) {
+      if (
+        typeof entry.id !== 'string' ||
+        entry.model_type !== 'chat' ||
+        entry.usage_based_only === true ||
+        entry.tier !== 'turbo'
+      ) {
+        continue;
+      }
+      const optionId = `llm7:${entry.id}`;
+      if (known.has(optionId)) continue;
+      known.add(optionId);
+      discovered.push({
+        id: optionId,
+        backend: 'llm7',
+        model: entry.id,
+        label: entry.id,
+        badge: 'Free · Live',
+        note: 'Free via LLM7 · no key needed',
+      });
+    }
+    return discovered;
+  } catch {
+    return [];
   }
 }

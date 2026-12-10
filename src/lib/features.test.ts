@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { MEDITATIONS } from '../data/meditations';
+import { activeCueIndex } from '../components/PracticeStudio';
+import { generateLocalCbtReply } from './localCbtCoach';
+import { pickTimedItem, timeWindowLabel } from './timedQuotes';
+import {
+  buildSupportMessage,
+  cleanTelNumber,
+  cleanWhatsAppDigits,
+  parseLegacyContactsText,
+} from './trustedContacts';
+
+describe('Guided meditation audio & transcript sync', () => {
+  it('every meditation has strictly increasing cues matching its transcript length', () => {
+    for (const m of MEDITATIONS) {
+      expect(m.cues.length).toBe(m.transcript.length);
+      expect(m.cues[0]).toBe(0);
+      for (let i = 1; i < m.cues.length; i += 1) {
+        expect(m.cues[i]).toBeGreaterThan(m.cues[i - 1]);
+      }
+      expect(m.cues[m.cues.length - 1]).toBeLessThan(m.durationSeconds);
+    }
+  });
+
+  it('activeCueIndex returns the right paragraph for timestamps', () => {
+    const cues = MEDITATIONS[0].cues;
+    expect(activeCueIndex(cues, 0)).toBe(0);
+    expect(activeCueIndex(cues, cues[3])).toBe(3);
+    expect(activeCueIndex(cues, cues[3] + 1)).toBe(3);
+    expect(activeCueIndex(cues, 999)).toBe(cues.length - 1);
+  });
+});
+
+describe('Local CBT coach fallback', () => {
+  it('handles panic, depression, religious boundaries, and crisis safely', () => {
+    expect(generateLocalCbtReply('My heart is racing and I feel panic')).toContain('4 seconds');
+    expect(generateLocalCbtReply('I feel depressed and exhausted today')).toContain('Depression and exhaustion');
+    expect(generateLocalCbtReply('My depression makes me have no energy')).toContain('Quick Check-in');
+    expect(generateLocalCbtReply('Give me a Quran ayah')).toContain('Faith Corner');
+    expect(generateLocalCbtReply('I want to hurt myself')).toContain('crisis helpline');
+  });
+});
+
+describe('Timed quote rotation', () => {
+  it('rotates across hourly slots and labels time windows', () => {
+    const items = ['A', 'B', 'C'] as const;
+    const t0 = 0;
+    const t1 = 3_600_000;
+    const t2 = 2 * 3_600_000;
+    expect(pickTimedItem(items, 0, t0)).toBe('A');
+    expect(pickTimedItem(items, 0, t1)).toBe('B');
+    expect(pickTimedItem(items, 0, t2)).toBe('C');
+    expect(pickTimedItem(items, 1, t0)).toBe('B');
+
+    expect(timeWindowLabel(new Date('2026-12-10T09:00:00'))).toBe('Morning reflection');
+    expect(timeWindowLabel(new Date('2026-12-10T14:00:00'))).toBe('Afternoon reflection');
+    expect(timeWindowLabel(new Date('2026-12-10T19:00:00'))).toBe('Evening reflection');
+    expect(timeWindowLabel(new Date('2026-12-10T23:00:00'))).toBe('Night reflection');
+  });
+});
+
+describe('Trusted contacts helpers', () => {
+  it('normalizes phone numbers and builds support messages without requiring GPS', () => {
+    expect(cleanTelNumber('+880 1711-000000')).toBe('+8801711000000');
+    expect(cleanWhatsAppDigits('+880 1711-000000')).toBe('8801711000000');
+    expect(cleanTelNumber('123')).toBe('');
+
+    const legacy = parseLegacyContactsText('Mom <mom@example.com>\ninvalid\nfriend@example.com');
+    expect(legacy).toHaveLength(2);
+    expect(legacy[0].name).toBe('Mom');
+    expect(legacy[0].email).toBe('mom@example.com');
+
+    const msgNoGps = buildSupportMessage({
+      senderName: 'Abid',
+      templateLabel: 'Panic wave',
+      symptoms: ['Racing heart'],
+      note: 'Please call me',
+      location: null,
+    });
+    expect(msgNoGps).toContain('Abid reached out (Panic wave)');
+    expect(msgNoGps).toContain('Racing heart');
+    expect(msgNoGps).not.toContain('maps/search');
+  });
+});

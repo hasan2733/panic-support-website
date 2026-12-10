@@ -1,6 +1,6 @@
 /**
- * Settings: OpenRouter API key, safety plan, data export, delete-all,
- * disclaimer, and sign out.
+ * Settings: Appearance, AI chat provider & key/presets, Safety plan,
+ * Trusted relatives/friends contacts, data export, delete-all, and sign out.
  */
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -11,7 +11,7 @@ import {
   setUserDoc,
   wipeUserData,
 } from '../lib/db';
-import type { PlanDoc } from '../types';
+import type { PlanDoc, TrustedContact } from '../types';
 import {
   clearSyncedSettings,
   getStoredKey,
@@ -21,10 +21,16 @@ import {
   useSyncedSettings,
 } from '../hooks/useSyncedSettings';
 import {
+  OPENROUTER_FREE_PRESETS,
   getChatProvider,
   setChatProvider,
   type ChatProvider,
 } from '../lib/chatProvider';
+import {
+  loadTrustedContacts,
+  saveTrustedContacts,
+} from '../lib/trustedContacts';
+import { IconCheck } from './icons';
 import {
   Card,
   Field,
@@ -46,29 +52,31 @@ export default function Settings() {
   const uid = user?.uid ?? null;
   const { enabled: syncedSettings, error: syncError } = useSyncedSettings(uid);
 
-  // OpenRouter key (local by default; account-synced when enabled).
   const [key, setKey] = useState('');
   const [keySaved, setKeySaved] = useState(false);
   const [model, setModel] = useState('');
+  const [modelMsg, setModelMsg] = useState('');
   const [sync, setSync] = useState(false);
   const [syncActionError, setSyncActionError] = useState('');
-  const [chatProvider, setChatProviderState] = useState<ChatProvider>(() => getChatProvider());
+  const [chatProvider, setChatProviderState] = useState<ChatProvider>(() =>
+    getChatProvider(),
+  );
 
   // Nickname editing
   const [nickname, setNickname] = useState(user?.displayName ?? '');
   const [nicknameSaving, setNicknameSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
-  const [emergencyContacts, setEmergencyContacts] = useState(() => {
-    try {
-      return localStorage.getItem(emergencyContactsStorageKey(uid)) ?? '';
-    } catch {
-      return '';
-    }
-  });
+
+  // Structured Trusted Relatives & Friends
+  const [trustedList, setTrustedList] = useState<TrustedContact[]>([]);
+  const [contactName, setContactName] = useState('');
+  const [contactRelation, setContactRelation] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
   const [contactsSaved, setContactsSaved] = useState(false);
   const [contactsError, setContactsError] = useState('');
 
-  // Safety plan (stored in Firestore under the user's own tree).
+  // Safety plan
   const [steps, setSteps] = useState('');
   const [contacts, setContacts] = useState('');
   const [emergency, setEmergency] = useState('');
@@ -87,7 +95,9 @@ export default function Settings() {
   useEffect(() => {
     setKeySaved(getStoredKey().length > 0);
     setModel(getStoredModel());
+    setNickname(user?.displayName ?? '');
     if (!uid) return;
+    void loadTrustedContacts(uid).then(setTrustedList);
     getUserDoc<PlanDoc>(uid, 'plans', 'safety-plan').then((p) => {
       if (!p) return;
       try {
@@ -103,13 +113,17 @@ export default function Settings() {
         /* ignore malformed plan */
       }
     });
-  }, [uid]);
+  }, [uid, user?.displayName]);
 
   useEffect(() => {
     setSync(syncedSettings);
     setKeySaved(getStoredKey().length > 0);
     setModel(getStoredModel());
   }, [syncedSettings]);
+
+  const notifySettingsChanged = () => {
+    window.dispatchEvent(new Event('psw-settings-changed'));
+  };
 
   const saveKey = async () => {
     const trimmed = key.trim();
@@ -118,6 +132,7 @@ export default function Settings() {
     setKey('');
     setKeySaved(true);
     setSyncActionError('');
+    notifySettingsChanged();
     if (sync) {
       try {
         await pushSyncedSettings(uid, trimmed, getStoredModel());
@@ -128,6 +143,69 @@ export default function Settings() {
           }`,
         );
       }
+    }
+  };
+
+  const clearKey = async () => {
+    setSyncActionError('');
+    if (sync) {
+      try {
+        await clearSyncedSettings(uid);
+        setSync(false);
+        setSyncPref(false);
+      } catch (error) {
+        setSyncActionError(
+          `Could not remove the synced key: ${
+            error instanceof Error ? error.message : 'Unknown error.'
+          }`,
+        );
+        return;
+      }
+    }
+    localStorage.removeItem(KEY_STORAGE);
+    setKeySaved(false);
+    notifySettingsChanged();
+  };
+
+  const saveModel = async (overrideModel?: string) => {
+    const value = (overrideModel ?? model).trim() || 'openai/gpt-oss-20b:free';
+    setModel(value);
+    localStorage.setItem(MODEL_STORAGE, value);
+    setSyncActionError('');
+    setModelMsg('Model saved.');
+    notifySettingsChanged();
+    window.setTimeout(() => setModelMsg(''), 2500);
+    if (sync) {
+      try {
+        await pushSyncedSettings(uid, getStoredKey(), value);
+      } catch (error) {
+        setSyncActionError(
+          `Model saved on this device, but could not sync: ${
+            error instanceof Error ? error.message : 'Unknown error.'
+          }`,
+        );
+      }
+    }
+  };
+
+  const toggleSync = async (on: boolean) => {
+    setSyncActionError('');
+    setSync(on);
+    setSyncPref(on);
+    try {
+      if (on) {
+        await pushSyncedSettings(uid, getStoredKey(), getStoredModel());
+      } else {
+        await clearSyncedSettings(uid);
+      }
+    } catch (error) {
+      setSync(!on);
+      setSyncPref(!on);
+      setSyncActionError(
+        `Could not ${on ? 'enable' : 'disable'} account sync: ${
+          error instanceof Error ? error.message : 'Unknown error.'
+        }`,
+      );
     }
   };
 
@@ -148,85 +226,63 @@ export default function Settings() {
       );
     }
   };
-  const saveEmergencyContacts = () => {
+
+  const addTrustedContact = async () => {
     setContactsError('');
-    const lines = emergencyContacts.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    const invalidLine = lines.find((line) => {
-      const email = line.match(/<([^<>]+)>$/)?.[1] ?? line;
-      return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-    });
-    if (invalidLine) {
-      setContactsError(`Check this email address: ${invalidLine}`);
+    setContactsSaved(false);
+    if (!contactName.trim()) {
+      setContactsError('Please enter the person’s name.');
       return;
     }
+    if (!contactPhone.trim() && !contactEmail.trim()) {
+      setContactsError('Please add a phone/WhatsApp number or an email address.');
+      return;
+    }
+    if (
+      contactEmail.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())
+    ) {
+      setContactsError(`Check this email address: ${contactEmail.trim()}`);
+      return;
+    }
+    const created: TrustedContact = {
+      id: `c-${Date.now()}`,
+      name: contactName.trim(),
+      relation: contactRelation.trim() || undefined,
+      phone: contactPhone.trim() || undefined,
+      email: contactEmail.trim() || undefined,
+    };
     try {
-      localStorage.setItem(emergencyContactsStorageKey(uid), emergencyContacts.trim());
+      const next = [...trustedList, created];
+      await saveTrustedContacts(uid, next);
+      setTrustedList(next);
+      setContactName('');
+      setContactRelation('');
+      setContactPhone('');
+      setContactEmail('');
       setContactsSaved(true);
       window.setTimeout(() => setContactsSaved(false), 3000);
     } catch {
-      setContactsError('Could not save contacts in this browser.');
+      setContactsError('Could not save contact right now. Please try again.');
     }
   };
-  const clearKey = async () => {
-    setSyncActionError('');
-    if (sync) {
-      try {
-        await clearSyncedSettings(uid);
-        setSync(false);
-        setSyncPref(false);
-      } catch (error) {
-        setSyncActionError(
-          `Could not remove the synced key: ${
-            error instanceof Error ? error.message : 'Unknown error.'
-          }`,
-        );
-        return;
-      }
-    }
-    localStorage.removeItem(KEY_STORAGE);
-    setKeySaved(false);
-  };
-  const saveModel = async () => {
-    const value = model.trim() || 'openai/gpt-oss-20b:free';
-    localStorage.setItem(MODEL_STORAGE, value);
-    setSyncActionError('');
-    if (sync) {
-      try {
-        await pushSyncedSettings(uid, getStoredKey(), value);
-      } catch (error) {
-        setSyncActionError(
-          `Model saved on this device, but could not sync: ${
-            error instanceof Error ? error.message : 'Unknown error.'
-          }`,
-        );
-      }
-    }
-  };
-  const toggleSync = async (on: boolean) => {
-    setSyncActionError('');
-    setSync(on);
-    setSyncPref(on);
+
+  const removeTrustedContact = async (id: string) => {
+    setContactsError('');
     try {
-      if (on) {
-        // Push the current key/model so other signed-in devices can read them.
-        await pushSyncedSettings(uid, getStoredKey(), getStoredModel());
-      } else {
-        await clearSyncedSettings(uid);
-      }
-    } catch (error) {
-      setSync(!on);
-      setSyncPref(!on);
-      setSyncActionError(
-        `Could not ${on ? 'enable' : 'disable'} account sync: ${
-          error instanceof Error ? error.message : 'Unknown error.'
-        }`,
-      );
+      const next = trustedList.filter((c) => c.id !== id);
+      await saveTrustedContacts(uid, next);
+      setTrustedList(next);
+    } catch {
+      setContactsError('Could not remove contact right now.');
     }
   };
 
   const savePlan = async () => {
     if (!uid || planBusy) return;
-    setPlanBusy(true); setPlanError(''); setPlanMsg('');
+    setPlanBusy(true);
+    setPlanError('');
+    setPlanMsg('');
     try {
       await setUserDoc(uid, 'plans', 'safety-plan', {
         title: 'Safety plan',
@@ -236,17 +292,25 @@ export default function Settings() {
       setPlanMsg('Safety plan saved.');
       window.setTimeout(() => setPlanMsg(''), 3000);
     } catch {
-      setPlanError('Your safety plan could not be saved. Your text is still here — please try again.');
-    } finally { setPlanBusy(false); }
+      setPlanError(
+        'Your safety plan could not be saved. Your text is still here — please try again.',
+      );
+    } finally {
+      setPlanBusy(false);
+    }
   };
 
   const doExport = async () => {
     if (!uid || exportBusy) return;
-    setExportBusy(true); setExportError(''); setExportMsg('');
+    setExportBusy(true);
+    setExportError('');
+    setExportMsg('');
     let url = '';
     try {
       const data = await exportUserData(uid);
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json',
+      });
       url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -257,7 +321,9 @@ export default function Settings() {
       setExportMsg('Downloaded your data as JSON.');
       window.setTimeout(() => setExportMsg(''), 3000);
     } catch {
-      setExportError('Your data could not be exported. Please check your connection and try again.');
+      setExportError(
+        'Your data could not be exported. Please check your connection and try again.',
+      );
     } finally {
       if (url) URL.revokeObjectURL(url);
       setExportBusy(false);
@@ -266,12 +332,15 @@ export default function Settings() {
 
   const doWipe = async () => {
     if (!uid || wipeBusy) return;
-    setWipeBusy(true); setWipeError('');
+    setWipeBusy(true);
+    setWipeError('');
     try {
       await wipeUserData(uid);
       await clearSyncedSettings(uid);
     } catch {
-      setWipeError('Delete did not finish, so some data may still remain. Please check your connection and try again.');
+      setWipeError(
+        'Delete did not finish, so some data may still remain. Please check your connection and try again.',
+      );
       setWipeBusy(false);
       return;
     }
@@ -280,11 +349,15 @@ export default function Settings() {
     localStorage.removeItem(KEY_STORAGE);
     localStorage.removeItem(MODEL_STORAGE);
     localStorage.removeItem('psw_chat_provider');
+    localStorage.removeItem('psw_keyless_model');
     localStorage.removeItem(emergencyContactsStorageKey(uid));
+    localStorage.removeItem(`psw_trusted_contacts_${uid}`);
+    setTrustedList([]);
     setKeySaved(false);
     setSync(false);
     setSyncPref(false);
     setWipeBusy(false);
+    notifySettingsChanged();
   };
 
   return (
@@ -292,373 +365,496 @@ export default function Settings() {
       <PageHeader
         kicker="Account"
         title="Settings"
-        sub="Your keys stay on this device unless you enable account sync. Your notes stay in your account."
+        sub="Appearance, AI chat options, trusted relatives/friends, safety plan, and private data controls."
       />
 
-      <Card className="mb-4">
-        <h3 className="mb-1 font-display text-lg text-mist-50">Appearance & reading</h3>
-        <p className="mb-4 text-sm leading-relaxed text-mist-500">
-          These preferences apply throughout the app and stay saved on this device.
-        </p>
-        <fieldset className="mb-4">
-          <legend className="mb-1.5 text-sm font-medium text-mist-300">Theme</legend>
-          <div className="flex flex-col gap-2">
-            {(['day', 'night', 'read'] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTheme(t)}
-                aria-pressed={theme === t}
-                className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
-                  theme === t
-                    ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
-                    : 'border border-white/10 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
-                }`}
-              >
-                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${
-                  t === 'day'
-                    ? 'border-amber-200 bg-amber-100 text-amber-700'
-                    : t === 'read'
-                      ? 'border-orange-200 bg-orange-100 text-orange-800'
-                      : 'border-slate-600 bg-slate-800 text-slate-100'
-                }`}>
-                  <span aria-hidden="true">{t === 'day' ? '☀' : t === 'night' ? '☾' : '▤'}</span>
-                </span>
-                <span className="flex-1 text-sm font-medium text-mist-100">
-                  {t === 'day' ? 'Day — light and fresh' : t === 'night' ? 'Night — low-light colors' : 'Read — warm paper tones'}
-                </span>
-                {theme === t && (
-                  <svg className="h-4 w-4 text-glow-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7 7 7-7" />
-                  </svg>
-                )}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset className="mb-4">
-          <legend className="text-sm font-medium text-mist-300">Text size</legend>
-          <p className="mb-1.5 mt-1 text-xs leading-relaxed text-mist-500">
-            Choose a comfortable size. Larger sizes also increase spacing.
-          </p>
-          <div className="flex flex-col gap-2">
-            {(['normal', 'large', 'larger'] as const).map((f) => (
-              <button
-                key={f}
-                onClick={() => setFontSize(f)}
-                aria-pressed={fontSize === f}
-                className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
-                  fontSize === f
-                    ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
-                    : 'border border-white/10 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
-                }`}
-              >
-                <span className="text-xs text-mist-500 w-16">{f === 'normal' ? 'Normal' : f === 'large' ? 'Large' : 'XL'}</span>
-                <span className="flex-1 text-sm font-medium text-mist-100">
-                  {f === 'normal' ? 'Normal (16px)' : f === 'large' ? 'Large (18px)' : 'Extra large (20px)'}
-                </span>
-                {fontSize === f && (
-                  <svg className="h-4 w-4 text-glow-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7 7 7-7" />
-                  </svg>
-                )}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      </Card>
-
-      <Card className="mb-4">
-        <h3 className="font-display text-lg text-mist-50 mb-1">AI chat provider</h3>
-        <p className="text-xs text-mist-600 mb-3 leading-relaxed">
-          Choose how the reflection chat replies. Keyless AI needs no key but
-          is slow and rate-limited, and your messages go to Pollinations.
-          Your own API key sends messages to OpenRouter with your key. Your
-          key is never sent to the keyless provider.
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Choose AI chat provider">
-          {(
-            [
-              { id: 'keyless', label: 'Keyless AI', hint: 'No key needed · Pollinations · rate-limited' },
-              { id: 'own-key', label: 'My own API key', hint: 'OpenRouter key below · faster' },
-            ] as const
-          ).map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              aria-pressed={chatProvider === option.id}
-              onClick={() => {
-                setChatProviderState(option.id);
-                setChatProvider(option.id);
-              }}
-              className={`rounded-2xl border p-3 text-left ${
-                chatProvider === option.id
-                  ? 'border-glow-400/50 bg-glow-500/15'
-                  : 'border-white/10 hover:bg-white/5'
-              }`}
-            >
-              <span className="block text-sm font-semibold text-mist-50">{option.label}</span>
-              <span className="mt-1 block text-xs leading-relaxed text-mist-500">{option.hint}</span>
-            </button>
-          ))}
-        </div>
-      </Card>
-
-      <Card className="mb-4">
-        <h3 className="font-display text-lg text-mist-50 mb-1">AI chat key</h3>
-        <p className="text-xs text-mist-600 mb-3 leading-relaxed">
-          Your own OpenRouter API key. Stored in this browser by default. If
-          account sync is enabled, it is also stored in your private account
-          settings and copied to your signed-in devices. The key is sent to
-          OpenRouter when you chat. It is never sent to the keyless
-          provider. Honest note: browser storage is not a vault — anyone
-          with access to this unlocked browser profile could read it, so
-          use a key with a spending limit and remove it on shared devices.
-        </p>
-        {keySaved ? (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm text-glow-300">●●●●●●●● saved ✓</span>
-            <button
-              onClick={clearKey}
-              className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80"
-            >
-              Remove key
-            </button>
-          </div>
-        ) : (
-          <div className="flex gap-2">
-            <input
-              type="password"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              placeholder="sk-or-v1-…"
-              autoComplete="new-password"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-label="OpenRouter API key"
-            />
-            <button
-              onClick={saveKey}
-              disabled={!key.trim()}
-              className="shrink-0 rounded-2xl bg-glow-400 hover:bg-glow-300 disabled:opacity-50 text-night-950 font-semibold px-4"
-            >
-              Save
-            </button>
-          </div>
-        )}
-        <Field label="Model" hint="Must be a model your key can access.">
-          <div className="flex gap-2">
-            <input
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="openai/gpt-oss-20b:free"
-              autoComplete="off"
-            />
-            <button
-              onClick={saveModel}
-              className="shrink-0 rounded-2xl border border-white/10 text-mist-300 text-sm px-4 hover:bg-white/5"
-            >
-              Save
-            </button>
-          </div>
-        </Field>
-        <div className="mt-4 rounded-2xl border border-white/5 p-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm text-mist-100 font-medium">Sync across devices</p>
-              <p className="text-xs text-mist-600 mt-0.5 leading-relaxed">
-                Save your key + model to your account so other devices where you
-                sign in can read them. Your account settings are protected by
-                your sign-in. Enable this on the device that already has your
-                key; other signed-in devices will load the saved settings automatically.
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <div className="space-y-4">
+          {/* Appearance */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">
+              Appearance &amp; reading
+            </h3>
+            <p className="mb-4 text-sm leading-relaxed text-mist-500">
+              These preferences apply throughout the app and stay saved on this device.
+            </p>
+            <fieldset className="mb-4">
+              <legend className="mb-1.5 text-sm font-medium text-mist-300">Theme</legend>
+              <div className="flex flex-col gap-2">
+                {(['day', 'night', 'read'] as const).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setTheme(t)}
+                    aria-pressed={theme === t}
+                    className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
+                      theme === t
+                        ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
+                        : 'border border-white/10 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
+                    }`}
+                  >
+                    <span
+                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${
+                        t === 'day'
+                          ? 'border-amber-200 bg-amber-100 text-amber-700'
+                          : t === 'read'
+                            ? 'border-orange-200 bg-orange-100 text-orange-800'
+                            : 'border-slate-600 bg-slate-800 text-slate-100'
+                      }`}
+                    >
+                      <span aria-hidden="true">
+                        {t === 'day' ? '☀' : t === 'night' ? '☾' : '▤'}
+                      </span>
+                    </span>
+                    <span className="flex-1 text-sm font-medium text-mist-100">
+                      {t === 'day'
+                        ? 'Day — light and fresh'
+                        : t === 'night'
+                          ? 'Night — low-light colors'
+                          : 'Read — warm paper tones'}
+                    </span>
+                    {theme === t && <IconCheck className="h-4 w-4 text-glow-300" />}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend className="text-sm font-medium text-mist-300">Text size</legend>
+              <p className="mb-1.5 mt-1 text-xs leading-relaxed text-mist-500">
+                Choose a comfortable size. Larger sizes also increase spacing.
               </p>
-            </div>
-            <button
-              onClick={() => toggleSync(!sync)}
-              className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
-                sync ? 'bg-glow-400 border-glow-400' : 'bg-night-700 border-white/10'
-              }`}
-              aria-pressed={sync}
-              aria-label="Sync AI chat settings across devices"
+              <div className="flex flex-col gap-2">
+                {(['normal', 'large', 'larger'] as const).map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setFontSize(f)}
+                    aria-pressed={fontSize === f}
+                    className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
+                      fontSize === f
+                        ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
+                        : 'border border-white/10 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
+                    }`}
+                  >
+                    <span className="w-16 text-xs text-mist-500">
+                      {f === 'normal' ? 'Normal' : f === 'large' ? 'Large' : 'XL'}
+                    </span>
+                    <span className="flex-1 text-sm font-medium text-mist-100">
+                      {f === 'normal'
+                        ? 'Normal (16px)'
+                        : f === 'large'
+                          ? 'Large (18px)'
+                          : 'Extra large (20px)'}
+                    </span>
+                    {fontSize === f && <IconCheck className="h-4 w-4 text-glow-300" />}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </Card>
+
+          {/* AI Chat Settings */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">AI chat provider</h3>
+            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+              Keyless AI works immediately with multiple free models (LLM7, Pollinations, and Offline CBT Guide). You can also add your own OpenRouter key below.
+            </p>
+            <div
+              className="mb-4 grid gap-2 sm:grid-cols-2"
+              role="group"
+              aria-label="Choose AI chat provider"
             >
-              <span
-                className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
-                  sync ? 'translate-x-6' : 'translate-x-0.5'
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-        {(syncError || syncActionError) && (
-          <p className="mt-2 text-xs text-rosesoft-300">
-            {syncActionError || `Could not load synced chat settings: ${syncError}`}
-          </p>
-        )}
-      </Card>
-
-      {/* Safety plan */}
-      <Card className="mb-4">
-        <h3 className="font-display text-lg text-mist-50 mb-1">Safety plan</h3>
-        <p className="text-xs text-mist-600 mb-3 leading-relaxed">
-          Write this when calm. In a hard moment it reminds you of your own
-          words, people, and options.
-        </p>
-        <Field label="My coping steps">
-          <textarea
-            rows={4}
-            value={steps}
-            onChange={(e) => setSteps(e.target.value)}
-            placeholder={'1. Slow breathing: in 4, out 6\n2. Step outside for air\n3. Call…'}
-          />
-        </Field>
-        <Field label="Trusted contacts">
-          <textarea
-            rows={2}
-            value={contacts}
-            onChange={(e) => setContacts(e.target.value)}
-            placeholder="Names and phone numbers of people you trust."
-          />
-        </Field>
-        <Field label="Emergency notes" hint="e.g. local emergency number, clinic address.">
-          <textarea
-            rows={2}
-            value={emergency}
-            onChange={(e) => setEmergency(e.target.value)}
-            placeholder="e.g. National emergency: 999"
-          />
-        </Field>
-        <PrimaryButton onClick={savePlan} disabled={planBusy}>{planBusy ? 'Saving…' : 'Save safety plan'}</PrimaryButton>
-        {planError && <p role="alert" className="text-sm text-rosesoft-300 mt-2">{planError}</p>}
-        {planMsg && <p role="status" className="text-sm text-glow-300 mt-2">{planMsg}</p>}
-      </Card>
-
-      {/* Profile */}
-      <Card className="mb-4">
-        <h3 className="font-display text-lg text-mist-50 mb-1">Profile</h3>
-        <p className="text-xs text-mist-600 mb-3 leading-relaxed">
-          This is the name shown on your dashboard.
-        </p>
-        <Field label="Dashboard name">
-          <input
-            type="text"
-            required
-            value={nickname}
-            onChange={(e) => setNickname(e.target.value)}
-            placeholder="Your name"
-            className={nicknameSaving ? 'opacity-50' : ''}
-          />
-          {nicknameSaving && (
-            <span className="text-xs text-glow-300 ml-2">Saving...</span>
-          )}
-        </Field>
-        {profileMsg && (
-          <p role="status" className={`text-sm mt-2 ${
-            profileMsg === 'Name saved.' ? 'text-glow-300' : 'text-rosesoft-300'
-          }`}>
-            {profileMsg}
-          </p>
-        )}
-        <PrimaryButton onClick={saveNickname} disabled={nicknameSaving || !nickname.trim()}>
-          {nicknameSaving ? 'Saving...' : 'Save name'}
-        </PrimaryButton>
-      </Card>
-
-      <Card className="mb-4">
-        <h3 className="font-display text-lg text-mist-50 mb-1">Emergency email contacts</h3>
-        <p className="text-xs text-mist-500 mb-3 leading-relaxed">
-          Stored only in this browser. Add one contact per line as an email or
-          <span className="text-mist-300"> Name &lt;email@example.com&gt;</span>.
-          The emergency button opens a pre-filled email in your mail app for you to send.
-        </p>
-        <Field label="Email addresses">
-          <textarea
-            rows={4}
-            value={emergencyContacts}
-            onChange={(event) => setEmergencyContacts(event.target.value)}
-            placeholder={'Parent <parent@example.com>\nFriend <friend@example.com>'}
-            autoComplete="off"
-          />
-        </Field>
-        <PrimaryButton onClick={saveEmergencyContacts}>Save emergency contacts</PrimaryButton>
-        {contactsSaved && <p role="status" className="mt-2 text-sm text-glow-300">Contacts saved on this device.</p>}
-        {contactsError && <p role="alert" className="mt-2 text-sm text-rosesoft-300">{contactsError}</p>}
-      </Card>
-
-      {/* Data controls */}
-      <Card className="mb-4">
-        <h3 className="font-display text-lg text-mist-50 mb-1">Your data</h3>
-        <p className="text-xs text-mist-600 mb-3 leading-relaxed">
-          Everything is stored under your account only. Export a copy anytime;
-          deletion is permanent.
-        </p>
-        <div className="space-y-2">
-          <GhostButton onClick={doExport} disabled={exportBusy}>{exportBusy ? 'Preparing export…' : 'Export all data (JSON)'}</GhostButton>
-          {exportError && <p role="alert" className="text-sm text-rosesoft-300">{exportError}</p>}
-          {exportMsg && <p role="status" className="text-sm text-glow-300">{exportMsg}</p>}
-          {!confirmWipe ? (
-            <GhostButton danger onClick={() => setConfirmWipe(true)}>
-              Delete all my data…
-            </GhostButton>
-          ) : (
-            <div className="rounded-2xl border border-rosesoft-300/30 p-3.5">
-              <p className="text-sm text-rosesoft-300 mb-3 leading-relaxed">
-                This permanently deletes every journal entry, episode, note and
-                message. This cannot be undone.
-              </p>
-              <p className="text-xs text-mist-500 mb-1.5">
-                Type <span className="font-semibold text-mist-100">DELETE</span> to confirm.
-              </p>
-              <input
-                type="text"
-                value={wipeWord}
-                onChange={(event) => setWipeWord(event.target.value)}
-                placeholder="DELETE"
-                autoComplete="off"
-                spellCheck={false}
-                className="w-full mb-3"
-              />
-              <div className="flex gap-2">
-                <GhostButton
-                  disabled={wipeBusy}
-                  onClick={() => {
-                    setConfirmWipe(false);
-                    setWipeWord('');
-                    setWipeError('');
-                  }}
-                >
-                  Cancel
-                </GhostButton>
+              {(
+                [
+                  { id: 'keyless', label: 'Keyless AI', hint: 'No key needed · multiple free models' },
+                  { id: 'own-key', label: 'My own API key', hint: 'OpenRouter key below' },
+                ] as const
+              ).map((option) => (
                 <button
-                  onClick={doWipe}
-                  disabled={wipeWord !== 'DELETE' || wipeBusy}
-                  className="w-full rounded-2xl bg-rosesoft-300/80 hover:bg-rosesoft-300 text-night-950 text-sm font-semibold px-4 py-2.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                  key={option.id}
+                  type="button"
+                  aria-pressed={chatProvider === option.id}
+                  onClick={() => {
+                    setChatProviderState(option.id);
+                    setChatProvider(option.id);
+                    notifySettingsChanged();
+                  }}
+                  className={`rounded-2xl border p-3 text-left ${
+                    chatProvider === option.id
+                      ? 'border-glow-400/50 bg-glow-500/15'
+                      : 'border-white/10 hover:bg-white/5'
+                  }`}
                 >
-                  {wipeBusy ? 'Deleting…' : 'Yes, delete everything'}
+                  <span className="block text-sm font-semibold text-mist-50">
+                    {option.label}
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-mist-500">
+                    {option.hint}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <h4 className="mb-1 text-sm font-semibold text-mist-100">
+              OpenRouter API key
+            </h4>
+            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+              Stored on this device by default (or synced privately under your account if enabled). Never sent to keyless providers.
+            </p>
+            {keySaved ? (
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <span className="text-sm text-glow-300">●●●●●●●● saved ✓</span>
+                <button
+                  onClick={clearKey}
+                  className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80"
+                >
+                  Remove key
                 </button>
               </div>
-              {wipeError && <p role="alert" className="mt-3 text-sm text-rosesoft-300">{wipeError}</p>}
+            ) : (
+              <div className="mb-3 flex gap-2">
+                <input
+                  type="password"
+                  value={key}
+                  onChange={(e) => setKey(e.target.value)}
+                  placeholder="sk-or-v1-…"
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-label="OpenRouter API key"
+                />
+                <button
+                  onClick={saveKey}
+                  disabled={!key.trim()}
+                  className="shrink-0 rounded-2xl bg-glow-400 px-4 font-semibold text-night-950 hover:bg-glow-300 disabled:opacity-50"
+                >
+                  Save
+                </button>
+              </div>
+            )}
+
+            <Field label="OpenRouter model" hint="Tap a free preset or enter any OpenRouter model ID.">
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {OPENROUTER_FREE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => void saveModel(preset.id)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                      model === preset.id
+                        ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+                        : 'border-night-700 text-mist-500 hover:text-mist-100'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder="openai/gpt-oss-20b:free"
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  onClick={() => void saveModel()}
+                  className="shrink-0 rounded-2xl border border-white/10 px-4 text-sm text-mist-300 hover:bg-white/5"
+                >
+                  Save
+                </button>
+              </div>
+              {modelMsg && (
+                <span role="status" className="mt-1.5 block text-xs font-medium text-glow-300">
+                  {modelMsg}
+                </span>
+              )}
+            </Field>
+
+            <div className="mt-4 rounded-2xl border border-white/5 p-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-mist-100">Sync key across devices</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-mist-600">
+                    Stores your OpenRouter key + model under your signed-in account.
+                  </p>
+                </div>
+                <button
+                  onClick={() => toggleSync(!sync)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
+                    sync ? 'border-glow-400 bg-glow-400' : 'border-white/10 bg-night-700'
+                  }`}
+                  aria-pressed={sync}
+                  aria-label="Sync AI chat settings across devices"
+                >
+                  <span
+                    className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
+                      sync ? 'translate-x-6' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
-          )}
+            {(syncError || syncActionError) && (
+              <p className="mt-2 text-xs text-rosesoft-300">
+                {syncActionError || `Could not load synced chat settings: ${syncError}`}
+              </p>
+            )}
+          </Card>
+
+          {/* Profile */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">Profile</h3>
+            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+              This is the name shown on your dashboard.
+            </p>
+            <Field label="Dashboard name">
+              <input
+                type="text"
+                required
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="Your name"
+                className={nicknameSaving ? 'opacity-50' : ''}
+              />
+            </Field>
+            {profileMsg && (
+              <p
+                role="status"
+                className={`mb-2 text-sm ${
+                  profileMsg === 'Name saved.' ? 'text-glow-300' : 'text-rosesoft-300'
+                }`}
+              >
+                {profileMsg}
+              </p>
+            )}
+            <PrimaryButton
+              onClick={saveNickname}
+              disabled={nicknameSaving || !nickname.trim()}
+            >
+              {nicknameSaving ? 'Saving...' : 'Save name'}
+            </PrimaryButton>
+          </Card>
         </div>
-      </Card>
 
-      {/* Disclaimer */}
-      <Card className="mb-4">
-        <h3 className="font-display text-lg text-mist-50 mb-2">Important</h3>
-        <p className="text-sm text-mist-300 leading-relaxed">
-          This app is a personal support tool. It is not medical advice, not a
-          diagnosis, and not a replacement for professional treatment. It never
-          recommends changing or stopping prescribed medication. If you notice
-          new or severe physical symptoms, seek urgent medical evaluation rather
-          than assuming they are anxiety.
-        </p>
-      </Card>
+        <div className="space-y-4">
+          {/* Trusted Relatives & Friends */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">
+              Trusted relatives &amp; friends
+            </h3>
+            <p className="mb-3 text-xs leading-relaxed text-mist-500">
+              Synced under your private account so you can reach family or friends in 1 tap from your phone or computer (Call, WhatsApp, SMS, Share, or Email).
+            </p>
 
-      <Card className="mb-6">
-        <p className="text-sm text-mist-500 mb-1">Signed in as</p>
-        <p className="text-sm text-mist-100 font-medium mb-4">{user?.email}</p>
-        <GhostButton onClick={() => logOut()}>Sign out</GhostButton>
-      </Card>
+            {trustedList.length > 0 && (
+              <div className="mb-4 space-y-2">
+                {trustedList.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-night-700/80 bg-night-950/50 px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-mist-100">
+                        {c.name}
+                        {c.relation && (
+                          <span className="ml-2 text-xs font-normal text-mist-500">
+                            ({c.relation})
+                          </span>
+                        )}
+                      </p>
+                      <p className="truncate text-xs text-mist-600">
+                        {[c.phone, c.email].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void removeTrustedContact(c.id)}
+                      className="min-h-10 shrink-0 px-2 text-xs text-rosesoft-300"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="Name (e.g. Mom, Ali)"
+                aria-label="Trusted contact name"
+              />
+              <input
+                value={contactRelation}
+                onChange={(e) => setContactRelation(e.target.value)}
+                placeholder="Relation (e.g. Brother, Friend)"
+                aria-label="Trusted contact relation"
+              />
+              <input
+                type="tel"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="Phone / WhatsApp (+8801...)"
+                aria-label="Trusted contact phone"
+              />
+              <input
+                type="email"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                placeholder="Email (optional)"
+                aria-label="Trusted contact email"
+              />
+            </div>
+            <PrimaryButton onClick={() => void addTrustedContact()} className="mt-3">
+              Add trusted contact
+            </PrimaryButton>
+            {contactsSaved && (
+              <p role="status" className="mt-2 text-sm text-glow-300">
+                Contact saved and synced.
+              </p>
+            )}
+            {contactsError && (
+              <p role="alert" className="mt-2 text-sm text-rosesoft-300">
+                {contactsError}
+              </p>
+            )}
+          </Card>
+
+          {/* Safety plan */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">Safety plan</h3>
+            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+              Write this when calm. In a hard moment it reminds you of your own words, people, and options.
+            </p>
+            <Field label="My coping steps">
+              <textarea
+                rows={4}
+                value={steps}
+                onChange={(e) => setSteps(e.target.value)}
+                placeholder={'1. Slow breathing: in 4, out 6\n2. Step outside for air\n3. Call…'}
+              />
+            </Field>
+            <Field label="Trusted contacts notes">
+              <textarea
+                rows={2}
+                value={contacts}
+                onChange={(e) => setContacts(e.target.value)}
+                placeholder="Names and phone numbers of people you trust."
+              />
+            </Field>
+            <Field
+              label="Emergency notes"
+              hint="e.g. local emergency number, clinic address."
+            >
+              <textarea
+                rows={2}
+                value={emergency}
+                onChange={(e) => setEmergency(e.target.value)}
+                placeholder="e.g. National emergency: 999"
+              />
+            </Field>
+            <PrimaryButton onClick={savePlan} disabled={planBusy}>
+              {planBusy ? 'Saving…' : 'Save safety plan'}
+            </PrimaryButton>
+            {planError && (
+              <p role="alert" className="mt-2 text-sm text-rosesoft-300">
+                {planError}
+              </p>
+            )}
+            {planMsg && (
+              <p role="status" className="mt-2 text-sm text-glow-300">
+                {planMsg}
+              </p>
+            )}
+          </Card>
+
+          {/* Data controls */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">Your data</h3>
+            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+              Everything is stored under your account only. Export a copy anytime; deletion is permanent.
+            </p>
+            <div className="space-y-2">
+              <GhostButton onClick={doExport} disabled={exportBusy}>
+                {exportBusy ? 'Preparing export…' : 'Export all data (JSON)'}
+              </GhostButton>
+              {exportError && (
+                <p role="alert" className="text-sm text-rosesoft-300">
+                  {exportError}
+                </p>
+              )}
+              {exportMsg && (
+                <p role="status" className="text-sm text-glow-300">
+                  {exportMsg}
+                </p>
+              )}
+              {!confirmWipe ? (
+                <GhostButton danger onClick={() => setConfirmWipe(true)}>
+                  Delete all my data…
+                </GhostButton>
+              ) : (
+                <div className="rounded-2xl border border-rosesoft-300/30 p-3.5">
+                  <p className="mb-3 text-sm leading-relaxed text-rosesoft-300">
+                    This permanently deletes every journal entry, episode, note and message. This cannot be undone.
+                  </p>
+                  <p className="mb-1.5 text-xs text-mist-500">
+                    Type <span className="font-semibold text-mist-100">DELETE</span> to confirm.
+                  </p>
+                  <input
+                    type="text"
+                    value={wipeWord}
+                    onChange={(event) => setWipeWord(event.target.value)}
+                    placeholder="DELETE"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="mb-3 w-full"
+                  />
+                  <div className="flex gap-2">
+                    <GhostButton
+                      disabled={wipeBusy}
+                      onClick={() => {
+                        setConfirmWipe(false);
+                        setWipeWord('');
+                        setWipeError('');
+                      }}
+                    >
+                      Cancel
+                    </GhostButton>
+                    <button
+                      onClick={doWipe}
+                      disabled={wipeWord !== 'DELETE' || wipeBusy}
+                      className="w-full rounded-2xl bg-rosesoft-300/80 px-4 py-2.5 text-sm font-semibold text-night-950 hover:bg-rosesoft-300 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {wipeBusy ? 'Deleting…' : 'Yes, delete everything'}
+                    </button>
+                  </div>
+                  {wipeError && (
+                    <p role="alert" className="mt-3 text-sm text-rosesoft-300">
+                      {wipeError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* Disclaimer + Account */}
+          <Card>
+            <h3 className="mb-2 font-display text-lg text-mist-50">Important</h3>
+            <p className="text-sm leading-relaxed text-mist-300">
+              This app is a personal support tool. It is not medical advice, not a diagnosis, and not a replacement for professional treatment. If you notice new or severe physical symptoms, seek urgent medical evaluation rather than assuming they are anxiety.
+            </p>
+          </Card>
+
+          <Card>
+            <p className="mb-1 text-sm text-mist-500">Signed in as</p>
+            <p className="mb-4 text-sm font-medium text-mist-100">{user?.email}</p>
+            <GhostButton onClick={() => logOut()}>Sign out</GhostButton>
+          </Card>
+        </div>
+      </div>
 
       <SafetyNote />
     </Screen>

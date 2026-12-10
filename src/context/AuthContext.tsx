@@ -139,7 +139,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           localStorage.removeItem('psw_openrouter_model');
           localStorage.removeItem('psw_sync_key');
           localStorage.removeItem('psw_chat_provider');
-          if (uid) localStorage.removeItem(`psw_emergency_contacts_${uid}`);
+          localStorage.removeItem('psw_keyless_model');
+          if (uid) {
+            localStorage.removeItem(`psw_emergency_contacts_${uid}`);
+            localStorage.removeItem(`psw_trusted_contacts_${uid}`);
+          }
         } catch {
           /* storage may be unavailable; sign-out already succeeded */
         }

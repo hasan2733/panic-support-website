@@ -11,6 +11,8 @@ import {
   IconGear,
   IconGround,
   IconHands,
+  IconHeart,
+  IconHelp,
   IconHome,
   IconJournal,
   IconLeaf,
@@ -67,6 +69,8 @@ export default function TabBar({
   onMoreSelect,
   navExpanded,
   onNavToggle,
+  onPanic,
+  onEmergency,
 }: {
   tab: TabId;
   moreView: MoreView;
@@ -76,6 +80,8 @@ export default function TabBar({
   onMoreSelect: (v: Exclude<MoreView, null>) => void;
   navExpanded: boolean;
   onNavToggle: () => void;
+  onPanic?: () => void;
+  onEmergency?: () => void;
 }) {
   const morePanelId = useId();
   const moreTrigger = useRef<HTMLButtonElement>(null);
@@ -135,23 +141,47 @@ export default function TabBar({
             className="absolute bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-3 right-3 rounded-3xl border border-night-700 bg-night-800 p-2 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            {MORE_ITEMS.map((item, index) => (
+            {MORE_ITEMS.map((item, index) => {
+              const itemActive = moreView === item.view;
+              return (
+                <button
+                  key={item.view}
+                  ref={index === 0 ? firstMoreItem : undefined}
+                  type="button"
+                  onClick={() => onMoreSelect(item.view)}
+                  aria-current={itemActive ? 'page' : undefined}
+                  className={`flex min-h-12 w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-mist-50 ${
+                    itemActive ? 'bg-glow-500/20' : 'hover:bg-white/40'
+                  }`}
+                >
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-glow-400/30 bg-glow-500/20 text-glow-700">
+                    <item.Icon className="h-[18px] w-[18px]" />
+                  </span>
+                  <span>
+                    <span className="block font-medium">{item.label}</span>
+                    <span className="mt-0.5 block text-xs text-mist-500">{item.hint}</span>
+                  </span>
+                </button>
+              );
+            })}
+            {onEmergency && (
               <button
-                key={item.view}
-                ref={index === 0 ? firstMoreItem : undefined}
                 type="button"
-                onClick={() => onMoreSelect(item.view)}
-                className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-3 text-left text-mist-50 hover:bg-white/40"
+                onClick={() => {
+                  onMoreOpen(false);
+                  onEmergency();
+                }}
+                className="mt-1 flex min-h-12 w-full items-center gap-3 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3.5 py-2.5 text-left text-mist-50 hover:bg-rosesoft-300/20"
               >
-                <span className="grid h-10 w-10 place-items-center rounded-2xl border border-glow-400/30 bg-glow-500/20 text-glow-700">
-                  <item.Icon className="h-[18px] w-[18px]" />
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/15 text-rosesoft-300">
+                  <IconHeart className="h-[18px] w-[18px]" />
                 </span>
                 <span>
-                  <span className="block font-medium">{item.label}</span>
-                  <span className="mt-0.5 block text-xs text-mist-500">{item.hint}</span>
+                  <span className="block font-medium text-rosesoft-300">Reach relative or friend</span>
+                  <span className="mt-0.5 block text-xs text-mist-500">Call, WhatsApp, SMS, or email support</span>
                 </span>
               </button>
-            ))}
+            )}
           </nav>
         </div>
 
@@ -176,6 +206,36 @@ export default function TabBar({
         <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {DESKTOP_ENTRIES.map((entry) => desktopButton(entry))}
         </nav>
+        {(onPanic || onEmergency) && (
+          <div className="mt-2 space-y-1.5 border-t border-night-700 pt-2">
+            {onPanic && (
+              <button
+                type="button"
+                onClick={onPanic}
+                title="Calm space and interactive relief"
+                className={`flex min-h-11 w-full items-center gap-2.5 rounded-2xl border border-glow-400/40 bg-glow-500/20 px-3 text-left text-xs font-semibold text-glow-300 hover:bg-glow-500/30 ${
+                  navExpanded ? '' : 'justify-center px-0'
+                }`}
+              >
+                <IconHelp className="h-4 w-4 shrink-0" />
+                {navExpanded ? <span>Calm space</span> : <span className="sr-only">Calm space</span>}
+              </button>
+            )}
+            {onEmergency && (
+              <button
+                type="button"
+                onClick={onEmergency}
+                title="Reach relatives or friends"
+                className={`flex min-h-11 w-full items-center gap-2.5 rounded-2xl border border-rosesoft-300/35 bg-rosesoft-300/15 px-3 text-left text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25 ${
+                  navExpanded ? '' : 'justify-center px-0'
+                }`}
+              >
+                <IconHeart className="h-4 w-4 shrink-0" />
+                {navExpanded ? <span>Reach someone</span> : <span className="sr-only">Reach someone</span>}
+              </button>
+            )}
+          </div>
+        )}
       </aside>
 
       <nav

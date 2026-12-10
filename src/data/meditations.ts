@@ -1,7 +1,9 @@
 /**
  * The three guided audio meditations.
  * Audio files live in src/assets/audio/ (already generated).
- * Transcripts below are the spoken scripts, embedded so they work offline.
+ * Transcripts below are the spoken scripts, embedded so they work offline,
+ * with `cues` (start time in seconds for each paragraph, aligned to audio pauses)
+ * so Practice Studio can synchronize playback and transcript highlighting.
  */
 import calmBreathingMp3 from '../assets/audio/calm-breathing.mp3';
 import muscleRelaxationMp3 from '../assets/audio/muscle-relaxation.mp3';
@@ -11,9 +13,12 @@ export interface Meditation {
   id: string;
   title: string;
   minutes: number;
+  durationSeconds: number;
   description: string;
   audioSrc: string;
   transcript: string[];
+  /** Start timestamp (seconds) corresponding to each paragraph in `transcript`. */
+  cues: number[];
 }
 
 export const MEDITATIONS: Meditation[] = [
@@ -21,9 +26,14 @@ export const MEDITATIONS: Meditation[] = [
     id: 'calm-breathing',
     title: 'Calm Breathing',
     minutes: 5,
+    durationSeconds: 208.06,
     description:
       'A gentle guided breathing practice — slow breaths in through the nose, longer breaths out through the mouth.',
     audioSrc: calmBreathingMp3,
+    cues: [
+      0, 14.37, 25.38, 44.26, 60.35, 70.12, 81.88, 93.84, 106.66, 114.98,
+      128.25, 136.53, 150.97, 157.8, 172.56, 180.65, 190.64, 200.91,
+    ],
     transcript: [
       'Welcome to this calm breathing practice. Find a comfortable position, sitting or lying down. Let your shoulders drop away from your ears. You can keep your eyes open with a soft gaze, or gently close them, whichever feels safer for you right now.',
       'We are going to breathe together, slowly and gently. There is nothing to force here. Your breath does not need to be deep. Just let it be easy.',
@@ -49,9 +59,14 @@ export const MEDITATIONS: Meditation[] = [
     id: 'muscle-relaxation',
     title: 'Progressive Muscle Relaxation',
     minutes: 10,
+    durationSeconds: 219.12,
     description:
       'Tense and release each muscle group, teaching your body what true relaxation feels like.',
     audioSrc: muscleRelaxationMp3,
+    cues: [
+      0, 20.52, 42.51, 64.23, 83.94, 108.24, 117.78, 133.7, 146.72, 160.54,
+      173.57, 188.16, 200.58, 214.76,
+    ],
     transcript: [
       'Welcome to this progressive muscle relaxation practice. This exercise will guide you to gently tense and then release different muscle groups, helping your body learn what true relaxation feels like. Find a comfortable position, sitting or lying down. Loosen any tight clothing. Let your arms rest at your sides.',
       'We will begin with your hands. Breathe in, and make a tight fist with both hands. Squeeze, squeeze, hold it. Notice the tension in your fingers and hands. Now breathe out and release. Let your fingers spread open and relax completely. Notice the difference between tension and relaxation. Let your hands feel heavy and warm.',
@@ -73,9 +88,14 @@ export const MEDITATIONS: Meditation[] = [
     id: 'grounding-meditation',
     title: 'Five Senses Grounding',
     minutes: 7,
+    durationSeconds: 261.67,
     description:
       'A guided journey through sight, touch, sound, smell and taste to anchor you in the present moment.',
     audioSrc: groundingMeditationMp3,
+    cues: [
+      0, 25.0, 34.84, 64.12, 90.52, 118.19, 143.76, 168.35, 189.34, 211.5,
+      224.59, 239.17, 251.87,
+    ],
     transcript: [
       'Welcome to this grounding meditation. When anxiety rises, our attention often gets pulled into worried thoughts about the future. This practice gently brings your attention back to the present moment, using your five senses. You can do this sitting or standing, with your eyes open.',
       'We will move through five steps together. Take your time with each one. There is no rush.',

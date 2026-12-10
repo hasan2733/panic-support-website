@@ -154,13 +154,13 @@ export const MOTIVATIONAL_WEB_NOTES: WebNote[] = [
 ];
 
 /**
- * Pick `count` notes for today (daily rotation), optionally shifted by
- * `offset` so a "show other notes" button can rotate further.
+ * Pick `count` notes for the current hour slot (auto-updates time by time),
+ * optionally shifted by `offset` so "Show other notes" rotates further.
  */
-export function rotatedNotes(notes: WebNote[], count: number, offset = 0): WebNote[] {
+export function rotatedNotes(notes: WebNote[], count: number, offset = 0, now = Date.now()): WebNote[] {
   if (notes.length === 0) return [];
-  const day = Math.floor(Date.now() / 86_400_000);
-  const start = ((day + offset) % notes.length + notes.length) % notes.length;
+  const hourSlot = Math.floor(now / 3_600_000);
+  const start = ((hourSlot + offset) % notes.length + notes.length) % notes.length;
   const picked: WebNote[] = [];
   for (let i = 0; i < Math.min(count, notes.length); i += 1) {
     picked.push(notes[(start + i) % notes.length]);

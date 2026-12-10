@@ -1,58 +1,99 @@
+/**
+ * Trusted Circle Outreach — fast, mobile-friendly communication with
+ * relatives or friends via Call, WhatsApp, SMS, Share/Copy, or Email.
+ * Never blocks outreach if GPS location fails or is denied.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import type { TrustedContact } from '../types';
+import {
+  buildSupportMessage,
+  cleanTelNumber,
+  cleanWhatsAppDigits,
+  loadTrustedContacts,
+  saveTrustedContacts,
+} from '../lib/trustedContacts';
+import { PANIC_SYMPTOMS } from '../data/symptoms';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
 import { IconClose, IconGround, IconHeart, IconSend } from './icons';
-import { PANIC_SYMPTOMS } from '../data/symptoms';
 
-const SYMPTOMS: string[] = [...PANIC_SYMPTOMS, 'Feeling detached or unreal'];
+const SYMPTOMS: string[] = [
+  ...PANIC_SYMPTOMS,
+  'Feeling detached or unreal',
+  'Heavy sadness / exhaustion',
+];
 
-interface EmergencyContact {
-  name: string;
-  email: string;
-}
+const MESSAGE_TEMPLATES = [
+  {
+    id: 'panic',
+    label: 'Panic wave',
+    text: "I'm having a panic wave right now. I'm physically safe, but could you call or stay on text with me for a few minutes?",
+  },
+  {
+    id: 'anxiety',
+    label: 'Heavy anxiety',
+    text: 'My anxiety is really loud right now and I could use a calm voice. Are you free to talk briefly?',
+  },
+  {
+    id: 'low',
+    label: 'Low / depressed day',
+    text: "I'm having a really heavy, low-energy day and don't want to isolate. Just wanted to check in with you.",
+  },
+] as const;
 
-function parseContacts(value: string): EmergencyContact[] {
-  return value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const named = line.match(/^(.*?)\s*<([^<>]+)>$/);
-      return named
-        ? { name: named[1].trim() || named[2].trim(), email: named[2].trim() }
-        : { name: line, email: line };
-    })
-    .filter(({ email }) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
-}
-
-export function EmergencyNotification({ onClose }: { onClose: () => void }) {
+export function EmergencyNotification({
+  onClose,
+  onOpenSettings,
+}: {
+  onClose: () => void;
+  onOpenSettings?: () => void;
+}) {
   const { user } = useAuth();
-  const contactsStorageKey = `psw_emergency_contacts_${user?.uid ?? 'guest'}`;
+  const uid = user?.uid ?? null;
+
+  const [contacts, setContacts] = useState<TrustedContact[]>([]);
+  const [contactsLoading, setContactsLoading] = useState(true);
+  const [templateId, setTemplateId] = useState<(typeof MESSAGE_TEMPLATES)[number]['id']>('panic');
+  const [symptoms, setSymptoms] = useState<string[]>([]);
+  const [note, setNote] = useState<string>(MESSAGE_TEMPLATES[0].text);
+  const [includeLocation, setIncludeLocation] = useState(true);
   const [location, setLocation] = useState<{
     latitude: number;
     longitude: number;
     accuracy: number;
   } | null>(null);
   const [locationError, setLocationError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [contacts, setContacts] = useState<EmergencyContact[]>([]);
-  const [symptoms, setSymptoms] = useState<string[]>([]);
-  const [note, setNote] = useState('');
-  const [draftOpened, setDraftOpened] = useState(false);
+  const [locLoading, setLocLoading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+
+  // Inline quick-add contact form
+  const [addingContact, setAddingContact] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newRelation, setNewRelation] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [addError, setAddError] = useState('');
+  const [savingContact, setSavingContact] = useState(false);
 
   useEffect(() => {
-    try {
-      setContacts(parseContacts(localStorage.getItem(contactsStorageKey) ?? ''));
-    } catch {
-      setContacts([]);
-    }
+    let active = true;
+    void loadTrustedContacts(uid).then((list) => {
+      if (!active) return;
+      setContacts(list);
+      setContactsLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [uid]);
 
+  const requestLocation = () => {
     if (!navigator.geolocation) {
-      setLocationError('Location is not supported in this browser.');
-      setLoading(false);
+      setLocationError('Location is not supported in this browser — you can still reach out normally.');
       return;
     }
-
+    setLocLoading(true);
+    setLocationError('');
     navigator.geolocation.getCurrentPosition(
       (position) => {
         setLocation({
@@ -60,36 +101,46 @@ export function EmergencyNotification({ onClose }: { onClose: () => void }) {
           longitude: position.coords.longitude,
           accuracy: position.coords.accuracy,
         });
-        setLoading(false);
+        setLocLoading(false);
       },
       (error) => {
         setLocationError(
           error.code === error.PERMISSION_DENIED
-            ? 'Location permission was denied. Allow location access and reopen this alert to include it.'
-            : `Could not get your current location: ${error.message}`,
+            ? 'Location permission was skipped. You can still call or message normally.'
+            : 'Could not detect GPS right now. You can still call or message normally.',
         );
-        setLoading(false);
+        setLocLoading(false);
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
-  }, [contactsStorageKey]);
+  };
 
-  const mailto = useMemo(() => {
-    if (!location || contacts.length === 0) return '';
-    const mapsLink = `https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`;
-    const body = [
-      `Emergency support requested by ${user?.displayName || user?.email || 'a Panic Support user'}.`,
-      `Time: ${new Date().toLocaleString()}`,
-      `Location: ${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)} (accuracy about ${Math.round(location.accuracy)} m)`,
-      `Map: ${mapsLink}`,
-      `Symptoms: ${symptoms.length ? symptoms.join(', ') : 'None selected'}`,
-      `Note: ${note.trim() || 'None provided'}`,
-      '',
-      'Please contact me or check on me.',
-    ].join('\n');
-    const recipientList = contacts.map(({ email }) => email).join(',');
-    return `mailto:${recipientList}?subject=${encodeURIComponent('Emergency support request')}&body=${encodeURIComponent(body)}`;
-  }, [contacts, location, note, symptoms, user?.displayName, user?.email]);
+  useEffect(() => {
+    requestLocation();
+  }, []);
+
+  const activeTemplate =
+    MESSAGE_TEMPLATES.find((t) => t.id === templateId) ?? MESSAGE_TEMPLATES[0];
+
+  const preparedMessage = useMemo(
+    () =>
+      buildSupportMessage({
+        senderName: user?.displayName || user?.email?.split('@')[0] || 'Your loved one',
+        templateLabel: activeTemplate.label,
+        symptoms,
+        note,
+        location: includeLocation ? location : null,
+      }),
+    [activeTemplate.label, includeLocation, location, note, symptoms, user?.displayName, user?.email],
+  );
+
+  const emailContacts = contacts.filter((c) => Boolean(c.email));
+  const mailtoAll = useMemo(() => {
+    if (emailContacts.length === 0) return '';
+    return `mailto:${emailContacts.map((c) => c.email).join(',')}?subject=${encodeURIComponent(
+      `Support check-in: ${activeTemplate.label}`,
+    )}&body=${encodeURIComponent(preparedMessage)}`;
+  }, [activeTemplate.label, emailContacts, preparedMessage]);
 
   const toggleSymptom = (symptom: string) => {
     setSymptoms((current) =>
@@ -99,64 +150,291 @@ export function EmergencyNotification({ onClose }: { onClose: () => void }) {
     );
   };
 
+  const quickAdd = async () => {
+    setAddError('');
+    if (!newName.trim()) {
+      setAddError('Enter a name (for example: Mom or Best Friend).');
+      return;
+    }
+    if (!newPhone.trim() && !newEmail.trim()) {
+      setAddError('Add a phone/WhatsApp number or an email address.');
+      return;
+    }
+    if (newEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) {
+      setAddError('That email address does not look valid.');
+      return;
+    }
+    const created: TrustedContact = {
+      id: `c-${Date.now()}`,
+      name: newName.trim(),
+      relation: newRelation.trim() || undefined,
+      phone: newPhone.trim() || undefined,
+      email: newEmail.trim() || undefined,
+    };
+    setSavingContact(true);
+    try {
+      const next = [...contacts, created];
+      await saveTrustedContacts(uid, next);
+      setContacts(next);
+      setNewName('');
+      setNewRelation('');
+      setNewPhone('');
+      setNewEmail('');
+      setAddingContact(false);
+    } catch {
+      setAddError('Could not save contact right now. Try again.');
+    } finally {
+      setSavingContact(false);
+    }
+  };
+
+  const copyMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(preparedMessage);
+      setStatusMsg('Message copied — paste it into any app.');
+    } catch {
+      setStatusMsg('Could not copy automatically. You can select and copy the text.');
+    }
+  };
+
+  const shareNative = async () => {
+    if (typeof navigator !== 'undefined' && 'share' in navigator) {
+      try {
+        await navigator.share({
+          title: `Support check-in (${activeTemplate.label})`,
+          text: preparedMessage,
+        });
+        setStatusMsg('Share sheet opened.');
+        return;
+      } catch {
+        /* user cancelled or share unavailable */
+      }
+    }
+    await copyMessage();
+  };
+
   return (
     <div
-      className="fixed inset-0 z-[60] overflow-y-auto bg-night-950/80 p-4 backdrop-blur-sm sm:grid sm:place-items-center"
+      className="fixed inset-0 z-[60] overflow-y-auto bg-night-950/85 p-3 backdrop-blur-sm sm:grid sm:place-items-center sm:p-4"
       onClick={onClose}
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="emergency-title"
-        className="mx-auto my-4 w-full max-w-xl rounded-3xl border border-white/10 bg-night-900 p-5 shadow-2xl sm:my-0 sm:p-7"
+        className="mx-auto my-3 w-full max-w-2xl rounded-3xl border border-night-700 bg-night-900 p-4 shadow-2xl sm:my-0 sm:p-6"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="mb-5 flex items-start justify-between gap-4">
+        <div className="mb-4 flex items-start justify-between gap-4">
           <div>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-rosesoft-300">Emergency support</p>
-            <h2 id="emergency-title" className="font-display text-2xl text-mist-50">Prepare an alert</h2>
-            <p className="mt-2 text-sm leading-relaxed text-mist-300">
-              We’ll open a pre-filled email to your saved contacts. Review it and press Send in your email app.
+            <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-rosesoft-300">
+              Trusted circle
+            </p>
+            <h2 id="emergency-title" className="font-display text-2xl text-mist-50">
+              Reach a relative or friend
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-mist-500">
+              One tap to call, WhatsApp, SMS, share, or email someone you trust — works even without GPS.
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close emergency alert" className="rounded-full p-2 text-mist-300 hover:bg-white/5 hover:text-mist-100">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close support outreach"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-night-700 text-mist-300 hover:bg-white/5 hover:text-mist-100"
+          >
             <IconClose className="h-5 w-5" />
           </button>
         </div>
 
-        <Card className="mb-4">
-          <h3 className="mb-2 flex items-center gap-2 font-medium text-mist-100">
-            <IconGround className="h-4 w-4 text-glow-300" />
-            Current location
-          </h3>
-          {loading && <p role="status" className="text-sm text-mist-300">Requesting location permission…</p>}
-          {locationError && <p role="alert" className="text-sm text-rosesoft-300">{locationError}</p>}
-          {location && (
-            <>
-              <p className="text-sm text-mist-300">
-                {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}
-                <span className="ml-2 text-xs text-mist-500">±{Math.round(location.accuracy)} m</span>
-              </p>
-              <a
-                className="mt-2 inline-block text-xs text-glow-300 underline"
-                href={`https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`}
-                target="_blank"
-                rel="noreferrer"
+        {/* 1. Saved Relatives & Friends */}
+        <Card className="mb-4 !p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 font-medium text-mist-100">
+              <IconHeart className="h-4 w-4 text-rosesoft-300" />
+              Your trusted people
+            </h3>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAddingContact((v) => !v)}
+                className="rounded-full border border-glow-400/35 bg-glow-500/15 px-3 py-1 text-xs font-semibold text-glow-300"
               >
-                Preview location on map
-              </a>
-            </>
+                {addingContact ? 'Cancel' : '+ Quick add'}
+              </button>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="text-xs font-medium text-mist-500 underline"
+                >
+                  Manage in Settings
+                </button>
+              )}
+            </div>
+          </div>
+
+          {addingContact && (
+            <div className="mb-4 rounded-2xl border border-night-700 bg-night-950/60 p-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Name (e.g. Mom, Sara)"
+                  aria-label="Contact name"
+                />
+                <input
+                  value={newRelation}
+                  onChange={(e) => setNewRelation(e.target.value)}
+                  placeholder="Relation (e.g. Sister, Friend)"
+                  aria-label="Relation"
+                />
+                <input
+                  type="tel"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="Phone / WhatsApp (+8801...)"
+                  aria-label="Phone or WhatsApp number"
+                />
+                <input
+                  type="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="Email (optional)"
+                  aria-label="Email address"
+                />
+              </div>
+              {addError && <p className="mt-2 text-xs text-rosesoft-300">{addError}</p>}
+              <PrimaryButton
+                onClick={() => void quickAdd()}
+                disabled={savingContact}
+                className="mt-3 !py-2.5 text-sm"
+              >
+                {savingContact ? 'Saving…' : 'Save trusted contact'}
+              </PrimaryButton>
+            </div>
+          )}
+
+          {contactsLoading ? (
+            <p className="text-xs text-mist-500">Loading contacts…</p>
+          ) : contacts.length === 0 ? (
+            <p className="text-sm text-mist-300">
+              No contacts saved yet. Tap <strong className="text-glow-300">+ Quick add</strong> above to save a relative or friend&apos;s phone/WhatsApp/email, or use Share / Copy below for any app.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {contacts.map((c) => {
+                const tel = cleanTelNumber(c.phone);
+                const wa = cleanWhatsAppDigits(c.phone);
+                const encodedText = encodeURIComponent(preparedMessage);
+                return (
+                  <div
+                    key={c.id}
+                    className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3"
+                  >
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-mist-50">{c.name}</span>
+                        {c.relation && (
+                          <span className="ml-2 rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-500">
+                            {c.relation}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs text-mist-600">
+                        {[c.phone, c.email].filter(Boolean).join(' · ')}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {tel && (
+                        <a
+                          href={`tel:${tel}`}
+                          className="inline-flex min-h-10 items-center rounded-xl border border-glow-400/40 bg-glow-500/20 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/30"
+                        >
+                          Call now
+                        </a>
+                      )}
+                      {wa && (
+                        <a
+                          href={`https://wa.me/${wa}?text=${encodedText}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-10 items-center rounded-xl border border-glow-400/35 bg-glow-500/10 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/20"
+                        >
+                          WhatsApp ↗
+                        </a>
+                      )}
+                      {tel && (
+                        <a
+                          href={`sms:${tel}?body=${encodedText}`}
+                          className="inline-flex min-h-10 items-center rounded-xl border border-night-700 bg-night-800 px-3 text-xs font-semibold text-mist-100 hover:bg-night-700"
+                        >
+                          SMS
+                        </a>
+                      )}
+                      {c.email && (
+                        <a
+                          href={`mailto:${c.email}?subject=${encodeURIComponent(
+                            `Support check-in: ${activeTemplate.label}`,
+                          )}&body=${encodedText}`}
+                          className="inline-flex min-h-10 items-center rounded-xl border border-night-700 bg-night-800 px-3 text-xs font-semibold text-mist-100 hover:bg-night-700"
+                        >
+                          Email
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </Card>
 
-        <Card className="mb-4">
-          <h3 className="mb-3 flex items-center gap-2 font-medium text-mist-100">
-            <IconHeart className="h-4 w-4 text-rosesoft-300" />
-            Symptoms (optional)
-          </h3>
-          <div className="grid gap-2 sm:grid-cols-2">
+        {/* 2. One-Tap Situation Templates + Editable Message */}
+        <Card className="mb-4 !p-4">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
+            Quick message template
+          </p>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {MESSAGE_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                aria-pressed={templateId === tpl.id}
+                onClick={() => {
+                  setTemplateId(tpl.id);
+                  setNote(tpl.text);
+                }}
+                className={`min-h-10 rounded-full border px-3 text-xs font-semibold ${
+                  templateId === tpl.id
+                    ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+                    : 'border-night-700 text-mist-500 hover:text-mist-100'
+                }`}
+              >
+                {tpl.label}
+              </button>
+            ))}
+          </div>
+
+          <Field label="Message to send">
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="Write what you need right now…"
+            />
+          </Field>
+
+          <p className="mb-2 text-xs font-medium text-mist-500">
+            Add what you&apos;re feeling (optional):
+          </p>
+          <div className="grid gap-1.5 sm:grid-cols-2">
             {SYMPTOMS.map((symptom) => (
-              <label key={symptom} className="flex cursor-pointer items-center gap-2 text-sm text-mist-300">
+              <label
+                key={symptom}
+                className="flex cursor-pointer items-center gap-2 rounded-xl px-1 py-1 text-xs text-mist-300"
+              >
                 <input
                   type="checkbox"
                   checked={symptoms.includes(symptom)}
@@ -168,59 +446,61 @@ export function EmergencyNotification({ onClose }: { onClose: () => void }) {
           </div>
         </Card>
 
-        <Card className="mb-4">
-          <Field label="What would you like them to know? (optional)">
-            <textarea
-              rows={3}
-              maxLength={500}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="Add a short message or what you need right now."
-            />
-            <p className="mt-1 text-right text-xs text-mist-600">{note.length}/500</p>
-          </Field>
-        </Card>
-
-        <Card className="mb-4">
-          <h3 className="mb-2 font-medium text-mist-100">Recipients</h3>
-          {contacts.length ? (
-            <ul className="space-y-1 text-sm text-mist-300">
-              {contacts.map((contact) => (
-                <li key={contact.email}>{contact.name} <span className="text-mist-600">({contact.email})</span></li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-mist-300">
-              No valid contacts saved. Add email addresses in Settings → Emergency email contacts.
+        {/* 3. Optional Location Attachment */}
+        <Card className="mb-4 !p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-mist-100">
+              <input
+                type="checkbox"
+                checked={includeLocation}
+                onChange={(e) => setIncludeLocation(e.target.checked)}
+              />
+              <IconGround className="h-4 w-4 text-glow-300" />
+              Attach current GPS location (optional)
+            </label>
+            <button
+              type="button"
+              onClick={requestLocation}
+              className="text-xs font-medium text-glow-300 underline"
+            >
+              {locLoading ? 'Detecting…' : 'Refresh GPS'}
+            </button>
+          </div>
+          {location && includeLocation && (
+            <p className="mt-1.5 text-xs text-mist-500">
+              Ready: {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)} (±
+              {Math.round(location.accuracy)} m)
             </p>
+          )}
+          {locationError && (
+            <p className="mt-1.5 text-xs text-mist-500">{locationError}</p>
           )}
         </Card>
 
-        {draftOpened && (
-          <p role="status" className="mb-3 text-sm text-glow-300">
-            Your email app should have opened a prepared draft. Check it and press Send there.
+        {statusMsg && (
+          <p role="status" className="mb-3 text-sm font-medium text-glow-300">
+            {statusMsg}
           </p>
         )}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row">
-          <GhostButton onClick={onClose}>Cancel</GhostButton>
-          <PrimaryButton
-            disabled={loading || !location || !contacts.length}
-            onClick={() => {
-              if (mailto) {
-                window.location.href = mailto;
-                setDraftOpened(true);
-              }
-            }}
-          >
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <GhostButton onClick={onClose}>Close</GhostButton>
+          <GhostButton onClick={() => void copyMessage()}>Copy message</GhostButton>
+          <PrimaryButton onClick={() => void shareNative()}>
             <span className="inline-flex items-center justify-center gap-2">
               <IconSend className="h-4 w-4" />
-              Open pre-filled email
+              Share to any app
             </span>
           </PrimaryButton>
+          {mailtoAll && (
+            <a
+              href={mailtoAll}
+              className="inline-flex w-full items-center justify-center rounded-2xl border border-glow-400/35 bg-glow-500/15 px-4 py-3 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
+            >
+              Email all
+            </a>
+          )}
         </div>
-        <p className="mt-3 text-center text-xs leading-relaxed text-mist-600">
-          This app does not send email in the background. Your mail provider will ask you to confirm and send the message.
-        </p>
       </section>
     </div>
   );
