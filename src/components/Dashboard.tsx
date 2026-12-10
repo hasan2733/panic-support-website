@@ -25,6 +25,7 @@ import {
 } from './icons';
 import ProgressTrendChart from './ProgressTrendChart';
 import SleepLogCard from './SleepLogCard';
+import MotivationalNotes from './MotivationalNotes';
 import type { ComponentType } from 'react';
 
 const SMALL_STEPS = [
@@ -335,6 +336,8 @@ export default function Dashboard({
           </div>
 
           <SleepLogCard uid={uid} moods={moods} />
+
+          {uid && <MotivationalNotes uid={uid} />}
 
           {/* One calm line per day, chosen by date so it stays stable. */}
           <Card className="mb-4 border-glow-400/20 bg-glow-500/10">

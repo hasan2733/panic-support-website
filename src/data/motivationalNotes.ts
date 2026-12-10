@@ -47,3 +47,53 @@ export const MOTIVATIONAL_NOTES = [
     text: 'Feelings can feel permanent while they are loud, but they do change. Give the next hour a chance to be different from this one.',
   },
 ] as const;
+
+
+/** Tone-specific notes for the optional Dashboard card. All are original,
+ * non-religious app content; web-sourced notes remain in webNotes.ts. */
+export type MotivationTone = 'gentle' | 'practical' | 'hopeful';
+
+export interface MotivationalNote {
+  id: string;
+  label: string;
+  text: string;
+}
+
+export const MOTIVATIONAL_NOTES_BY_TONE: Record<
+  MotivationTone,
+  readonly MotivationalNote[]
+> = {
+  gentle: [
+    MOTIVATIONAL_NOTES[0],
+    MOTIVATIONAL_NOTES[3],
+    MOTIVATIONAL_NOTES[4],
+    {
+      id: 'gentle-room',
+      label: 'Room to pause',
+      text: 'You are allowed to take this at your own pace. There is no need to turn today into a test.',
+    },
+  ],
+  practical: [
+    MOTIVATIONAL_NOTES[5],
+    MOTIVATIONAL_NOTES[6],
+    {
+      id: 'practical-one-thing',
+      label: 'One thing at a time',
+      text: 'If it helps, choose one manageable thing for now. It is also okay if the best next step is to pause.',
+    },
+    {
+      id: 'practical-options',
+      label: 'A small choice',
+      text: 'You could take a break, write down what is on your mind, or reach out to someone you trust. Choose what feels useful.',
+    },
+  ],
+  hopeful: [
+    MOTIVATIONAL_NOTES[1],
+    MOTIVATIONAL_NOTES[2],
+    {
+      id: 'hope-open-ended',
+      label: 'Possibility',
+      text: 'You cannot know everything about how tomorrow will feel. Leave a little room for something kind or unexpected.',
+    },
+  ],
+};
