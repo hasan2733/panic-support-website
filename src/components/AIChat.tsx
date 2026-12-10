@@ -506,7 +506,7 @@ export default function AIChat({
             <button
               type="button"
               onClick={onPanic}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-medium text-glow-300 hover:bg-glow-500/25"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-medium text-glow-300 hover:bg-glow-500/25 lg:hidden"
             >
               <IconHelp className="h-3.5 w-3.5" />
               Calm space
@@ -516,7 +516,7 @@ export default function AIChat({
             <button
               type="button"
               onClick={onEmergency}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/35 bg-rosesoft-300/10 px-3 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/20"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/35 bg-rosesoft-300/10 px-3 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/20 lg:hidden"
             >
               <IconHeart className="h-3.5 w-3.5" />
               Reach someone

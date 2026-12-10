@@ -345,8 +345,7 @@ export default function EpisodeTracker() {
           <EmptyState
             icon={<IconChart className="w-5 h-5" />}
             title="No episodes logged yet"
-            body="Episodes you choose to record will appear here, so patterns can become easier to notice over time."
-            action={<PrimaryButton onClick={() => { setShowForm(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Log an episode</PrimaryButton>}
+            body="Use Log an episode on the left when you feel ready. Each record helps you notice patterns over time."
           />
         </Card>
       ) : visible.length === 0 ? (

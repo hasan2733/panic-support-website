@@ -309,28 +309,6 @@ export default function Dashboard({
         kicker={greeting}
         title={displayName}
         sub="Everything you need for panic waves, anxiety, or heavy low-energy days is right here."
-        action={
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={onPanic}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-glow-400 px-4 text-xs font-semibold text-night-950 hover:bg-glow-300"
-            >
-              <IconHelp className="h-4 w-4" />
-              Open Calm Space
-            </button>
-            {onEmergency && (
-              <button
-                type="button"
-                onClick={onEmergency}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl border border-rosesoft-300/40 bg-rosesoft-300/15 px-4 text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
-              >
-                <IconHeart className="h-4 w-4" />
-                Reach someone
-              </button>
-            )}
-          </div>
-        }
       />
 
       <LoadErrorNotice message={loadError} />
