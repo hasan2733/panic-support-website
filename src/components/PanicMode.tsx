@@ -1,3 +1,4 @@
+
 /**
  * Panic Mode — a calm, low-distraction full-screen overlay for difficult moments.
  * Includes breathing guide, interactive 5-4-3-2-1 grounding, calming games,
@@ -8,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { getUserDoc, setUserDoc } from '../lib/db';
 import type { CopingCard } from '../types';
 import CalmGames from './CalmGames';
+import TimedGroundingExercise from './TimedGroundingExercise';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
 import {
   IconClose,
@@ -62,6 +64,7 @@ function BreathingGuide() {
 
   useEffect(() => {
     if (!running) return;
+
     const duration =
       phase === 'in'
         ? pattern.in
@@ -70,8 +73,10 @@ function BreathingGuide() {
           : phase === 'out'
             ? pattern.out
             : pattern.rest;
+
     const findNext = (p: Phase): Phase => {
       const start = PHASE_ORDER.indexOf(p);
+
       for (let step = 1; step <= PHASE_ORDER.length; step += 1) {
         const candidate = PHASE_ORDER[(start + step) % PHASE_ORDER.length];
         const d =
@@ -82,8 +87,10 @@ function BreathingGuide() {
               : candidate === 'out'
                 ? pattern.out
                 : pattern.rest;
+
         if (d > 0) return candidate;
       }
+
       return 'in';
     };
 
@@ -94,6 +101,7 @@ function BreathingGuide() {
         return next;
       });
     }, duration * 1000);
+
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
@@ -112,13 +120,14 @@ function BreathingGuide() {
           Optional: choose a pattern and follow the circle. Nothing to force —
           skip this if breath focus bothers you.
         </p>
+
         <div className="mb-5 flex flex-wrap justify-center gap-2">
           {BREATH_PATTERNS.map((p) => (
             <button
               key={p.id}
               onClick={() => setPatternId(p.id)}
               aria-pressed={patternId === p.id}
-              className={`min-h-11 rounded-full border px-4 py-2 text-sm font-medium ${
+              className={`rounded-full border px-4 py-2 text-sm font-medium ${
                 patternId === p.id
                   ? 'border-glow-400 bg-glow-500/15 text-glow-300'
                   : 'border-white/10 text-mist-300 hover:border-glow-400/30 hover:bg-night-900/60'
@@ -128,6 +137,7 @@ function BreathingGuide() {
             </button>
           ))}
         </div>
+
         <button
           onClick={() => {
             setCycles(0);
@@ -164,6 +174,7 @@ function BreathingGuide() {
           />
         </div>
       </div>
+
       <p className="mb-1 font-display text-2xl text-mist-50">
         {phase === 'in'
           ? 'Breathe in'
@@ -173,12 +184,14 @@ function BreathingGuide() {
               ? 'Breathe out'
               : 'Rest'}
       </p>
+
       <p className="mb-4 text-xs text-mist-600">
         {patternId} · {pattern.in}s in
         {pattern.hold > 0 ? ` / ${pattern.hold}s hold` : ''} / {pattern.out}s out
         {pattern.rest > 0 ? ` / ${pattern.rest}s rest` : ''} · {cycles}{' '}
         {cycles === 1 ? 'breath' : 'breaths'} · easy, unforced
       </p>
+
       <button
         onClick={stop}
         className="min-h-11 rounded-full border border-white/10 px-6 py-2 text-sm text-mist-300 hover:bg-white/5"
@@ -234,21 +247,25 @@ function GroundingWalkthrough() {
         {GROUNDING_STEPS.map((s, i) => (
           <div
             key={s.sense}
-            className={`h-1.5 flex-1 rounded-full ${
+            className={`h-1 flex-1 rounded-full ${
               i <= stepIdx ? 'bg-glow-400' : 'bg-night-600'
             }`}
           />
         ))}
       </div>
+
       <p className="mb-1 font-medium leading-relaxed text-mist-100">
         {step.count} — {step.prompt}
       </p>
+
       <p className="mb-3 text-xs text-mist-600">
         Tap each circle as you notice one ({tapped.length}/{step.count}). No rush.
       </p>
+
       <div className="mb-4 flex flex-wrap gap-2">
         {Array.from({ length: step.count }, (_, idx) => idx + 1).map((n) => {
           const checked = tapped.includes(n);
+
           return (
             <button
               key={n}
@@ -266,6 +283,7 @@ function GroundingWalkthrough() {
           );
         })}
       </div>
+
       <div className="flex gap-2">
         {stepIdx > 0 && (
           <GhostButton
@@ -277,6 +295,7 @@ function GroundingWalkthrough() {
             Back
           </GhostButton>
         )}
+
         <PrimaryButton onClick={goNext}>
           {stepIdx === GROUNDING_STEPS.length - 1 ? 'Finish' : 'Next'}
         </PrimaryButton>
@@ -298,16 +317,21 @@ export default function PanicMode({
   guest?: boolean;
 }) {
   const { user } = useAuth();
+
   const [card, setCard] = useState<CopingCard>(DEFAULT_CARD);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [cardError, setCardError] = useState('');
   const [cardLoadFailed, setCardLoadFailed] = useState(false);
   const [savingCard, setSavingCard] = useState(false);
-  const [focusTool, setFocusTool] = useState<'all' | 'breathe' | 'games' | 'ground'>('all');
+  const [showTimedGrounding, setShowTimedGrounding] = useState(false);
+  const [focusTool, setFocusTool] = useState<
+    'all' | 'breathe' | 'games' | 'ground'
+  >('all');
 
   useEffect(() => {
     if (!user) return;
+
     getUserDoc<CopingCard>(user.uid, 'copingCards', 'default')
       .then((c) => {
         if (c) setCard(c);
@@ -322,13 +346,16 @@ export default function PanicMode({
 
   const saveCard = async () => {
     if (!user || savingCard) return;
+
     const next: CopingCard = {
       title: 'My coping card',
       steps: draft.trim() || DEFAULT_CARD.steps,
       updatedAt: Date.now(),
     };
+
     setSavingCard(true);
     setCardError('');
+
     try {
       await setUserDoc(user.uid, 'copingCards', 'default', next);
       setCard(next);
@@ -345,6 +372,7 @@ export default function PanicMode({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-night-950/95">
       <div className="ambient" aria-hidden="true" />
+
       <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
@@ -358,6 +386,7 @@ export default function PanicMode({
               This feeling is uncomfortable, not dangerous. It will pass on its own.
             </p>
           </div>
+
           <div className="flex items-center gap-2">
             {onReachSomeone && !guest && (
               <button
@@ -369,6 +398,7 @@ export default function PanicMode({
                 Reach someone
               </button>
             )}
+
             <button
               onClick={onClose}
               aria-label="Close panic mode"
@@ -422,7 +452,29 @@ export default function PanicMode({
                 <IconGround className="h-4 w-4 text-glow-300" />
                 Grounding: 5-4-3-2-1
               </h2>
+
               <GroundingWalkthrough />
+
+              <div className="mt-5 border-t border-night-700/70 pt-4">
+                {showTimedGrounding ? (
+                  <TimedGroundingExercise
+                    onClose={() => setShowTimedGrounding(false)}
+                  />
+                ) : (
+                  <>
+                    <h3 className="mb-2 font-medium text-mist-100">
+                      Optional 60-second grounding
+                    </h3>
+                    <p className="mb-4 text-sm leading-relaxed text-mist-300">
+                      Take a short guided moment using your five senses. You can pause
+                      or exit whenever you want.
+                    </p>
+                    <PrimaryButton onClick={() => setShowTimedGrounding(true)}>
+                      Start 60-second exercise
+                    </PrimaryButton>
+                  </>
+                )}
+              </div>
             </Card>
           )}
 
@@ -444,6 +496,7 @@ export default function PanicMode({
                     <IconJournal className="h-4 w-4 text-glow-300" />
                     My coping card
                   </h2>
+
                   {!guest && !cardLoadFailed && (
                     <button
                       className="text-xs text-glow-300"
@@ -456,6 +509,7 @@ export default function PanicMode({
                     </button>
                   )}
                 </div>
+
                 {cardError && (
                   <p
                     role="alert"
@@ -464,6 +518,7 @@ export default function PanicMode({
                     {cardError}
                   </p>
                 )}
+
                 {editing ? (
                   <>
                     <Field label="Write this when you are calm, read it when you need it.">
@@ -473,6 +528,7 @@ export default function PanicMode({
                         onChange={(e) => setDraft(e.target.value)}
                       />
                     </Field>
+
                     <PrimaryButton onClick={saveCard} disabled={savingCard}>
                       {savingCard ? 'Saving…' : 'Save coping card'}
                     </PrimaryButton>
@@ -489,18 +545,22 @@ export default function PanicMode({
                   <IconHeart className="h-4 w-4 text-glow-300" />
                   Let it be there
                 </h2>
+
                 <p className="mb-4 text-sm leading-relaxed text-mist-300">
                   You do not have to fight this feeling or make it disappear. Try to
                   let it be present, like a wave passing through. Keep doing one
                   small, safe thing — sit, sip water, feel your feet on the floor.
                 </p>
+
                 {!guest && (
                   <div className="border-t border-night-700/70 pt-3">
                     <p className="mb-3 text-xs leading-relaxed text-mist-500">
                       When it passes, logging what happened builds evidence that you got
                       through it.
                     </p>
-                    <PrimaryButton onClick={onLogEpisode}>Log this episode</PrimaryButton>
+                    <PrimaryButton onClick={onLogEpisode}>
+                      Log this episode
+                    </PrimaryButton>
                   </div>
                 )}
               </Card>
