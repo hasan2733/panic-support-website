@@ -146,12 +146,16 @@ export async function fetchLiveKeylessModels(
   try {
     const res = await fetch('https://api.llm7.io/v1/models', { signal });
     if (!res.ok) return [];
-    const payload = (await res.json()) as { data?: Llm7ModelEntry[] };
+    const payload = (await res.json()) as { data?: unknown };
+    const entries = Array.isArray(payload?.data) ? payload.data.slice(0, 100) : [];
     const known = new Set(KEYLESS_MODELS.map((m) => m.id));
     const discovered: KeylessModelOption[] = [];
-    for (const entry of payload?.data ?? []) {
+    for (const rawEntry of entries) {
+      const entry = rawEntry as Llm7ModelEntry;
       if (
         typeof entry.id !== 'string' ||
+        entry.id.length > 100 ||
+        !/^[A-Za-z0-9._:\/-]+$/.test(entry.id) ||
         entry.model_type !== 'chat' ||
         entry.usage_based_only === true ||
         entry.tier !== 'turbo'
@@ -170,7 +174,7 @@ export async function fetchLiveKeylessModels(
         note: 'Free via LLM7 · no key needed',
       });
     }
-    return discovered;
+    return discovered.slice(0, 20);
   } catch {
     return [];
   }

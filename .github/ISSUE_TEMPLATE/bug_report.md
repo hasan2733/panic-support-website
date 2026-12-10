@@ -1,0 +1,20 @@
+---
+name: Bug report
+about: Report a problem without sharing personal data
+title: "[Bug] "
+labels: ""
+assignees: ""
+---
+
+## Privacy check
+- [ ] I removed API keys, passwords, exports, email addresses, journal/episode content, and trusted-contact details.
+
+## Steps to reproduce
+
+## Expected behavior
+
+## Actual behavior
+
+## Browser / device
+
+This app is not medical advice or emergency care.

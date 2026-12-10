@@ -1,13 +1,9 @@
 rules_version = '2';
 
 // Panic Support Website — Firestore security rules.
-// Every user's personal data lives under users/{uid}/<collection>/<doc>
-// and only that authenticated user may access their own documents.
-// Anonymous access is denied, unknown collections/nested paths are
-// denied, and oversized documents are rejected to limit quota abuse.
-//
-// Deploy with:  firebase deploy --only firestore:rules
-// (or paste into Firebase console → Firestore Database → Rules → Publish)
+// Only the authenticated owner may access users/{uid}/<collection>/<doc>.
+// Unknown collections/nested paths, oversized documents, and malformed
+// fixed documents are denied. Deploy: firebase deploy --only firestore:rules
 service cloud.firestore {
   match /databases/{database}/documents {
     function isOwner(userId) {
@@ -20,11 +16,53 @@ service cloud.firestore {
         'moodLogs', 'sleepLogs', 'settings'
       ];
     }
+    function validCreatedAt(data) {
+      return !('createdAt' in data)
+        || (data.createdAt is number && data.createdAt > 0);
+    }
+    function validFixedDoc(collection, document, data) {
+      return collection != 'plans' || (
+        document == 'safety-plan'
+        && data.keys().hasOnly(['title', 'body', 'updatedAt'])
+        && data.title is string && data.title.size() <= 200
+        && data.body is string && data.body.size() <= 100000
+        && data.updatedAt is number
+      );
+    }
+    function validCopingCard(collection, document, data) {
+      return collection != 'copingCards' || (
+        document == 'default'
+        && data.keys().hasOnly(['title', 'steps', 'updatedAt'])
+        && data.title is string && data.title.size() <= 200
+        && data.steps is string && data.steps.size() <= 20000
+        && data.updatedAt is number
+      );
+    }
+    function validSettings(collection, document, data) {
+      return collection != 'settings'
+        || data.keys().size() <= 20
+        && (document != 'openrouter' || (
+          data.keys().hasOnly(['key', 'model', 'updatedAt'])
+          && data.key is string && data.key.size() <= 500
+          && data.model is string && data.model.size() <= 200
+          && data.updatedAt is number
+        ))
+        && (document != 'trustedContacts' || (
+          data.keys().hasOnly(['contacts', 'updatedAt'])
+          && data.contacts is list && data.contacts.size() <= 50
+          && data.updatedAt is number
+        ));
+    }
     match /users/{userId}/{collection}/{document} {
       allow read, delete: if isOwner(userId) && isKnownCollection(collection);
       allow create, update: if isOwner(userId)
         && isKnownCollection(collection)
-        && request.resource.size() < 262144;
+        && request.resource.size() < 262144
+        && request.resource.data.keys().size() <= 40
+        && validCreatedAt(request.resource.data)
+        && validFixedDoc(collection, document, request.resource.data)
+        && validCopingCard(collection, document, request.resource.data)
+        && validSettings(collection, document, request.resource.data);
     }
   }
 }
