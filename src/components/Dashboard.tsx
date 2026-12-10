@@ -13,7 +13,7 @@ import type {
   ThoughtRecord,
 } from '../types';
 import { addItem } from '../lib/db';
-import { Card, PageHeader, SafetyNote, Screen, SectionTitle } from './ui';
+import { Card, LoadErrorNotice, PageHeader, SafetyNote, Screen, SectionTitle } from './ui';
 import {
   IconBook,
   IconChat,
@@ -88,10 +88,11 @@ export default function Dashboard({
 }) {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
-  const { items: sessions } = useCollection<PracticeSession>(uid, 'practiceSessions');
-  const { items: records } = useCollection<ThoughtRecord>(uid, 'thoughtRecords');
-  const { items: episodes, loading: episodesLoading } = useCollection<Episode>(uid, 'episodes');
-  const { items: moods, loading: moodsLoading } = useCollection<MoodLog>(uid, 'moodLogs');
+  const { items: sessions, error: sessionsError } = useCollection<PracticeSession>(uid, 'practiceSessions');
+  const { items: records, error: recordsError } = useCollection<ThoughtRecord>(uid, 'thoughtRecords');
+  const { items: episodes, loading: episodesLoading, error: episodesError } = useCollection<Episode>(uid, 'episodes');
+  const { items: moods, loading: moodsLoading, error: moodsError } = useCollection<MoodLog>(uid, 'moodLogs');
+  const loadError = sessionsError || recordsError || episodesError || moodsError;
 
   const hour = new Date().getHours();
   const greeting =
@@ -236,6 +237,7 @@ export default function Dashboard({
         sub="Progress here means growing confidence and doing more of what matters — not chasing zero anxiety."
       />
 
+      <LoadErrorNotice message={loadError} />
       <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr] lg:gap-12">
         <section>
           <SectionTitle sub="Choose what fits this moment.">What do you need?</SectionTitle>
@@ -261,7 +263,7 @@ export default function Dashboard({
           <div className="mb-8 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {metricCards.map((m) => (
               <Card key={m.label} className="!rounded-2xl !p-3.5 text-center sm:!p-4">
-                <div className="font-display text-2xl text-glow-300">{m.value}</div>
+                <div className="font-display text-2xl text-glow-300">{loadError ? '—' : m.value}</div>
                 <div className="mt-1 text-[11px] leading-tight text-mist-500">{m.label}</div>
               </Card>
             ))}

@@ -15,6 +15,7 @@ import {
   EmptyState,
   Field,
   GhostButton,
+  LoadErrorNotice,
   PageHeader,
   PrimaryButton,
   SafetyNote,
@@ -37,7 +38,7 @@ const CLASSIFICATIONS: { id: EpisodeClassification; label: string; hint: string 
 export default function EpisodeTracker() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
-  const { items, loading } = useCollection<Episode>(uid, 'episodes');
+  const { items, loading, error: loadError } = useCollection<Episode>(uid, 'episodes');
 
   // The hook returns documents oldest-first; show history newest-first
   // without mutating the hook's array. The id tie-breaker keeps the order stable.
@@ -307,6 +308,7 @@ export default function EpisodeTracker() {
         </p>
       )}
 
+      <LoadErrorNotice message={loadError} />
       <SectionTitle>History</SectionTitle>
       {items.length > 0 && (
         <>
@@ -334,12 +336,13 @@ export default function EpisodeTracker() {
       )}
       {loading ? (
         <p className="text-mist-600 text-sm">Loading…</p>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !loadError ? (
         <Card>
           <EmptyState
             icon={<IconChart className="w-5 h-5" />}
-            title="No episodes logged"
-            body="After a difficult moment, record what happened. Over time this becomes proof of your resilience."
+            title="No episodes logged yet"
+            body="Episodes you choose to record will appear here, so patterns can become easier to notice over time."
+            action={<PrimaryButton onClick={() => { setShowForm(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Log an episode</PrimaryButton>}
           />
         </Card>
       ) : visible.length === 0 ? (
@@ -348,6 +351,7 @@ export default function EpisodeTracker() {
             icon={<IconChart className="w-5 h-5" />}
             title="No matching episodes"
             body="Try a different search or filter to see other entries."
+            action={<GhostButton onClick={() => { setSearch(''); setFilter('all'); }}>Clear search and filter</GhostButton>}
           />
         </Card>
       ) : (

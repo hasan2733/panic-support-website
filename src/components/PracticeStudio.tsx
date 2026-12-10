@@ -13,7 +13,7 @@ import {
   TECHNIQUE_CATEGORIES,
   type TechniqueCategory,
 } from '../data/techniques';
-import { Card, Chip, EmptyState, PageHeader, SafetyNote, Screen, SectionTitle } from './ui';
+import { Card, Chip, EmptyState, LoadErrorNotice, PageHeader, SafetyNote, Screen, SectionTitle } from './ui';
 import { IconLeaf, IconHeadphones, IconSearch } from './icons';
 
 function dayKey(date: Date) {
@@ -154,7 +154,7 @@ function Timer({
 export default function PracticeStudio() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
-  const { items: sessions } = useCollection<PracticeSession>(
+  const { items: sessions, error: loadError } = useCollection<PracticeSession>(
     uid,
     'practiceSessions',
   );
@@ -256,6 +256,7 @@ export default function PracticeStudio() {
         title="Practice studio"
         sub="Listen to guided instructions, practice at your pace, and see how many times you practiced today and on each recent day."
       />
+      <LoadErrorNotice message={loadError} />
       {trackingError && (
         <p role="alert" className="mb-4 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 p-3 text-sm text-rosesoft-300">
           {trackingError}

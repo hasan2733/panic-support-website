@@ -26,6 +26,7 @@ import {
   Card,
   EmptyState,
   Field,
+  LoadErrorNotice,
   PageHeader,
   PrimaryButton,
   SafetyNote,
@@ -95,7 +96,7 @@ function QuranCard({
 export default function FaithCorner() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
-  const { items } = useCollection<FaithNote>(uid, 'faithNotes');
+  const { items, error: loadError } = useCollection<FaithNote>(uid, 'faithNotes');
 
   // The hook returns documents oldest-first; show the journal newest-first
   // without mutating the hook's array. The id tie-breaker keeps the order stable.
@@ -142,6 +143,7 @@ export default function FaithCorner() {
         title="Faith corner"
         sub="Motivational notes for anyone, with optional Islamic reflections below."
       />
+      <LoadErrorNotice message={loadError} />
       <p className="text-sm text-mist-500 leading-relaxed mb-6">{FAITH_INTRO}</p>
 
       <SectionTitle sub="General supportive notes for anyone in a hard moment — separate from the Islamic content below.">

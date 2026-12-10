@@ -111,16 +111,19 @@ export function GhostButton({
   onClick,
   className = '',
   danger = false,
+  disabled = false,
 }: {
   children: ReactNode;
   onClick: () => void;
   className?: string;
   danger?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      className={`rounded-2xl border px-4 py-2.5 text-sm font-medium w-full active:scale-[0.99] ${
+      disabled={disabled}
+      className={`rounded-2xl border px-4 py-2.5 text-sm font-medium w-full active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 ${
         danger
           ? 'border-rosesoft-300/30 text-rosesoft-300 hover:bg-rosesoft-300/10'
           : 'border-white/10 text-mist-300 hover:bg-white/5 hover:text-mist-100'
@@ -175,22 +178,35 @@ export function Chip({
   );
 }
 
+export function LoadErrorNotice({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <div role="alert" className="mb-5 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 p-4 text-sm leading-relaxed text-mist-100">
+      <p className="font-medium">Some of your saved data could not be loaded.</p>
+      <p className="mt-1 text-mist-300">This does not mean it is gone. Check your connection and refresh when you are ready.</p>
+    </div>
+  );
+}
+
 export function EmptyState({
   icon,
   title,
   body,
+  action,
 }: {
   icon: ReactNode;
   title: string;
   body: string;
+  action?: ReactNode;
 }) {
   return (
-    <div className="text-center py-10 px-4">
+    <div role="status" aria-live="polite" className="text-center py-10 px-4">
       <div className="mx-auto mb-4 w-12 h-12 rounded-2xl bg-glow-500/10 border border-glow-400/20 text-glow-300 flex items-center justify-center text-xl">
         {icon}
       </div>
       <h3 className="font-display text-lg text-mist-50 mb-1.5">{title}</h3>
       <p className="text-sm text-mist-500 leading-relaxed">{body}</p>
+      {action && <div className="mx-auto mt-5 max-w-xs">{action}</div>}
     </div>
   );
 }

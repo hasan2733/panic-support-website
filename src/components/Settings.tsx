@@ -75,6 +75,12 @@ export default function Settings() {
   const [planMsg, setPlanMsg] = useState('');
 
   const [exportMsg, setExportMsg] = useState('');
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planError, setPlanError] = useState('');
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const [wipeBusy, setWipeBusy] = useState(false);
+  const [wipeError, setWipeError] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [wipeWord, setWipeWord] = useState('');
 
@@ -219,39 +225,58 @@ export default function Settings() {
   };
 
   const savePlan = async () => {
-    if (!uid) return;
-    await setUserDoc(uid, 'plans', 'safety-plan', {
-      title: 'Safety plan',
-      body: JSON.stringify({ steps, contacts, emergency }),
-      updatedAt: Date.now(),
-    });
-    setPlanMsg('Safety plan saved.');
-    window.setTimeout(() => setPlanMsg(''), 3000);
+    if (!uid || planBusy) return;
+    setPlanBusy(true); setPlanError(''); setPlanMsg('');
+    try {
+      await setUserDoc(uid, 'plans', 'safety-plan', {
+        title: 'Safety plan',
+        body: JSON.stringify({ steps, contacts, emergency }),
+        updatedAt: Date.now(),
+      });
+      setPlanMsg('Safety plan saved.');
+      window.setTimeout(() => setPlanMsg(''), 3000);
+    } catch {
+      setPlanError('Your safety plan could not be saved. Your text is still here — please try again.');
+    } finally { setPlanBusy(false); }
   };
 
   const doExport = async () => {
-    if (!uid) return;
-    const data = await exportUserData(uid);
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `panic-support-export-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setExportMsg('Downloaded your data as JSON.');
-    window.setTimeout(() => setExportMsg(''), 3000);
+    if (!uid || exportBusy) return;
+    setExportBusy(true); setExportError(''); setExportMsg('');
+    let url = '';
+    try {
+      const data = await exportUserData(uid);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `panic-support-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setExportMsg('Downloaded your data as JSON.');
+      window.setTimeout(() => setExportMsg(''), 3000);
+    } catch {
+      setExportError('Your data could not be exported. Please check your connection and try again.');
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+      setExportBusy(false);
+    }
   };
 
   const doWipe = async () => {
-    if (!uid) return;
-    await wipeUserData(uid);
-    await clearSyncedSettings(uid);
+    if (!uid || wipeBusy) return;
+    setWipeBusy(true); setWipeError('');
+    try {
+      await wipeUserData(uid);
+      await clearSyncedSettings(uid);
+    } catch {
+      setWipeError('Delete did not finish, so some data may still remain. Please check your connection and try again.');
+      setWipeBusy(false);
+      return;
+    }
     setConfirmWipe(false);
     setWipeWord('');
-    // Also clear local chat settings for a full reset.
     localStorage.removeItem(KEY_STORAGE);
     localStorage.removeItem(MODEL_STORAGE);
     localStorage.removeItem('psw_chat_provider');
@@ -259,6 +284,7 @@ export default function Settings() {
     setKeySaved(false);
     setSync(false);
     setSyncPref(false);
+    setWipeBusy(false);
   };
 
   return (
@@ -501,7 +527,8 @@ export default function Settings() {
             placeholder="e.g. National emergency: 999"
           />
         </Field>
-        <PrimaryButton onClick={savePlan}>Save safety plan</PrimaryButton>
+        <PrimaryButton onClick={savePlan} disabled={planBusy}>{planBusy ? 'Saving…' : 'Save safety plan'}</PrimaryButton>
+        {planError && <p role="alert" className="text-sm text-rosesoft-300 mt-2">{planError}</p>}
         {planMsg && <p role="status" className="text-sm text-glow-300 mt-2">{planMsg}</p>}
       </Card>
 
@@ -565,7 +592,8 @@ export default function Settings() {
           deletion is permanent.
         </p>
         <div className="space-y-2">
-          <GhostButton onClick={doExport}>Export all data (JSON)</GhostButton>
+          <GhostButton onClick={doExport} disabled={exportBusy}>{exportBusy ? 'Preparing export…' : 'Export all data (JSON)'}</GhostButton>
+          {exportError && <p role="alert" className="text-sm text-rosesoft-300">{exportError}</p>}
           {exportMsg && <p role="status" className="text-sm text-glow-300">{exportMsg}</p>}
           {!confirmWipe ? (
             <GhostButton danger onClick={() => setConfirmWipe(true)}>
@@ -591,21 +619,24 @@ export default function Settings() {
               />
               <div className="flex gap-2">
                 <GhostButton
+                  disabled={wipeBusy}
                   onClick={() => {
                     setConfirmWipe(false);
                     setWipeWord('');
+                    setWipeError('');
                   }}
                 >
                   Cancel
                 </GhostButton>
                 <button
                   onClick={doWipe}
-                  disabled={wipeWord !== 'DELETE'}
+                  disabled={wipeWord !== 'DELETE' || wipeBusy}
                   className="w-full rounded-2xl bg-rosesoft-300/80 hover:bg-rosesoft-300 text-night-950 text-sm font-semibold px-4 py-2.5 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  Yes, delete everything
+                  {wipeBusy ? 'Deleting…' : 'Yes, delete everything'}
                 </button>
               </div>
+              {wipeError && <p role="alert" className="mt-3 text-sm text-rosesoft-300">{wipeError}</p>}
             </div>
           )}
         </div>

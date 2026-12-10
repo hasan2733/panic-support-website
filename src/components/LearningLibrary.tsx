@@ -19,6 +19,7 @@ import {
   EmptyState,
   Field,
   GhostButton,
+  LoadErrorNotice,
   PageHeader,
   PrimaryButton,
   SafetyNote,
@@ -31,11 +32,15 @@ import LatestArticles from './LatestArticles';
 export default function LearningLibrary() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
-  const { items: favorites } = useCollection<Favorite>(uid, 'favorites');
+  const { items: favorites, error: favoritesError } = useCollection<Favorite>(uid, 'favorites');
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [noteFor, setNoteFor] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [pending, setPending] = useState<Set<string>>(new Set());
+  const [writeError, setWriteError] = useState('');
+  const [progressDraft, setProgressDraft] = useState<number | null>(null);
 
   const favByRef = useMemo(() => {
     const map = new Map<string, Favorite & { id: string }>();
@@ -46,51 +51,61 @@ export default function LearningLibrary() {
   const resourceFav = (id: string) => favByRef.get(`resource:${id}`);
   const bookFav = (id: string) => favByRef.get(`book:${id}`);
 
-  const toggleFavorite = async (kind: 'resource' | 'book', refId: string) => {
-    if (!uid) return;
-    const existing = favByRef.get(`${kind}:${refId}`);
-    if (existing) {
-      await deleteItem(uid, 'favorites', existing.id);
-    } else {
-      await addItem(uid, 'favorites', { kind, refId, progress: 0 });
+  const runWrite = async (key: string, action: () => Promise<void>) => {
+    if (pending.has(key)) return false;
+    setPending((prev) => new Set(prev).add(key));
+    setWriteError('');
+    try {
+      await action();
+      return true;
+    } catch {
+      setWriteError("That could not be saved. Please check your connection and try again.");
+      return false;
+    } finally {
+      setPending((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
-  const setProgress = async (id: string, progress: number) => {
+  const toggleFavorite = async (kind: 'resource' | 'book', refId: string) => {
+    if (!uid) return;
+    const existing = favByRef.get(`${kind}:${refId}`);
+    await runWrite(`favorite:${kind}:${refId}`, async () => {
+      if (existing) await deleteItem(uid, 'favorites', existing.id);
+      else await addItem(uid, 'favorites', { kind, refId, progress: 0 });
+    });
+  };
+
+  const commitProgress = async (id: string, progress: number) => {
     if (!uid) return;
     const existing = favByRef.get(`resource:${id}`);
-    if (existing) {
-      await updateItem(uid, 'favorites', existing.id, { progress });
-    } else {
-      await addItem(uid, 'favorites', {
-        kind: 'resource',
-        refId: id,
-        progress,
-      });
-    }
+    if ((existing?.progress ?? 0) === progress) { setProgressDraft(null); return; }
+    const ok = await runWrite(`progress:${id}`, async () => {
+      if (existing) await updateItem(uid, 'favorites', existing.id, { progress });
+      else await addItem(uid, 'favorites', { kind: 'resource', refId: id, progress });
+    });
+    if (ok) setProgressDraft(null);
   };
 
   const saveNote = async (kind: 'resource' | 'book', refId: string) => {
     if (!uid || !noteDraft.trim()) return;
     const existing = favByRef.get(`${kind}:${refId}`);
-    if (existing) {
-      await updateItem(uid, 'favorites', existing.id, { note: noteDraft.trim() });
-    } else {
-      await addItem(uid, 'favorites', {
-        kind,
-        refId,
-        note: noteDraft.trim(),
-        progress: 0,
-      });
-    }
-    setNoteDraft('');
-    setNoteFor(null);
+    const ok = await runWrite(`note:${kind}:${refId}`, async () => {
+      if (existing) await updateItem(uid, 'favorites', existing.id, { note: noteDraft.trim() });
+      else await addItem(uid, 'favorites', { kind, refId, note: noteDraft.trim(), progress: 0 });
+    });
+    if (ok) { setNoteDraft(''); setNoteFor(null); }
   };
 
   const openResource = (r: LearningResource) => {
     setOpenId(r.id);
     setNoteFor(null);
     setNoteDraft('');
+    setProgressDraft(null);
+    setWriteError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -135,20 +150,24 @@ export default function LearningLibrary() {
         <Card className="mb-6">
           <div className="flex items-center justify-between mb-2">
             <h3 className="font-semibold text-mist-100">Reading progress</h3>
-            <span className="text-sm text-glow-300">{fav?.progress ?? 0}%</span>
+            <span className="text-sm text-glow-300">{progressDraft ?? fav?.progress ?? 0}%</span>
           </div>
           <input
             type="range"
             aria-label="Reading progress"
-            aria-valuetext={`${fav?.progress ?? 0}%`}
+            aria-valuetext={`${progressDraft ?? fav?.progress ?? 0}%`}
             min={0}
             max={100}
             step={10}
-            value={fav?.progress ?? 0}
-            onChange={(e) => setProgress(current.id, Number(e.target.value))}
+            value={progressDraft ?? fav?.progress ?? 0}
+            disabled={pending.has(`progress:${current.id}`)}
+            onChange={(e) => setProgressDraft(Number(e.target.value))}
+            onPointerUp={(e) => commitProgress(current.id, Number(e.currentTarget.value))}
+            onBlur={(e) => commitProgress(current.id, Number(e.currentTarget.value))}
           />
           <div className="flex gap-2 mt-4">
             <button
+              disabled={pending.has(`favorite:resource:${current.id}`)}
               onClick={() => toggleFavorite('resource', current.id)}
               className={`flex-1 rounded-2xl border text-sm font-medium py-2.5 ${
                 fav
@@ -192,9 +211,7 @@ export default function LearningLibrary() {
               </Field>
               <div className="flex gap-2">
                 <GhostButton onClick={() => setNoteFor(null)}>Cancel</GhostButton>
-                <PrimaryButton
-                  onClick={() => saveNote('resource', current.id)}
-                >
+                <PrimaryButton disabled={pending.has(`note:resource:${current.id}`)} onClick={() => saveNote('resource', current.id)}>
                   Save note
                 </PrimaryButton>
               </div>
@@ -212,10 +229,19 @@ export default function LearningLibrary() {
           )}
         </Card>
 
+        {writeError && <p role="alert" className="mt-4 text-sm text-rosesoft-300">{writeError}</p>}
         <SafetyNote />
       </Screen>
     );
   }
+
+  const query = search.trim().toLowerCase();
+  const visibleResources = query
+    ? LEARNING_RESOURCES.filter((r) => [r.title, r.source, r.tagline, ...r.summary, ...r.keyPoints].join(' ').toLowerCase().includes(query))
+    : LEARNING_RESOURCES;
+  const visibleBooks = query
+    ? BOOK_RECS.filter((b) => [b.title, b.author, b.why].join(' ').toLowerCase().includes(query))
+    : BOOK_RECS;
 
   /* ---------- Library overview ---------- */
   return (
@@ -226,6 +252,11 @@ export default function LearningLibrary() {
         sub="Structured summaries that open right here. Full material lives at the official source."
       />
 
+      <LoadErrorNotice message={favoritesError} />
+      {writeError && <p role="alert" className="mb-5 text-sm text-rosesoft-300">{writeError}</p>}
+      <Field label="Search the library">
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search resources and books…" />
+      </Field>
       <SectionTitle sub="New panic and anxiety research, summarised with links to the original articles.">
         Latest articles
       </SectionTitle>
@@ -235,7 +266,8 @@ export default function LearningLibrary() {
         Curated library
       </SectionTitle>
       <div className="space-y-3 mb-10">
-        {LEARNING_RESOURCES.map((r) => {
+        {visibleResources.length === 0 && (<Card><EmptyState icon={<IconBook className="w-5 h-5" />} title="No matching resources" body="Try a different word, or clear the search to browse the full library." action={<GhostButton onClick={() => setSearch('')}>Clear search</GhostButton>} /></Card>)}
+        {visibleResources.map((r) => {
           const fav = resourceFav(r.id);
           return (
             <button
@@ -278,12 +310,12 @@ export default function LearningLibrary() {
         Recommended books
       </SectionTitle>
       <div className="space-y-3">
-        {BOOK_RECS.length === 0 && (
+        {visibleBooks.length === 0 && (
           <Card>
-            <EmptyState icon={<IconBook className="w-5 h-5" />} title="No books yet" body="" />
+            <EmptyState icon={<IconBook className="w-5 h-5" />} title={query ? 'No matching books' : 'No books yet'} body={query ? 'Try a different word, or clear the search to see every recommendation.' : 'Book recommendations will appear here when they are available.'} action={query ? <GhostButton onClick={() => setSearch('')}>Clear search</GhostButton> : undefined} />
           </Card>
         )}
-        {BOOK_RECS.map((b) => {
+        {visibleBooks.map((b) => {
           const fav = bookFav(b.id);
           return (
             <Card key={b.id}>
@@ -296,6 +328,7 @@ export default function LearningLibrary() {
                   </p>
                 </div>
                 <button
+                  disabled={pending.has(`favorite:book:${b.id}`)}
                   onClick={() => toggleFavorite('book', b.id)}
                   aria-label={fav ? 'Remove from favorites' : 'Save to favorites'}
                   aria-pressed={Boolean(fav)}
@@ -324,7 +357,7 @@ export default function LearningLibrary() {
                     <GhostButton onClick={() => setNoteFor(null)}>
                       Cancel
                     </GhostButton>
-                    <PrimaryButton onClick={() => saveNote('book', b.id)}>
+                    <PrimaryButton disabled={pending.has(`note:book:${b.id}`)} onClick={() => saveNote('book', b.id)}>
                       Save note
                     </PrimaryButton>
                   </div>

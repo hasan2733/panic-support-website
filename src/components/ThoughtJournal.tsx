@@ -13,6 +13,7 @@ import {
   EmptyState,
   Field,
   GhostButton,
+  LoadErrorNotice,
   PageHeader,
   PrimaryButton,
   SafetyNote,
@@ -73,7 +74,7 @@ const FIELDS: { key: keyof typeof EMPTY; label: string; hint: string }[] = [
 export default function ThoughtJournal() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
-  const { items, loading } = useCollection<ThoughtRecord>(uid, 'thoughtRecords');
+  const { items, loading, error: loadError } = useCollection<ThoughtRecord>(uid, 'thoughtRecords');
 
   // The hook returns documents oldest-first; show the journal newest-first
   // without mutating the hook's array. The id tie-breaker keeps the order stable.
@@ -191,6 +192,7 @@ export default function ThoughtJournal() {
         </p>
       )}
 
+      <LoadErrorNotice message={loadError} />
       <SectionTitle sub="Look back to spot recurring patterns.">Previous entries</SectionTitle>
       {items.length > 0 && (
         <Field label="Search notes">
@@ -204,12 +206,13 @@ export default function ThoughtJournal() {
       )}
       {loading ? (
         <p className="text-mist-600 text-sm">Loading…</p>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !loadError ? (
         <Card>
           <EmptyState
             icon={<IconJournal className="w-5 h-5" />}
             title="No thought records yet"
-            body="When an anxious thought shows up, capture it here and work through it step by step."
+            body="Your saved thought records will appear here. When you are ready, capture one anxious thought and work through it step by step."
+            action={<PrimaryButton onClick={() => { setShowForm(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Write a thought record</PrimaryButton>}
           />
         </Card>
       ) : visible.length === 0 ? (
@@ -218,6 +221,7 @@ export default function ThoughtJournal() {
             icon={<IconJournal className="w-5 h-5" />}
             title="No matching notes"
             body="Try a different word, or clear the search to see all entries."
+            action={<GhostButton onClick={() => setSearch('')}>Clear search</GhostButton>}
           />
         </Card>
       ) : (
