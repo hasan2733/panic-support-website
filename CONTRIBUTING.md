@@ -16,14 +16,16 @@ We expect everyone who participates to follow our [Code of Conduct](CODE_OF_COND
    ```bash
    npm run dev
    ```
-5. Before opening a pull request, verify the production build passes:
+5. Before opening a pull request, verify the tests and the production build pass:
    ```bash
+   npm test
    npm run build
    ```
 
    Automated checks run on every pull request and push to `main` — the
    `Typecheck and build` CI workflow installs dependencies, typechecks
-   with `tsc -b`, then builds with Vite. CI must pass before your pull
+   with `tsc -b`, runs the Vitest suite with `npm test`, then builds with
+   Vite. CI must pass before your pull
    request can be merged; this is a maintainer policy, not yet a
    branch-protection required check. Pull requests opened before CI was
    added get the check on their next push, so please update your branch
@@ -33,7 +35,7 @@ We expect everyone who participates to follow our [Code of Conduct](CODE_OF_COND
 
 1. Create a focused branch from `main` (e.g., `fix/episode-validation` or `docs/contributing-guide`).
 2. Keep changes small and focused on one issue or improvement at a time.
-3. Run `npm run build` (and any relevant checks) to make sure TypeScript and Vite build cleanly.
+3. Run `npm test` and `npm run build` (and any relevant checks) to make sure the tests pass and TypeScript and Vite build cleanly.
 4. Open a Pull Request against `main` with a clear summary of what changed and why, and reference the related issue (e.g., `Closes #1`).
 
 ## Reporting Bugs and Suggesting Features
