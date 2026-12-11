@@ -469,7 +469,7 @@ export function EmergencyMap() {
             className="mt-2 flex min-h-11 items-center justify-center rounded-2xl px-4 text-sm font-medium text-glow-300 underline"
             href={MAPS_FALLBACK_URL}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
           >
             Or open a map search instead
           </a>
@@ -498,7 +498,7 @@ export function EmergencyMap() {
               className="flex min-h-11 items-center justify-center rounded-2xl border border-white/10 px-4 text-sm font-medium text-mist-100"
               href={MAPS_FALLBACK_URL}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               Open map search for hospitals near me
             </a>
@@ -612,7 +612,7 @@ export function EmergencyMap() {
             className="mt-2 flex min-h-11 items-center justify-center rounded-2xl border border-white/10 px-4 text-sm font-medium text-mist-100"
             href={MAPS_FALLBACK_URL}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
           >
             Open map search for hospitals near me
           </a>
@@ -649,7 +649,7 @@ export function EmergencyMap() {
                 className="mt-3 flex min-h-11 items-center justify-center rounded-2xl border border-white/10 px-4 text-sm font-medium text-mist-100"
                 href={MAPS_FALLBACK_URL}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
               >
                 Open map search for hospitals near me
               </a>
@@ -688,7 +688,7 @@ export function EmergencyMap() {
                           className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
                           href={`https://www.google.com/maps/dir/?api=1&origin=${location.latitude}%2C${location.longitude}&destination=${hospital.latitude}%2C${hospital.longitude}`}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                         >
                           Directions
                         </a>
@@ -697,7 +697,7 @@ export function EmergencyMap() {
                         className="inline-flex min-h-11 items-center text-sm text-glow-300 underline"
                         href={`https://www.google.com/maps/search/?api=1&query=${hospital.latitude}%2C${hospital.longitude}`}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                       >
                         Open map
                       </a>

@@ -90,7 +90,7 @@ function QuranCard({
         <a
           href={sourceUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
         >
           View source
@@ -240,7 +240,7 @@ export default function FaithCorner() {
             <a
               href={timedQuran.sourceUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="font-medium text-glow-300 underline"
             >
               Source ↗
@@ -301,7 +301,7 @@ export default function FaithCorner() {
         <a
           href={VERSE.sourceUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="mt-1 inline-block text-sm font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2"
         >
           {VERSE.sourceLabel} ↗
@@ -363,7 +363,7 @@ export default function FaithCorner() {
           <a
             href="https://quran.com/21/87"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2"
           >
             View source
@@ -428,7 +428,7 @@ export default function FaithCorner() {
             <a
               href={dua.sourceUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="text-sm font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2"
             >
               Source and reference ↗
