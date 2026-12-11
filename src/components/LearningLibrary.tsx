@@ -180,7 +180,7 @@ export default function LearningLibrary() {
             <a
               href={current.sourceUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="flex-1 rounded-2xl bg-night-700/80 text-mist-100 text-sm font-medium py-2.5 text-center hover:bg-night-600"
             >
               Official source ↗
