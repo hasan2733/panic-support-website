@@ -32,6 +32,22 @@ import {
 } from '../lib/trustedContacts';
 import { IconCheck } from './icons';
 import {
+  DEFAULT_REMINDER,
+  REMINDER_CHANGED_EVENT,
+  REMINDER_STORAGE_KEY,
+  isValidReminderTime,
+  readCheckInReminder,
+  saveCheckInReminder,
+  type CheckInReminderSettings,
+} from '../hooks/useCheckInReminder';
+import {
+  buildSafetyPlanPrintHtml,
+  buildSafetyPlanText,
+  copyTextToClipboard,
+  isSafetyPlanEmpty,
+  type SafetyPlanFields,
+} from '../lib/safetyPlan';
+import {
   Card,
   Field,
   GhostButton,
@@ -91,6 +107,10 @@ export default function Settings() {
   const [wipeError, setWipeError] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [wipeWord, setWipeWord] = useState('');
+  const [reminder, setReminder] = useState<CheckInReminderSettings>(() =>
+    readCheckInReminder(),
+  );
+  const [reminderMsg, setReminderMsg] = useState('');
 
   useEffect(() => {
     setKeySaved(getStoredKey().length > 0);
@@ -112,6 +132,10 @@ export default function Settings() {
       } catch {
         /* ignore malformed plan */
       }
+    }).catch(() => {
+      setPlanError(
+        'Your saved safety plan could not be loaded. Check your connection and reopen Settings.',
+      );
     });
   }, [uid, user?.displayName]);
 
@@ -120,6 +144,48 @@ export default function Settings() {
     setKeySaved(getStoredKey().length > 0);
     setModel(getStoredModel());
   }, [syncedSettings]);
+
+  useEffect(() => {
+    const syncReminder = () => setReminder(readCheckInReminder());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === REMINDER_STORAGE_KEY) syncReminder();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(REMINDER_CHANGED_EVENT, syncReminder);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(REMINDER_CHANGED_EVENT, syncReminder);
+    };
+  }, []);
+
+  const toggleReminder = async (on: boolean) => {
+    setReminderMsg('');
+    if (!on) {
+      saveCheckInReminder({ ...reminder, enabled: false });
+      return;
+    }
+    if (!('Notification' in window)) {
+      setReminderMsg('Notifications are not supported in this browser.');
+      return;
+    }
+    let permission = Notification.permission;
+    if (permission === 'default') permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      setReminderMsg('Notification permission was not granted, so the reminder stays off.');
+      return;
+    }
+    const time = isValidReminderTime(reminder.time)
+      ? reminder.time
+      : readCheckInReminder().time;
+    saveCheckInReminder({ enabled: true, time });
+    setReminderMsg('Daily check-in reminder is on. It fires from an open tab and can arrive a little late.');
+  };
+
+  const changeReminderTime = (time: string) => {
+    setReminder((prev) => ({ ...prev, time }));
+    if (!isValidReminderTime(time)) return;
+    saveCheckInReminder({ ...reminder, time });
+  };
 
   const notifySettingsChanged = () => {
     window.dispatchEvent(new Event('psw-settings-changed'));
@@ -300,6 +366,47 @@ export default function Settings() {
     }
   };
 
+  const currentPlan = (): SafetyPlanFields => ({ steps, contacts, emergency });
+
+  const printPlan = () => {
+    setPlanMsg('');
+    setPlanError('');
+    if (isSafetyPlanEmpty(currentPlan())) {
+      setPlanError('Add something to your safety plan first, then print it.');
+      return;
+    }
+    const win = window.open('', '_blank', 'width=860,height=900');
+    if (!win) {
+      setPlanError('Your browser blocked the print window. Allow pop-ups for this site and try again.');
+      return;
+    }
+    const dateStr = new Date().toLocaleDateString(undefined, {
+      year: 'numeric', month: 'long', day: 'numeric',
+    });
+    win.document.write(buildSafetyPlanPrintHtml(currentPlan(), dateStr));
+    win.document.close();
+    win.opener = null;
+    win.focus();
+    win.onafterprint = () => { try { win.close(); } catch { /* already closed */ } };
+    win.print();
+  };
+
+  const copyPlan = async () => {
+    setPlanMsg('');
+    setPlanError('');
+    if (isSafetyPlanEmpty(currentPlan())) {
+      setPlanError('Add something to your safety plan first, then copy it.');
+      return;
+    }
+    const copied = await copyTextToClipboard(buildSafetyPlanText(currentPlan()));
+    if (copied) {
+      setPlanMsg('Safety plan copied as text.');
+      window.setTimeout(() => setPlanMsg(''), 3000);
+    } else {
+      setPlanError('Could not copy automatically. Select the text above and copy it manually.');
+    }
+  };
+
   const doExport = async () => {
     if (!uid || exportBusy) return;
     setExportBusy(true);
@@ -352,6 +459,9 @@ export default function Settings() {
     localStorage.removeItem('psw_keyless_model');
     localStorage.removeItem(emergencyContactsStorageKey(uid));
     localStorage.removeItem(`psw_trusted_contacts_${uid}`);
+    localStorage.removeItem(REMINDER_STORAGE_KEY);
+    window.dispatchEvent(new Event(REMINDER_CHANGED_EVENT));
+    setReminder({ ...DEFAULT_REMINDER });
     setTrustedList([]);
     setKeySaved(false);
     setSync(false);
@@ -449,6 +559,52 @@ export default function Settings() {
                 ))}
               </div>
             </fieldset>
+          </Card>
+
+          {/* Daily check-in reminder */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">
+              Daily check-in reminder
+            </h3>
+            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+              Optional and local to this device. When this tab is open in the
+              background at your chosen time, a gentle notification invites a
+              check-in. Nothing is sent to a server.
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex items-center gap-2 text-sm text-mist-100">
+                Remind me at
+                <input
+                  type="time"
+                  value={reminder.time}
+                  onChange={(e) => changeReminderTime(e.target.value)}
+                  onBlur={() => setReminder(readCheckInReminder())}
+                  aria-label="Daily check-in reminder time"
+                  className="!w-auto"
+                />
+              </label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reminder.enabled}
+                aria-label="Daily check-in reminder"
+                onClick={() => void toggleReminder(!reminder.enabled)}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
+                  reminder.enabled ? 'border-glow-400 bg-glow-400' : 'border-white/10 bg-night-700'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
+                    reminder.enabled ? 'translate-x-6' : 'translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+            {reminderMsg && (
+              <p role="status" className="mt-2 text-xs leading-relaxed text-mist-500">
+                {reminderMsg}
+              </p>
+            )}
           </Card>
 
           {/* AI Chat Settings */}
@@ -758,6 +914,16 @@ export default function Settings() {
             <PrimaryButton onClick={savePlan} disabled={planBusy}>
               {planBusy ? 'Saving…' : 'Save safety plan'}
             </PrimaryButton>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <GhostButton onClick={printPlan}>Print</GhostButton>
+              <GhostButton onClick={() => void copyPlan()}>Copy as text</GhostButton>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-mist-600">
+              Print and copy use the text above, including unsaved edits, and
+              stay on this device. Your structured trusted contacts are not
+              included. Once copied or printed, check where you paste or
+              print it.
+            </p>
             {planError && (
               <p role="alert" className="mt-2 text-sm text-rosesoft-300">
                 {planError}

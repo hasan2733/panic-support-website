@@ -19,6 +19,7 @@ import { IconHeart, IconHelp } from './components/icons';
 import { LogoMark } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
+import { useCheckInReminder } from './hooks/useCheckInReminder';
 
 // Heavier, less frequently visited screens are split into their own chunks
 // and only downloaded the first time they are opened.
@@ -50,6 +51,24 @@ function Shell() {
   const [panicOpen, setPanicOpen] = useState(false);
   const [guestPanicOpen, setGuestPanicOpen] = useState(false);
   const [showEmergencyAlert, setShowEmergencyAlert] = useState(false);
+
+  useCheckInReminder(Boolean(user), () => {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      const notification = new Notification('A gentle check-in', {
+        body: 'How are you feeling right now? Tap to open your calm space.',
+        tag: 'psw-checkin-reminder',
+      });
+      notification.onclick = () => {
+        window.focus();
+        setPanicOpen(false);
+        setShowEmergencyAlert(false);
+        setMoreOpen(false);
+        setMoreView(null);
+        setTab('practice');
+        notification.close();
+      };
+    }
+  });
 
   useEffect(() => {
     const handleEmergencyAlert = () => {
