@@ -32,7 +32,9 @@ describe('motivational note preferences', () => {
     vi.mocked(getUserDoc).mockResolvedValue(null as never);
     vi.mocked(setUserDoc).mockResolvedValue(undefined as never);
     render(<Harness />);
-    fireEvent.click(await screen.findByRole('button', { name: 'hopeful' }));
+    const hopeful = await screen.findByRole('button', { name: 'hopeful' });
+    await waitFor(() => expect(hopeful).not.toBeDisabled());
+    fireEvent.click(hopeful);
     await waitFor(() => expect(setUserDoc).toHaveBeenCalledWith(
       'u1', 'settings', 'motivational-notes', { tone: 'hopeful' }));
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
@@ -42,7 +44,9 @@ describe('motivational note preferences', () => {
     vi.mocked(getUserDoc).mockResolvedValue(null as never);
     vi.mocked(setUserDoc).mockRejectedValue(new Error('offline'));
     render(<Harness />);
-    fireEvent.click(await screen.findByRole('button', { name: 'practical' }));
+    const practical = await screen.findByRole('button', { name: 'practical' });
+    await waitFor(() => expect(practical).not.toBeDisabled());
+    fireEvent.click(practical);
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not be saved/i);
   });
 });

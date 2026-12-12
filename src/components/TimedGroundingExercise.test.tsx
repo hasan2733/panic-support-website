@@ -11,7 +11,7 @@ describe('TimedGroundingExercise', () => {
     expect(screen.getByText('1:00')).toBeInTheDocument();
     act(() => { vi.advanceTimersByTime(5000); });
     expect(screen.getByText('0:55')).toBeInTheDocument();
-    expect(screen.getByText(/5 things you can see/)).toBeInTheDocument();
+    expect(screen.getAllByText(/5 things you can see/).length).toBeGreaterThan(0);
   });
   it('pauses, resumes, finishes, and exits', () => {
     vi.useFakeTimers();

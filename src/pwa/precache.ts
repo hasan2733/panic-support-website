@@ -11,6 +11,7 @@ export interface BundleEntryLike {
   facadeModuleId?: string | null;
   isEntry?: boolean;
   imports?: string[];
+  moduleIds?: string[];
 }
 
 export const PUBLIC_SHELL = [
@@ -26,7 +27,11 @@ export function selectPrecacheAssets(
 ): string[] {
   const entries = Object.values(bundle);
   const isPanic = (e: BundleEntryLike) =>
-    (e.facadeModuleId ?? '').replace(/\\/g, '/').endsWith('/src/components/PanicMode.tsx');
+    (e.facadeModuleId ?? '').replace(/\\/g, '/').endsWith('/src/components/PanicMode.tsx') ||
+    (e.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').endsWith('/src/components/PanicMode.tsx'),
+    ) ||
+    /(^|\/)PanicMode-[^/]+\.js$/.test(e.fileName);
   const seeds = entries.filter(
     (e) => e.type === 'chunk' && (e.isEntry || isPanic(e)),
   );
