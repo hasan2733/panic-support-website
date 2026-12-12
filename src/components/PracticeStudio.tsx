@@ -223,8 +223,10 @@ function SyncedMeditationCard({
   );
 }
 
-/** Simple countdown timer. On completion it logs a practice session. */
-function Timer({
+/** Countdown timer based on elapsed wall-clock time, so background-tab
+ * throttling cannot stretch it. On completion it logs a practice session;
+ * reset/start clear the completion guard so it can complete again (#95). */
+export function Timer({
   minutes,
   onComplete,
 }: {
@@ -237,25 +239,53 @@ function Timer({
   const [done, setDone] = useState(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const endAtRef = useRef<number | null>(null);
+  const completedRef = useRef(false);
 
   useEffect(() => {
     if (!running) return;
-    if (left <= 0) {
-      setRunning(false);
-      setDone(true);
-      onCompleteRef.current();
-      return;
-    }
-    const id = window.setTimeout(() => setLeft((l) => l - 1), 1000);
-    return () => window.clearTimeout(id);
-  }, [running, left]);
+    const tick = () => {
+      if (endAtRef.current === null) return;
+      const remaining = Math.max(
+        0,
+        Math.ceil((endAtRef.current - Date.now()) / 1000),
+      );
+      setLeft(remaining);
+      if (remaining <= 0 && !completedRef.current) {
+        completedRef.current = true;
+        setRunning(false);
+        setDone(true);
+        onCompleteRef.current();
+      }
+    };
+    const id = window.setInterval(tick, 250);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    tick();
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [running]);
 
   const start = () => {
+    completedRef.current = false;
     setDone(false);
+    endAtRef.current = Date.now() + left * 1000;
     setRunning(true);
   };
-  const pause = () => setRunning(false);
+  const pause = () => {
+    if (endAtRef.current !== null) {
+      setLeft(Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000)));
+    }
+    endAtRef.current = null;
+    setRunning(false);
+  };
   const reset = () => {
+    completedRef.current = false;
+    endAtRef.current = null;
     setRunning(false);
     setLeft(total);
     setDone(false);
