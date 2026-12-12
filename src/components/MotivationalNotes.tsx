@@ -25,7 +25,7 @@ const TONES: ToneChoice[] = ['all', 'gentle', 'practical', 'hopeful'];
 
 function sanitize(raw: Partial<Preferences> | null): Preferences {
   if (!raw) return DEFAULTS;
-  const known = new Set(MOTIVATIONAL_NOTES.map((n) => n.id));
+  const known = new Set<string>(MOTIVATIONAL_NOTES.map((n) => n.id));
   return {
     tone: TONES.includes(raw.tone as ToneChoice) ? (raw.tone as ToneChoice) : 'all',
     favoriteIds: Array.isArray(raw.favoriteIds)
@@ -43,10 +43,16 @@ export function useMotivationPreferences(uid: string | null) {
   useEffect(() => {
     if (!uid) { setLoading(false); return; }
     let active = true;
-    getUserDoc<Preferences>(uid, 'settings', 'motivational-notes')
-      .then((doc) => { if (active) setPrefs(sanitize(doc)); })
-      .catch(() => { if (active) setSaveError('Your note preferences could not be loaded.'); })
-      .finally(() => { if (active) setLoading(false); });
+    void (async () => {
+      try {
+        const doc = await getUserDoc<Preferences>(uid, 'settings', 'motivational-notes');
+        if (active) setPrefs(sanitize(doc));
+      } catch {
+        if (active) setSaveError('Your note preferences could not be loaded.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
     return () => { active = false; };
   }, [uid]);
 

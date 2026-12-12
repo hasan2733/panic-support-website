@@ -31,8 +31,8 @@ vi.mock("./hooks/useCollection", () => ({
 }));
 vi.mock("./lib/db", () => ({
   addItem: vi.fn(),
-  getUserDoc: vi.fn(),
-  setUserDoc: vi.fn(),
+  getUserDoc: vi.fn().mockResolvedValue(null),
+  setUserDoc: vi.fn().mockResolvedValue(undefined),
 }));
 
 function setAuthState(state: Partial<ReturnType<typeof useAuth>> = {}) {
