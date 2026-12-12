@@ -3,10 +3,12 @@
  * Wraps Firebase Auth (email/password) and exposes friendly error messages.
  */
 import {
+  GithubAuthProvider,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   type User,
@@ -26,6 +28,7 @@ interface AuthContextValue {
   authError: string | null;
   signUp: (email: string, password: string, nickname: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithGithub: () => Promise<void>;
   logOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updateNickname: (nickname: string) => Promise<void>;
@@ -53,7 +56,16 @@ export function friendlyAuthError(code: string): string {
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a little while and try again.';
     case 'auth/operation-not-allowed':
-      return 'Email/password sign-in is not enabled for this project yet. Enable it in the Firebase console under Authentication → Sign-in method.';
+      return 'That sign-in method is not enabled for this Firebase project yet. Enable it in Firebase Console → Authentication → Sign-in method.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in popup window. Please allow popups for this site and try again.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'GitHub sign-in was closed before finishing. Click again to try once more.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account with this email already exists using Email/Password sign-in. Enable multiple providers per email or link GitHub in Firebase Authentication.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for OAuth popups in Firebase Console → Authentication → Settings → Authorized domains.';
     default:
       return 'Something went wrong signing you in. Please try again.';
   }
@@ -128,6 +140,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }),
     signIn: (email, password) =>
       wrap(() => signInWithEmailAndPassword(auth, email, password)),
+    signInWithGithub: () =>
+      wrap(async () => {
+        const provider = new GithubAuthProvider();
+        provider.addScope('user:email');
+        provider.setCustomParameters({ allow_signup: 'true' });
+        const result = await signInWithPopup(auth, provider);
+        setUser(result.user);
+        setProfileVersion((version) => version + 1);
+        return result;
+      }),
     logOut: () =>
       wrap(async () => {
         const uid = auth.currentUser?.uid;

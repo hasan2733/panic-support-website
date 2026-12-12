@@ -11,7 +11,7 @@ import {
   setUserDoc,
   wipeUserData,
 } from '../lib/db';
-import type { PlanDoc, TrustedContact } from '../types';
+import type { PlanDoc, SupportMessageTemplate, TrustedContact } from '../types';
 import {
   clearSyncedSettings,
   getStoredKey,
@@ -30,6 +30,11 @@ import {
   loadTrustedContacts,
   saveTrustedContacts,
 } from '../lib/trustedContacts';
+import {
+  DEFAULT_SUPPORT_MESSAGES,
+  loadCustomSupportMessages,
+  saveCustomSupportMessages,
+} from '../lib/supportMessages';
 import { IconCheck } from './icons';
 import {
   DEFAULT_REMINDER,
@@ -41,10 +46,15 @@ import {
   type CheckInReminderSettings,
 } from '../hooks/useCheckInReminder';
 import {
+  SUGGESTED_COPING_STEPS,
   buildSafetyPlanPrintHtml,
   buildSafetyPlanText,
   copyTextToClipboard,
+  formatPlanLines,
+  formatPlanSteps,
   isSafetyPlanEmpty,
+  parsePlanLines,
+  parsePlanSteps,
   type SafetyPlanFields,
 } from '../lib/safetyPlan';
 import {
@@ -89,13 +99,32 @@ export default function Settings() {
   const [contactRelation, setContactRelation] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
-  const [contactsSaved, setContactsSaved] = useState(false);
+  const [contactMessage, setContactMessage] = useState('');
+  const [editingContactId, setEditingContactId] = useState<string | null>(null);
+  const [contactBusy, setContactBusy] = useState(false);
+  const [contactsStatus, setContactsStatus] = useState('');
   const [contactsError, setContactsError] = useState('');
+
+  // Reusable custom support messages for trusted circle outreach
+  const [customMessages, setCustomMessages] = useState<SupportMessageTemplate[]>([]);
+  const [msgLabel, setMsgLabel] = useState('');
+  const [msgText, setMsgText] = useState('');
+  const [msgBusy, setMsgBusy] = useState(false);
+  const [msgFeedback, setMsgFeedback] = useState('');
+  const [msgError, setMsgError] = useState('');
 
   // Safety plan
   const [steps, setSteps] = useState('');
   const [contacts, setContacts] = useState('');
   const [emergency, setEmergency] = useState('');
+  const [newStepText, setNewStepText] = useState('');
+  const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
+  const [editingStepText, setEditingStepText] = useState('');
+  const [newEmergencyText, setNewEmergencyText] = useState('');
+  const [editingEmergencyIdx, setEditingEmergencyIdx] = useState<number | null>(null);
+  const [editingEmergencyText, setEditingEmergencyText] = useState('');
+  const [showBackupNotes, setShowBackupNotes] = useState(false);
+  const [confirmClearPlan, setConfirmClearPlan] = useState(false);
   const [planMsg, setPlanMsg] = useState('');
 
   const [exportMsg, setExportMsg] = useState('');
@@ -116,27 +145,47 @@ export default function Settings() {
     setKeySaved(getStoredKey().length > 0);
     setModel(getStoredModel());
     setNickname(user?.displayName ?? '');
-    if (!uid) return;
-    void loadTrustedContacts(uid).then(setTrustedList);
-    getUserDoc<PlanDoc>(uid, 'plans', 'safety-plan').then((p) => {
-      if (!p) return;
-      try {
-        const parsed = JSON.parse(p.body) as {
-          steps?: string;
-          contacts?: string;
-          emergency?: string;
-        };
-        setSteps(parsed.steps ?? '');
-        setContacts(parsed.contacts ?? '');
-        setEmergency(parsed.emergency ?? '');
-      } catch {
-        /* ignore malformed plan */
-      }
-    }).catch(() => {
-      setPlanError(
-        'Your saved safety plan could not be loaded. Check your connection and reopen Settings.',
-      );
+    let active = true;
+    void loadTrustedContacts(uid).then((list) => {
+      if (active) setTrustedList(list);
     });
+    void loadCustomSupportMessages(uid).then((list) => {
+      if (active) setCustomMessages(list);
+    });
+    const onContactsChanged = () => {
+      void loadTrustedContacts(uid).then((list) => {
+        if (active) setTrustedList(list);
+      });
+    };
+    window.addEventListener('psw-contacts-changed', onContactsChanged);
+    if (uid) {
+      getUserDoc<PlanDoc>(uid, 'plans', 'safety-plan').then((p) => {
+        if (!active || !p) return;
+        try {
+          const parsed = JSON.parse(p.body) as {
+            steps?: string;
+            contacts?: string;
+            emergency?: string;
+          };
+          setSteps(parsed.steps ?? '');
+          setContacts(parsed.contacts ?? '');
+          setEmergency(parsed.emergency ?? '');
+          if (parsed.contacts?.trim()) setShowBackupNotes(true);
+        } catch {
+          /* ignore malformed plan */
+        }
+      }).catch(() => {
+        if (active) {
+          setPlanError(
+            'Your saved safety plan could not be loaded. Check your connection and reopen Settings.',
+          );
+        }
+      });
+    }
+    return () => {
+      active = false;
+      window.removeEventListener('psw-contacts-changed', onContactsChanged);
+    };
   }, [uid, user?.displayName]);
 
   useEffect(() => {
@@ -293,9 +342,31 @@ export default function Settings() {
     }
   };
 
-  const addTrustedContact = async () => {
+  const resetContactForm = () => {
+    setEditingContactId(null);
+    setContactName('');
+    setContactRelation('');
+    setContactPhone('');
+    setContactEmail('');
+    setContactMessage('');
     setContactsError('');
-    setContactsSaved(false);
+  };
+
+  const startEditContact = (contact: TrustedContact) => {
+    setContactsError('');
+    setContactsStatus('');
+    setEditingContactId(contact.id);
+    setContactName(contact.name);
+    setContactRelation(contact.relation ?? '');
+    setContactPhone(contact.phone ?? '');
+    setContactEmail(contact.email ?? '');
+    setContactMessage(contact.message ?? '');
+  };
+
+  const saveContactForm = async () => {
+    if (contactBusy) return;
+    setContactsError('');
+    setContactsStatus('');
     if (!contactName.trim()) {
       setContactsError('Please enter the person’s name.');
       return;
@@ -311,59 +382,223 @@ export default function Settings() {
       setContactsError(`Check this email address: ${contactEmail.trim()}`);
       return;
     }
-    const created: TrustedContact = {
-      id: `c-${Date.now()}`,
+    const updatedContact: TrustedContact = {
+      id: editingContactId ?? `c-${Date.now()}`,
       name: contactName.trim(),
-      relation: contactRelation.trim() || undefined,
-      phone: contactPhone.trim() || undefined,
-      email: contactEmail.trim() || undefined,
+      ...(contactRelation.trim() ? { relation: contactRelation.trim() } : {}),
+      ...(contactPhone.trim() ? { phone: contactPhone.trim() } : {}),
+      ...(contactEmail.trim() ? { email: contactEmail.trim() } : {}),
+      ...(contactMessage.trim() ? { message: contactMessage.trim() } : {}),
     };
+    const isEditing = editingContactId !== null;
+    const next = isEditing
+      ? trustedList.map((c) => (c.id === editingContactId ? updatedContact : c))
+      : [...trustedList, updatedContact];
+    setContactBusy(true);
     try {
-      const next = [...trustedList, created];
       await saveTrustedContacts(uid, next);
       setTrustedList(next);
-      setContactName('');
-      setContactRelation('');
-      setContactPhone('');
-      setContactEmail('');
-      setContactsSaved(true);
-      window.setTimeout(() => setContactsSaved(false), 3000);
+      resetContactForm();
+      setContactsStatus(
+        isEditing ? 'Contact updated and synced.' : 'Contact added and synced.',
+      );
+      window.setTimeout(() => setContactsStatus(''), 3000);
     } catch {
       setContactsError('Could not save contact right now. Please try again.');
+    } finally {
+      setContactBusy(false);
     }
   };
 
   const removeTrustedContact = async (id: string) => {
     setContactsError('');
+    setContactsStatus('');
     try {
       const next = trustedList.filter((c) => c.id !== id);
       await saveTrustedContacts(uid, next);
       setTrustedList(next);
+      if (editingContactId === id) resetContactForm();
+      setContactsStatus('Contact removed.');
+      window.setTimeout(() => setContactsStatus(''), 3000);
     } catch {
       setContactsError('Could not remove contact right now.');
     }
   };
 
-  const savePlan = async () => {
-    if (!uid || planBusy) return;
-    setPlanBusy(true);
+  const addCustomSupportMessage = async () => {
+    if (msgBusy) return;
+    setMsgError('');
+    setMsgFeedback('');
+    if (!msgText.trim()) {
+      setMsgError('Write a short message to save.');
+      return;
+    }
+    const created: SupportMessageTemplate = {
+      id: `msg-${Date.now()}`,
+      label: msgLabel.trim() || `Saved message ${customMessages.length + 1}`,
+      text: msgText.trim(),
+    };
+    setMsgBusy(true);
+    try {
+      const next = [...customMessages, created];
+      await saveCustomSupportMessages(uid, next);
+      setCustomMessages(next);
+      setMsgLabel('');
+      setMsgText('');
+      setMsgFeedback('Message saved for trusted person outreach.');
+      window.setTimeout(() => setMsgFeedback(''), 3000);
+    } catch {
+      setMsgError('Could not save message right now. Please try again.');
+    } finally {
+      setMsgBusy(false);
+    }
+  };
+
+  const removeCustomSupportMessage = async (id: string) => {
+    setMsgError('');
+    setMsgFeedback('');
+    try {
+      const next = customMessages.filter((item) => item.id !== id);
+      await saveCustomSupportMessages(uid, next);
+      setCustomMessages(next);
+      setMsgFeedback('Saved message removed.');
+      window.setTimeout(() => setMsgFeedback(''), 3000);
+    } catch {
+      setMsgError('Could not remove message right now.');
+    }
+  };
+
+  const persistPlan = async (
+    nextPlan: SafetyPlanFields,
+    successText: string,
+  ) => {
+    setSteps(nextPlan.steps);
+    setContacts(nextPlan.contacts);
+    setEmergency(nextPlan.emergency);
     setPlanError('');
     setPlanMsg('');
+    if (!uid) {
+      setPlanMsg(successText);
+      window.setTimeout(() => setPlanMsg(''), 3000);
+      return;
+    }
+    setPlanBusy(true);
     try {
       await setUserDoc(uid, 'plans', 'safety-plan', {
         title: 'Safety plan',
-        body: JSON.stringify({ steps, contacts, emergency }),
+        body: JSON.stringify(nextPlan),
         updatedAt: Date.now(),
       });
-      setPlanMsg('Safety plan saved.');
+      setPlanMsg(successText);
       window.setTimeout(() => setPlanMsg(''), 3000);
     } catch {
       setPlanError(
-        'Your safety plan could not be saved. Your text is still here — please try again.',
+        'Your safety plan could not be saved. Your changes are still visible — please try again.',
       );
     } finally {
       setPlanBusy(false);
     }
+  };
+
+  const stepItems = parsePlanSteps(steps);
+  const emergencyItems = parsePlanLines(emergency);
+
+  const addPlanStep = async (rawText = newStepText) => {
+    const clean = rawText.replace(/\s*\n+\s*/g, ' ').trim();
+    if (!clean) {
+      setPlanError('Write a coping step first before adding.');
+      return;
+    }
+    const nextSteps = formatPlanSteps([...stepItems, clean]);
+    if (rawText === newStepText) setNewStepText('');
+    await persistPlan({ steps: nextSteps, contacts, emergency }, 'Coping step added and saved.');
+  };
+
+  const saveEditedStep = async () => {
+    if (editingStepIdx === null) return;
+    const clean = editingStepText.replace(/\s*\n+\s*/g, ' ').trim();
+    if (!clean) {
+      await removePlanStep(editingStepIdx);
+      setEditingStepIdx(null);
+      setEditingStepText('');
+      return;
+    }
+    const updated = stepItems.map((item, idx) => (idx === editingStepIdx ? clean : item));
+    setEditingStepIdx(null);
+    setEditingStepText('');
+    await persistPlan({ steps: formatPlanSteps(updated), contacts, emergency }, 'Coping step updated.');
+  };
+
+  const removePlanStep = async (index: number) => {
+    const remaining = stepItems.filter((_, idx) => idx !== index);
+    if (editingStepIdx === index) {
+      setEditingStepIdx(null);
+      setEditingStepText('');
+    }
+    await persistPlan({ steps: formatPlanSteps(remaining), contacts, emergency }, 'Coping step removed.');
+  };
+
+  const addEmergencyItem = async () => {
+    const clean = newEmergencyText.replace(/\s*\n+\s*/g, ' ').trim();
+    if (!clean) {
+      setPlanError('Enter an emergency number, clinic, or backup note first.');
+      return;
+    }
+    setNewEmergencyText('');
+    await persistPlan(
+      { steps, contacts, emergency: formatPlanLines([...emergencyItems, clean]) },
+      'Emergency note added and saved.',
+    );
+  };
+
+  const saveEditedEmergencyItem = async () => {
+    if (editingEmergencyIdx === null) return;
+    const clean = editingEmergencyText.replace(/\s*\n+\s*/g, ' ').trim();
+    if (!clean) {
+      await removeEmergencyItem(editingEmergencyIdx);
+      setEditingEmergencyIdx(null);
+      setEditingEmergencyText('');
+      return;
+    }
+    const updated = emergencyItems.map((item, idx) => (idx === editingEmergencyIdx ? clean : item));
+    setEditingEmergencyIdx(null);
+    setEditingEmergencyText('');
+    await persistPlan(
+      { steps, contacts, emergency: formatPlanLines(updated) },
+      'Emergency note updated.',
+    );
+  };
+
+  const removeEmergencyItem = async (index: number) => {
+    const remaining = emergencyItems.filter((_, idx) => idx !== index);
+    if (editingEmergencyIdx === index) {
+      setEditingEmergencyIdx(null);
+      setEditingEmergencyText('');
+    }
+    await persistPlan(
+      { steps, contacts, emergency: formatPlanLines(remaining) },
+      'Emergency note removed.',
+    );
+  };
+
+  const clearBackupNotes = async () => {
+    setShowBackupNotes(false);
+    await persistPlan({ steps, contacts: '', emergency }, 'Backup contact notes cleared.');
+  };
+
+  const clearEntirePlan = async () => {
+    setConfirmClearPlan(false);
+    setEditingStepIdx(null);
+    setEditingEmergencyIdx(null);
+    setNewStepText('');
+    setNewEmergencyText('');
+    setShowBackupNotes(false);
+    await persistPlan({ steps: '', contacts: '', emergency: '' }, 'Safety plan cleared.');
+  };
+
+  const savePlan = async () => {
+    if (!uid || planBusy) return;
+    await persistPlan({ steps, contacts, emergency }, 'Safety plan saved.');
   };
 
   const currentPlan = (): SafetyPlanFields => ({ steps, contacts, emergency });
@@ -459,10 +694,16 @@ export default function Settings() {
     localStorage.removeItem('psw_keyless_model');
     localStorage.removeItem(emergencyContactsStorageKey(uid));
     localStorage.removeItem(`psw_trusted_contacts_${uid}`);
+    localStorage.removeItem(`psw_trusted_contacts_enc_${uid}`);
+    localStorage.removeItem(`psw_support_messages_enc_${uid}`);
     localStorage.removeItem(REMINDER_STORAGE_KEY);
     window.dispatchEvent(new Event(REMINDER_CHANGED_EVENT));
     setReminder({ ...DEFAULT_REMINDER });
     setTrustedList([]);
+    setCustomMessages([]);
+    setSteps('');
+    setContacts('');
+    setEmergency('');
     setKeySaved(false);
     setSync(false);
     setSyncPref(false);
@@ -800,75 +1041,181 @@ export default function Settings() {
               Trusted relatives &amp; friends
             </h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-500">
-              Synced under your private account so you can reach family or friends in 1 tap from your phone or computer (Call, WhatsApp, SMS, Share, or Email).
+              Add family or friends to your Trusted Circle so you can call, WhatsApp, SMS, Share, or Email them in 1 tap from &ldquo;Reach someone&rdquo;.
             </p>
 
-            {trustedList.length > 0 && (
-              <div className="mb-4 space-y-2">
+            {/* Saved contacts list */}
+            {trustedList.length === 0 ? (
+              <p className="mb-4 rounded-2xl border border-dashed border-night-700/80 px-3 py-3 text-xs text-mist-500">
+                No trusted people added yet. Use the form below to add someone (for example, Mom, brother, or a close friend).
+              </p>
+            ) : (
+              <div className="mb-4 space-y-2.5">
                 {trustedList.map((c) => (
                   <div
                     key={c.id}
-                    className="flex items-center justify-between gap-2 rounded-2xl border border-night-700/80 bg-night-950/50 px-3 py-2.5"
+                    className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-mist-100">
-                        {c.name}
-                        {c.relation && (
-                          <span className="ml-2 text-xs font-normal text-mist-500">
-                            ({c.relation})
-                          </span>
-                        )}
-                      </p>
-                      <p className="truncate text-xs text-mist-600">
-                        {[c.phone, c.email].filter(Boolean).join(' · ')}
-                      </p>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-mist-100">
+                          {c.name}
+                          {c.relation && (
+                            <span className="ml-2 rounded-full border border-night-700 px-2 py-0.5 text-[11px] font-normal text-mist-500">
+                              {c.relation}
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 break-all text-xs text-mist-500">
+                          {[c.phone, c.email].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEditContact(c)}
+                          aria-label={`Edit trusted contact ${c.name}`}
+                          className="min-h-9 rounded-lg px-2 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void removeTrustedContact(c.id)}
+                          aria-label={`Remove trusted contact ${c.name}`}
+                          className="min-h-9 rounded-lg px-2 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void removeTrustedContact(c.id)}
-                      className="min-h-10 shrink-0 px-2 text-xs text-rosesoft-300"
-                    >
-                      Remove
-                    </button>
+                    {c.message && (
+                      <p className="mt-2 rounded-xl border border-night-700/70 bg-night-900/60 px-2.5 py-2 text-xs leading-relaxed text-mist-300">
+                        <span className="font-semibold text-mist-500">Personal message: </span>
+                        {c.message}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
             )}
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <input
-                value={contactName}
-                onChange={(e) => setContactName(e.target.value)}
-                placeholder="Name (e.g. Mom, Ali)"
-                aria-label="Trusted contact name"
-              />
-              <input
-                value={contactRelation}
-                onChange={(e) => setContactRelation(e.target.value)}
-                placeholder="Relation (e.g. Brother, Friend)"
-                aria-label="Trusted contact relation"
-              />
-              <input
-                type="tel"
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
-                placeholder="Phone / WhatsApp (+8801...)"
-                aria-label="Trusted contact phone"
-              />
-              <input
-                type="email"
-                value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
-                placeholder="Email (optional)"
-                aria-label="Trusted contact email"
-              />
+            {/* Add / Edit Contact Form */}
+            <div className="rounded-2xl border border-night-700/80 bg-night-950/35 p-3.5">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-glow-300">
+                  {editingContactId ? 'Edit trusted person' : 'Add a trusted person'}
+                </p>
+                {editingContactId && (
+                  <button
+                    type="button"
+                    onClick={resetContactForm}
+                    className="text-xs text-mist-500 underline hover:text-mist-200"
+                  >
+                    Cancel edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-xs text-mist-500">Name *</span>
+                  <input
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    placeholder="e.g. Mom, Ali"
+                    aria-label="Trusted contact name"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs text-mist-500">Relation (optional)</span>
+                  <input
+                    value={contactRelation}
+                    onChange={(e) => setContactRelation(e.target.value)}
+                    placeholder="e.g. Mother, Friend"
+                    aria-label="Trusted contact relation"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs text-mist-500">Phone / WhatsApp</span>
+                  <input
+                    type="tel"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder="e.g. +8801..."
+                    aria-label="Trusted contact phone"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs text-mist-500">Email (optional)</span>
+                  <input
+                    type="email"
+                    value={contactEmail}
+                    onChange={(e) => setContactEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    aria-label="Trusted contact email"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-2.5">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="contact-custom-msg" className="text-xs text-mist-500">
+                    Message for this person (optional)
+                  </label>
+                  {contactMessage.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setContactMessage('')}
+                      className="text-[11px] text-rosesoft-300 underline"
+                    >
+                      Clear message
+                    </button>
+                  )}
+                </div>
+                <div className="mb-1.5 flex flex-wrap gap-1.5">
+                  {DEFAULT_SUPPORT_MESSAGES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => setContactMessage(tpl.text)}
+                      className="rounded-full border border-night-700 px-2.5 py-0.5 text-[11px] text-mist-400 hover:border-glow-400/50 hover:text-mist-100"
+                    >
+                      + {tpl.label}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  id="contact-custom-msg"
+                  rows={2}
+                  maxLength={500}
+                  value={contactMessage}
+                  onChange={(e) => setContactMessage(e.target.value)}
+                  placeholder="Optional personal note sent when you reach this person (e.g. Mom, I'm having a panic wave right now, please call me)."
+                  aria-label="Personal message for this trusted person"
+                />
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <PrimaryButton
+                  onClick={() => void saveContactForm()}
+                  disabled={contactBusy}
+                >
+                  {contactBusy
+                    ? 'Saving…'
+                    : editingContactId
+                      ? 'Save contact changes'
+                      : 'Add trusted contact'}
+                </PrimaryButton>
+                {editingContactId && (
+                  <GhostButton onClick={resetContactForm}>Cancel</GhostButton>
+                )}
+              </div>
             </div>
-            <PrimaryButton onClick={() => void addTrustedContact()} className="mt-3">
-              Add trusted contact
-            </PrimaryButton>
-            {contactsSaved && (
+
+            {contactsStatus && (
               <p role="status" className="mt-2 text-sm text-glow-300">
-                Contact saved and synced.
+                {contactsStatus}
               </p>
             )}
             {contactsError && (
@@ -876,53 +1223,385 @@ export default function Settings() {
                 {contactsError}
               </p>
             )}
+
+            {/* Reusable messages for trusted circle */}
+            <div className="mt-4 border-t border-night-700/70 pt-4">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-mist-500">
+                Saved messages for trusted person
+              </p>
+              <p className="mb-3 text-xs leading-relaxed text-mist-500">
+                Add or remove custom one-tap messages used in &ldquo;Reach someone&rdquo;. Built-in starters are always available too.
+              </p>
+
+              {customMessages.length > 0 && (
+                <div className="mb-3 space-y-2">
+                  {customMessages.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-start justify-between gap-2 rounded-2xl border border-night-700/80 bg-night-950/45 px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-glow-300">{item.label}</p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-mist-300">{item.text}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void removeCustomSupportMessage(item.id)}
+                        aria-label={`Remove saved message ${item.label}`}
+                        className="min-h-9 shrink-0 rounded-lg px-2 text-xs text-rosesoft-300 hover:bg-rosesoft-300/10"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="rounded-2xl border border-night-700/70 bg-night-950/30 p-3">
+                <div className="grid gap-2">
+                  <input
+                    value={msgLabel}
+                    onChange={(e) => setMsgLabel(e.target.value)}
+                    placeholder="Short label (e.g. Need a calm call)"
+                    aria-label="Custom message label"
+                  />
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={msgText}
+                    onChange={(e) => setMsgText(e.target.value)}
+                    placeholder="Write a message you want ready in 1 tap when reaching out…"
+                    aria-label="Custom message text"
+                  />
+                </div>
+                <PrimaryButton
+                  onClick={() => void addCustomSupportMessage()}
+                  disabled={msgBusy}
+                  className="mt-2.5"
+                >
+                  {msgBusy ? 'Saving…' : 'Add message template'}
+                </PrimaryButton>
+                {msgFeedback && (
+                  <p role="status" className="mt-2 text-xs text-glow-300">
+                    {msgFeedback}
+                  </p>
+                )}
+                {msgError && (
+                  <p role="alert" className="mt-2 text-xs text-rosesoft-300">
+                    {msgError}
+                  </p>
+                )}
+              </div>
+            </div>
           </Card>
 
           {/* Safety plan */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">Safety plan</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
-              Write this when calm. In a hard moment it reminds you of your own words, people, and options.
+            <p className="mb-4 text-xs leading-relaxed text-mist-500">
+              Write this when calm. Add clear coping steps and emergency notes — each item is shown in full and can be edited or removed anytime.
             </p>
-            <Field label="My coping steps">
-              <textarea
-                rows={4}
-                value={steps}
-                onChange={(e) => setSteps(e.target.value)}
-                placeholder={'1. Slow breathing: in 4, out 6\n2. Step outside for air\n3. Call…'}
-              />
-            </Field>
-            <Field label="Trusted contacts notes">
-              <textarea
-                rows={2}
-                value={contacts}
-                onChange={(e) => setContacts(e.target.value)}
-                placeholder="Names and phone numbers of people you trust."
-              />
-            </Field>
-            <Field
-              label="Emergency notes"
-              hint="e.g. local emergency number, clinic address."
-            >
-              <textarea
-                rows={2}
-                value={emergency}
-                onChange={(e) => setEmergency(e.target.value)}
-                placeholder="e.g. National emergency: 999"
-              />
-            </Field>
-            <PrimaryButton onClick={savePlan} disabled={planBusy}>
-              {planBusy ? 'Saving…' : 'Save safety plan'}
-            </PrimaryButton>
-            <div className="mt-2 grid grid-cols-2 gap-2">
+
+            {/* 1. Coping steps list (Add / Edit / Remove) */}
+            <div className="mb-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
+                My coping steps ({stepItems.length})
+              </p>
+
+              {stepItems.length === 0 ? (
+                <p className="mb-3 rounded-2xl border border-dashed border-night-700/80 px-3 py-3 text-xs text-mist-500">
+                  No coping steps saved yet. Add your first step below or tap a quick suggestion.
+                </p>
+              ) : (
+                <ol className="mb-3 space-y-2">
+                  {stepItems.map((step, idx) => (
+                    <li
+                      key={`${idx}-${step.slice(0, 24)}`}
+                      className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3"
+                    >
+                      {editingStepIdx === idx ? (
+                        <div className="space-y-2">
+                          <textarea
+                            rows={3}
+                            value={editingStepText}
+                            onChange={(e) => setEditingStepText(e.target.value)}
+                            aria-label={`Edit coping step ${idx + 1}`}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <PrimaryButton onClick={() => void saveEditedStep()}>
+                              Save step
+                            </PrimaryButton>
+                            <GhostButton
+                              onClick={() => {
+                                setEditingStepIdx(null);
+                                setEditingStepText('');
+                              }}
+                            >
+                              Cancel
+                            </GhostButton>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="min-w-0 text-sm leading-relaxed text-mist-100">
+                            <span className="mr-1.5 font-semibold text-glow-300">{idx + 1}.</span>
+                            {step}
+                          </p>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingStepIdx(idx);
+                                setEditingStepText(step);
+                              }}
+                              aria-label={`Edit coping step ${idx + 1}`}
+                              className="min-h-9 rounded-lg px-2 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void removePlanStep(idx)}
+                              aria-label={`Remove coping step ${idx + 1}`}
+                              className="min-h-9 rounded-lg px-2 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              {/* Add coping step form */}
+              <div className="rounded-2xl border border-night-700/70 bg-night-950/35 p-3">
+                <label
+                  htmlFor="new-safety-step"
+                  className="mb-1.5 block text-xs font-medium text-mist-400"
+                >
+                  Add a coping step
+                </label>
+                <textarea
+                  id="new-safety-step"
+                  rows={2}
+                  value={newStepText}
+                  onChange={(e) => setNewStepText(e.target.value)}
+                  placeholder="e.g. Breathe in 4s, out 6s; sit somewhere cool and quiet."
+                />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <PrimaryButton onClick={() => void addPlanStep()} disabled={planBusy}>
+                    {planBusy ? 'Saving…' : 'Add step'}
+                  </PrimaryButton>
+                </div>
+
+                {SUGGESTED_COPING_STEPS.some(
+                  (suggestion) =>
+                    !stepItems.some(
+                      (existing) => existing.toLowerCase() === suggestion.toLowerCase(),
+                    ),
+                ) && (
+                  <div className="mt-3">
+                    <p className="mb-1.5 text-[11px] text-mist-500">Quick suggestions:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SUGGESTED_COPING_STEPS.filter(
+                        (suggestion) =>
+                          !stepItems.some(
+                            (existing) => existing.toLowerCase() === suggestion.toLowerCase(),
+                          ),
+                      ).map((suggestion) => (
+                        <button
+                          key={suggestion}
+                          type="button"
+                          onClick={() => void addPlanStep(suggestion)}
+                          className="rounded-full border border-night-700 px-2.5 py-1 text-left text-[11px] text-mist-400 hover:border-glow-400/50 hover:text-mist-100"
+                        >
+                          + {suggestion}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 2. Trusted circle summary (no duplicate phone box!) + optional backup notes */}
+            <div className="mb-4 rounded-2xl border border-night-700/70 bg-night-950/35 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-mist-500">
+                  Trusted people on your plan
+                </p>
+                {!showBackupNotes && (
+                  <button
+                    type="button"
+                    onClick={() => setShowBackupNotes(true)}
+                    className="text-xs text-glow-300 underline"
+                  >
+                    + Add extra backup contact note
+                  </button>
+                )}
+              </div>
+              {trustedList.length > 0 ? (
+                <p className="mt-1.5 text-xs leading-relaxed text-mist-300">
+                  Linked from &ldquo;Trusted relatives &amp; friends&rdquo; above:{' '}
+                  <span className="font-medium text-mist-100">
+                    {trustedList
+                      .map((c) => `${c.name}${c.relation ? ` (${c.relation})` : ''}`)
+                      .join(', ')}
+                  </span>
+                </p>
+              ) : (
+                <p className="mt-1.5 text-xs text-mist-500">
+                  Add people in &ldquo;Trusted relatives &amp; friends&rdquo; above so they appear for 1-tap calls &amp; messages.
+                </p>
+              )}
+
+              {showBackupNotes && (
+                <div className="mt-3 border-t border-night-700/60 pt-2.5">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label htmlFor="safety-backup-contacts" className="text-xs text-mist-400">
+                      Extra backup contact notes (for Print / Copy)
+                    </label>
+                    {(contacts.trim() || showBackupNotes) && (
+                      <button
+                        type="button"
+                        onClick={() => void clearBackupNotes()}
+                        className="text-xs text-rosesoft-300 underline"
+                      >
+                        Remove notes
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    id="safety-backup-contacts"
+                    rows={2}
+                    value={contacts}
+                    onChange={(e) => setContacts(e.target.value)}
+                    placeholder="Optional offline backup numbers or doctor name for printing."
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* 3. Emergency notes list (Add / Remove) */}
+            <div className="mb-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
+                Emergency &amp; doctor notes ({emergencyItems.length})
+              </p>
+
+              {emergencyItems.length > 0 && (
+                <ul className="mb-2.5 space-y-2">
+                  {emergencyItems.map((note, idx) => (
+                    <li
+                      key={`${idx}-${note.slice(0, 24)}`}
+                      className="rounded-2xl border border-night-700/80 bg-night-950/50 px-3 py-2.5"
+                    >
+                      {editingEmergencyIdx === idx ? (
+                        <div className="space-y-2">
+                          <input
+                            value={editingEmergencyText}
+                            onChange={(e) => setEditingEmergencyText(e.target.value)}
+                            aria-label={`Edit emergency note ${idx + 1}`}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <PrimaryButton onClick={() => void saveEditedEmergencyItem()}>
+                              Save note
+                            </PrimaryButton>
+                            <GhostButton
+                              onClick={() => {
+                                setEditingEmergencyIdx(null);
+                                setEditingEmergencyText('');
+                              }}
+                            >
+                              Cancel
+                            </GhostButton>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="min-w-0 text-sm text-mist-100">{note}</p>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingEmergencyIdx(idx);
+                                setEditingEmergencyText(note);
+                              }}
+                              aria-label={`Edit emergency note ${idx + 1}`}
+                              className="min-h-9 rounded-lg px-2 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void removeEmergencyItem(idx)}
+                              aria-label={`Remove emergency note ${idx + 1}`}
+                              className="min-h-9 rounded-lg px-2 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  value={newEmergencyText}
+                  onChange={(e) => setNewEmergencyText(e.target.value)}
+                  placeholder="e.g. National emergency: 999 or nearest hospital"
+                  aria-label="Add emergency note"
+                />
+                <GhostButton
+                  onClick={() => void addEmergencyItem()}
+                  className="sm:w-auto sm:shrink-0"
+                >
+                  Add note
+                </GhostButton>
+              </div>
+            </div>
+
+            {showBackupNotes && (
+              <PrimaryButton onClick={() => void savePlan()} disabled={planBusy} className="mb-2">
+                {planBusy ? 'Saving…' : 'Save safety plan'}
+              </PrimaryButton>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
               <GhostButton onClick={printPlan}>Print</GhostButton>
               <GhostButton onClick={() => void copyPlan()}>Copy as text</GhostButton>
             </div>
+
+            {!isSafetyPlanEmpty(currentPlan()) && (
+              <div className="mt-2">
+                {!confirmClearPlan ? (
+                  <GhostButton danger onClick={() => setConfirmClearPlan(true)}>
+                    Remove entire safety plan
+                  </GhostButton>
+                ) : (
+                  <div className="rounded-2xl border border-rosesoft-300/30 p-3">
+                    <p className="mb-2 text-xs text-rosesoft-300">
+                      Clear all coping steps and notes from your safety plan?
+                    </p>
+                    <div className="flex gap-2">
+                      <GhostButton onClick={() => setConfirmClearPlan(false)}>
+                        Cancel
+                      </GhostButton>
+                      <GhostButton danger onClick={() => void clearEntirePlan()}>
+                        Yes, clear safety plan
+                      </GhostButton>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <p className="mt-2 text-xs leading-relaxed text-mist-600">
-              Print and copy use the text above, including unsaved edits, and
-              stay on this device. Your structured trusted contacts are not
-              included. Once copied or printed, check where you paste or
-              print it.
+              Print and copy include your coping steps, backup contact notes, and emergency notes on this device. Your private trusted circle contacts are managed above.
             </p>
             {planError && (
               <p role="alert" className="mt-2 text-sm text-rosesoft-300">

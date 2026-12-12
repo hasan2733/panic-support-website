@@ -29,6 +29,12 @@ vi.mock("./components/EmergencyNotification", () => ({
 vi.mock("./hooks/useCollection", () => ({
   useCollection: () => ({ items: [], loading: false, error: "" }),
 }));
+vi.mock("./hooks/useSiteContent", () => ({
+  useSiteContent: () => ({ items: [], loading: false }),
+}));
+vi.mock("./lib/adminSync", () => ({
+  syncOwnDirectorySummary: vi.fn(),
+}));
 vi.mock("./lib/db", () => ({
   addItem: vi.fn(),
   getUserDoc: vi.fn().mockResolvedValue(null),
@@ -42,6 +48,7 @@ function setAuthState(state: Partial<ReturnType<typeof useAuth>> = {}) {
     authError: null,
     signUp: async () => {},
     signIn: async () => {},
+    signInWithGithub: async () => {},
     logOut: async () => {},
     resetPassword: async () => {},
     updateNickname: async () => {},

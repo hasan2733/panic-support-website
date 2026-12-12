@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
+import { useSiteContent } from '../hooks/useSiteContent';
 import type {
   Episode,
   MoodLog,
@@ -139,10 +140,25 @@ export default function Dashboard({
   }, []);
 
   const motivation = useMotivationPreferences(uid);
-  const motivationPool =
-    motivation.prefs.tone === 'all'
-      ? MOTIVATIONAL_NOTES
-      : MOTIVATIONAL_NOTES_BY_TONE[motivation.prefs.tone];
+  const { items: adminMotivational } = useSiteContent('motivational');
+  const motivationPool = useMemo(() => {
+    const base =
+      motivation.prefs.tone === 'all'
+        ? MOTIVATIONAL_NOTES
+        : MOTIVATIONAL_NOTES_BY_TONE[motivation.prefs.tone];
+    if (motivation.prefs.tone !== 'all' || adminMotivational.length === 0) {
+      return base;
+    }
+    return [
+      ...adminMotivational.map((item) => ({
+        id: item.id,
+        label: item.subtitle || item.title,
+        text: item.body,
+        tone: 'gentle' as const,
+      })),
+      ...base,
+    ];
+  }, [adminMotivational, motivation.prefs.tone]);
   const timedMotivation = pickTimedItem(motivationPool, quoteOffset, now);
   const windowLabel = timeWindowLabel(new Date(now));
 

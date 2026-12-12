@@ -27,6 +27,14 @@ export interface TrustedContact {
   relation?: string;
   phone?: string;
   email?: string;
+  /** Optional default message tailored for this trusted person. */
+  message?: string;
+}
+
+export interface SupportMessageTemplate {
+  id: string;
+  label: string;
+  text: string;
 }
 
 export type EpisodeClassification = 'yes' | 'no' | 'unsure';
@@ -105,6 +113,47 @@ export interface SleepLog {
   hours: number;
   quality: 'poor' | 'okay' | 'good' | 'great';
   createdAt: number;
+}
+
+export type SiteContentSection =
+  | 'practice'
+  | 'learning'
+  | 'faith'
+  | 'motivational'
+  | 'general';
+
+export interface SiteContentItem {
+  id: string;
+  section: SiteContentSection;
+  title: string;
+  subtitle: string;
+  body: string;
+  reference: string;
+  sourceUrl: string;
+  published: boolean;
+  createdAt: number;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export interface AdminUserStats {
+  episodes: number;
+  thoughtRecords: number;
+  practiceSessions: number;
+  moodLogs: number;
+  sleepLogs: number;
+  faithNotes: number;
+  reflections: number;
+}
+
+export interface AdminUserDirectoryEntry {
+  uid: string;
+  displayName: string;
+  email: string;
+  provider: string;
+  createdAt: number;
+  lastActiveAt: number;
+  stats: AdminUserStats;
 }
 
 /** Firestore document with its id attached (used by the useCollection hook). */

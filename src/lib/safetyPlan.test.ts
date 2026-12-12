@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildSafetyPlanPrintHtml, buildSafetyPlanText, copyTextToClipboard,
-  isSafetyPlanEmpty,
+  formatPlanLines, formatPlanSteps, isSafetyPlanEmpty,
+  parsePlanLines, parsePlanSteps,
 } from './safetyPlan';
 
 const plan = { steps: 'Breathe slowly', contacts: '', emergency: '999' };
@@ -43,5 +44,22 @@ describe('safety plan helpers', () => {
     });
     await expect(copyTextToClipboard('secret plan')).resolves.toBe(false);
     expect(document.querySelector('textarea')).toBeNull();
+  });
+
+  it('parses and formats coping steps and emergency notes cleanly', () => {
+    const rawSteps = '1. Slow breathing\n\nAllow sensations to pass\n- Drink water';
+    const steps = parsePlanSteps(rawSteps);
+    expect(steps).toEqual([
+      'Slow breathing',
+      'Allow sensations to pass',
+      'Drink water',
+    ]);
+    const formatted = formatPlanSteps(steps);
+    expect(formatted).toBe('1. Slow breathing\n\n2. Allow sensations to pass\n\n3. Drink water');
+    expect(parsePlanSteps(formatted)).toEqual(steps);
+
+    const lines = parsePlanLines('- National emergency: 999\nDr. Sara: 017...');
+    expect(lines).toEqual(['National emergency: 999', 'Dr. Sara: 017...']);
+    expect(formatPlanLines(lines)).toBe('National emergency: 999\nDr. Sara: 017...');
   });
 });

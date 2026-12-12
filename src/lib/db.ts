@@ -126,4 +126,9 @@ export async function wipeUserData(uid: string) {
   for (const col of USER_COLLECTIONS) {
     await clearUserCollection(uid, col);
   }
+  try {
+    await deleteDoc(doc(db, 'adminUsers', uid));
+  } catch {
+    /* ignore if directory summary document does not exist */
+  }
 }

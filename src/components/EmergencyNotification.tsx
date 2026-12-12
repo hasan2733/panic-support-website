@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useAuth } from '../context/AuthContext';
-import type { TrustedContact } from '../types';
+import type { SupportMessageTemplate, TrustedContact } from '../types';
 import {
   buildSupportMessage,
   cleanTelNumber,
@@ -14,6 +14,10 @@ import {
   loadTrustedContacts,
   saveTrustedContacts,
 } from '../lib/trustedContacts';
+import {
+  DEFAULT_SUPPORT_MESSAGES,
+  loadCustomSupportMessages,
+} from '../lib/supportMessages';
 import { PANIC_SYMPTOMS } from '../data/symptoms';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
 import { IconClose, IconGround, IconHeart, IconSend } from './icons';
@@ -23,24 +27,6 @@ const SYMPTOMS: string[] = [
   'Feeling detached or unreal',
   'Heavy sadness / exhaustion',
 ];
-
-const MESSAGE_TEMPLATES = [
-  {
-    id: 'panic',
-    label: 'Panic wave',
-    text: "I'm having a panic wave right now. I'm physically safe, but could you call or stay on text with me for a few minutes?",
-  },
-  {
-    id: 'anxiety',
-    label: 'Heavy anxiety',
-    text: 'My anxiety is really loud right now and I could use a calm voice. Are you free to talk briefly?',
-  },
-  {
-    id: 'low',
-    label: 'Low / depressed day',
-    text: "I'm having a really heavy, low-energy day and don't want to isolate. Just wanted to check in with you.",
-  },
-] as const;
 
 export function EmergencyNotification({
   onClose,
@@ -57,9 +43,11 @@ export function EmergencyNotification({
 
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [contactsLoading, setContactsLoading] = useState(true);
-  const [templateId, setTemplateId] = useState<(typeof MESSAGE_TEMPLATES)[number]['id']>('panic');
+  const [customTemplates, setCustomTemplates] = useState<SupportMessageTemplate[]>([]);
+  const [templateId, setTemplateId] = useState<string>(DEFAULT_SUPPORT_MESSAGES[0].id);
   const [symptoms, setSymptoms] = useState<string[]>([]);
-  const [note, setNote] = useState<string>(MESSAGE_TEMPLATES[0].text);
+  const [note, setNote] = useState<string>(DEFAULT_SUPPORT_MESSAGES[0].text);
+  const [noteCustomized, setNoteCustomized] = useState(false);
   const [includeLocation, setIncludeLocation] = useState(true);
   const [location, setLocation] = useState<{
     latitude: number;
@@ -76,18 +64,29 @@ export function EmergencyNotification({
   const [newRelation, setNewRelation] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [newMessage, setNewMessage] = useState('');
   const [addError, setAddError] = useState('');
   const [savingContact, setSavingContact] = useState(false);
 
   useEffect(() => {
     let active = true;
-    void loadTrustedContacts(uid).then((list) => {
-      if (!active) return;
-      setContacts(list);
-      setContactsLoading(false);
-    });
+    const loadAll = () => {
+      void loadTrustedContacts(uid).then((list) => {
+        if (!active) return;
+        setContacts(list);
+        setContactsLoading(false);
+      });
+      void loadCustomSupportMessages(uid).then((list) => {
+        if (active) setCustomTemplates(list);
+      });
+    };
+    loadAll();
+    window.addEventListener('psw-contacts-changed', loadAll);
+    window.addEventListener('psw-support-messages-changed', loadAll);
     return () => {
       active = false;
+      window.removeEventListener('psw-contacts-changed', loadAll);
+      window.removeEventListener('psw-support-messages-changed', loadAll);
     };
   }, [uid]);
 
@@ -123,20 +122,41 @@ export function EmergencyNotification({
     requestLocation();
   }, []);
 
+  const allTemplates = useMemo(
+    () => [...DEFAULT_SUPPORT_MESSAGES, ...customTemplates],
+    [customTemplates],
+  );
+
   const activeTemplate =
-    MESSAGE_TEMPLATES.find((t) => t.id === templateId) ?? MESSAGE_TEMPLATES[0];
+    allTemplates.find((t) => t.id === templateId) ?? DEFAULT_SUPPORT_MESSAGES[0];
+
+  const senderName =
+    user?.displayName || user?.email?.split('@')[0] || 'Your loved one';
 
   const preparedMessage = useMemo(
     () =>
       buildSupportMessage({
-        senderName: user?.displayName || user?.email?.split('@')[0] || 'Your loved one',
+        senderName,
         templateLabel: activeTemplate.label,
         symptoms,
         note,
         location: includeLocation ? location : null,
       }),
-    [activeTemplate.label, includeLocation, location, note, symptoms, user?.displayName, user?.email],
+    [activeTemplate.label, includeLocation, location, note, senderName, symptoms],
   );
+
+  const messageForContact = (contact: TrustedContact): string => {
+    if (!noteCustomized && contact.message?.trim()) {
+      return buildSupportMessage({
+        senderName,
+        templateLabel: `Personal check-in for ${contact.name}`,
+        symptoms,
+        note: contact.message,
+        location: includeLocation ? location : null,
+      });
+    }
+    return preparedMessage;
+  };
 
   const emailContacts = contacts.filter((c) => Boolean(c.email));
   const mailtoAll = useMemo(() => {
@@ -171,9 +191,10 @@ export function EmergencyNotification({
     const created: TrustedContact = {
       id: `c-${Date.now()}`,
       name: newName.trim(),
-      relation: newRelation.trim() || undefined,
-      phone: newPhone.trim() || undefined,
-      email: newEmail.trim() || undefined,
+      ...(newRelation.trim() ? { relation: newRelation.trim() } : {}),
+      ...(newPhone.trim() ? { phone: newPhone.trim() } : {}),
+      ...(newEmail.trim() ? { email: newEmail.trim() } : {}),
+      ...(newMessage.trim() ? { message: newMessage.trim() } : {}),
     };
     setSavingContact(true);
     try {
@@ -184,6 +205,7 @@ export function EmergencyNotification({
       setNewRelation('');
       setNewPhone('');
       setNewEmail('');
+      setNewMessage('');
       setAddingContact(false);
     } catch {
       setAddError('Could not save contact right now. Try again.');
@@ -309,6 +331,15 @@ export function EmergencyNotification({
                   placeholder="Email (optional)"
                   aria-label="Email address"
                 />
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={newMessage}
+                  onChange={(e) => setNewMessage(e.target.value)}
+                  placeholder="Personal message for this person (optional)"
+                  aria-label="Personal message for this contact"
+                  className="sm:col-span-2"
+                />
               </div>
               {addError && <p className="mt-2 text-xs text-rosesoft-300">{addError}</p>}
               <PrimaryButton
@@ -332,7 +363,7 @@ export function EmergencyNotification({
               {contacts.map((c) => {
                 const tel = cleanTelNumber(c.phone);
                 const wa = cleanWhatsAppDigits(c.phone);
-                const encodedText = encodeURIComponent(preparedMessage);
+                const encodedText = encodeURIComponent(messageForContact(c));
                 return (
                   <div
                     key={c.id}
@@ -351,6 +382,26 @@ export function EmergencyNotification({
                         {[c.phone, c.email].filter(Boolean).join(' · ')}
                       </span>
                     </div>
+                    {c.message && (
+                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-night-700/60 bg-night-900/60 px-2.5 py-1.5 text-xs text-mist-300">
+                        <span className="min-w-0 flex-1">
+                          <span className="font-semibold text-glow-300">
+                            {!noteCustomized ? 'Auto-sending personal message: ' : 'Saved message: '}
+                          </span>
+                          {c.message}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNote(c.message ?? '');
+                            setNoteCustomized(true);
+                          }}
+                          className="shrink-0 text-[11px] font-semibold text-glow-300 underline"
+                        >
+                          Edit before sending
+                        </button>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       {tel && (
                         <a
@@ -402,7 +453,7 @@ export function EmergencyNotification({
             Quick message template
           </p>
           <div className="mb-3 flex flex-wrap gap-2">
-            {MESSAGE_TEMPLATES.map((tpl) => (
+            {allTemplates.map((tpl) => (
               <button
                 key={tpl.id}
                 type="button"
@@ -410,6 +461,7 @@ export function EmergencyNotification({
                 onClick={() => {
                   setTemplateId(tpl.id);
                   setNote(tpl.text);
+                  setNoteCustomized(true);
                 }}
                 className={`min-h-10 rounded-full border px-3 text-xs font-semibold ${
                   templateId === tpl.id
@@ -422,12 +474,24 @@ export function EmergencyNotification({
             ))}
           </div>
 
-          <Field label="Message to send">
+          <Field
+            label="Message to send"
+            hint={
+              contacts.some((c) => c.message)
+                ? noteCustomized
+                  ? 'Using your selected message above for everyone.'
+                  : 'People with a saved personal message will get theirs automatically unless you pick/type a message here.'
+                : undefined
+            }
+          >
             <textarea
               rows={3}
               maxLength={500}
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => {
+                setNote(event.target.value);
+                setNoteCustomized(true);
+              }}
               placeholder="Write what you need right now…"
             />
           </Field>

@@ -3,9 +3,11 @@
  * General motivational notes and Islamic content remain clearly separated.
  * Time-by-time auto-updating cards rotate hourly with verified sources.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
+import { useSiteContent } from '../hooks/useSiteContent';
+import { AdminNoteCards } from './AdminNoteCards';
 import { addItem, deleteItem } from '../lib/db';
 import type { FaithNote } from '../types';
 import {
@@ -104,6 +106,27 @@ export default function FaithCorner() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
   const { items, error: loadError } = useCollection<FaithNote>(uid, 'faithNotes');
+  const { items: adminContent } = useSiteContent(['faith', 'motivational']);
+
+  const adminFaithNotes = useMemo(
+    () => adminContent.filter((item) => item.section === 'faith'),
+    [adminContent],
+  );
+
+  const motivationalPool = useMemo(
+    () => [
+      ...adminContent
+        .filter((item) => item.section === 'motivational')
+        .map((item) => ({
+          id: item.id,
+          label: item.subtitle || item.title,
+          text: item.body,
+          tone: 'gentle' as const,
+        })),
+      ...MOTIVATIONAL_NOTES,
+    ],
+    [adminContent],
+  );
 
   const newestFirst = [...items].sort(
     (a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id),
@@ -132,7 +155,7 @@ export default function FaithCorner() {
     return () => controller.abort();
   }, [quranOffset, now]);
 
-  const timedMotivation = pickTimedItem(MOTIVATIONAL_NOTES, motiveOffset, now);
+  const timedMotivation = pickTimedItem(motivationalPool, motiveOffset, now);
   const windowLabel = timeWindowLabel(new Date(now));
 
   const [text, setText] = useState('');
@@ -253,7 +276,7 @@ export default function FaithCorner() {
         Motivational notes
       </SectionTitle>
       <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {MOTIVATIONAL_NOTES.map((note) => (
+        {motivationalPool.map((note) => (
           <Card key={note.id}>
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-glow-300">
               {note.label}
@@ -271,6 +294,12 @@ export default function FaithCorner() {
       <SectionTitle sub="Optional Qur’an and dua content for practicing Muslims.">
         Islamic reflections
       </SectionTitle>
+
+      {adminFaithNotes.length > 0 && (
+        <div className="mb-8">
+          <AdminNoteCards items={adminFaithNotes} badgeLabel="Faith update" />
+        </div>
+      )}
 
       <SectionTitle sub="Short summaries from sheikhs and scholars, with links to the original web sources. For practicing Muslim users who choose to read them.">
         Notes from sheikhs

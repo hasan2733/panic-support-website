@@ -21,6 +21,8 @@ import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
 import { useCheckInReminder } from './hooks/useCheckInReminder';
 import OfflineNotice from './components/OfflineNotice';
+import { isAdminLocation } from './lib/admin';
+import { syncOwnDirectorySummary } from './lib/adminSync';
 
 // Heavier, less frequently visited screens are split into their own chunks
 // and only downloaded the first time they are opened.
@@ -29,6 +31,7 @@ const AIChat = lazy(() => import('./components/AIChat'));
 const EmergencyMap = lazy(() =>
   import('./components/EmergencyMap').then((m) => ({ default: m.EmergencyMap })),
 );
+const AdminConsole = lazy(() => import('./components/AdminConsole'));
 
 function LoadingFallback() {
   return (
@@ -52,6 +55,23 @@ function Shell() {
   const [panicOpen, setPanicOpen] = useState(false);
   const [guestPanicOpen, setGuestPanicOpen] = useState(false);
   const [showEmergencyAlert, setShowEmergencyAlert] = useState(false);
+  const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
+
+  useEffect(() => {
+    const syncRoute = () => setAdminRoute(isAdminLocation());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (user && !adminRoute) {
+      void syncOwnDirectorySummary(user);
+    }
+  }, [user, adminRoute]);
 
   useCheckInReminder(Boolean(user), () => {
     if ('Notification' in window && Notification.permission === 'granted') {
@@ -83,6 +103,26 @@ function Shell() {
 
   if (loading) {
     return <LoadingFallback />;
+  }
+
+  if (adminRoute) {
+    return (
+      <>
+        <OfflineNotice />
+        <Suspense fallback={<LoadingFallback />}>
+          <AdminConsole
+            onExit={() => {
+              if (window.location.pathname !== '/') {
+                window.history.pushState({}, '', '/');
+              } else if (window.location.hash) {
+                window.history.pushState({}, '', '/');
+              }
+              setAdminRoute(false);
+            }}
+          />
+        </Suspense>
+      </>
+    );
   }
 
   if (!user) {

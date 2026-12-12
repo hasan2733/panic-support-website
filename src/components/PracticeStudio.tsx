@@ -16,6 +16,8 @@ import {
   type TechniqueCategory,
 } from '../data/techniques';
 import CalmGames from './CalmGames';
+import { AdminNoteCards } from './AdminNoteCards';
+import { useSiteContent } from '../hooks/useSiteContent';
 import { Card, Chip, EmptyState, LoadErrorNotice, PageHeader, SafetyNote, Screen, SectionTitle } from './ui';
 import { IconLeaf, IconHeadphones, IconSearch } from './icons';
 
@@ -533,6 +535,7 @@ export default function PracticeStudio() {
     uid,
     'practiceSessions',
   );
+  const { items: adminPracticeNotes } = useSiteContent('practice');
 
   const [section, setSection] = useState<'all' | 'meditations' | 'techniques' | 'games'>('all');
   const [filter, setFilter] = useState<TechniqueCategory | 'all'>('all');
@@ -555,6 +558,18 @@ export default function PracticeStudio() {
         )
       : base;
   }, [filter, normalizedQuery]);
+
+  const visibleAdminNotes = useMemo(
+    () =>
+      normalizedQuery
+        ? adminPracticeNotes.filter((n) =>
+            `${n.title} ${n.subtitle} ${n.body} ${n.reference}`
+              .toLowerCase()
+              .includes(normalizedQuery),
+          )
+        : adminPracticeNotes,
+    [adminPracticeNotes, normalizedQuery],
+  );
 
   const filteredMeditations = useMemo(
     () =>
@@ -771,6 +786,15 @@ export default function PracticeStudio() {
             ))}
           </div>
         </>
+      )}
+
+      {(section === 'all' || section === 'techniques') && visibleAdminNotes.length > 0 && (
+        <div className="mt-10">
+          <SectionTitle sub="Fresh guidance and practice notes published by the site maintainer.">
+            Updated practice notes
+          </SectionTitle>
+          <AdminNoteCards items={visibleAdminNotes} badgeLabel="Practice update" />
+        </div>
       )}
 
       <SafetyNote />

@@ -45,6 +45,32 @@ function isTrustedContactArray(value: unknown): value is TrustedContact[] {
   );
 }
 
+/**
+ * Strip `undefined` and blank optional fields before storing locally or writing
+ * to Firestore (Firestore `setDoc` throws on `undefined` properties inside arrays).
+ */
+export function sanitizeTrustedContact(contact: TrustedContact): TrustedContact {
+  const clean: TrustedContact = {
+    id: contact.id || `c-${Date.now()}`,
+    name: contact.name.trim(),
+  };
+  const relation = contact.relation?.trim();
+  const phone = contact.phone?.trim();
+  const email = contact.email?.trim();
+  const message = contact.message?.trim();
+  if (relation) clean.relation = relation;
+  if (phone) clean.phone = phone;
+  if (email) clean.email = email;
+  if (message) clean.message = message;
+  return clean;
+}
+
+export function sanitizeTrustedContacts(contacts: TrustedContact[]): TrustedContact[] {
+  return contacts
+    .filter((c) => Boolean(c && c.name?.trim()))
+    .map(sanitizeTrustedContact);
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   bytes.forEach((byte) => {
@@ -181,10 +207,11 @@ export async function writeLocalTrustedContacts(
   uid: string | null,
   contacts: TrustedContact[],
 ): Promise<void> {
+  const cleanContacts = sanitizeTrustedContacts(contacts);
   const cacheKey = uid ?? 'guest';
-  memoryCache.set(cacheKey, contacts);
+  memoryCache.set(cacheKey, cleanContacts);
   try {
-    const encrypted = await encryptContacts(contacts);
+    const encrypted = await encryptContacts(cleanContacts);
     localStorage.setItem(`${CONTACTS_STORAGE_PREFIX}${cacheKey}`, encrypted);
   } catch {
     // No secure storage available: keep contacts in memory only rather than
@@ -200,7 +227,7 @@ export async function writeLocalTrustedContacts(
 }
 
 export async function loadTrustedContacts(uid: string | null): Promise<TrustedContact[]> {
-  const local = await readLocalTrustedContacts(uid);
+  const local = sanitizeTrustedContacts(await readLocalTrustedContacts(uid));
   if (!uid) return local;
   try {
     const remote = await getUserDoc<{ contacts?: TrustedContact[] }>(
@@ -209,8 +236,9 @@ export async function loadTrustedContacts(uid: string | null): Promise<TrustedCo
       'trustedContacts',
     );
     if (remote && Array.isArray(remote.contacts)) {
-      await writeLocalTrustedContacts(uid, remote.contacts);
-      return remote.contacts;
+      const cleanRemote = sanitizeTrustedContacts(remote.contacts);
+      await writeLocalTrustedContacts(uid, cleanRemote);
+      return cleanRemote;
     }
     // Migrate local-only legacy contacts into account sync once found.
     if (local.length > 0) {
@@ -229,10 +257,11 @@ export async function saveTrustedContacts(
   uid: string | null,
   contacts: TrustedContact[],
 ): Promise<void> {
-  await writeLocalTrustedContacts(uid, contacts);
+  const cleanContacts = sanitizeTrustedContacts(contacts);
+  await writeLocalTrustedContacts(uid, cleanContacts);
   if (!uid) return;
   await setUserDoc(uid, 'settings', 'trustedContacts', {
-    contacts,
+    contacts: cleanContacts,
     updatedAt: Date.now(),
   });
 }

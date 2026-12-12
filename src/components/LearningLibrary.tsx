@@ -27,12 +27,15 @@ import {
   SectionTitle,
 } from './ui';
 import { IconBook, IconStar } from './icons';
+import { AdminNoteCards } from './AdminNoteCards';
+import { useSiteContent } from '../hooks/useSiteContent';
 import LatestArticles from './LatestArticles';
 
 export default function LearningLibrary() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
   const { items: favorites, error: favoritesError } = useCollection<Favorite>(uid, 'favorites');
+  const { items: adminNotes } = useSiteContent(['learning', 'general']);
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
@@ -243,6 +246,14 @@ export default function LearningLibrary() {
     ? BOOK_RECS.filter((b) => [b.title, b.author, b.why].join(' ').toLowerCase().includes(query))
     : BOOK_RECS;
 
+  const visibleAdminNotes = query
+    ? adminNotes.filter((n) =>
+        `${n.title} ${n.subtitle} ${n.body} ${n.reference}`
+          .toLowerCase()
+          .includes(query),
+      )
+    : adminNotes;
+
   /* ---------- Library overview ---------- */
   return (
     <Screen>
@@ -261,6 +272,15 @@ export default function LearningLibrary() {
         Latest articles
       </SectionTitle>
       <LatestArticles />
+
+      {visibleAdminNotes.length > 0 && (
+        <div className="mb-10">
+          <SectionTitle sub="New learning summaries and guidance notes added for readers.">
+            Updated learning notes
+          </SectionTitle>
+          <AdminNoteCards items={visibleAdminNotes} badgeLabel="Learning note" />
+        </div>
+      )}
 
       <SectionTitle sub="Trusted resources with summaries that open right here.">
         Curated library

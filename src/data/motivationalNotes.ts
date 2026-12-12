@@ -6,6 +6,13 @@
  */
 export type MotivationTone = 'gentle' | 'practical' | 'hopeful';
 
+export interface MotivationalNote {
+  readonly id: string;
+  readonly label: string;
+  readonly text: string;
+  readonly tone: MotivationTone;
+}
+
 export const MOTIVATIONAL_NOTES = [
   {
     id: 'one-minute',
@@ -128,8 +135,6 @@ export const MOTIVATIONAL_NOTES = [
     tone: 'hopeful',
   },
 ] as const;
-
-export type MotivationalNote = (typeof MOTIVATIONAL_NOTES)[number];
 
 export const MOTIVATIONAL_NOTES_BY_TONE: Record<
   MotivationTone,

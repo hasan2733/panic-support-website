@@ -5,6 +5,41 @@ export interface SafetyPlanFields {
   emergency: string;
 }
 
+export const SUGGESTED_COPING_STEPS: string[] = [
+  'Slow breathing: inhale for 4 seconds, exhale softly for 6 seconds',
+  '5-4-3-2-1 grounding: name 5 things I see, 4 I feel, 3 I hear',
+  'Remind myself: panic sensations peak and pass; I am physically safe',
+  'Sip cool water or splash cold water on my face',
+  'Step to fresh air or sit somewhere quiet and message a trusted person',
+];
+
+/** Parse free-text coping steps into clean individual step items. */
+export function parsePlanSteps(stepsText: string): string[] {
+  return stepsText
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/^(?:\d+[.)]\s+|[-•*]\s+)/, '').trim())
+    .filter(Boolean);
+}
+
+/** Serialize coping step items back to readable numbered safety-plan text. */
+export function formatPlanSteps(items: string[]): string {
+  const clean = items.map((s) => s.replace(/\s*\n+\s*/g, ' ').trim()).filter(Boolean);
+  return clean.map((item, idx) => `${idx + 1}. ${item}`).join('\n\n');
+}
+
+/** Parse emergency/backup lines into individual removable items. */
+export function parsePlanLines(text: string): string[] {
+  return text
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/^[-•*]\s+/, '').trim())
+    .filter(Boolean);
+}
+
+/** Format individual emergency note items back to newline-separated text. */
+export function formatPlanLines(items: string[]): string {
+  return items.map((item) => item.replace(/\s*\n+\s*/g, ' ').trim()).filter(Boolean).join('\n');
+}
+
 const SECTIONS: { label: string; key: keyof SafetyPlanFields }[] = [
   { label: 'My coping steps', key: 'steps' },
   { label: 'Trusted contacts notes', key: 'contacts' },

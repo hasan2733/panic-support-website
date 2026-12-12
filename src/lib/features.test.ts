@@ -8,7 +8,9 @@ import {
   cleanTelNumber,
   cleanWhatsAppDigits,
   parseLegacyContactsText,
+  sanitizeTrustedContacts,
 } from './trustedContacts';
+import { sanitizeSupportMessages } from './supportMessages';
 
 describe('Guided meditation audio & transcript sync', () => {
   it('every meditation has strictly increasing cues matching its transcript length', () => {
@@ -80,5 +82,35 @@ describe('Trusted contacts helpers', () => {
     expect(msgNoGps).toContain('Abid reached out (Panic wave)');
     expect(msgNoGps).toContain('Racing heart');
     expect(msgNoGps).not.toContain('maps/search');
+
+    const cleaned = sanitizeTrustedContacts([
+      {
+        id: 'c-1',
+        name: '  Mother ',
+        relation: '',
+        phone: ' +8801747470294 ',
+        email: undefined,
+        message: '  Call me when free  ',
+      },
+      { id: 'c-2', name: '   ', phone: '12345' },
+    ]);
+    expect(cleaned).toEqual([
+      {
+        id: 'c-1',
+        name: 'Mother',
+        phone: '+8801747470294',
+        message: 'Call me when free',
+      },
+    ]);
+    expect('email' in cleaned[0]).toBe(false);
+    expect('relation' in cleaned[0]).toBe(false);
+
+    const cleanMsgs = sanitizeSupportMessages([
+      { id: 'm1', label: '', text: '  Stay on call with me please  ' },
+      { id: 'm2', label: 'Empty', text: '   ' },
+    ]);
+    expect(cleanMsgs).toEqual([
+      { id: 'm1', label: 'Message 1', text: 'Stay on call with me please' },
+    ]);
   });
 });
