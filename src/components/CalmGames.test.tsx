@@ -3,18 +3,44 @@ import { describe, expect, it } from 'vitest';
 import CalmGames from './CalmGames';
 
 describe('CalmGames', () => {
-  it('increments calm tap count when popping an orb and switches game tabs', () => {
+  it('uses one large highlighted tap target and clear progress', () => {
     render(<CalmGames />);
 
-    expect(screen.getByText('0 calm taps')).toBeInTheDocument();
-    const orb = screen.getAllByRole('button', { name: /Tap calm orb:/ })[0];
-    fireEvent.click(orb);
-    expect(screen.getByText('1 calm taps')).toBeInTheDocument();
+    expect(screen.getByText('Tap the bright circle')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Calm taps' })).toHaveAttribute(
+      'aria-valuenow',
+      '0',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Tap the bright circle' }));
+    expect(screen.getByRole('progressbar', { name: 'Calm taps' })).toHaveAttribute(
+      'aria-valuenow',
+      '1',
+    );
+    expect(screen.getByText('1 / 8')).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Trace breath' }));
-    expect(screen.getByText(/Drag slowly around the ring/)).toBeInTheDocument();
+  it('lets breathing be followed with a large tap button instead of dragging', () => {
+    render(<CalmGames />);
+    fireEvent.click(screen.getByRole('tab', { name: /Breathe/ }));
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Calm match' }));
-    expect(screen.getByText(/Matched 0 of 6 calm pairs/)).toBeInTheDocument();
+    expect(screen.getByText('Breathe in')).toBeInTheDocument();
+    const move = screen.getByRole('button', { name: 'Tap to move slowly' });
+    for (let i = 0; i < 5; i += 1) fireEvent.click(move);
+    expect(screen.getByText('Breathe out')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'This round' })).toHaveAttribute(
+      'aria-valuenow',
+      '5',
+    );
+  });
+
+  it('keeps matching to four pairs with plain step-by-step feedback', () => {
+    render(<CalmGames />);
+    fireEvent.click(screen.getByRole('tab', { name: /Match/ }));
+
+    expect(screen.getByText('Tap one card.')).toBeInTheDocument();
+    expect(screen.getByText('0 / 4')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Hidden card/ })).toHaveLength(8);
+    fireEvent.click(screen.getByRole('button', { name: 'Hidden card 1' }));
+    expect(screen.getByText('Now tap one more card.')).toBeInTheDocument();
   });
 });
