@@ -5,10 +5,13 @@
 import {
   GithubAuthProvider,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type User,
@@ -29,6 +32,9 @@ interface AuthContextValue {
   signUp: (email: string, password: string, nickname: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signInWithGithub: () => Promise<void>;
+  signInWithGithubRedirect: () => Promise<void>;
+  sendVerificationEmail: () => Promise<void>;
+  reloadUser: () => Promise<void>;
   logOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updateNickname: (nickname: string) => Promise<void>;
@@ -66,8 +72,21 @@ export function friendlyAuthError(code: string): string {
       return 'An account with this email already exists using Email/Password sign-in. Enable multiple providers per email or link GitHub in Firebase Authentication.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized for OAuth popups in Firebase Console → Authentication → Settings → Authorized domains.';
+    case 'auth/internal-error':
+      return 'GitHub sign-in failed inside Firebase Authentication (auth/internal-error). Check GitHub Client ID/Secret and callback URL in Firebase Console, or try "Use GitHub redirect instead".';
+    case 'auth/web-storage-unsupported':
+      return 'Browser storage/cookies are restricted for popup sign-in. Try "Use GitHub redirect instead" or allow cookies for Firebase Auth.';
+    case 'auth/credential-already-in-use':
+    case 'auth/user-cancelled':
+    case 'auth/missing-or-invalid-nonce':
+    case 'auth/rejected-credential':
+    case 'auth/invalid-oauth-provider':
+    case 'auth/admin-restricted-operation':
+      return `Authentication could not complete (${code}). Check Firebase Authentication provider settings or try redirect sign-in.`;
     default:
-      return 'Something went wrong signing you in. Please try again.';
+      return code
+        ? `Something went wrong signing you in (${code}). Please try again.`
+        : 'Something went wrong signing you in. Please try again.';
   }
 }
 
@@ -107,6 +126,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       },
     );
+
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          setUser(result.user);
+          setProfileVersion((version) => version + 1);
+        }
+      })
+      .catch((error: unknown) => {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code: unknown }).code)
+            : '';
+        setAuthError(friendlyAuthError(code));
+      });
 
     return () => {
       window.clearTimeout(timeout);
@@ -149,6 +183,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(result.user);
         setProfileVersion((version) => version + 1);
         return result;
+      }),
+    signInWithGithubRedirect: () =>
+      wrap(async () => {
+        const provider = new GithubAuthProvider();
+        provider.addScope('user:email');
+        provider.setCustomParameters({ allow_signup: 'true' });
+        await signInWithRedirect(auth, provider);
+      }),
+    sendVerificationEmail: () =>
+      wrap(async () => {
+        if (auth.currentUser) {
+          await sendEmailVerification(auth.currentUser);
+        }
+      }),
+    reloadUser: () =>
+      wrap(async () => {
+        if (auth.currentUser) {
+          await auth.currentUser.reload();
+          setUser(auth.currentUser);
+          setProfileVersion((version) => version + 1);
+        }
       }),
     logOut: () =>
       wrap(async () => {

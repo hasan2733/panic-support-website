@@ -29,12 +29,21 @@ service cloud.firestore {
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
     }
-    function isAdmin() {
+    function isGithubOwner() {
+      return isAuthenticated()
+        && 'firebase' in request.auth.token
+        && 'identities' in request.auth.token.firebase
+        && 'github.com' in request.auth.token.firebase.identities
+        && '155909255' in request.auth.token.firebase.identities['github.com'];
+    }
+    function isVerifiedEmailOwner() {
       return isAuthenticated()
         && request.auth.token.email_verified == true
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'hasan.tng33@gmail.com'
-        && request.auth.token.firebase.sign_in_provider == 'github.com';
+        && request.auth.token.email.lower() == 'hasan.tng33@gmail.com';
+    }
+    function isAdmin() {
+      return isGithubOwner() || isVerifiedEmailOwner();
     }
     function isKnownCollection(collection) {
       return collection in [

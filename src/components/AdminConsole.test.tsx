@@ -35,7 +35,7 @@ const AUTHORIZED_ADMIN_USER = {
   email: 'hasan.tng33@gmail.com',
   emailVerified: true,
   displayName: 'Abid Hasan',
-  providerData: [{ providerId: 'github.com' }],
+  providerData: [{ providerId: 'github.com', uid: '155909255' }],
 } as unknown as User;
 
 describe('Admin helpers & secret route guards', () => {
@@ -46,24 +46,37 @@ describe('Admin helpers & secret route guards', () => {
     expect(isAdminLocation({ pathname: '/settings', hash: '' })).toBe(false);
   });
 
-  it('authorizes strictly verified owner GitHub account only', () => {
+  it('authorizes owner by GitHub numeric UID (even with private email) or verified owner Firebase email only', () => {
     expect(isAuthorizedAdmin(AUTHORIZED_ADMIN_USER)).toBe(true);
+    // GitHub owner even if GitHub uses a private noreply email
     expect(
       isAuthorizedAdmin({
         ...AUTHORIZED_ADMIN_USER,
-        providerData: [{ providerId: 'password' }] as User['providerData'],
+        email: '155909255+hasan2733@users.noreply.github.com',
+        emailVerified: false,
       }),
-    ).toBe(false);
+    ).toBe(true);
+    // Verified Firebase Email/Password owner account
     expect(
       isAuthorizedAdmin({
         ...AUTHORIZED_ADMIN_USER,
-        email: 'other@example.com',
+        providerData: [{ providerId: 'password', uid: 'hasan.tng33@gmail.com' }] as User['providerData'],
       }),
-    ).toBe(false);
+    ).toBe(true);
+    // Unverified Email/Password account cannot bypass
     expect(
       isAuthorizedAdmin({
         ...AUTHORIZED_ADMIN_USER,
         emailVerified: false,
+        providerData: [{ providerId: 'password', uid: 'hasan.tng33@gmail.com' }] as User['providerData'],
+      }),
+    ).toBe(false);
+    // Different GitHub user cannot enter
+    expect(
+      isAuthorizedAdmin({
+        ...AUTHORIZED_ADMIN_USER,
+        email: 'other@example.com',
+        providerData: [{ providerId: 'github.com', uid: '999999999' }] as User['providerData'],
       }),
     ).toBe(false);
     expect(isAuthorizedAdmin(null)).toBe(false);
@@ -159,47 +172,47 @@ describe('AdminConsole UI & security gate', () => {
     vi.mocked(deleteSiteContentItem).mockResolvedValue(undefined);
   });
 
-  it('shows GitHub sign-in gate when signed out and denies non-owner sessions', () => {
+  it('never flashes owner email on gate and denies non-owner sessions', async () => {
     const signInWithGithub = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(useAuth).mockReturnValue({
-      user: null,
+    const makeAuthMock = (user: User | null) => ({
+      user,
       loading: false,
       authError: null,
       signUp: async () => {},
       signIn: async () => {},
       signInWithGithub,
+      signInWithGithubRedirect: async () => {},
+      sendVerificationEmail: async () => {},
+      reloadUser: async () => {},
       logOut: async () => {},
       resetPassword: async () => {},
       updateNickname: async () => {},
     });
 
+    vi.mocked(useAuth).mockReturnValue(makeAuthMock(null));
     const onExit = vi.fn();
-    const { rerender } = render(<AdminConsole onExit={onExit} />);
+    const { rerender, container } = render(<AdminConsole onExit={onExit} />);
 
     expect(screen.getByRole('heading', { name: 'Secret Admin Access' })).toBeInTheDocument();
+    expect(container.textContent).not.toContain('hasan.tng33@gmail.com');
+
     fireEvent.click(screen.getByRole('button', { name: 'Continue with GitHub' }));
-    expect(signInWithGithub).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(signInWithGithub).toHaveBeenCalledTimes(1));
     expect(listAdminUsers).not.toHaveBeenCalled();
 
-    // Signed in as non-owner GitHub account
-    vi.mocked(useAuth).mockReturnValue({
-      user: {
+    // Signed in as non-owner GitHub account (email must not flash either)
+    vi.mocked(useAuth).mockReturnValue(
+      makeAuthMock({
         uid: 'stranger',
         email: 'stranger@example.com',
         emailVerified: true,
-        providerData: [{ providerId: 'github.com' }],
-      } as unknown as User,
-      loading: false,
-      authError: null,
-      signUp: async () => {},
-      signIn: async () => {},
-      signInWithGithub,
-      logOut: async () => {},
-      resetPassword: async () => {},
-      updateNickname: async () => {},
-    });
+        providerData: [{ providerId: 'github.com', uid: '999999' }],
+      } as unknown as User),
+    );
     rerender(<AdminConsole onExit={onExit} />);
     expect(screen.getByText(/Access denied for current session/i)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('stranger@example.com');
+    expect(container.textContent).not.toContain('hasan.tng33@gmail.com');
     expect(listAdminUsers).not.toHaveBeenCalled();
   });
 
@@ -211,6 +224,9 @@ describe('AdminConsole UI & security gate', () => {
       signUp: async () => {},
       signIn: async () => {},
       signInWithGithub: async () => {},
+      signInWithGithubRedirect: async () => {},
+      sendVerificationEmail: async () => {},
+      reloadUser: async () => {},
       logOut: async () => {},
       resetPassword: async () => {},
       updateNickname: async () => {},

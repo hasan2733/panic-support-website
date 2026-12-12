@@ -5,6 +5,7 @@
 import type { User } from 'firebase/auth';
 import type { AdminUserDirectoryEntry, SiteContentItem, SiteContentSection } from '../types';
 
+export const ADMIN_GITHUB_UID = '155909255';
 export const ADMIN_EMAIL = 'hasan.tng33@gmail.com';
 export const ADMIN_ROUTE_PATH = '/admin';
 
@@ -34,14 +35,34 @@ export function hasGithubProvider(
   return Boolean(user?.providerData?.some((p) => p.providerId === 'github.com'));
 }
 
+export function hasGithubOwner(
+  user: Pick<User, 'providerData'> | null | undefined,
+): boolean {
+  return Boolean(
+    user?.providerData?.some(
+      (p) => p.providerId === 'github.com' && p.uid === ADMIN_GITHUB_UID,
+    ),
+  );
+}
+
 export function isAuthorizedAdmin(
   user: Pick<User, 'email' | 'emailVerified' | 'providerData'> | null | undefined,
 ): boolean {
   if (!user) return false;
-  return (
-    (user.email ?? '').trim().toLowerCase() === ADMIN_EMAIL &&
+  const githubOwner = hasGithubOwner(user);
+  const verifiedEmailOwner =
     user.emailVerified === true &&
-    hasGithubProvider(user)
+    (user.email ?? '').trim().toLowerCase() === ADMIN_EMAIL;
+  return githubOwner || verifiedEmailOwner;
+}
+
+export function isUnverifiedOwnerSession(
+  user: Pick<User, 'email' | 'emailVerified' | 'providerData'> | null | undefined,
+): boolean {
+  if (!user || isAuthorizedAdmin(user)) return false;
+  return (
+    user.emailVerified !== true &&
+    (user.email ?? '').trim().toLowerCase() === ADMIN_EMAIL
   );
 }
 

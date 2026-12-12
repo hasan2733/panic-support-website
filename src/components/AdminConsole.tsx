@@ -6,11 +6,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
-  ADMIN_EMAIL,
   SITE_CONTENT_SECTIONS,
   computeAdminOverview,
-  hasGithubProvider,
   isAuthorizedAdmin,
+  isUnverifiedOwnerSession,
   sanitizeHttpUrl,
 } from '../lib/admin';
 import {
@@ -42,11 +41,24 @@ import { IconCheck, IconSearch } from './icons';
 type AdminTab = 'overview' | 'users' | 'content';
 
 export default function AdminConsole({ onExit }: { onExit: () => void }) {
-  const { user, signInWithGithub, logOut } = useAuth();
+  const {
+    user,
+    authError,
+    signIn,
+    signInWithGithub,
+    signInWithGithubRedirect,
+    sendVerificationEmail,
+    reloadUser,
+    logOut,
+  } = useAuth();
   const authorized = isAuthorizedAdmin(user);
 
   const [authBusy, setAuthBusy] = useState(false);
   const [authMsg, setAuthMsg] = useState('');
+  const [authSuccess, setAuthSuccess] = useState('');
+  const [showFirebaseLogin, setShowFirebaseLogin] = useState(false);
+  const [fbEmail, setFbEmail] = useState('');
+  const [fbPassword, setFbPassword] = useState('');
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
 
   const [users, setUsers] = useState<AdminUserDirectoryEntry[]>([]);
@@ -105,10 +117,71 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   const handleGithubAuth = async () => {
     setAuthBusy(true);
     setAuthMsg('');
+    setAuthSuccess('');
     try {
       await signInWithGithub();
     } catch (err) {
       setAuthMsg(err instanceof Error ? err.message : 'GitHub sign-in failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleGithubRedirect = async () => {
+    setAuthBusy(true);
+    setAuthMsg('');
+    setAuthSuccess('');
+    try {
+      await signInWithGithubRedirect();
+    } catch (err) {
+      setAuthMsg(err instanceof Error ? err.message : 'GitHub redirect sign-in failed.');
+      setAuthBusy(false);
+    }
+  };
+
+  const handleFirebaseSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fbEmail.trim() || !fbPassword) {
+      setAuthMsg('Enter your Firebase email and password.');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthMsg('');
+    setAuthSuccess('');
+    try {
+      await signIn(fbEmail.trim(), fbPassword);
+      setFbPassword('');
+    } catch (err) {
+      setAuthMsg(err instanceof Error ? err.message : 'Sign-in failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSendVerification = async () => {
+    setAuthBusy(true);
+    setAuthMsg('');
+    setAuthSuccess('');
+    try {
+      await sendVerificationEmail();
+      setAuthSuccess(
+        'Verification link sent to your inbox. Open the link, then tap Check verification.',
+      );
+    } catch (err) {
+      setAuthMsg(err instanceof Error ? err.message : 'Could not send verification email.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRecheckVerification = async () => {
+    setAuthBusy(true);
+    setAuthMsg('');
+    setAuthSuccess('');
+    try {
+      await reloadUser();
+    } catch (err) {
+      setAuthMsg(err instanceof Error ? err.message : 'Could not refresh status.');
     } finally {
       setAuthBusy(false);
     }
@@ -255,13 +328,9 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     [content, sectionFilter],
   );
 
-  /* ---------- Restricted Gate ---------- */
+  /* ---------- Restricted Gate (Zero email flashed in UI) ---------- */
   if (!authorized) {
-    const wrongEmail = Boolean(
-      user && (user.email ?? '').toLowerCase() !== ADMIN_EMAIL,
-    );
-    const missingGithub = Boolean(user && !hasGithubProvider(user));
-    const unverifiedEmail = Boolean(user && !user.emailVerified);
+    const needsVerification = isUnverifiedOwnerSession(user);
 
     return (
       <div className="min-h-dvh flex items-center justify-center px-4 py-12">
@@ -274,39 +343,58 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
               Secret Admin Access
             </h1>
             <p className="mb-5 text-sm leading-relaxed text-mist-500">
-              Sign in or sign up using the authorized owner GitHub account (
-              <span className="font-medium text-mist-300">{ADMIN_EMAIL}</span>) to
-              view user statistics and update Practice, Learning, Faith, and
-              Motivational notes.
+              Sign in with your authorized GitHub or verified Firebase owner account
+              to view statistics and update site notes.
             </p>
 
-            {user && (
+            {user && !needsVerification && (
               <div className="mb-4 rounded-2xl border border-rosesoft-300/30 bg-night-950/60 p-3 text-xs leading-relaxed text-rosesoft-300">
                 <p className="font-semibold">Access denied for current session</p>
                 <p className="mt-1 text-mist-300">
-                  Signed in as: {user.email || user.uid}
+                  This session is not authorized for admin access. Sign in with your
+                  authorized GitHub or verified Firebase owner account below.
                 </p>
-                {wrongEmail && (
-                  <p className="mt-1">
-                    Only the owner email ({ADMIN_EMAIL}) is permitted on this console.
-                  </p>
-                )}
-                {missingGithub && (
-                  <p className="mt-1">
-                    GitHub authentication is required for this route. Sign in with GitHub below.
-                  </p>
-                )}
-                {!wrongEmail && !missingGithub && unverifiedEmail && (
-                  <p className="mt-1">
-                    Your GitHub email must be verified in GitHub / Firebase Auth before admin rules grant access.
-                  </p>
-                )}
               </div>
             )}
 
-            {authMsg && (
-              <p role="alert" className="mb-4 text-sm text-rosesoft-300">
-                {authMsg}
+            {needsVerification && (
+              <div className="mb-4 rounded-2xl border border-glow-400/30 bg-night-950/60 p-3 text-xs leading-relaxed text-mist-200">
+                <p className="font-semibold text-glow-300">
+                  One quick security check remaining
+                </p>
+                <p className="mt-1 text-mist-300">
+                  Your Firebase account email is not marked verified yet. Verify it
+                  once via email (or sign in with GitHub) to unlock admin controls.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handleSendVerification()}
+                    className="rounded-xl border border-glow-400/40 bg-glow-500/15 px-3 py-1.5 text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
+                  >
+                    Send verification link
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handleRecheckVerification()}
+                    className="rounded-xl border border-night-700 px-3 py-1.5 text-xs text-mist-200 hover:bg-white/5"
+                  >
+                    Check verification
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(authMsg || authError) && (
+              <p role="alert" className="mb-4 text-xs leading-relaxed text-rosesoft-300">
+                {authMsg || authError}
+              </p>
+            )}
+            {authSuccess && (
+              <p role="status" className="mb-4 text-xs leading-relaxed text-glow-300">
+                {authSuccess}
               </p>
             )}
 
@@ -315,8 +403,53 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                 onClick={() => void handleGithubAuth()}
                 disabled={authBusy}
               >
-                {authBusy ? 'Connecting to GitHub…' : 'Continue with GitHub'}
+                {authBusy ? 'Connecting…' : 'Continue with GitHub'}
               </PrimaryButton>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => void handleGithubRedirect()}
+                className="block w-full py-1 text-center text-xs text-mist-400 underline hover:text-mist-200"
+              >
+                Use GitHub redirect instead (if popup is blocked)
+              </button>
+
+              {showFirebaseLogin ? (
+                <form
+                  onSubmit={handleFirebaseSignIn}
+                  className="mt-2 space-y-2.5 rounded-2xl border border-night-700/80 bg-night-950/40 p-3"
+                >
+                  <input
+                    type="email"
+                    value={fbEmail}
+                    onChange={(e) => setFbEmail(e.target.value)}
+                    placeholder="Firebase account email"
+                    aria-label="Firebase admin email"
+                    autoComplete="email"
+                  />
+                  <input
+                    type="password"
+                    value={fbPassword}
+                    onChange={(e) => setFbPassword(e.target.value)}
+                    placeholder="Password"
+                    aria-label="Firebase admin password"
+                    autoComplete="current-password"
+                  />
+                  <div className="flex gap-2">
+                    <GhostButton onClick={() => setShowFirebaseLogin(false)}>
+                      Cancel
+                    </GhostButton>
+                    <PrimaryButton type="submit" disabled={authBusy}>
+                      Sign in with Firebase
+                    </PrimaryButton>
+                  </div>
+                </form>
+              ) : (
+                <GhostButton onClick={() => setShowFirebaseLogin(true)}>
+                  Sign in with Firebase email
+                </GhostButton>
+              )}
+
               {user && (
                 <GhostButton onClick={() => void logOut()}>
                   Sign out current account
@@ -352,9 +485,9 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   return (
     <Screen>
       <PageHeader
-        kicker={`Owner Admin · ${user?.email ?? ADMIN_EMAIL}`}
+        kicker="Owner Console · Verified session"
         title="Admin Console"
-        sub="Private GitHub-authenticated dashboard for member statistics and live notes across Practice, Learning, Faith, and Motivational sections."
+        sub="Private GitHub / Firebase owner dashboard for member statistics and live notes across Practice, Learning, Faith, and Motivational sections."
       />
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
