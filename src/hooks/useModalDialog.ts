@@ -6,7 +6,7 @@
  * fixes the Shift+Tab escape in held PR #96 and the missing trap in #135.
  * Dialogs using this hook only mount while open and never stack.
  */
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
@@ -20,10 +20,23 @@ export function useModalDialog(
 ) {
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; });
+  // Capture the opener during the first render, before the dialog takes
+  // focus; the layout effect below re-checks in case focus settled later.
+  const openerRef = useRef<HTMLElement | null>(
+    typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+      ? document.activeElement
+      : null,
+  );
 
-  useEffect(() => {
-    const opener =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  useLayoutEffect(() => {
+    if (!openerRef.current &&
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body) {
+      openerRef.current = document.activeElement;
+    }
+    const opener = openerRef.current;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     (initialFocusRef?.current ?? dialogRef.current)?.focus();
