@@ -62,24 +62,34 @@ function SyncedMeditationCard({
   onSavePractice: () => void;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
+  const transcriptListRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLButtonElement>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(m.durationSeconds);
   const [playing, setPlaying] = useState(false);
-  const [showTranscript, setShowTranscript] = useState(true);
+  const [showTranscript, setShowTranscript] = useState(false);
   const [autoFollow, setAutoFollow] = useState(true);
 
   const activeIdx = useMemo(
     () => activeCueIndex(m.cues, currentTime),
     [m.cues, currentTime],
   );
+  const showLiveSync = playing || showTranscript;
 
   useEffect(() => {
     if (!playing || !autoFollow || !showTranscript) return;
-    activeLineRef.current?.scrollIntoView({
-      block: 'nearest',
-      behavior: 'smooth',
-    });
+    const container = transcriptListRef.current;
+    const activeEl = activeLineRef.current;
+    if (!container || !activeEl) return;
+    const top = Math.max(
+      0,
+      activeEl.offsetTop - container.offsetTop - container.clientHeight / 2 + activeEl.clientHeight / 2,
+    );
+    if (typeof container.scrollTo === 'function') {
+      container.scrollTo({ top, behavior: 'smooth' });
+    } else {
+      container.scrollTop = top;
+    }
   }, [activeIdx, playing, autoFollow, showTranscript]);
 
   const jumpToCue = (idx: number) => {
@@ -123,25 +133,32 @@ function SyncedMeditationCard({
           }
         }}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          setPlaying(true);
+          setShowTranscript(true);
+        }}
         onPause={() => setPlaying(false)}
         onEnded={() => {
           setPlaying(false);
+          setShowTranscript(false);
+          setCurrentTime(0);
           onSavePractice();
         }}
         className="mb-3 w-full"
       />
 
-      {/* Live Currently-Spoken Caption */}
-      <div
-        className="mb-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100"
-        aria-live="polite"
-      >
-        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-glow-300">
-          Now speaking · Part {activeIdx + 1} of {m.transcript.length}
-        </span>
-        {m.transcript[activeIdx]}
-      </div>
+      {/* Live Currently-Spoken Caption — shown only while playing or when transcript is expanded */}
+      {showLiveSync && (
+        <div
+          className="mb-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100"
+          aria-live="polite"
+        >
+          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-glow-300">
+            Now speaking · Part {activeIdx + 1} of {m.transcript.length}
+          </span>
+          {m.transcript[activeIdx]}
+        </div>
+      )}
 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <button
@@ -150,7 +167,7 @@ function SyncedMeditationCard({
           aria-expanded={showTranscript}
           className="text-xs font-semibold text-glow-300"
         >
-          {showTranscript ? 'Hide synced transcript' : 'Show synced transcript'}
+          {showTranscript ? 'Hide transcript' : 'Show transcript'}
         </button>
         {showTranscript && (
           <button
@@ -169,7 +186,10 @@ function SyncedMeditationCard({
       </div>
 
       {showTranscript && (
-        <div className="mb-3 max-h-56 space-y-1.5 overflow-y-auto rounded-2xl border border-night-700/70 bg-night-950/50 p-2">
+        <div
+          ref={transcriptListRef}
+          className="mb-3 max-h-56 space-y-1.5 overflow-y-auto rounded-2xl border border-night-700/70 bg-night-950/50 p-2"
+        >
           {m.transcript.map((line, idx) => {
             const isActive = idx === activeIdx;
             return (
@@ -504,6 +524,8 @@ function TechniqueCard({
   );
 }
 
+export { SyncedMeditationCard };
+
 export default function PracticeStudio() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
@@ -512,6 +534,7 @@ export default function PracticeStudio() {
     'practiceSessions',
   );
 
+  const [section, setSection] = useState<'all' | 'meditations' | 'techniques' | 'games'>('all');
   const [filter, setFilter] = useState<TechniqueCategory | 'all'>('all');
   const [search, setSearch] = useState('');
   const [trackingError, setTrackingError] = useState('');
@@ -618,61 +641,100 @@ export default function PracticeStudio() {
         </p>
       )}
 
-      {/* Interactive Calm Games right inside Practice Studio */}
-      <div className="mb-8">
-        <CalmGames />
-      </div>
-
-      <label className="relative mb-4 block">
-        <span className="sr-only">Search techniques and meditations</span>
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search techniques and meditations…"
-          className="w-full rounded-2xl border border-white/10 bg-night-900/70 !py-3 pl-10 pr-4 text-sm text-mist-100 placeholder:text-mist-600 focus:border-glow-400/40 focus:outline-none"
-        />
-        <IconSearch className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-mist-500" />
-      </label>
-
-      <p id="practice-technique-categories" className="mb-2 text-sm text-mist-500">
-        Technique categories
-      </p>
-      <div
-        role="group"
-        aria-labelledby="practice-technique-categories"
-        className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-2"
-      >
-        {TECHNIQUE_CATEGORIES.map((c) => (
-          <Chip
-            key={c.id}
-            active={filter === c.id}
-            onClick={() => setFilter(c.id)}
+      {/* Practice Studio Section Switcher */}
+      <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Filter practice studio sections">
+        {(
+          [
+            { id: 'all', label: 'All' },
+            { id: 'meditations', label: 'Guided audio' },
+            { id: 'techniques', label: 'Calming techniques' },
+            { id: 'games', label: 'Calm games' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setSection(tab.id)}
+            aria-pressed={section === tab.id}
+            className={`min-h-10 rounded-full border px-3.5 text-xs font-semibold ${
+              section === tab.id
+                ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+                : 'border-night-700 text-mist-500 hover:text-mist-100'
+            }`}
           >
-            {c.label}
-          </Chip>
+            {tab.label}
+          </button>
         ))}
       </div>
 
-      <div role="status">
-        {filteredTechniques.length === 0 && filteredMeditations.length === 0 && (
-          <Card className="mb-6">
-            <EmptyState
-              icon={<IconLeaf className="h-5 w-5" />}
-              title="Nothing matches"
-              body={
-                query
-                  ? `No techniques or meditations match “${query}”. Try a different word, clear the search, or change the technique category.`
-                  : 'Try another technique category.'
-              }
-            />
-          </Card>
-        )}
-      </div>
+      {(section === 'all' || section === 'games') && (
+        <div className="mb-8">
+          <CalmGames />
+        </div>
+      )}
 
-      {filteredMeditations.length > 0 && (
+      {(section === 'all' || section === 'meditations' || section === 'techniques') && (
+        <label className="relative mb-4 block">
+          <span className="sr-only">Search techniques and meditations</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search techniques and meditations…"
+            className="w-full rounded-2xl border border-white/10 bg-night-900/70 !py-3 pl-10 pr-4 text-sm text-mist-100 placeholder:text-mist-600 focus:border-glow-400/40 focus:outline-none"
+          />
+          <IconSearch className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-mist-500" />
+        </label>
+      )}
+
+      {(section === 'all' || section === 'techniques') && (
         <>
-          <SectionTitle sub="Audio plays in sync with the transcript — tap any timestamped line to jump right to it.">
+          <p id="practice-technique-categories" className="mb-2 text-sm text-mist-500">
+            Technique categories
+          </p>
+          <div
+            role="group"
+            aria-labelledby="practice-technique-categories"
+            className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-2"
+          >
+            {TECHNIQUE_CATEGORIES.map((c) => (
+              <Chip
+                key={c.id}
+                active={filter === c.id}
+                onClick={() => setFilter(c.id)}
+              >
+                {c.label}
+              </Chip>
+            ))}
+          </div>
+        </>
+      )}
+
+      {(section === 'all' || section === 'meditations' || section === 'techniques') && (
+        <div role="status">
+          {(section === 'meditations'
+            ? filteredMeditations.length === 0
+            : section === 'techniques'
+              ? filteredTechniques.length === 0
+              : filteredTechniques.length === 0 && filteredMeditations.length === 0) && (
+            <Card className="mb-6">
+              <EmptyState
+                icon={<IconLeaf className="h-5 w-5" />}
+                title="Nothing matches"
+                body={
+                  query
+                    ? `No techniques or meditations match “${query}”. Try a different word, clear the search, or change the technique category.`
+                    : 'Try another technique category.'
+                }
+              />
+            </Card>
+          )}
+        </div>
+      )}
+
+      {(section === 'all' || section === 'meditations') && filteredMeditations.length > 0 && (
+        <>
+          <SectionTitle sub="Transcript opens automatically as you play — click any line while playing to jump to that part.">
             Guided meditations (Audio + Transcript Sync)
           </SectionTitle>
           <div className="mb-10 grid gap-4 lg:grid-cols-2">
@@ -690,7 +752,7 @@ export default function PracticeStudio() {
         </>
       )}
 
-      {filteredTechniques.length > 0 && (
+      {(section === 'all' || section === 'techniques') && filteredTechniques.length > 0 && (
         <>
           <SectionTitle sub="Play synced spoken steps (each step highlights as it speaks) or run the countdown timer.">
             Calming techniques

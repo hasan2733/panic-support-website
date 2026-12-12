@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Timer } from './PracticeStudio';
+import { MEDITATIONS } from '../data/meditations';
+import { SyncedMeditationCard, Timer } from './PracticeStudio';
 
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../hooks/useCollection', () => ({
@@ -37,5 +38,35 @@ describe('practice Timer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     act(() => { vi.advanceTimersByTime(50_000); });
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SyncedMeditationCard transcript visibility', () => {
+  it('hides the transcript until audio plays or the user toggles Show transcript', () => {
+    const m = MEDITATIONS[0];
+    const { container } = render(
+      <SyncedMeditationCard
+        meditation={m}
+        todayCount={0}
+        totalCount={0}
+        history={[]}
+        onSavePractice={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/Now speaking/)).not.toBeInTheDocument();
+    expect(screen.queryByText(m.transcript[0])).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show transcript' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    const audio = container.querySelector('audio')!;
+    fireEvent.play(audio);
+    expect(screen.getByText(/Now speaking · Part 1/)).toBeInTheDocument();
+    expect(screen.getAllByText(m.transcript[0]).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.ended(audio);
+    expect(screen.queryByText(/Now speaking/)).not.toBeInTheDocument();
   });
 });

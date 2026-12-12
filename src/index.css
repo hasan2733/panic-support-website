@@ -311,6 +311,35 @@ html {
   }
 }
 
+@keyframes float-orb {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) translateY(0px) scale(1);
+  }
+  50% {
+    transform: translate(-50%, -50%) translateY(-10px) scale(1.04);
+  }
+}
+
+@keyframes ripple-bloom {
+  0% {
+    opacity: 0.75;
+    transform: translate(-50%, -50%) scale(0.25);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.4);
+  }
+}
+
+.float-orb {
+  animation: float-orb 4.8s ease-in-out infinite;
+}
+
+.ripple-bloom {
+  animation: ripple-bloom 0.85s ease-out forwards;
+}
+
 .mark {
   background: linear-gradient(
     180deg,
