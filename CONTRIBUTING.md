@@ -38,6 +38,10 @@ We expect everyone who participates to follow our [Code of Conduct](CODE_OF_COND
 3. Run `npm test` and `npm run build` (and any relevant checks) to make sure the tests pass and TypeScript and Vite build cleanly.
 4. Open a Pull Request against `main` with a clear summary of what changed and why, and reference the related issue (e.g., `Closes #1`).
 
+## GitHub Actions Pinning
+
+Actions in `.github/workflows/` are pinned to full commit SHAs, each with a version comment (for example `# v4.4.0`). To update one, look up the commit of the new release tag (`gh api repos/<owner>/<action>/git/ref/tags/<tag>`, resolving annotated tags to their commit), replace the SHA, and update the comment. Dependabot can also keep pinned SHAs up to date once it is enabled for the `github-actions` ecosystem.
+
 ## Reporting Bugs and Suggesting Features
 
 Not sure how to fix something yourself? Opening an issue is just as useful as opening a pull request. Please use the [Issues](https://github.com/hasan2733/panic-support-website/issues) tab for both:
