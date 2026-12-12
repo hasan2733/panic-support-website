@@ -20,6 +20,7 @@ import { LogoMark } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
 import { useCheckInReminder } from './hooks/useCheckInReminder';
+import OfflineNotice from './components/OfflineNotice';
 
 // Heavier, less frequently visited screens are split into their own chunks
 // and only downloaded the first time they are opened.
@@ -87,6 +88,7 @@ function Shell() {
   if (!user) {
     return (
       <>
+        <OfflineNotice />
         <AuthScreen
           startupError={authError}
           onGuestHelp={() => setGuestPanicOpen(true)}
@@ -201,6 +203,7 @@ function Shell() {
         </div>
       )}
 
+      <OfflineNotice />
       <Suspense fallback={<LoadingFallback />}>{renderTab()}</Suspense>
 
       {/* Emergency Alert Modal - shown when reach out button is clicked */}
