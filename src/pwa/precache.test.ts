@@ -47,5 +47,7 @@ describe('PWA precache selection', () => {
     expect(sw).toContain('url.origin !== self.location.origin');
     expect(sw).not.toContain('skipWaiting');
     expect(sw).not.toContain('clients.claim');
+    expect(sw).toContain(String.raw`/^\/assets\//`);
+    expect(sw).toContain(String.raw`/\.(js|css|png|svg|ico)$/`);
   });
 });
