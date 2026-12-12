@@ -23,6 +23,13 @@ export default function AuthScreen({
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
+  const changeMode = (next: Mode) => {
+    // Never carry a revealed password across auth modes.
+    setShowPassword(false);
+    setMode(next);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,14 +121,26 @@ export default function AuthScreen({
             )}
             {mode !== 'reset' && (
               <Field label="Password" hint={mode === 'signup' ? 'At least 6 characters.' : undefined}>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                    className="pr-14"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute inset-y-0 right-1 rounded-lg px-2.5 text-xs font-medium text-mist-500 hover:text-glow-300"
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
               </Field>
             )}
             {error && (
@@ -150,13 +169,13 @@ export default function AuthScreen({
               <>
                 <button
                   className="text-glow-300 block w-full"
-                  onClick={() => setMode('signup')}
+                  onClick={() => changeMode('signup')}
                 >
                   New here? Create an account
                 </button>
                 <button
                   className="text-mist-500 hover:text-mist-300 block w-full"
-                  onClick={() => setMode('reset')}
+                  onClick={() => changeMode('reset')}
                 >
                   Forgot your password?
                 </button>
@@ -165,7 +184,7 @@ export default function AuthScreen({
             {mode !== 'signin' && (
               <button
                 className="text-glow-300 block w-full"
-                onClick={() => setMode('signin')}
+                onClick={() => changeMode('signin')}
               >
                 Back to sign in
               </button>

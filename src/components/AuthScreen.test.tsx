@@ -1,0 +1,28 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import AuthScreen from './AuthScreen';
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({
+    signIn: vi.fn(), signUp: vi.fn(), resetPassword: vi.fn(),
+  }),
+}));
+
+describe('AuthScreen password visibility', () => {
+  it('toggles without submitting and re-hides after leaving sign-in', () => {
+    render(<AuthScreen />);
+    const pw = screen.getByLabelText(/password/i);
+    fireEvent.change(pw, { target: { value: 'secret123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(pw).toHaveAttribute('type', 'text');
+    fireEvent.click(screen.getByRole('button', { name: /forgot your password/i }));
+    fireEvent.click(screen.getByRole('button', { name: /back to sign in/i }));
+    expect(screen.getByLabelText(/password/i)).toHaveAttribute('type', 'password');
+  });
+  it('re-hides when switching to sign-up', () => {
+    render(<AuthScreen />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    fireEvent.click(screen.getByRole('button', { name: /create an account/i }));
+    expect(screen.getByLabelText(/password/i)).toHaveAttribute('type', 'password');
+  });
+});
