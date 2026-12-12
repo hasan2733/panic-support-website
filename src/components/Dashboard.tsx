@@ -14,7 +14,12 @@ import type {
   ThoughtRecord,
 } from '../types';
 import { addItem } from '../lib/db';
-import { MOTIVATIONAL_NOTES } from '../data/motivationalNotes';
+import { MOTIVATIONAL_NOTES, MOTIVATIONAL_NOTES_BY_TONE } from '../data/motivationalNotes';
+import { SMALL_STEPS } from '../data/smallSteps';
+import {
+  MotivationalNoteControls,
+  useMotivationPreferences,
+} from './MotivationalNotes';
 import {
   VERIFIED_QURAN_VERSES,
   fetchTimedQuranAyah,
@@ -39,17 +44,6 @@ import {
 } from './icons';
 import ProgressTrendChart from './ProgressTrendChart';
 import SleepLogCard from './SleepLogCard';
-
-const SMALL_STEPS = [
-  'Step outside for 5 minutes and notice three sounds.',
-  'Open Notes → Quick Check-in and tap just how you feel.',
-  'Do one 4–6 breathing round (in 4, out 6).',
-  'Text one person you trust, just to say hello.',
-  'Tidy one small surface — a little order calms the mind.',
-  'Drink a full glass of water, slowly and mindfully.',
-  'Take a 10-minute walk without headphones.',
-  'Play 1 minute of Ripple Tap in Calm space to release tension.',
-];
 
 const MOODS: { id: MoodLog['mood']; label: string; dot: string }[] = [
   { id: 'calm', label: 'Calm', dot: 'bg-glow-400' },
@@ -144,7 +138,12 @@ export default function Dashboard({
     return SMALL_STEPS[dayNum % SMALL_STEPS.length];
   }, []);
 
-  const timedMotivation = pickTimedItem(MOTIVATIONAL_NOTES, quoteOffset, now);
+  const motivation = useMotivationPreferences(uid);
+  const motivationPool =
+    motivation.prefs.tone === 'all'
+      ? MOTIVATIONAL_NOTES
+      : MOTIVATIONAL_NOTES_BY_TONE[motivation.prefs.tone];
+  const timedMotivation = pickTimedItem(motivationPool, quoteOffset, now);
   const windowLabel = timeWindowLabel(new Date(now));
 
   const metrics = useMemo(() => {
@@ -355,6 +354,18 @@ export default function Dashboard({
           </div>
 
           {/* Timed Auto-Updating Quote Card */}
+          {motivation.prefs.hidden && quoteMode === 'motivational' ? (
+            <Card className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-mist-500">Motivational notes are hidden.</p>
+              <button
+                type="button"
+                onClick={() => void motivation.update({ hidden: false })}
+                className="min-h-10 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-semibold text-glow-300"
+              >
+                Show encouragement
+              </button>
+            </Card>
+          ) : (
           <Card className="border-glow-400/25 bg-glow-500/10">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-glow-300">
@@ -403,6 +414,14 @@ export default function Dashboard({
                 <p className="font-display text-lg leading-relaxed text-mist-50">
                   “{timedMotivation.text}”
                 </p>
+                <MotivationalNoteControls
+                  note={timedMotivation}
+                  prefs={motivation.prefs}
+                  loading={motivation.loading}
+                  saveError={motivation.saveError}
+                  update={motivation.update}
+                  onToneChange={() => setQuoteOffset(0)}
+                />
               </>
             ) : (
               <>
@@ -431,6 +450,7 @@ export default function Dashboard({
               </>
             )}
           </Card>
+          )}
 
           {/* One-tap mood check-in */}
           <div ref={moodCardRef} className="scroll-mt-6">

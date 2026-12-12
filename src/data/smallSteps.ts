@@ -1,0 +1,21 @@
+/** Daily small-step rotation for the dashboard. Wording stays easy-breath safe. */
+export const SMALL_STEPS = [
+  'Step outside for 5 minutes and notice three sounds.',
+  'Open Notes → Quick Check-in and tap just how you feel.',
+  'Do one 4–6 breathing round (in 4, out 6).',
+  'Text one person you trust, just to say hello.',
+  'Tidy one small surface — a little order calms the mind.',
+  'Drink a full glass of water, slowly and mindfully.',
+  'Take a 10-minute walk without headphones.',
+  'Play 1 minute of Ripple Tap in Calm space to release tension.',
+  'Open a window and take three easy, natural breaths of fresh air.',
+  'Unclench your jaw and drop your shoulders.',
+  'Splash cool water on your face or hold something cold.',
+  'Name five colours you can see right now.',
+  'Stretch your arms overhead for ten seconds.',
+  'Make a warm drink and hold the cup with both hands.',
+  'Write one honest line about today, then close the note.',
+  'Step to a doorway and feel both feet on the floor.',
+  'Listen to one favourite song from start to finish.',
+  'Put your phone down for five minutes and look out a window.',
+] as const;
