@@ -11,18 +11,18 @@ vi.mock('../context/AuthContext', () => ({
 describe('AuthScreen password visibility', () => {
   it('toggles without submitting and re-hides after leaving sign-in', () => {
     render(<AuthScreen />);
-    const pw = screen.getByLabelText(/password/i);
+    const pw = screen.getByLabelText(/password/i, { selector: 'input' });
     fireEvent.change(pw, { target: { value: 'secret123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
     expect(pw).toHaveAttribute('type', 'text');
     fireEvent.click(screen.getByRole('button', { name: /forgot your password/i }));
     fireEvent.click(screen.getByRole('button', { name: /back to sign in/i }));
-    expect(screen.getByLabelText(/password/i)).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText(/password/i, { selector: 'input' })).toHaveAttribute('type', 'password');
   });
   it('re-hides when switching to sign-up', () => {
     render(<AuthScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
     fireEvent.click(screen.getByRole('button', { name: /create an account/i }));
-    expect(screen.getByLabelText(/password/i)).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText(/password/i, { selector: 'input' })).toHaveAttribute('type', 'password');
   });
 });
