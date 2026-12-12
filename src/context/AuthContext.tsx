@@ -201,6 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       wrap(async () => {
         if (auth.currentUser) {
           await auth.currentUser.reload();
+          await auth.currentUser.getIdToken(true);
           setUser(auth.currentUser);
           setProfileVersion((version) => version + 1);
         }
