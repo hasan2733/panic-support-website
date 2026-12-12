@@ -8,6 +8,20 @@
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
+// Remember the element that triggered the dialog. Some browsers (and
+// synthetic clicks) do not focus a button on click, so activeElement alone
+// is not a reliable opener. Capture-phase listeners run before React's
+// root click handler mounts the dialog.
+let lastTrigger: HTMLElement | null = null;
+if (typeof document !== 'undefined') {
+  const remember = (event: Event) => {
+    if (event.target instanceof HTMLElement) lastTrigger = event.target;
+  };
+  document.addEventListener('pointerdown', remember, true);
+  document.addEventListener('click', remember, true);
+  document.addEventListener('focusin', remember, true);
+}
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
   'select:not([disabled]), textarea:not([disabled]), ' +
@@ -35,6 +49,10 @@ export function useModalDialog(
         document.activeElement instanceof HTMLElement &&
         document.activeElement !== document.body) {
       openerRef.current = document.activeElement;
+    }
+    if (!openerRef.current && lastTrigger?.isConnected &&
+        !dialogRef.current?.contains(lastTrigger)) {
+      openerRef.current = lastTrigger;
     }
     const opener = openerRef.current;
     const previousOverflow = document.body.style.overflow;
