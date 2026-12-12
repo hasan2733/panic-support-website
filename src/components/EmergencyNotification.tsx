@@ -3,7 +3,8 @@
  * relatives or friends via Call, WhatsApp, SMS, Share/Copy, or Email.
  * Never blocks outreach if GPS location fails or is denied.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { useAuth } from '../context/AuthContext';
 import type { TrustedContact } from '../types';
 import {
@@ -49,6 +50,9 @@ export function EmergencyNotification({
   onOpenSettings?: () => void;
 }) {
   const { user } = useAuth();
+  const dialogRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useModalDialog(dialogRef, onClose, titleRef);
   const uid = user?.uid ?? null;
 
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
@@ -219,6 +223,8 @@ export function EmergencyNotification({
       onClick={onClose}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="emergency-title"
@@ -230,7 +236,7 @@ export function EmergencyNotification({
             <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-rosesoft-300">
               Trusted circle
             </p>
-            <h2 id="emergency-title" className="font-display text-2xl text-mist-50">
+            <h2 ref={titleRef} id="emergency-title" tabIndex={-1} className="font-display text-2xl text-mist-50 outline-none">
               Reach a relative or friend
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-mist-500">

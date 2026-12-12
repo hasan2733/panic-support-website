@@ -1,0 +1,68 @@
+/**
+ * Shared modal-dialog behaviour: initial focus, Escape to close, Tab /
+ * Shift+Tab focus trap, body scroll lock, and focus restore to the opener.
+ * Wrap rule: whenever focus is not in the tabbable list (heading, container,
+ * body, or behind the overlay) it is a boundary in both directions — this
+ * fixes the Shift+Tab escape in held PR #96 and the missing trap in #135.
+ * Dialogs using this hook only mount while open and never stack.
+ */
+import { useEffect, useRef, type RefObject } from 'react';
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+  'select:not([disabled]), textarea:not([disabled]), ' +
+  '[tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+
+export function useModalDialog(
+  dialogRef: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  initialFocusRef?: RefObject<HTMLElement | null>,
+) {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
+
+  useEffect(() => {
+    const opener =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    (initialFocusRef?.current ?? dialogRef.current)?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (!event.defaultPrevented) {
+          event.preventDefault();
+          onCloseRef.current();
+        }
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(FOCUSABLE),
+      ).filter((el) => el.tabIndex >= 0 && !el.closest('[hidden]'));
+      if (focusables.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const index = focusables.indexOf(document.activeElement as HTMLElement);
+      if (event.shiftKey && index <= 0) {
+        event.preventDefault();
+        focusables[focusables.length - 1].focus();
+      } else if (!event.shiftKey && (index === -1 || index === focusables.length - 1)) {
+        event.preventDefault();
+        focusables[0].focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+    // Mount-only: dialogs using this hook only mount while open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}

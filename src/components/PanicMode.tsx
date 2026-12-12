@@ -8,6 +8,8 @@ import { useAuth } from '../context/AuthContext';
 import { getUserDoc, setUserDoc } from '../lib/db';
 import type { CopingCard } from '../types';
 import CalmGames from './CalmGames';
+import TimedGroundingExercise from './TimedGroundingExercise';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
 import {
   IconClose,
@@ -305,6 +307,10 @@ export default function PanicMode({
   const [cardLoadFailed, setCardLoadFailed] = useState(false);
   const [savingCard, setSavingCard] = useState(false);
   const [focusTool, setFocusTool] = useState<'all' | 'breathe' | 'games' | 'ground'>('all');
+  const [groundingMode, setGroundingMode] = useState<'pace' | 'timed'>('pace');
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useModalDialog(dialogRef, onClose, closeButtonRef);
 
   useEffect(() => {
     if (!user) return;
@@ -343,7 +349,14 @@ export default function PanicMode({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-night-950/95">
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="panic-mode-title"
+      tabIndex={-1}
+      className="fixed inset-0 z-50 overflow-y-auto bg-night-950/95"
+    >
       <div className="ambient" aria-hidden="true" />
       <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6">
         <div className="mb-5 flex items-start justify-between gap-4">
@@ -351,7 +364,7 @@ export default function PanicMode({
             <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400/80">
               You are here
             </p>
-            <h1 className="font-display text-3xl font-medium text-mist-50">
+            <h1 id="panic-mode-title" className="font-display text-3xl font-medium text-mist-50">
               You are safe.
             </h1>
             <p className="mt-1.5 max-w-[44ch] text-sm leading-relaxed text-mist-500">
@@ -370,6 +383,7 @@ export default function PanicMode({
               </button>
             )}
             <button
+              ref={closeButtonRef}
               onClick={onClose}
               aria-label="Close panic mode"
               className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 text-mist-500 hover:text-mist-100"
@@ -422,7 +436,33 @@ export default function PanicMode({
                 <IconGround className="h-4 w-4 text-glow-300" />
                 Grounding: 5-4-3-2-1
               </h2>
-              <GroundingWalkthrough />
+              <div className="mb-4 flex gap-2" role="group" aria-label="Grounding style">
+                {(
+                  [
+                    ['pace', 'At your pace'],
+                    ['timed', '60-second guided'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={groundingMode === id}
+                    onClick={() => setGroundingMode(id)}
+                    className={`min-h-11 rounded-full border px-4 py-2 text-sm font-medium ${
+                      groundingMode === id
+                        ? 'border-glow-400 bg-glow-500/15 text-glow-300'
+                        : 'border-white/10 text-mist-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {groundingMode === 'pace' ? (
+                <GroundingWalkthrough />
+              ) : (
+                <TimedGroundingExercise onClose={() => setGroundingMode('pace')} />
+              )}
             </Card>
           )}
 
