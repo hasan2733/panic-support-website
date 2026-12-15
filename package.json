@@ -1,18 +1,18 @@
 {
   "dependencies": {
     "firebase": "^11.10.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",
-    "@tailwindcss/vite": "^4.1.11",
+    "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.1.8",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.2.0",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.1.11",
     "typescript": "~5.8.3",
