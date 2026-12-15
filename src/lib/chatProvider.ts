@@ -155,7 +155,7 @@ export async function fetchLiveKeylessModels(
       if (
         typeof entry.id !== 'string' ||
         entry.id.length > 100 ||
-        !/^[A-Za-z0-9._:\/-]+$/.test(entry.id) ||
+        !/^[A-Za-z0-9._:/-]+$/.test(entry.id) ||
         entry.model_type !== 'chat' ||
         entry.usage_based_only === true ||
         entry.tier !== 'turbo'

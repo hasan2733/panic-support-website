@@ -161,6 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         typeof e === 'object' && e !== null && 'code' in e
           ? String((e as { code: unknown }).code)
           : '';
+      // eslint-disable-next-line preserve-caught-error -- user-facing message intentionally replaces the raw Firebase error
       throw new Error(friendlyAuthError(code));
     }
   };

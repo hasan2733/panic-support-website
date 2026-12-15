@@ -86,6 +86,42 @@ Then open the local URL shown in the terminal, typically:
 ```text
 http://localhost:5173
 ```
+## Linting
+
+The project uses [ESLint](https://eslint.org/) 10 with the flat config in `eslint.config.js` (TypeScript + React rules). Run it with:
+
+```bash
+npm run lint
+```
+
+Run `npm run lint`, `npm test`, and `npm run build` before opening a pull request.
+
+**Versions** (as pinned in `package-lock.json`):
+
+| Package | Version | Purpose |
+| --- | --- | --- |
+| `eslint` | 10.17.0 | Linter |
+| `@eslint/js` | 10.0.1 | Core recommended rules |
+| `typescript-eslint` | 8.76.0 | TypeScript parser and recommended rules |
+| `eslint-plugin-react-hooks` | 7.1.1 | Rules of Hooks and exhaustive-deps |
+| `eslint-plugin-react-refresh` | 0.5.8 | Vite Fast Refresh safety checks |
+| `globals` | 17.15.0 | Browser global variables |
+
+**Compatibility**
+
+- **Node.js:** ESLint 10 requires Node.js 20.19+, 22.13+, or 24+.
+- **TypeScript:** `typescript-eslint` 8.76.0 supports TypeScript `>=4.8.4 <6.1.0`.
+- **Config format:** flat config only (`eslint.config.js`, loaded as ESM because `package.json` has `"type": "module"`). The legacy `.eslintrc` format is not used.
+- **Rule sets:** ESLint recommended, `typescript-eslint` recommended (not type-aware, so linting does not depend on `tsconfig` settings), React Hooks recommended, and React Refresh (Vite preset).
+- **Files checked:** `.ts` and `.tsx` files; `dist/` is ignored.
+- **Plugin support:** `eslint-plugin-react-refresh` 0.5.8 requires ESLint 9 or 10, and `typescript-eslint` 8.76.0 supports ESLint 8.57 through 10. Check these ranges before upgrading ESLint.
+
+**Intentional rule exceptions** (all documented in `eslint.config.js`)
+
+- The React Compiler-era rules `react-hooks/set-state-in-effect`, `react-hooks/purity`, `react-hooks/refs`, and `react-hooks/immutability` are turned off. They flag existing patterns in ~21 places, and fixing them requires component refactors, which is tracked as follow-up work.
+- `react-refresh/only-export-components` is turned off only for files that export hooks or helpers next to components (`src/context/`, `ui.tsx`, `MotivationalNotes.tsx`, `PracticeStudio.tsx`). This only affects dev-time Fast Refresh.
+- `@typescript-eslint/no-unused-vars` ignores rest siblings, so `const { a: _omit, ...rest } = obj` is allowed.
+- One inline `eslint-disable-next-line preserve-caught-error` in `src/context/AuthContext.tsx`, because the user-facing message intentionally replaces the raw Firebase error.
 
 ## Running tests
 
