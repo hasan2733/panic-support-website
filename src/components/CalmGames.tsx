@@ -597,7 +597,21 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
           <div className="flex h-56 items-center justify-center">
             <button
               type="button"
-              aria-label={breathAuto ? 'Breathing orb active' : 'Press and hold to breathe in'}
+              aria-label={
+                breathAuto
+                  ? `Breathing orb active: ${
+                      breathPhase === 'in'
+                        ? 'breathe in'
+                        : breathPhase === 'hold'
+                          ? 'hold'
+                          : breathPhase === 'out'
+                            ? 'breathe out'
+                            : 'rest'
+                    }`
+                  : holding
+                    ? 'Inhaling, release to breathe out'
+                    : 'Press and hold to breathe in'
+              }
               onPointerDown={() => {
                 if (!breathAuto) {
                   setHolding(true);
@@ -689,6 +703,7 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
+                aria-pressed={pairCount === 4}
                 onClick={() => resetMatch(4)}
                 className={`min-h-9 rounded-full border px-3 text-xs font-medium ${
                   pairCount === 4
@@ -700,6 +715,7 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
               </button>
               <button
                 type="button"
+                aria-pressed={pairCount === 6}
                 onClick={() => resetMatch(6)}
                 className={`min-h-9 rounded-full border px-3 text-xs font-medium ${
                   pairCount === 6
@@ -730,7 +746,13 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                   type="button"
                   onClick={() => tapCard(idx)}
                   disabled={isDone}
-                  aria-label={isOpen ? `${card.label} card` : `Hidden card ${idx + 1}`}
+                  aria-label={
+                    isDone
+                      ? `${card.label} card, matched`
+                      : isOpen
+                        ? `${card.label} card`
+                        : `Hidden card ${idx + 1}`
+                  }
                   aria-pressed={isOpen}
                   className={`flex min-h-20 flex-col items-center justify-center rounded-2xl border-2 p-2 transition-all active:scale-95 ${
                     isDone
@@ -742,11 +764,11 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                 >
                   {isOpen ? (
                     <>
-                      <IconComp className="h-6 w-6" />
+                      <IconComp className="h-6 w-6" aria-hidden="true" />
                       <span className="mt-1 text-[11px] font-semibold">{card.label}</span>
                     </>
                   ) : (
-                    <span className="text-lg font-medium text-mist-600">•</span>
+                    <span aria-hidden="true" className="text-lg font-medium text-mist-600">•</span>
                   )}
                 </button>
               );

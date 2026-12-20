@@ -200,6 +200,7 @@ export default function SoundGarden() {
             <button
               key={`${stone.note}-${stone.frequency}`}
               type="button"
+              aria-pressed={isActive}
               aria-label={t('garden.stone', { n: index + 1 })}
               onClick={() => playStone(index)}
               className={`sound-stone-glow flex h-20 w-20 min-h-16 min-w-16 items-center justify-center rounded-full border text-base font-semibold sm:h-24 sm:w-24 ${STONE_CLASSES[index]}`}
