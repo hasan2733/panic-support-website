@@ -85,6 +85,23 @@ describe('AIChat transcript and model selector', () => {
     expect(localStorage.getItem('psw_keyless_model')).toBe('local:cbt-coach');
   });
 
+  it('makes the conversation, support rail and open prompt drawer keyboard focusable', () => {
+    render(<AIChat onSettings={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Prompts' }));
+
+    for (const area of [
+      screen.getByRole('region', { name: 'Conversation' }),
+      screen.getByRole('complementary', {
+        name: 'Quick support and starter prompts',
+      }),
+      screen.getByRole('region', { name: 'Quick prompts' }),
+    ]) {
+      expect(area).toHaveAttribute('tabindex', '0');
+      area.focus();
+      expect(area).toHaveFocus();
+    }
+  });
+
   it('lets the support panel hide so the chat can use the full width', () => {
     render(<AIChat onSettings={() => undefined} />);
 

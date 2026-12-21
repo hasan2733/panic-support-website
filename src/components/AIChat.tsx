@@ -998,7 +998,10 @@ export default function AIChat({
             ref={transcriptRef}
             onScroll={handleTranscriptScroll}
             data-testid="chat-transcript"
-            className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3 py-3 sm:px-6"
+            role="region"
+            aria-label={t('chat.conversation')}
+            tabIndex={0}
+            className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3 py-3 focus-visible:-outline-offset-2! sm:px-6"
           >
             {sortedMessages.length === 0 && !loading && (
               <div className="py-2 text-center">
@@ -1178,7 +1181,7 @@ export default function AIChat({
             <div className="border-t border-night-700/70 bg-night-950/80 px-3 py-2.5 lg:hidden">
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-mist-500">
-                  Quick prompts
+                  {t('chat.quickPrompts')}
                 </span>
                 <button
                   type="button"
@@ -1188,7 +1191,12 @@ export default function AIChat({
                   Close
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+              <div
+                role="region"
+                aria-label={t('chat.quickPrompts')}
+                tabIndex={0}
+                className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto"
+              >
                 {STARTER_GROUPS.flatMap((g) => g.items).map((s) => (
                   <button
                     key={s}
@@ -1351,7 +1359,8 @@ export default function AIChat({
             of the rail scrolling to reveal it. */}
         {showRail && (
         <aside
-          aria-label="Quick support and starter prompts"
+          aria-label={t('chat.supportPanel')}
+          tabIndex={0}
           className="hidden min-h-0 min-w-0 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pr-1 lg:flex"
         >
           <Card className="shrink-0 !p-4">
