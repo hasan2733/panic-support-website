@@ -80,3 +80,75 @@ describe('all-data report adapter', () => {
     expect(loadReflections(storage, null)).toHaveLength(0);
   });
 });
+
+describe('all-data csv formula guard (free-text cells)', () => {
+  it('guards a faith note whose text starts with a formula prefix', () => {
+    const extra = buildAllData({
+      faithNotes: [
+        { kind: 'gratitude', text: '=1+1', createdAt: ms('2026-12-22') },
+        { kind: 'gratitude', text: '+1+1', createdAt: ms('2026-12-22') },
+        { kind: 'gratitude', text: '-1+1', createdAt: ms('2026-12-22') },
+        { kind: 'gratitude', text: '@SUM(A1)', createdAt: ms('2026-12-22') },
+      ],
+    });
+    const lines = allDataToCsv([], extra).split('\n');
+    expect(lines).toContain("2026-12-22,faith,,,'=1+1");
+    expect(lines).toContain("2026-12-22,faith,,,'+1+1");
+    expect(lines).toContain("2026-12-22,faith,,,'-1+1");
+    expect(lines).toContain("2026-12-22,faith,,,'@SUM(A1)");
+  });
+  it('guards an episode context that starts with a formula prefix', () => {
+    const extra = buildAllData({
+      episodes: [
+        {
+          symptoms: ['dizzy'],
+          intensity: 6,
+          context: '@SUM(A1)',
+          afterwards: '',
+          classification: 'unsure',
+          minutesToNormal: null,
+          createdAt: ms('2026-12-20'),
+        },
+      ],
+    });
+    expect(allDataToCsv([], extra).split('\n')).toContain(
+      "2026-12-20,6,dizzy,'@SUM(A1),,unsure,",
+    );
+  });
+  it('leaves formula characters in the middle of an episode context unchanged', () => {
+    const extra = buildAllData({
+      episodes: [
+        {
+          symptoms: ['dizzy'],
+          intensity: 6,
+          context: 'Bus=queue+wait',
+          afterwards: '',
+          classification: 'unsure',
+          minutesToNormal: null,
+          createdAt: ms('2026-12-20'),
+        },
+      ],
+    });
+    expect(allDataToCsv([], extra).split('\n')).toContain(
+      '2026-12-20,6,dizzy,Bus=queue+wait,,unsure,',
+    );
+  });
+  it('guards a drama trigger that starts with a formula prefix', () => {
+    const extra = buildAllData({
+      drama: [
+        {
+          id: '1',
+          date: '2026-12-23',
+          scenarioId: 'exam',
+          enteredAs: 'victim',
+          path: ['victim', 'adult'],
+          exited: true,
+          trigger: '-Exam',
+        },
+      ],
+    });
+    expect(allDataToCsv([], extra).split('\n')).toContain(
+      "2026-12-23,victim,victim > adult,true,'-Exam",
+    );
+  });
+});

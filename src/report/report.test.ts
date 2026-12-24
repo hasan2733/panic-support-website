@@ -105,3 +105,34 @@ describe('insight correctness (QA P0)', () => {
     expect(csv).toContain("'=SUM(A1:A9)");
   });
 });
+
+describe('csv formula guard (check-in note cell)', () => {
+  // Exact note cell (last column) of the first data row.
+  const noteCell = (note: string) =>
+    checkinsToCsv([{ ...demoCheckins[0], note }])
+      .split('\n')[1]
+      .split(',')
+      .pop();
+  it('guards a note starting with +', () => {
+    expect(noteCell('+1+1')).toBe("'+1+1");
+  });
+  it('guards a note starting with -', () => {
+    expect(noteCell('-1+1')).toBe("'-1+1");
+  });
+  it('guards a note starting with @', () => {
+    expect(noteCell('@SUM(A1)')).toBe("'@SUM(A1)");
+  });
+  it('guards a note starting with a tab', () => {
+    expect(noteCell('\tcmd')).toBe("'\tcmd");
+  });
+  it('guards a note starting with a carriage return', () => {
+    // toContain: this checks the guard, whether or not the cell is quoted.
+    expect(noteCell('\rcmd')).toContain("'\rcmd");
+  });
+  it('leaves normal text unchanged', () => {
+    expect(noteCell('Slept well')).toBe('Slept well');
+  });
+  it('leaves formula characters in the middle of a note unchanged', () => {
+    expect(noteCell('Bus=queue+wait-@late')).toBe('Bus=queue+wait-@late');
+  });
+});
