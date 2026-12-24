@@ -49,6 +49,57 @@ describe('report aggregation', () => {
     expect(egogramBarsReady(aggregate(one, 1))).toBe(false);
   });
 });
+describe('egogram bars gating at 4 vs 5 answered days (#252)', () => {
+  const STATES = ['CP', 'NP', 'A', 'FC', 'AC'] as EgoState[];
+  const answered = (date: string) => ({
+    ...demoCheckins[0],
+    date,
+    egogram: {
+      bankVersion: 1,
+      rotationIndex: 0,
+      answers: STATES.map((s) => ({
+        questionId: `${s}-0`,
+        state: s,
+        value: 3,
+      })),
+    },
+  });
+  const allMissing = (date: string) => ({
+    ...demoCheckins[0],
+    date,
+    egogram: {
+      bankVersion: 1,
+      rotationIndex: 0,
+      answers: STATES.map((s) => ({
+        questionId: `${s}-0`,
+        state: s,
+        value: null,
+      })),
+    },
+  });
+  const unanswered = (date: string) => ({
+    ...demoCheckins[0],
+    date,
+    egogram: null,
+  });
+
+  it('four answered days are not ready, five are, with unanswered check-ins in both', () => {
+    const base = [
+      allMissing('2026-12-01'),
+      answered('2026-12-02'),
+      unanswered('2026-12-03'),
+      answered('2026-12-04'),
+      answered('2026-12-05'),
+      answered('2026-12-06'),
+    ];
+    const four = aggregate(base, 21);
+    expect(four.egogramDays).toBe(4);
+    expect(egogramBarsReady(four)).toBe(false);
+    const five = aggregate([...base, answered('2026-12-07')], 21);
+    expect(five.egogramDays).toBe(5);
+    expect(egogramBarsReady(five)).toBe(true);
+  });
+});
 describe('pattern thresholds', () => {
   it('no cards under 14 days', () => { expect(patternCards(demoCheckins.slice(0, 10))).toEqual([]); });
   it('cards capped at 3 with n shown', () => {

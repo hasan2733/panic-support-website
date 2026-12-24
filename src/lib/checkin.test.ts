@@ -98,6 +98,50 @@ describe('rolling ego + streak', () => {
   });
 });
 
+describe('rolling ego gating edges (#252)', () => {
+  const END = '2026-12-24';
+  const ago = (n: number) => shiftDateKey(END, -n);
+
+  it('a day whose answers are all missing does not count toward the 5 days', () => {
+    const days = [0, 1, 2, 3].map((i) => mk(ago(i), { cp1: 2 }));
+    days.push(mk(ago(4), { cp1: null, np1: null, a1: null }));
+    const before = rollingEgo(days, END);
+    expect(before.daysWithData).toBe(4);
+    expect(before.ready).toBe(false);
+    expect(before.means.CP).toBe(2);
+    days.push(mk(ago(5), { cp1: 4 }));
+    const after = rollingEgo(days, END);
+    expect(after.daysWithData).toBe(5);
+    expect(after.ready).toBe(true);
+    expect(after.means.CP).toBe(2.4); // (2 + 2 + 2 + 2 + 4) / 5
+  });
+  it('the 7th day back counts; the 8th day back and future days do not', () => {
+    const days = [0, 1, 2, 3].map((i) => mk(ago(i), { cp1: 2 }));
+    days.push(mk(ago(6), { cp1: 4 })); // 7th day back: inside the window
+    days.push(mk(ago(7), { cp1: 0 })); // 8th day back: outside
+    days.push(mk(shiftDateKey(END, 1), { cp1: 0 })); // future
+    days.push(mk(shiftDateKey(END, 2), { cp1: 0 })); // future
+    const r = rollingEgo(days, END);
+    expect(r.daysWithData).toBe(5);
+    expect(r.ready).toBe(true);
+    expect(r.means.CP).toBe(2.4); // (2 + 2 + 2 + 2 + 4) / 5
+  });
+  it('a state missing on some days is averaged only over the days it was answered', () => {
+    const days = [
+      mk(ago(0), { cp1: 2, np1: 4 }),
+      mk(ago(1), { cp1: 4, np1: null }),
+      mk(ago(2), { cp1: 3, np1: 2 }),
+      mk(ago(3), { cp1: null, np1: 3 }),
+      mk(ago(4), { cp1: 1, np1: null }),
+    ];
+    const r = rollingEgo(days, END);
+    expect(r.daysWithData).toBe(5);
+    expect(r.means.CP).toBe(2.5); // (2 + 4 + 3 + 1) / 4 answered days, not / 5
+    expect(r.means.NP).toBe(3); // (4 + 2 + 3) / 3 answered days
+    expect(r.means.AC).toBeUndefined();
+  });
+});
+
 describe('account-scoped storage + rescale safety', () => {
   it('keys differ per account and guest', async () => {
     const { checkinStorageKey, checkinLearnedKey, clearLocalFeatureData } = await import('./checkin');
