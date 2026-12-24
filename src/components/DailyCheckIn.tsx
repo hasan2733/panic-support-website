@@ -72,6 +72,12 @@ type Tab = 'checkin' | 'charts' | 'learn' | 'report';
 
 export default function DailyCheckIn() {
   const { user } = useAuth();
+  // Remount per account (or guest) so a draft, saved message or loaded list never carries over.
+  return <DailyCheckInScope key={user?.uid ?? 'guest'} />;
+}
+
+function DailyCheckInScope() {
+  const { user } = useAuth();
   const { language } = useLanguage();
   const lang: Lang = language === 'bn' ? 'bn' : 'en';
   const uid = user?.uid ?? null;
