@@ -2,7 +2,7 @@ import { TIME_MODES, type DailyCheckin } from './types';
 const esc = (v: unknown) => {
   let s = v == null ? '' : String(v);
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // formula-injection guard
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 export function checkinsToCsv(checkins: DailyCheckin[]): string {
   const head = ['date', 'sleep_hours', 'sleep_quality', 'mood', 'anxiety_avg', 'anxiety_peak', 'panic_count', 'caffeine', 'avoidance', 'approach',
