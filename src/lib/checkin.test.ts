@@ -58,6 +58,39 @@ describe('time structuring balance', () => {
   });
 });
 
+describe('rescaleTime edge cases', () => {
+  it('keeps the split and returns a copy when sleep is unchanged or reduced', () => {
+    const split = { ...emptyTime(), activities: 10, pastimes: 5, games: 2 };
+    const untouched = { ...split };
+    const unchanged = rescaleTime(split, 7); // waking 17h: already full
+    expect(unchanged).toEqual(untouched);
+    expect(unchanged).not.toBe(split);
+    const reduced = rescaleTime(split, 5); // waking 19h
+    expect(reduced).toEqual(untouched);
+    expect(reduced).not.toBe(split);
+    expect(split).toEqual(untouched); // input is not mutated
+  });
+  it('a 24h sleep leaves no waking hours, so every category is zero', () => {
+    const split = { ...emptyTime(), activities: 10, games: 5 };
+    expect(rescaleTime(split, 24)).toEqual(emptyTime());
+  });
+  it('an all-zero split stays all zero for any sleep', () => {
+    expect(rescaleTime(emptyTime(), 14)).toEqual(emptyTime());
+    expect(rescaleTime(emptyTime(), 24)).toEqual(emptyTime());
+  });
+  it('when sleep goes up, scales the split proportionally in exact half hours', () => {
+    // 12h split scaled to 8h waking: 6:3:3 becomes 4:2:2
+    const split = { ...emptyTime(), withdrawal: 6, activities: 3, games: 3 };
+    const r = rescaleTime(split, 16);
+    expect(r).toEqual({
+      ...emptyTime(),
+      withdrawal: 4,
+      activities: 2,
+      games: 2,
+    });
+  });
+});
+
 describe('egogram rotation', () => {
   it('gives 5 items, one per state', () => {
     const items = egogramItemsForDate('2026-12-24');
