@@ -7,6 +7,7 @@ Base: chat-scroll fix commit (same content as main f37b8de). Phase 1 branch unto
 - `types.ts` — DailyCheckin schema matching research brief (missing = null, never zero)
 - `aggregate.ts` — period aggregation; egogram independent 0–4 means (not normalised);
   bars gated ≥5 answered days
+- `window.ts` — report period window (7/30/365 calendar days, YYYY-MM-DD strings, timezone-safe)
 - `insights.ts` — pattern cards: ≥14 days, ≥4/group, diff ≥1.0, max 3,
   "tends to go together" wording, EN+BN
 - `charts.tsx` — custom SVG trend dots, stacked time bars, egogram bars w/ ghost

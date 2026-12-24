@@ -4,6 +4,7 @@ import { cardText, patternCards } from './insights';
 import { TIME_MODES, type DailyCheckin, type Lang, type ReportPeriod, type TimeMode } from './types';
 import { emptyAllData, filterAllData, mean as meanNum, noteKeywords, topCounts, type AllReportData } from './allData';
 import { buildSummary } from './summary';
+import { inReportWindow, reportWindow } from './window';
 import './report.css';
 
 const T = {
@@ -37,15 +38,12 @@ function Sec({ n, title, children }: { n: number; title: string; children: React
 
 export function ReportView({ checkins, period, lang, demo = false, endDate, extra: extraAll }: { checkins: DailyCheckin[]; period: ReportPeriod; lang: Lang; demo?: boolean; endDate?: string; extra?: AllReportData }) {
   const t = T[lang];
-  const daysInPeriod = period === 'week' ? 7 : period === 'month' ? 30 : 365;
   // Calendar period ending today (or endDate): denominator is the full
   // window, so sparse logging is shown honestly, never hidden.
-  const end = endDate ?? new Date().toISOString().slice(0, 10);
-  const endMs = Date.parse(`${end}T00:00:00`);
-  const startMs = endMs - (daysInPeriod - 1) * 86400000;
-  const start = new Date(startMs).toISOString().slice(0, 10);
+  const win = reportWindow(period, endDate);
+  const { start, end, daysInPeriod } = win;
   const data = [...checkins]
-    .filter((c) => { const ms = Date.parse(`${c.date}T00:00:00`); return ms >= startMs && ms <= endMs; })
+    .filter((c) => inReportWindow(c.date, win))
     .sort((a, b) => a.date.localeCompare(b.date));
   const d = aggregate(data, daysInPeriod);
   const cards = patternCards(data);
