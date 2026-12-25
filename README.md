@@ -94,6 +94,17 @@ Firestore security rules have emulator-based tests (`npm run test:rules`, needs 
 - The Firebase web config in the client is public by design; real protection comes from Firestore rules
 - No ads, no tracking for sale, no paid services required
 
+## Admin & moderators
+
+The unlisted `/admin` console is for the owner admin (owner GitHub account or
+verified owner email) and moderators the admin appoints by email from the
+console's Moderators tab. A moderator signs in with that exact verified email
+and opens `/admin`; moderators can view the overview and user directory and
+manage site notes, but only the admin can appoint/remove moderators or remove
+a user directory entry. Moderator access needs the current `firestore.rules`
+published (Firebase Console or `firebase deploy --only firestore:rules`) —
+until then the console shows a reminder banner and admin access keeps working.
+
 ## Deployment
 
 Firebase Hosting is the production target:

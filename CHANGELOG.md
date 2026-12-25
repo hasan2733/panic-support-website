@@ -8,6 +8,13 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-25: Moderator system for the `/admin` console: the owner admin can
+  appoint/remove moderators by verified email (or from the user directory);
+  moderators sign in with that email to view the overview and read-only user
+  directory and manage site notes, with a role badge, English/Bangla strings,
+  directory search/sort/expandable details, and content search plus
+  section/status filters. Until the new Firestore rules are published, the
+  console shows a guidance banner while admin access keeps working.
 - 2026-12-25: About page contributors now update automatically from GitHub
   (compact avatar chips, capped with a show-more toggle; bundled snapshot
   fallback when offline or rate-limited).

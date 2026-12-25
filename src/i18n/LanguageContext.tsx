@@ -423,6 +423,89 @@ const en = {
     'It is still shown here so you do not lose it. Check your connection, then try saving again — no need to send your message again.',
   'chat.retrySave': 'Try saving again',
   'chat.savingReply': 'Saving…',
+
+  'admin.roleAdmin': 'Admin',
+  'admin.roleModerator': 'Moderator',
+  'admin.roleBadgeLabel': 'Your role: {role}',
+  'admin.checkingRole': 'Checking your access…',
+  'admin.kickerAdmin': 'Owner Console · Verified session',
+  'admin.kickerModerator': 'Moderator Console · Verified session',
+  'admin.subModerator':
+    'Moderator dashboard for member statistics and live notes across Practice, Learning, Faith, and Motivational sections.',
+  'admin.gateExplain':
+    'Admins sign in with the owner GitHub account or the verified owner email. Moderators sign in with the verified email the admin appointed, then open /admin.',
+  'admin.unauthorizedExplain':
+    'This account is not an admin or moderator yet. If the admin appointed you as a moderator, sign in with that exact verified email, then open /admin again.',
+  'admin.rulesBanner':
+    'Moderator access needs the new Firestore rules published in Firebase Console. Admin access still works; moderator sign-in will work once the rules are published.',
+  'admin.roleCheckFailed':
+    'Could not check your access right now. Check your connection and reload.',
+  'admin.moderatorsTab': 'Moderators',
+  'admin.moderatorsTitle': 'Moderators',
+  'admin.moderatorsSub':
+    'Moderators can view the overview and user directory and manage site notes. Only the admin can appoint or remove moderators.',
+  'admin.moderatorsCannotManage':
+    'Moderators cannot manage moderators. Ask the admin if someone should be added or removed.',
+  'admin.addModerator': 'Add a moderator',
+  'admin.moderatorEmailLabel': 'Moderator email',
+  'admin.moderatorEmailPlaceholder': 'name@example.com',
+  'admin.appoint': 'Appoint moderator',
+  'admin.appointing': 'Appointing…',
+  'admin.appointHint':
+    'Use the exact email they will sign in with. It must be a verified email on their account.',
+  'admin.invalidEmail': 'Enter a valid email address.',
+  'admin.ownerEmailError':
+    'That is the owner email — the owner is already the admin.',
+  'admin.alreadyModerator': '{email} is already a moderator.',
+  'admin.appointed':
+    '{email} is now a moderator. They can sign in with that verified email and open /admin.',
+  'admin.appointFailed':
+    'Could not appoint this moderator. Please try again.',
+  'admin.noModerators': 'No moderators yet',
+  'admin.noModeratorsBody':
+    'Add one by email above, or appoint a member from the Users tab.',
+  'admin.appointedOn': 'Appointed {date}',
+  'admin.removeModerator': 'Remove',
+  'admin.removeModeratorConfirm':
+    'Remove {email} as moderator? They will lose moderator access right away.',
+  'admin.confirmRemove': 'Confirm remove',
+  'admin.cancel': 'Cancel',
+  'admin.removed': '{email} is no longer a moderator.',
+  'admin.removeFailed':
+    'Could not remove this moderator. Please try again.',
+  'admin.moderatorsLoadFailed': 'Could not load the moderator list.',
+  'admin.appointFromDirectory': 'Appoint as moderator',
+  'admin.moderatorBadge': 'Moderator',
+  'admin.directoryReadOnly':
+    'You can view members here. Only the admin can remove a member entry or appoint moderators.',
+  'admin.sortRecent': 'Sort: Most recently active',
+  'admin.sortName': 'Sort: Name (A–Z)',
+  'admin.sortActivity': 'Sort: Most activity',
+  'admin.showDetails': 'Show details',
+  'admin.hideDetails': 'Hide details',
+  'admin.detailProvider': 'Sign-in provider',
+  'admin.detailJoined': 'Joined',
+  'admin.detailLastActive': 'Last active',
+  'admin.detailEmail': 'Email',
+  'admin.detailUid': 'User ID',
+  'admin.unknown': 'Unknown',
+  'admin.statPractices': 'Practice sessions',
+  'admin.statMoods': 'Mood check-ins',
+  'admin.statThoughts': 'Thought / CBT entries',
+  'admin.statEpisodes': 'Panic episodes',
+  'admin.statSleep': 'Sleep logs',
+  'admin.statFaith': 'Faith notes',
+  'admin.statReflections': 'Reflections',
+  'admin.contentSearchLabel': 'Search notes',
+  'admin.contentSearchPlaceholder': 'Search title, text, or reference…',
+  'admin.contentStatusLabel': 'Filter by status',
+  'admin.contentAll': 'All statuses',
+  'admin.contentPublished': 'Published',
+  'admin.contentDraft': 'Draft / hidden',
+  'admin.contentShowing': 'Showing {shown} of {total} note(s).',
+  'admin.noContentMatch': 'No notes match these filters',
+  'admin.noContentMatchBody':
+    'Try a different section, status, or search word.',
 } as const;
 
 export type StringKey = keyof typeof en;
@@ -816,6 +899,89 @@ const bn: Partial<Record<StringKey, string>> = {
     'হারিয়ে না যায় বলে এটি এখানেই দেখানো হচ্ছে। সংযোগ দেখে আবার সংরক্ষণের চেষ্টা করুন — বার্তাটি আবার পাঠাতে হবে না।',
   'chat.retrySave': 'আবার সংরক্ষণের চেষ্টা করুন',
   'chat.savingReply': 'সংরক্ষণ হচ্ছে…',
+
+  'admin.roleAdmin': 'অ্যাডমিন',
+  'admin.roleModerator': 'মডারেটর',
+  'admin.roleBadgeLabel': 'আপনার ভূমিকা: {role}',
+  'admin.checkingRole': 'আপনার প্রবেশাধিকার যাচাই করা হচ্ছে…',
+  'admin.kickerAdmin': 'মালিকের কনসোল · যাচাই করা সেশন',
+  'admin.kickerModerator': 'মডারেটর কনসোল · যাচাই করা সেশন',
+  'admin.subModerator':
+    'সদস্যদের পরিসংখ্যান এবং অনুশীলন, শেখা, বিশ্বাস ও অনুপ্রেরণা বিভাগের লাইভ নোটের জন্য মডারেটর ড্যাশবোর্ড।',
+  'admin.gateExplain':
+    'অ্যাডমিন মালিকের GitHub অ্যাকাউন্ট অথবা যাচাই করা মালিকের ইমেইল দিয়ে সাইন ইন করেন। মডারেটর অ্যাডমিনের নিয়োগ দেওয়া যাচাই করা ইমেইল দিয়ে সাইন ইন করে /admin খুলবেন।',
+  'admin.unauthorizedExplain':
+    'এই অ্যাকাউন্টটি এখনো অ্যাডমিন বা মডারেটর নয়। অ্যাডমিন আপনাকে মডারেটর হিসেবে নিয়োগ দিয়ে থাকলে ঠিক সেই যাচাই করা ইমেইল দিয়ে সাইন ইন করে আবার /admin খুলুন।',
+  'admin.rulesBanner':
+    'মডারেটর প্রবেশের জন্য Firebase Console-এ নতুন Firestore নিয়ম প্রকাশ করা দরকার। অ্যাডমিনের প্রবেশ এখনো কাজ করবে; নিয়ম প্রকাশ হলেই মডারেটর সাইন ইন কাজ করবে।',
+  'admin.roleCheckFailed':
+    'এখন আপনার প্রবেশাধিকার যাচাই করা যায়নি। সংযোগ দেখে আবার লোড করুন।',
+  'admin.moderatorsTab': 'মডারেটর',
+  'admin.moderatorsTitle': 'মডারেটর',
+  'admin.moderatorsSub':
+    'মডারেটর সারসংক্ষেপ ও ব্যবহারকারীর তালিকা দেখতে এবং সাইটের নোট পরিচালনা করতে পারেন। শুধু অ্যাডমিনই মডারেটর নিয়োগ বা অপসারণ করতে পারেন।',
+  'admin.moderatorsCannotManage':
+    'মডারেটররা মডারেটর পরিচালনা করতে পারেন না। কাউকে যোগ বা অপসারণ করতে হলে অ্যাডমিনকে বলুন।',
+  'admin.addModerator': 'মডারেটর যোগ করুন',
+  'admin.moderatorEmailLabel': 'মডারেটরের ইমেইল',
+  'admin.moderatorEmailPlaceholder': 'name@example.com',
+  'admin.appoint': 'মডারেটর নিয়োগ দিন',
+  'admin.appointing': 'নিয়োগ দেওয়া হচ্ছে…',
+  'admin.appointHint':
+    'তিনি যে ইমেইল দিয়ে সাইন ইন করবেন ঠিক সেই ইমেইলটি ব্যবহার করুন। এটি তার অ্যাকাউন্টে যাচাই করা ইমেইল হতে হবে।',
+  'admin.invalidEmail': 'সঠিক ইমেইল ঠিকানা লিখুন।',
+  'admin.ownerEmailError':
+    'এটি মালিকের ইমেইল — মালিক ইতিমধ্যেই অ্যাডমিন।',
+  'admin.alreadyModerator': '{email} ইতিমধ্যেই মডারেটর।',
+  'admin.appointed':
+    '{email} এখন মডারেটর। তিনি সেই যাচাই করা ইমেইল দিয়ে সাইন ইন করে /admin খুলতে পারবেন।',
+  'admin.appointFailed':
+    'এই মডারেটরকে নিয়োগ দেওয়া যায়নি। আবার চেষ্টা করুন।',
+  'admin.noModerators': 'এখনো কোনো মডারেটর নেই',
+  'admin.noModeratorsBody':
+    'উপরে ইমেইল দিয়ে যোগ করুন, অথবা ব্যবহারকারী ট্যাব থেকে একজন সদস্যকে নিয়োগ দিন।',
+  'admin.appointedOn': 'নিয়োগ: {date}',
+  'admin.removeModerator': 'অপসারণ করুন',
+  'admin.removeModeratorConfirm':
+    '{email}-কে মডারেটর থেকে অপসারণ করবেন? তিনি সঙ্গে সঙ্গে মডারেটর প্রবেশাধিকার হারাবেন।',
+  'admin.confirmRemove': 'অপসারণ নিশ্চিত করুন',
+  'admin.cancel': 'বাতিল',
+  'admin.removed': '{email} আর মডারেটর নন।',
+  'admin.removeFailed':
+    'এই মডারেটরকে অপসারণ করা যায়নি। আবার চেষ্টা করুন।',
+  'admin.moderatorsLoadFailed': 'মডারেটর তালিকা লোড করা যায়নি।',
+  'admin.appointFromDirectory': 'মডারেটর হিসেবে নিয়োগ দিন',
+  'admin.moderatorBadge': 'মডারেটর',
+  'admin.directoryReadOnly':
+    'আপনি এখানে সদস্যদের দেখতে পারেন। শুধু অ্যাডমিনই সদস্যের এন্ট্রি অপসারণ বা মডারেটর নিয়োগ করতে পারেন।',
+  'admin.sortRecent': 'সাজান: সবচেয়ে সম্প্রতি সক্রিয়',
+  'admin.sortName': 'সাজান: নাম (A–Z)',
+  'admin.sortActivity': 'সাজান: সবচেয়ে বেশি কার্যকলাপ',
+  'admin.showDetails': 'বিস্তারিত দেখান',
+  'admin.hideDetails': 'বিস্তারিত লুকান',
+  'admin.detailProvider': 'সাইন-ইন প্রোভাইডার',
+  'admin.detailJoined': 'যোগ দিয়েছেন',
+  'admin.detailLastActive': 'সর্বশেষ সক্রিয়',
+  'admin.detailEmail': 'ইমেইল',
+  'admin.detailUid': 'ব্যবহারকারী আইডি',
+  'admin.unknown': 'অজানা',
+  'admin.statPractices': 'অনুশীলন সেশন',
+  'admin.statMoods': 'মেজাজ চেক-ইন',
+  'admin.statThoughts': 'ভাবনা / CBT এন্ট্রি',
+  'admin.statEpisodes': 'প্যানিক এপিসোড',
+  'admin.statSleep': 'ঘুমের লগ',
+  'admin.statFaith': 'বিশ্বাসের নোট',
+  'admin.statReflections': 'প্রতিফলন',
+  'admin.contentSearchLabel': 'নোট খুঁজুন',
+  'admin.contentSearchPlaceholder': 'শিরোনাম, লেখা বা রেফারেন্স খুঁজুন…',
+  'admin.contentStatusLabel': 'অবস্থা অনুযায়ী ছাঁকুন',
+  'admin.contentAll': 'সব অবস্থা',
+  'admin.contentPublished': 'প্রকাশিত',
+  'admin.contentDraft': 'খসড়া / লুকানো',
+  'admin.contentShowing': '{total}টি নোটের মধ্যে {shown}টি দেখানো হচ্ছে।',
+  'admin.noContentMatch': 'এই ছাঁকনির সঙ্গে কোনো নোট মেলেনি',
+  'admin.noContentMatchBody':
+    'অন্য বিভাগ, অবস্থা বা খোঁজার শব্দ চেষ্টা করুন।',
 };
 
 const STRINGS: Record<Language, Partial<Record<StringKey, string>>> = {
