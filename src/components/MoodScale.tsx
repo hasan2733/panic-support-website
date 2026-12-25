@@ -90,8 +90,10 @@ export default function MoodScale({
 
   return (
     // Phones get five equal columns, with face and label sized to the row. A row
-    // too narrow to read (about 200% zoom on a phone) stacks in one column.
-    <div className="@container">
+    // too narrow to read (about 200% zoom on a phone) stacks in one column. So
+    // does any phone with a larger text size set, so the labels can grow: with
+    // no container, none of the `@min` classes below apply.
+    <div className="in-data-[font-size=normal]:@container">
       <div
         role="radiogroup"
         aria-labelledby={labelledBy}
