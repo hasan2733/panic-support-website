@@ -48,17 +48,9 @@ import ProgressTrendChart from './ProgressTrendChart';
 import Toolbox from './Toolbox';
 import type { ToolId } from '../lib/toolbox';
 import SleepLogCard from './SleepLogCard';
+import MoodScale from './MoodScale';
 import { useIslamicComfort } from '../context/IslamicComfortContext';
-import { useLanguage, type StringKey } from '../i18n/LanguageContext';
-
-const MOODS: { id: MoodLog['mood']; labelKey: StringKey; dot: string }[] = [
-  { id: 'calm', labelKey: 'dash.moodCalm', dot: 'bg-glow-400' },
-  { id: 'okay', labelKey: 'dash.moodOkay', dot: 'bg-softblue-300' },
-  { id: 'anxious', labelKey: 'dash.moodAnxious', dot: 'bg-warm-300' },
-  { id: 'tense', labelKey: 'dash.moodTense', dot: 'bg-accent-500' },
-  { id: 'low', labelKey: 'dash.moodLow', dot: 'bg-rosesoft-300' },
-];
-
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function Dashboard({
   onTab,
@@ -364,27 +356,18 @@ export default function Dashboard({
         </div>
 
         <div ref={moodCardRef} className="mt-7 scroll-mt-6 border-t border-night-700/50 pt-5">
-          <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+          <h2
+            id="mood-scale-question"
+            className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50"
+          >
             <IconMood className="h-5 w-5 text-glow-300" />
             {t('dash.moodTitle')}
           </h2>
-          <div className="flex flex-wrap gap-2">
-            {MOODS.map((mood) => (
-              <button
-                key={mood.id}
-                onClick={() => logMood(mood.id)}
-                aria-pressed={selectedMood === mood.id}
-                className={`flex min-h-11 items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium transition-colors ${
-                  selectedMood === mood.id
-                    ? 'border-glow-400/60 bg-glow-500/20 text-mist-50'
-                    : 'border-night-700/70 bg-night-900/50 text-mist-300 hover:border-glow-400/40 hover:text-mist-50'
-                }`}
-              >
-                <span className={`h-2.5 w-2.5 rounded-full ${mood.dot}`} />
-                {t(mood.labelKey)}
-              </button>
-            ))}
-          </div>
+          <MoodScale
+            value={selectedMood}
+            onChange={logMood}
+            labelledBy="mood-scale-question"
+          />
           <p className="mt-3 text-xs leading-relaxed text-mist-500">
             {selectedMood ? t('dash.moodNoted') : t('dash.moodPrivate')}
           </p>
