@@ -5,6 +5,7 @@ import {
   egogramItemsForDate,
   emptyTime,
   lastSevenCount,
+  localDateKey,
   rescaleTime,
   rollingEgo,
   shiftDateKey,
@@ -172,6 +173,42 @@ describe('rolling ego gating edges (#252)', () => {
     expect(r.means.CP).toBe(2.5); // (2 + 4 + 3 + 1) / 4 answered days, not / 5
     expect(r.means.NP).toBe(3); // (4 + 2 + 3) / 3 answered days
     expect(r.means.AC).toBeUndefined();
+  });
+});
+
+describe('localDateKey and shiftDateKey edge cases (#309)', () => {
+  it('localDateKey zero-pads single-digit month and day', () => {
+    expect(localDateKey(new Date(2026, 0, 5, 12))).toBe('2026-01-05');
+  });
+
+  it('localDateKey uses local fields near midnight, not UTC', () => {
+    expect(localDateKey(new Date(2026, 11, 31, 23, 59))).toBe('2026-12-31');
+    expect(localDateKey(new Date(2027, 0, 1, 0, 1))).toBe('2027-01-01');
+  });
+
+  it('handles leap day in both helpers', () => {
+    expect(localDateKey(new Date(2024, 1, 29, 12))).toBe('2024-02-29');
+    expect(shiftDateKey('2024-02-28', 1)).toBe('2024-02-29');
+    expect(shiftDateKey('2024-02-29', 1)).toBe('2024-03-01');
+    expect(shiftDateKey('2023-02-28', 1)).toBe('2023-03-01');
+  });
+
+  it('shiftDateKey crosses month boundaries in both directions', () => {
+    expect(shiftDateKey('2026-01-31', 1)).toBe('2026-02-01');
+    expect(shiftDateKey('2026-03-01', -1)).toBe('2026-02-28');
+    expect(shiftDateKey('2026-04-30', 1)).toBe('2026-05-01');
+  });
+
+  it('shiftDateKey crosses year boundaries and zero is identity', () => {
+    expect(shiftDateKey('2026-12-31', 1)).toBe('2027-01-01');
+    expect(shiftDateKey('2027-01-01', -1)).toBe('2026-12-31');
+    expect(shiftDateKey('2026-06-15', 0)).toBe('2026-06-15');
+  });
+
+  it('shiftDateKey handles large positive and negative offsets', () => {
+    expect(shiftDateKey('2025-01-01', 365)).toBe('2026-01-01');
+    expect(shiftDateKey('2026-01-01', -365)).toBe('2025-01-01');
+    expect(shiftDateKey('2024-03-01', -366)).toBe('2023-03-01');
   });
 });
 
