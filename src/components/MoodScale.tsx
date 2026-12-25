@@ -89,53 +89,57 @@ export default function MoodScale({
   };
 
   return (
-    <div
-      role="radiogroup"
-      aria-labelledby={labelledBy}
-      className="flex flex-wrap gap-2"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget))
-          setFocused(null);
-      }}
-    >
-      {MOODS.map((mood, index) => {
-        const checked = index === selected;
-        return (
-          <button
-            key={mood.id}
-            ref={(node) => {
-              buttons.current[index] = node;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={checked}
-            tabIndex={index === tabStop ? 0 : -1}
-            onClick={() => onChange(mood.id)}
-            onFocus={() => setFocused(index)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-            className={`flex min-h-11 min-w-16 flex-1 flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-sm font-medium transition-colors sm:max-w-24 ${
-              checked
-                ? 'border-glow-400/60 bg-glow-500/20 text-mist-50'
-                : 'border-night-700/70 bg-night-900/50 text-mist-300 hover:border-glow-400/40 hover:text-mist-50'
-            }`}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              className={`h-9 w-9 transition-transform duration-200 ${mood.color} ${checked ? 'scale-125' : ''}`}
+    // Phones get five equal columns, with face and label sized to the row. A row
+    // too narrow to read (about 200% zoom on a phone) stacks in one column.
+    <div className="@container">
+      <div
+        role="radiogroup"
+        aria-labelledby={labelledBy}
+        className="grid gap-2 max-sm:@min-[220px]:grid-cols-5 max-sm:@min-[220px]:gap-1 sm:flex sm:flex-wrap"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            setFocused(null);
+        }}
+      >
+        {MOODS.map((mood, index) => {
+          const checked = index === selected;
+          return (
+            <button
+              key={mood.id}
+              ref={(node) => {
+                buttons.current[index] = node;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              tabIndex={index === tabStop ? 0 : -1}
+              onClick={() => onChange(mood.id)}
+              onFocus={() => setFocused(index)}
+              onKeyDown={(event) => onKeyDown(event, index)}
+              className={`flex min-h-11 min-w-0 flex-1 flex-col items-center gap-2 rounded-2xl border py-3 text-sm font-medium transition-colors @min-[220px]:text-[length:min(0.875rem,4.5cqw)] sm:min-w-16 sm:max-w-24 sm:px-2 ${
+                checked
+                  ? 'border-glow-400/60 bg-glow-500/20 text-mist-50'
+                  : 'border-night-700/70 bg-night-900/50 text-mist-300 hover:border-glow-400/40 hover:text-mist-50'
+              }`}
             >
-              <circle cx="12" cy="12" r="10" />
-              {mood.face}
-            </svg>
-            <span className="text-center">{t(mood.labelKey)}</span>
-          </button>
-        );
-      })}
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className={`h-9 w-9 transition-transform duration-200 @min-[220px]:size-[min(2.25rem,12cqw)] ${mood.color} ${checked ? 'scale-125' : ''}`}
+              >
+                <circle cx="12" cy="12" r="10" />
+                {mood.face}
+              </svg>
+              <span className="text-center">{t(mood.labelKey)}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
