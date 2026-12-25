@@ -362,16 +362,18 @@ export function SkeletonCard({ lines = 3 }: { lines?: number }) {
   );
 }
 
-export function LogoMark({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
-  const box = size === 'lg' ? 'h-16 w-16' : size === 'sm' ? 'h-9 w-9' : 'h-12 w-12';
+export function LogoMark({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' | 'xl' }) {
+  const px = size === 'xl' ? 80 : size === 'lg' ? 64 : size === 'sm' ? 36 : 48;
+  const box =
+    size === 'xl' ? 'h-20 w-20' : size === 'lg' ? 'h-16 w-16' : size === 'sm' ? 'h-9 w-9' : 'h-12 w-12';
   return (
     <img
       src="/logo.png"
       alt=""
       aria-hidden="true"
       className={`${box} shrink-0 object-contain`}
-      width={size === 'lg' ? 64 : size === 'sm' ? 36 : 48}
-      height={size === 'lg' ? 64 : size === 'sm' ? 36 : 48}
+      width={px}
+      height={px}
     />
   );
 }

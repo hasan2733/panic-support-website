@@ -4,10 +4,15 @@
  * footer and Settings. Story is the maintainer's own, shortened;
  * exact dates and medical numbers are intentionally omitted.
  */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LogoMark } from './ui';
 import AppFooter from './AppFooter';
+import {
+  FALLBACK_CONTRIBUTORS,
+  fetchContributors,
+  type Contributor,
+} from '../lib/contributors';
 
 /** Lightweight scroll reveal; global CSS honours prefers-reduced-motion. */
 function Reveal({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
@@ -39,23 +44,6 @@ function Reveal({ children, delay = 0 }: { children: ReactNode; delay?: number }
     </div>
   );
 }
-
-const CONTRIBUTORS: { name: string; id: string }[] = [
-  { name: 'Abid Hasan', id: 'hasan2733' },
-  { name: 'Bobo', id: 'lb1192176991-lab' },
-  { name: 'Aaditya1305', id: 'Aaditya1305' },
-  { name: 'Akanksha Gupta', id: 'AkankshaakGupta' },
-  { name: 'Ryuto-dev', id: 'Ryuto-dev' },
-  { name: 'Jennydou517', id: 'Jennydou517' },
-  { name: 'Mehal Srivastava', id: 'MeHalogen' },
-  { name: 'Mehmet Ali Kaner', id: 'mehmetalikaner' },
-  { name: 'Ojas Jogdand', id: 'OjasJogdand' },
-  { name: 'LittlePhantom20', id: 'Phantom6Paradise7' },
-  { name: 'RyZe', id: 'ryzetv7505' },
-  { name: 'atom2558', id: 'atom2558' },
-  { name: 'Alex Lanção', id: 'lancao2' },
-  { name: 'DeekshithMallesh', id: 'DeekshithMallesh' },
-];
 
 const copy = {
   en: {
@@ -96,6 +84,8 @@ const copy = {
     contributorsTitle: 'Built together',
     contributorsBody:
       'Open source, improved by kind people around the world. Thank you to every contributor:',
+    contributorsMore: (n: number) => `+${n} more`,
+    contributorsLess: 'Show less',
     aboutTitle: 'About the maker',
     about:
       'I am Abid Hasan, a computer science student from Bangladesh, learning in public and building in the open. This app is my recovery space, and now, I hope, a little bit yours too.',
@@ -148,6 +138,8 @@ const copy = {
     contributorsTitle: 'একসাথে বানানো',
     contributorsBody:
       'ওপেন সোর্স, সারা বিশ্বের সদয় মানুষের হাতে উন্নত। প্রতিটি কন্ট্রিবিউটরকে ধন্যবাদ:',
+    contributorsMore: (n: number) => `আরও ${n} জন`,
+    contributorsLess: 'কম দেখান',
     aboutTitle: 'নির্মাতা সম্পর্কে',
     about:
       'আমি আবিদ হাসান, বাংলাদেশের একজন কম্পিউটার সায়েন্স শিক্ষার্থী, প্রকাশ্যে শিখছি আর খোলামেলাভাবে বানাচ্ছি। এই অ্যাপ আমার রিকভারি স্পেস, এখন আশা করি, একটুখানি আপনারও।',
@@ -164,9 +156,67 @@ const copy = {
   },
 } as const;
 
+
+/** Compact contributor chip; initial-letter fallback if the avatar fails. */
+function ContributorChip({ person }: { person: Contributor }) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  return (
+    <a
+      href={`https://github.com/${person.login}`}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`${person.name} (@${person.login}) on GitHub`}
+      className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 transition"
+    >
+      {avatarFailed ? (
+        <span
+          aria-hidden="true"
+          className="bg-glow-500/15 text-glow-300 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold"
+        >
+          {person.name.charAt(0).toUpperCase()}
+        </span>
+      ) : (
+        <img
+          src={person.avatarUrl}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          width={24}
+          height={24}
+          onError={() => setAvatarFailed(true)}
+          className="h-6 w-6 shrink-0 rounded-full object-cover"
+        />
+      )}
+      <span className="text-mist-50 text-sm font-medium">{person.name}</span>
+      {typeof person.contributions === 'number' && (
+        <span className="text-mist-500 text-xs">{person.contributions}</span>
+      )}
+    </a>
+  );
+}
+
+const CONTRIBUTOR_CAP = 12;
+
 export default function AboutPage({ onExit }: { onExit: () => void }) {
   const { language } = useLanguage();
   const c = copy[language === 'bn' ? 'bn' : 'en'];
+  // Bundled snapshot first; live GitHub list replaces it when reachable,
+  // so new contributors appear automatically with no code edit.
+  const [contributors, setContributors] = useState<Contributor[]>(FALLBACK_CONTRIBUTORS);
+  const [showAllContributors, setShowAllContributors] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void fetchContributors().then((list) => {
+      if (!cancelled) setContributors(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const visibleContributors = showAllContributors
+    ? contributors
+    : contributors.slice(0, CONTRIBUTOR_CAP);
+  const hiddenContributors = contributors.length - visibleContributors.length;
   return (
     <main className="mx-auto max-w-3xl px-4 pb-10 pt-6 sm:px-6">
       <button
@@ -181,7 +231,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
         <div aria-hidden="true" className="about-orb" />
         <Reveal>
           <div className="mb-6 flex justify-center">
-            <LogoMark size="lg" />
+            <LogoMark size="xl" />
           </div>
           <p className="text-glow-300 text-xs font-semibold uppercase tracking-[0.2em]">
             {c.heroKicker}
@@ -286,30 +336,34 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
           </h2>
           <p className="text-mist-300 mt-3 leading-relaxed">{c.contributorsBody}</p>
         </Reveal>
-        <ul className="mt-6 grid gap-2.5 sm:grid-cols-2">
-          {CONTRIBUTORS.map((person, i) => (
-            <Reveal key={person.id} delay={(i % 2) * 60}>
-              <li>
-                <a
-                  href={`https://github.com/${person.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex items-center justify-between rounded-2xl border px-4 py-3 transition"
-                >
-                  <span className="flex items-center gap-3">
-                    <span
-                      aria-hidden="true"
-                      className="bg-glow-500/15 text-glow-300 grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-semibold"
-                    >
-                      {person.name.charAt(0).toUpperCase()}
-                    </span>
-                    <span className="text-mist-50 font-medium">{person.name}</span>
-                  </span>
-                  <span className="text-mist-500 text-sm">@{person.id}</span>
-                </a>
-              </li>
-            </Reveal>
+        <ul className="mt-5 flex flex-wrap gap-2">
+          {visibleContributors.map((person) => (
+            <li key={person.login}>
+              <ContributorChip person={person} />
+            </li>
           ))}
+          {hiddenContributors > 0 && (
+            <li>
+              <button
+                type="button"
+                onClick={() => setShowAllContributors(true)}
+                className="border-glow-400/40 text-glow-300 hover:border-glow-400/70 flex min-h-9 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
+              >
+                {c.contributorsMore(hiddenContributors)}
+              </button>
+            </li>
+          )}
+          {showAllContributors && contributors.length > CONTRIBUTOR_CAP && (
+            <li>
+              <button
+                type="button"
+                onClick={() => setShowAllContributors(false)}
+                className="border-night-700/70 text-mist-300 hover:border-glow-400/40 flex min-h-9 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
+              >
+                {c.contributorsLess}
+              </button>
+            </li>
+          )}
         </ul>
       </section>
 

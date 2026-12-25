@@ -8,6 +8,12 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-25: About page contributors now update automatically from GitHub
+  (compact avatar chips, capped with a show-more toggle; bundled snapshot
+  fallback when offline or rate-limited).
+- 2026-12-25: New green leaf logo across the sidebar, mobile header, About
+  page (slightly larger, fully visible), favicon, PWA icons (including
+  maskable), and social preview image, replacing the previous logo.
 - 2026-12-23: Five new calm themes (Ocean Mist, Forest Sage, Lavender Dusk,
   Rose Dawn, Midnight) alongside Day, Night, and Read, with a swatch picker in
   Settings and Bangla theme names.
