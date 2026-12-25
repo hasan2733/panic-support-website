@@ -88,7 +88,11 @@ const EMPTY_TEXT = {
   nextAction: '',
 };
 
-const CBT_FIELDS: { key: keyof typeof EMPTY_TEXT; label: string; hint: string }[] = [
+const CBT_FIELDS: {
+  key: keyof typeof EMPTY_TEXT;
+  label: string;
+  hint: string;
+}[] = [
   {
     key: 'situation',
     label: 'Situation',
@@ -130,14 +134,27 @@ function toggleList(list: string[], item: string): string[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
+/** Account-scoped journal draft key (guest included). The legacy
+ *  unscoped draft is deleted on sight, never shown to anyone: it
+ *  cannot be attributed to an account safely. */
+const journalDraftKey = (uid: string | null) =>
+  `psw_journal_draft_${uid ?? 'guest'}`;
+
 export default function ThoughtJournal() {
+  const { user } = useAuth();
+  // Remount per account so one person's draft/form never carries over.
+  return <ThoughtJournalScope key={user?.uid ?? 'guest'} />;
+}
+
+function ThoughtJournalScope() {
   const { user } = useAuth();
   const { t } = useLanguage();
   const uid = user?.uid ?? null;
-  const { items, loading, error: loadError } = useCollection<ThoughtRecord>(
-    uid,
-    'thoughtRecords',
-  );
+  const {
+    items,
+    loading,
+    error: loadError,
+  } = useCollection<ThoughtRecord>(uid, 'thoughtRecords');
 
   const newestFirst = [...items].sort(
     (a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id),
@@ -146,21 +163,31 @@ export default function ThoughtJournal() {
   const [mode, setMode] = useState<'quick' | 'cbt'>('quick');
   const [form, setForm] = useState<typeof EMPTY_TEXT>(() => {
     try {
-      const raw = window.localStorage.getItem('psw_journal_draft');
-      if (raw) return { ...EMPTY_TEXT, ...(JSON.parse(raw) as Partial<typeof EMPTY_TEXT>) };
-    } catch { /* ignore a corrupt draft */ }
+      window.localStorage.removeItem('psw_journal_draft');
+      const raw = window.localStorage.getItem(journalDraftKey(uid));
+      if (raw)
+        return {
+          ...EMPTY_TEXT,
+          ...(JSON.parse(raw) as Partial<typeof EMPTY_TEXT>),
+        };
+    } catch {
+      /* ignore a corrupt draft */
+    }
     return EMPTY_TEXT;
   });
-  // Autosave the in-progress draft so switching tabs or reloading loses nothing.
+  // Autosave the in-progress draft (this account's scope only) so
+  // switching tabs or reloading loses nothing.
   useEffect(() => {
     try {
       if (Object.values(form).some((v) => v.trim())) {
-        window.localStorage.setItem('psw_journal_draft', JSON.stringify(form));
+        window.localStorage.setItem(journalDraftKey(uid), JSON.stringify(form));
       } else {
-        window.localStorage.removeItem('psw_journal_draft');
+        window.localStorage.removeItem(journalDraftKey(uid));
       }
-    } catch { /* storage may be unavailable */ }
-  }, [form]);
+    } catch {
+      /* storage may be unavailable */
+    }
+  }, [form, uid]);
   const [feelings, setFeelings] = useState<string[]>([]);
   const [thoughtTags, setThoughtTags] = useState<string[]>([]);
   const [behaviors, setBehaviors] = useState<string[]>([]);
@@ -200,7 +227,11 @@ export default function ThoughtJournal() {
   };
 
   const reset = () => {
-    try { window.localStorage.removeItem('psw_journal_draft'); } catch { /* ignore */ }
+    try {
+      window.localStorage.removeItem(journalDraftKey(uid));
+    } catch {
+      /* ignore */
+    }
     setForm(EMPTY_TEXT);
     setFeelings([]);
     setThoughtTags([]);
@@ -231,7 +262,9 @@ export default function ThoughtJournal() {
         form.automaticThought.trim().length > 0 ||
         form.nextAction.trim().length > 0;
       if (!hasAnyQuickContent) {
-        setError('Check at least one feeling, thought, behavior, or type a quick line before saving.');
+        setError(
+          'Check at least one feeling, thought, behavior, or type a quick line before saving.',
+        );
         return;
       }
     }
@@ -244,7 +277,9 @@ export default function ThoughtJournal() {
         automaticThought:
           form.automaticThought.trim() ||
           thoughtTags[0] ||
-          (feelings.length ? `Feeling: ${feelings.slice(0, 2).join(', ')}` : 'Quick check-in'),
+          (feelings.length
+            ? `Feeling: ${feelings.slice(0, 2).join(', ')}`
+            : 'Quick check-in'),
         entryMode: mode,
         feelings,
         thoughtTags,
@@ -261,7 +296,9 @@ export default function ThoughtJournal() {
       reset();
       window.setTimeout(() => setSavedNotice(''), 3000);
     } catch {
-      setError("Couldn't save this note. Your entries are still here — please try again.");
+      setError(
+        "Couldn't save this note. Your entries are still here — please try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -363,7 +400,9 @@ export default function ThoughtJournal() {
               <div className="mb-5">
                 <p className="mb-2 text-sm font-medium text-mist-100">
                   1. What do you feel right now?{' '}
-                  <span className="text-xs font-normal text-mist-500">(tick all that fit)</span>
+                  <span className="text-xs font-normal text-mist-500">
+                    (tick all that fit)
+                  </span>
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {FEELING_OPTIONS.map((item) => (
@@ -390,7 +429,9 @@ export default function ThoughtJournal() {
                 <div className="mt-3">
                   <div className="mb-1 flex items-center justify-between text-xs text-mist-500">
                     <span>Overall intensity</span>
-                    <span className="font-semibold text-glow-300">{intensity}/10</span>
+                    <span className="font-semibold text-glow-300">
+                      {intensity}/10
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -407,7 +448,9 @@ export default function ThoughtJournal() {
               <div className="mb-5">
                 <p className="mb-2 text-sm font-medium text-mist-100">
                   2. What is your mind saying?{' '}
-                  <span className="text-xs font-normal text-mist-500">(tap common thoughts or write below)</span>
+                  <span className="text-xs font-normal text-mist-500">
+                    (tap common thoughts or write below)
+                  </span>
                 </p>
                 <div className="mb-3 flex flex-wrap gap-1.5">
                   {THOUGHT_PROMPTS.map((prompt) => {
@@ -448,7 +491,9 @@ export default function ThoughtJournal() {
                       <textarea
                         rows={2}
                         value={form.automaticThought}
-                        onChange={(e) => setField('automaticThought', e.target.value)}
+                        onChange={(e) =>
+                          setField('automaticThought', e.target.value)
+                        }
                         placeholder="Write one honest sentence if you want…"
                       />
                     </Field>
@@ -460,7 +505,9 @@ export default function ThoughtJournal() {
               <div className="mb-5">
                 <p className="mb-2 text-sm font-medium text-mist-100">
                   3. How did you react or cope?{' '}
-                  <span className="text-xs font-normal text-mist-500">(behaviors)</span>
+                  <span className="text-xs font-normal text-mist-500">
+                    (behaviors)
+                  </span>
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {BEHAVIOR_OPTIONS.map((item) => (
@@ -526,7 +573,12 @@ export default function ThoughtJournal() {
                       <div key={f.key} className="mb-3">
                         <Field label={f.label} hint={f.hint}>
                           <textarea
-                            rows={f.key === 'situation' || f.key === 'automaticThought' ? 2 : 3}
+                            rows={
+                              f.key === 'situation' ||
+                              f.key === 'automaticThought'
+                                ? 2
+                                : 3
+                            }
                             value={form[f.key]}
                             onChange={(e) => setField(f.key, e.target.value)}
                           />
@@ -560,7 +612,10 @@ export default function ThoughtJournal() {
                 </p>
               )}
               {savedNotice && (
-                <p role="status" className="mb-3 text-xs font-semibold text-glow-300">
+                <p
+                  role="status"
+                  className="mb-3 text-xs font-semibold text-glow-300"
+                >
                   {savedNotice}
                 </p>
               )}
@@ -598,7 +653,11 @@ export default function ThoughtJournal() {
                   placeholder="Search feelings, thoughts, behaviors…"
                 />
               </Field>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Filter notes by type">
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-label="Filter notes by type"
+              >
                 {(
                   [
                     { id: 'all', label: 'All' },
@@ -636,7 +695,9 @@ export default function ThoughtJournal() {
                   <PrimaryButton
                     onClick={() => {
                       setShowForm(true);
-                      composerRef.current?.querySelector<HTMLElement>('input, textarea, button')?.focus();
+                      composerRef.current
+                        ?.querySelector<HTMLElement>('input, textarea, button')
+                        ?.focus();
                     }}
                     className="min-h-11"
                   >
@@ -668,7 +729,9 @@ export default function ThoughtJournal() {
               {visible.map((r) => (
                 <Card key={r.id}>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-mist-600">{fmtDateTime(r.createdAt)}</p>
+                    <p className="text-xs text-mist-600">
+                      {fmtDateTime(r.createdAt)}
+                    </p>
                     <div className="flex items-center gap-1.5">
                       {typeof r.intensity === 'number' && (
                         <span className="rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-500">
@@ -676,7 +739,9 @@ export default function ThoughtJournal() {
                         </span>
                       )}
                       <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] font-medium text-glow-300">
-                        {(r.entryMode ?? 'cbt') === 'quick' ? 'Quick check-in' : 'Full CBT'}
+                        {(r.entryMode ?? 'cbt') === 'quick'
+                          ? 'Quick check-in'
+                          : 'Full CBT'}
                       </span>
                     </div>
                   </div>
@@ -704,7 +769,9 @@ export default function ThoughtJournal() {
                   {r.automaticThought && (
                     <p className="mb-1 text-sm wrap-anywhere">
                       <span className="text-mist-500">Thought: </span>
-                      <span className="italic text-mist-100">“{r.automaticThought}”</span>
+                      <span className="italic text-mist-100">
+                        “{r.automaticThought}”
+                      </span>
                     </p>
                   )}
 

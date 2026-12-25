@@ -3,18 +3,22 @@
  * Trusted relatives/friends contacts, data export, delete-all, and sign out.
  */
 import { clearLocalFeatureData } from '../lib/checkin';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { THEMES, useAppearance, type Theme } from '../context/AppearanceContext';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
 import {
   exportUserData,
   getUserDoc,
-  importUserData,
+  importUserDataV2,
   setUserDoc,
-  validateImportData,
   wipeUserData,
 } from '../lib/db';
+// validateImportData() returns only the Firestore collections, dropping
+// the v2 envelope's local section and exportedAt — validateBackup()
+// keeps the whole shape, and the raw parsed file is what
+// importUserDataV2() restores from.
+import { validateBackup } from '../lib/dataStores';
 import type { PlanDoc, SupportMessageTemplate, TrustedContact } from '../types';
 import {
   clearSyncedSettings,
@@ -72,6 +76,7 @@ import {
   PrimaryButton,
   SafetyNote,
   Screen,
+  Switch,
 } from './ui';
 
 const KEY_STORAGE = 'psw_openrouter_key';
@@ -89,6 +94,13 @@ const THEME_SWATCH: Record<Theme, { bg: string; accent: string; labelKey: String
   night: { bg: '#101713', accent: '#8bc39e', labelKey: 'theme.night' },
   midnight: { bg: '#0c1424', accent: '#7fb0dd', labelKey: 'theme.midnight' },
 };
+
+interface ImportPreviewState {
+  /** Raw parsed backup file, handed unchanged to importUserDataV2. */
+  data: unknown;
+  counts: Record<string, number>;
+  localStores: string[];
+}
 
 export default function Settings() {
   const { user, logOut, updateNickname, deleteAccount } = useAuth();
@@ -145,6 +157,12 @@ export default function Settings() {
   const [showBackupNotes, setShowBackupNotes] = useState(false);
   const [confirmClearPlan, setConfirmClearPlan] = useState(false);
   const [planMsg, setPlanMsg] = useState('');
+  // Safety-plan load guard (same pattern as the coping card in
+  // PanicMode): editing stays paused until the saved plan has loaded
+  // successfully, so a failed/malformed load can never overwrite the
+  // cloud plan with a blank one. Signed-out has no cloud plan to lose.
+  const [planLoaded, setPlanLoaded] = useState(() => !uid);
+  const [planLoadFailed, setPlanLoadFailed] = useState(false);
 
   const [exportMsg, setExportMsg] = useState('');
   const [planBusy, setPlanBusy] = useState(false);
@@ -154,7 +172,14 @@ export default function Settings() {
   const [wipeBusy, setWipeBusy] = useState(false);
   const [wipeError, setWipeError] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
-  const [importPreview, setImportPreview] = useState<Record<string, Record<string, unknown>[]> | null>(null);
+  const [importPreview, setImportPreview] =
+    useState<ImportPreviewState | null>(null);
+  // Deleted-after-backup items an import skipped. They are restored
+  // only if the user explicitly asks — never silently resurrected.
+  const [pendingResurrect, setPendingResurrect] = useState<{
+    data: unknown;
+    skippedDeleted: number;
+  } | null>(null);
   const [importMsg, setImportMsg] = useState('');
   const [deleteWord, setDeleteWord] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
@@ -166,52 +191,165 @@ export default function Settings() {
   );
   const [reminderMsg, setReminderMsg] = useState('');
 
+  // Latest uid for async completions: a save/load started under
+  // account A must not write its result into account B's screen.
+  const uidRef = useRef(uid);
+  // Bumped on every local contacts/messages mutation so a slow
+  // initial load cannot overwrite a just-saved list with stale data.
+  const contactsVersionRef = useRef(0);
+  const messagesVersionRef = useRef(0);
+  useEffect(() => {
+    uidRef.current = uid;
+  }, [uid]);
+
+  // Cross-account reset: when the signed-in account changes (shared
+  // device, multi-tab sign-in), drop the previous account's safety
+  // plan, trusted contacts and support messages — including form
+  // drafts and editing ids — before anything for the new account
+  // renders, so nothing of A's can be shown or saved into B.
+  const [stateUid, setStateUid] = useState(uid);
+  if (uid !== stateUid) {
+    setStateUid(uid);
+    setNickname(user?.displayName ?? '');
+    setTrustedList([]);
+    setContactName('');
+    setContactRelation('');
+    setContactPhone('');
+    setContactEmail('');
+    setContactMessage('');
+    setEditingContactId(null);
+    setContactBusy(false);
+    setContactsStatus('');
+    setContactsError('');
+    setCustomMessages([]);
+    setMsgLabel('');
+    setMsgText('');
+    setMsgBusy(false);
+    setMsgFeedback('');
+    setMsgError('');
+    setSteps('');
+    setContacts('');
+    setEmergency('');
+    setNewStepText('');
+    setEditingStepIdx(null);
+    setEditingStepText('');
+    setNewEmergencyText('');
+    setEditingEmergencyIdx(null);
+    setEditingEmergencyText('');
+    setShowBackupNotes(false);
+    setConfirmClearPlan(false);
+    setPlanMsg('');
+    setPlanError('');
+    setPlanBusy(false);
+    setPlanLoaded(!uid);
+    setPlanLoadFailed(false);
+    setImportPreview(null);
+    setPendingResurrect(null);
+    setImportMsg('');
+    setDeleteWord('');
+    setDeletePassword('');
+    setDeleteBusy(false);
+    setDeleteError('');
+    setConfirmWipe(false);
+    setWipeWord('');
+    setWipeBusy(false);
+    setWipeError('');
+    setExportBusy(false);
+  }
+
+  const planEditingPaused = Boolean(uid) && !planLoaded;
+
+  const planLoadSeqRef = useRef(0);
+  const loadSafetyPlan = useCallback(async (forUid: string) => {
+    const seq = ++planLoadSeqRef.current;
+    const stale = () =>
+      uidRef.current !== forUid || planLoadSeqRef.current !== seq;
+    try {
+      const p = await getUserDoc<PlanDoc>(forUid, 'plans', 'safety-plan');
+      if (stale()) return;
+      if (!p) {
+        // No saved plan yet: a blank plan is the real state.
+        setSteps('');
+        setContacts('');
+        setEmergency('');
+        setShowBackupNotes(false);
+        setPlanLoadFailed(false);
+        setPlanLoaded(true);
+        return;
+      }
+      const parsed: unknown = JSON.parse(p.body);
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed) ||
+        ['steps', 'contacts', 'emergency'].some((field) => {
+          const value = (parsed as Record<string, unknown>)[field];
+          return value !== undefined && typeof value !== 'string';
+        })
+      ) {
+        throw new Error('Malformed safety plan');
+      }
+      const plan = parsed as SafetyPlanFields;
+      setSteps(plan.steps ?? '');
+      setContacts(plan.contacts ?? '');
+      setEmergency(plan.emergency ?? '');
+      setShowBackupNotes(Boolean(plan.contacts?.trim()));
+      setPlanError('');
+      setPlanLoadFailed(false);
+      setPlanLoaded(true);
+    } catch {
+      if (stale()) return;
+      // Failed or malformed load: keep editing paused (planLoaded
+      // stays false) so the saved cloud plan is not overwritten.
+      setPlanLoaded(false);
+      setPlanLoadFailed(true);
+      setPlanError(
+        'Your saved safety plan could not be loaded. Editing is paused so it is not overwritten — check your connection and try again.',
+      );
+    }
+  }, []);
+
   useEffect(() => {
     setKeySaved(getStoredKey().length > 0);
     setModel(getStoredModel());
-    setNickname(user?.displayName ?? '');
     let active = true;
-    void loadTrustedContacts(uid).then((list) => {
-      if (active) setTrustedList(list);
-    });
-    void loadCustomSupportMessages(uid).then((list) => {
-      if (active) setCustomMessages(list);
-    });
-    const onContactsChanged = () => {
-      void loadTrustedContacts(uid).then((list) => {
-        if (active) setTrustedList(list);
-      });
+    // loadTrustedContacts writes the local cache, which dispatches
+    // 'psw-contacts-changed' — without an in-flight guard that event
+    // reloads, writes, dispatches again, and loops forever.
+    let contactsLoadInFlight = false;
+    const reloadTrustedContacts = () => {
+      if (contactsLoadInFlight) return;
+      contactsLoadInFlight = true;
+      const version = contactsVersionRef.current;
+      void loadTrustedContacts(uid)
+        .then((list) => {
+          if (active && contactsVersionRef.current === version) {
+            setTrustedList(list);
+          }
+        })
+        .finally(() => {
+          contactsLoadInFlight = false;
+        });
     };
+    reloadTrustedContacts();
+    const messagesVersion = messagesVersionRef.current;
+    void loadCustomSupportMessages(uid).then((list) => {
+      if (active && messagesVersionRef.current === messagesVersion) {
+        setCustomMessages(list);
+      }
+    });
+    const onContactsChanged = reloadTrustedContacts;
     window.addEventListener('psw-contacts-changed', onContactsChanged);
-    if (uid) {
-      getUserDoc<PlanDoc>(uid, 'plans', 'safety-plan').then((p) => {
-        if (!active || !p) return;
-        try {
-          const parsed = JSON.parse(p.body) as {
-            steps?: string;
-            contacts?: string;
-            emergency?: string;
-          };
-          setSteps(parsed.steps ?? '');
-          setContacts(parsed.contacts ?? '');
-          setEmergency(parsed.emergency ?? '');
-          if (parsed.contacts?.trim()) setShowBackupNotes(true);
-        } catch {
-          /* ignore malformed plan */
-        }
-      }).catch(() => {
-        if (active) {
-          setPlanError(
-            'Your saved safety plan could not be loaded. Check your connection and reopen Settings.',
-          );
-        }
-      });
-    }
+    if (uid) void loadSafetyPlan(uid);
     return () => {
       active = false;
       window.removeEventListener('psw-contacts-changed', onContactsChanged);
     };
-  }, [uid, user?.displayName]);
+  }, [uid, loadSafetyPlan]);
+
+  useEffect(() => {
+    setNickname(user?.displayName ?? '');
+  }, [user?.displayName]);
 
   useEffect(() => {
     setSync(syncedSettings);
@@ -419,9 +557,12 @@ export default function Settings() {
     const next = isEditing
       ? trustedList.map((c) => (c.id === editingContactId ? updatedContact : c))
       : [...trustedList, updatedContact];
+    const forUid = uid;
+    contactsVersionRef.current += 1;
     setContactBusy(true);
     try {
-      await saveTrustedContacts(uid, next);
+      await saveTrustedContacts(forUid, next);
+      if (uidRef.current !== forUid) return;
       setTrustedList(next);
       resetContactForm();
       setContactsStatus(
@@ -429,9 +570,11 @@ export default function Settings() {
       );
       window.setTimeout(() => setContactsStatus(''), 3000);
     } catch {
-      setContactsError('Could not save contact right now. Please try again.');
+      if (uidRef.current === forUid) {
+        setContactsError('Could not save contact right now. Please try again.');
+      }
     } finally {
-      setContactBusy(false);
+      if (uidRef.current === forUid) setContactBusy(false);
     }
   };
 
@@ -439,14 +582,19 @@ export default function Settings() {
     setContactsError('');
     setContactsStatus('');
     try {
+      const forUid = uid;
+      contactsVersionRef.current += 1;
       const next = trustedList.filter((c) => c.id !== id);
-      await saveTrustedContacts(uid, next);
+      await saveTrustedContacts(forUid, next);
+      if (uidRef.current !== forUid) return;
       setTrustedList(next);
       if (editingContactId === id) resetContactForm();
       setContactsStatus('Contact removed.');
       window.setTimeout(() => setContactsStatus(''), 3000);
     } catch {
-      setContactsError('Could not remove contact right now.');
+      if (uidRef.current === uid) {
+        setContactsError('Could not remove contact right now.');
+      }
     }
   };
 
@@ -463,19 +611,24 @@ export default function Settings() {
       label: msgLabel.trim() || `Saved message ${customMessages.length + 1}`,
       text: msgText.trim(),
     };
+    const forUid = uid;
+    messagesVersionRef.current += 1;
     setMsgBusy(true);
     try {
       const next = [...customMessages, created];
-      await saveCustomSupportMessages(uid, next);
+      await saveCustomSupportMessages(forUid, next);
+      if (uidRef.current !== forUid) return;
       setCustomMessages(next);
       setMsgLabel('');
       setMsgText('');
       setMsgFeedback('Message saved for trusted person outreach.');
       window.setTimeout(() => setMsgFeedback(''), 3000);
     } catch {
-      setMsgError('Could not save message right now. Please try again.');
+      if (uidRef.current === forUid) {
+        setMsgError('Could not save message right now. Please try again.');
+      }
     } finally {
-      setMsgBusy(false);
+      if (uidRef.current === forUid) setMsgBusy(false);
     }
   };
 
@@ -483,13 +636,18 @@ export default function Settings() {
     setMsgError('');
     setMsgFeedback('');
     try {
+      const forUid = uid;
+      messagesVersionRef.current += 1;
       const next = customMessages.filter((item) => item.id !== id);
-      await saveCustomSupportMessages(uid, next);
+      await saveCustomSupportMessages(forUid, next);
+      if (uidRef.current !== forUid) return;
       setCustomMessages(next);
       setMsgFeedback('Saved message removed.');
       window.setTimeout(() => setMsgFeedback(''), 3000);
     } catch {
-      setMsgError('Could not remove message right now.');
+      if (uidRef.current === uid) {
+        setMsgError('Could not remove message right now.');
+      }
     }
   };
 
@@ -497,31 +655,42 @@ export default function Settings() {
     nextPlan: SafetyPlanFields,
     successText: string,
   ) => {
+    if (planEditingPaused) {
+      setPlanError(
+        'Your saved safety plan has not loaded yet. Editing is paused so it is not overwritten — check your connection and try again.',
+      );
+      return;
+    }
+    const forUid = uid;
+    planLoadSeqRef.current += 1;
     setSteps(nextPlan.steps);
     setContacts(nextPlan.contacts);
     setEmergency(nextPlan.emergency);
     setPlanError('');
     setPlanMsg('');
-    if (!uid) {
+    if (!forUid) {
       setPlanMsg(successText);
       window.setTimeout(() => setPlanMsg(''), 3000);
       return;
     }
     setPlanBusy(true);
     try {
-      await setUserDoc(uid, 'plans', 'safety-plan', {
+      await setUserDoc(forUid, 'plans', 'safety-plan', {
         title: 'Safety plan',
         body: JSON.stringify(nextPlan),
         updatedAt: Date.now(),
       });
+      if (uidRef.current !== forUid) return;
       setPlanMsg(successText);
       window.setTimeout(() => setPlanMsg(''), 3000);
     } catch {
-      setPlanError(
-        'Your safety plan could not be saved. Your changes are still visible — please try again.',
-      );
+      if (uidRef.current === forUid) {
+        setPlanError(
+          'Your safety plan could not be saved. Your changes are still visible — please try again.',
+        );
+      }
     } finally {
-      setPlanBusy(false);
+      if (uidRef.current === forUid) setPlanBusy(false);
     }
   };
 
@@ -529,6 +698,7 @@ export default function Settings() {
   const emergencyItems = parsePlanLines(emergency);
 
   const addPlanStep = async (rawText = newStepText) => {
+    if (planEditingPaused) return;
     const clean = rawText.replace(/\s*\n+\s*/g, ' ').trim();
     if (!clean) {
       setPlanError('Write a coping step first before adding.');
@@ -540,6 +710,7 @@ export default function Settings() {
   };
 
   const saveEditedStep = async () => {
+    if (planEditingPaused) return;
     if (editingStepIdx === null) return;
     const clean = editingStepText.replace(/\s*\n+\s*/g, ' ').trim();
     if (!clean) {
@@ -555,6 +726,7 @@ export default function Settings() {
   };
 
   const removePlanStep = async (index: number) => {
+    if (planEditingPaused) return;
     const remaining = stepItems.filter((_, idx) => idx !== index);
     if (editingStepIdx === index) {
       setEditingStepIdx(null);
@@ -564,6 +736,7 @@ export default function Settings() {
   };
 
   const addEmergencyItem = async () => {
+    if (planEditingPaused) return;
     const clean = newEmergencyText.replace(/\s*\n+\s*/g, ' ').trim();
     if (!clean) {
       setPlanError('Enter an emergency number, clinic, or backup note first.');
@@ -577,6 +750,7 @@ export default function Settings() {
   };
 
   const saveEditedEmergencyItem = async () => {
+    if (planEditingPaused) return;
     if (editingEmergencyIdx === null) return;
     const clean = editingEmergencyText.replace(/\s*\n+\s*/g, ' ').trim();
     if (!clean) {
@@ -595,6 +769,7 @@ export default function Settings() {
   };
 
   const removeEmergencyItem = async (index: number) => {
+    if (planEditingPaused) return;
     const remaining = emergencyItems.filter((_, idx) => idx !== index);
     if (editingEmergencyIdx === index) {
       setEditingEmergencyIdx(null);
@@ -607,11 +782,13 @@ export default function Settings() {
   };
 
   const clearBackupNotes = async () => {
+    if (planEditingPaused) return;
     setShowBackupNotes(false);
     await persistPlan({ steps, contacts: '', emergency }, 'Backup contact notes cleared.');
   };
 
   const clearEntirePlan = async () => {
+    if (planEditingPaused) return;
     setConfirmClearPlan(false);
     setEditingStepIdx(null);
     setEditingEmergencyIdx(null);
@@ -622,7 +799,7 @@ export default function Settings() {
   };
 
   const savePlan = async () => {
-    if (!uid || planBusy) return;
+    if (!uid || planBusy || planEditingPaused) return;
     await persistPlan({ steps, contacts, emergency }, 'Safety plan saved.');
   };
 
@@ -737,51 +914,168 @@ export default function Settings() {
   };
 
   const onImportFile = async (file: File | undefined) => {
+    const forUid = uid;
     setImportMsg('');
     setExportError('');
     setImportPreview(null);
+    setPendingResurrect(null);
     if (!file) return;
     try {
       const parsed: unknown = JSON.parse(await file.text());
-      setImportPreview(validateImportData(parsed));
+      if (uidRef.current !== forUid) return;
+      // Full-shape validation (Firestore collections + local section);
+      // keep the raw file so importUserDataV2 can restore both.
+      const validated = validateBackup(parsed);
+      setImportPreview({
+        data: parsed,
+        counts: Object.fromEntries(
+          Object.entries(validated.firestore).map(([k, v]) => [k, v.length]),
+        ),
+        localStores: Object.keys(validated.local),
+      });
     } catch (e) {
-      setExportError(e instanceof Error ? e.message : 'That file could not be read as a JSON backup.');
+      if (uidRef.current === forUid) {
+        setExportError(e instanceof Error ? e.message : 'That file could not be read as a JSON backup.');
+      }
+    }
+  };
+
+  const runImport = async (
+    data: unknown,
+    allowResurrectDeleted: boolean,
+  ): Promise<boolean> => {
+    if (!uid || exportBusy) return false;
+    const forUid = uid;
+    setExportBusy(true);
+    setExportError('');
+    try {
+      const result = await importUserDataV2(forUid, data, {
+        allowResurrectDeleted,
+      });
+      if (uidRef.current !== forUid) return true;
+      const total = Object.values(result.counts).reduce((a, b) => a + b, 0);
+      const parts = [
+        `Restored ${total} records (${Object.entries(result.counts).map(([k, v]) => `${k}: ${v}`).join(', ') || 'no account records'}).`,
+      ];
+      if (result.localStores.length > 0) {
+        parts.push(`Restored on-device data: ${result.localStores.join(', ')}.`);
+      }
+      if (result.skippedDeleted > 0 && !allowResurrectDeleted) {
+        parts.push(
+          `${result.skippedDeleted} item${result.skippedDeleted === 1 ? '' : 's'} deleted after this backup ${result.skippedDeleted === 1 ? 'was' : 'were'} not restored.`,
+        );
+        setPendingResurrect({ data, skippedDeleted: result.skippedDeleted });
+      } else {
+        setPendingResurrect(null);
+      }
+      setImportMsg(parts.join(' '));
+      // Refresh what this screen shows so restored contacts, messages
+      // and safety plan appear without a reload.
+      // Via the event so the effect's in-flight guard applies (a
+      // direct load would re-trigger itself through the local-cache
+      // write event and loop).
+      contactsVersionRef.current += 1;
+      messagesVersionRef.current += 1;
+      window.dispatchEvent(new Event('psw-contacts-changed'));
+      const messagesVersion = messagesVersionRef.current;
+      void loadCustomSupportMessages(forUid).then((list) => {
+        if (
+          uidRef.current === forUid &&
+          messagesVersionRef.current === messagesVersion
+        ) {
+          setCustomMessages(list);
+        }
+      });
+      void loadSafetyPlan(forUid);
+      setReminder(readCheckInReminder());
+      notifySettingsChanged();
+      return true;
+    } catch {
+      if (uidRef.current === forUid) {
+        setExportError('Restore failed part-way. Check your connection and try again — restoring again will not duplicate records, and deleted items stay deleted unless you explicitly choose to bring them back.');
+      }
+      return false;
+    } finally {
+      if (uidRef.current === forUid) setExportBusy(false);
     }
   };
 
   const doImport = async () => {
-    if (!uid || !importPreview || exportBusy) return;
-    setExportBusy(true);
-    setExportError('');
-    try {
-      const counts = await importUserData(uid, importPreview);
-      const total = Object.values(counts).reduce((a, b) => a + b, 0);
-      setImportMsg(`Restored ${total} records (${Object.entries(counts).map(([k, v]) => `${k}: ${v}`).join(', ')}). Reload to see everything.`);
+    if (!importPreview) return;
+    const forUid = uid;
+    // First pass never resurrects deleted items.
+    if (
+      (await runImport(importPreview.data, false)) &&
+      uidRef.current === forUid
+    ) {
       setImportPreview(null);
-    } catch {
-      setExportError('Restore failed part-way. Check your connection and try again — restoring again will not duplicate records.');
-    } finally {
-      setExportBusy(false);
     }
+  };
+
+  const restoreDeletedAnyway = async () => {
+    if (!pendingResurrect) return;
+    await runImport(pendingResurrect.data, true);
   };
 
   const doDeleteAccount = async () => {
     if (!uid || deleteBusy || deleteWord !== 'DELETE') return;
+    const forUid = uid;
     setDeleteBusy(true);
     setDeleteError('');
+    // deleteAccount re-authenticates FIRST, then runs beforeDelete
+    // (the data wipe), then deletes the account. Track the stage so
+    // the error copy says honestly what did and did not happen: a
+    // wrong password / cancelled prompt deletes nothing.
+    let stage: 'verify' | 'wipe' | 'delete' = 'verify';
     try {
-      await wipeUserData(uid);
-      clearLocalFeatureData(uid);
-    } catch {
-      setDeleteError('Your stored data could not be fully deleted, so the account was NOT deleted. Check your connection and try again.');
-      setDeleteBusy(false);
-      return;
-    }
-    try {
-      await deleteAccount(deletePassword || undefined);
+      await deleteAccount(deletePassword || undefined, {
+        beforeDelete: async () => {
+          stage = 'wipe';
+          // No tombstone is kept — the account itself is about to
+          // stop existing.
+          await wipeUserData(forUid, { keepTombstone: false });
+          clearLocalFeatureData(forUid);
+          planLoadSeqRef.current += 1;
+          if (uidRef.current !== forUid) {
+            stage = 'delete';
+            return;
+          }
+          // Data is gone; stop showing it even if deleting the
+          // account itself needs a retry.
+          contactsVersionRef.current += 1;
+          messagesVersionRef.current += 1;
+          setTrustedList([]);
+          setCustomMessages([]);
+          resetContactForm();
+          setMsgLabel('');
+          setMsgText('');
+          setSteps('');
+          setContacts('');
+          setEmergency('');
+          setNewStepText('');
+          setNewEmergencyText('');
+          setEditingStepIdx(null);
+          setEditingEmergencyIdx(null);
+          setShowBackupNotes(false);
+          setPlanLoaded(true);
+          setPlanLoadFailed(false);
+          setKeySaved(false);
+          setSync(false);
+          setSyncPref(false);
+          setImportPreview(null);
+          setPendingResurrect(null);
+          stage = 'delete';
+        },
+      });
     } catch (e) {
+      if (uidRef.current !== forUid) return;
+      const detail = e instanceof Error ? e.message : 'unknown error';
       setDeleteError(
-        `Your stored data was deleted, but the account itself could not be deleted yet (${e instanceof Error ? e.message : 'unknown error'}). Sign in again and retry to finish.`,
+        stage === 'verify'
+          ? `Nothing was deleted. We could not verify it is you (${detail}) Check your password, or finish the sign-in prompt, and try again.`
+          : stage === 'wipe'
+            ? 'Your identity was verified, but your stored data could not be fully deleted, so the account was NOT deleted. Check your connection and try again.'
+            : `Your stored data was deleted, but the account itself could not be deleted yet (${detail}) Sign in again and retry to finish deleting the empty account.`,
       );
       setDeleteBusy(false);
     }
@@ -789,37 +1083,58 @@ export default function Settings() {
 
   const doWipe = async () => {
     if (!uid || wipeBusy) return;
+    const forUid = uid;
     setWipeBusy(true);
     setWipeError('');
     try {
-      await wipeUserData(uid);
-      await clearSyncedSettings(uid);
+      await wipeUserData(forUid);
+      await clearSyncedSettings(forUid);
     } catch {
-      setWipeError(
-        'Delete did not finish, so some data may still remain. Please check your connection and try again.',
-      );
-      setWipeBusy(false);
+      if (uidRef.current === forUid) {
+        setWipeError(
+          'Delete did not finish, so some data may still remain. Please check your connection and try again.',
+        );
+        setWipeBusy(false);
+      }
       return;
     }
+    planLoadSeqRef.current += 1;
+    if (uidRef.current !== forUid) return;
     setConfirmWipe(false);
     setWipeWord('');
     localStorage.removeItem(KEY_STORAGE);
     localStorage.removeItem(MODEL_STORAGE);
     localStorage.removeItem('psw_chat_provider');
     localStorage.removeItem('psw_keyless_model');
-    localStorage.removeItem(emergencyContactsStorageKey(uid));
-    localStorage.removeItem(`psw_trusted_contacts_${uid}`);
-    localStorage.removeItem(`psw_trusted_contacts_enc_${uid}`);
-    localStorage.removeItem(`psw_support_messages_enc_${uid}`);
+    localStorage.removeItem(emergencyContactsStorageKey(forUid));
+    localStorage.removeItem(`psw_trusted_contacts_${forUid}`);
+    localStorage.removeItem(`psw_trusted_contacts_enc_${forUid}`);
+    localStorage.removeItem(`psw_support_messages_enc_${forUid}`);
     localStorage.removeItem(REMINDER_STORAGE_KEY);
-    clearLocalFeatureData(uid);
+    clearLocalFeatureData(forUid);
     window.dispatchEvent(new Event(REMINDER_CHANGED_EVENT));
     setReminder({ ...DEFAULT_REMINDER });
+    contactsVersionRef.current += 1;
+    messagesVersionRef.current += 1;
     setTrustedList([]);
     setCustomMessages([]);
+    resetContactForm();
+    setMsgLabel('');
+    setMsgText('');
     setSteps('');
     setContacts('');
     setEmergency('');
+    setNewStepText('');
+    setNewEmergencyText('');
+    setEditingStepIdx(null);
+    setEditingEmergencyIdx(null);
+    setShowBackupNotes(false);
+    setConfirmClearPlan(false);
+    setPlanError('');
+    setPlanLoaded(true);
+    setPlanLoadFailed(false);
+    setImportPreview(null);
+    setPendingResurrect(null);
     setKeySaved(false);
     setSync(false);
     setSyncPref(false);
@@ -947,22 +1262,11 @@ export default function Settings() {
                   className="!w-auto"
                 />
               </label>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={reminder.enabled}
-                aria-label="Daily check-in reminder"
-                onClick={() => void toggleReminder(!reminder.enabled)}
-                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
-                  reminder.enabled ? 'border-glow-400 bg-glow-400' : 'border-night-700/60 bg-night-700'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
-                    reminder.enabled ? 'translate-x-6' : 'translate-x-0.5'
-                  }`}
-                />
-              </button>
+              <Switch
+                checked={reminder.enabled}
+                onChange={(next) => void toggleReminder(next)}
+                label="Daily check-in reminder"
+              />
             </div>
             {reminderMsg && (
               <p role="status" className="mt-2 text-xs leading-relaxed text-mist-500">
@@ -1099,20 +1403,11 @@ export default function Settings() {
                     Stores your OpenRouter key + model under your signed-in account.
                   </p>
                 </div>
-                <button
-                  onClick={() => toggleSync(!sync)}
-                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
-                    sync ? 'border-glow-400 bg-glow-400' : 'border-night-700/60 bg-night-700'
-                  }`}
-                  aria-pressed={sync}
-                  aria-label="Sync AI chat settings across devices"
-                >
-                  <span
-                    className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
-                      sync ? 'translate-x-6' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
+                <Switch
+                  checked={sync}
+                  onChange={(next) => void toggleSync(next)}
+                  label="Sync AI chat settings across devices"
+                />
               </div>
             </div>
             {(syncError || syncActionError) && (
@@ -1424,6 +1719,23 @@ export default function Settings() {
             <p className="mb-4 text-xs leading-relaxed text-mist-500">
               Write this when calm. Add clear coping steps and emergency notes — each item is shown in full and can be edited or removed anytime.
             </p>
+            {planEditingPaused && (
+              <div className="mb-4 rounded-2xl border border-rosesoft-300/30 p-3">
+                <p role="status" className="text-sm leading-relaxed text-rosesoft-300">
+                  {planLoadFailed
+                    ? 'Your saved safety plan could not be loaded, so editing is paused to avoid overwriting it.'
+                    : 'Loading your saved safety plan… editing is paused until it arrives.'}
+                </p>
+                {planLoadFailed && uid && (
+                  <GhostButton
+                    onClick={() => void loadSafetyPlan(uid)}
+                    className="mt-2"
+                  >
+                    Try loading again
+                  </GhostButton>
+                )}
+              </div>
+            )}
 
             {/* 1. Coping steps list (Add / Edit / Remove) */}
             <div className="mb-4">
@@ -1448,10 +1760,11 @@ export default function Settings() {
                             rows={3}
                             value={editingStepText}
                             onChange={(e) => setEditingStepText(e.target.value)}
+                            disabled={planEditingPaused}
                             aria-label={`Edit coping step ${idx + 1}`}
                           />
                           <div className="flex flex-wrap gap-2">
-                            <PrimaryButton onClick={() => void saveEditedStep()}>
+                            <PrimaryButton onClick={() => void saveEditedStep()} disabled={planEditingPaused}>
                               Save step
                             </PrimaryButton>
                             <GhostButton
@@ -1477,7 +1790,8 @@ export default function Settings() {
                                 setEditingStepIdx(idx);
                                 setEditingStepText(step);
                               }}
-                              aria-label={`Edit coping step ${idx + 1}`}
+                              disabled={planEditingPaused}
+                            aria-label={`Edit coping step ${idx + 1}`}
                               className="min-h-9 rounded-lg px-2 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
                             >
                               Edit
@@ -1485,6 +1799,7 @@ export default function Settings() {
                             <button
                               type="button"
                               onClick={() => void removePlanStep(idx)}
+                              disabled={planEditingPaused}
                               aria-label={`Remove coping step ${idx + 1}`}
                               className="min-h-9 rounded-lg px-2 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
                             >
@@ -1508,13 +1823,14 @@ export default function Settings() {
                 </label>
                 <textarea
                   id="new-safety-step"
+                  disabled={planEditingPaused}
                   rows={2}
                   value={newStepText}
                   onChange={(e) => setNewStepText(e.target.value)}
                   placeholder="e.g. Breathe in 4s, out 6s; sit somewhere cool and quiet."
                 />
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <PrimaryButton onClick={() => void addPlanStep()} disabled={planBusy}>
+                  <PrimaryButton onClick={() => void addPlanStep()} disabled={planBusy || planEditingPaused}>
                     {planBusy ? 'Saving…' : 'Add step'}
                   </PrimaryButton>
                 </div>
@@ -1537,7 +1853,8 @@ export default function Settings() {
                         <button
                           key={suggestion}
                           type="button"
-                          onClick={() => void addPlanStep(suggestion)}
+                          disabled={planEditingPaused}
+                        onClick={() => void addPlanStep(suggestion)}
                           className="rounded-full border border-night-700 px-2.5 py-1 text-left text-[11px] text-mist-400 hover:border-glow-400/50 hover:text-mist-100"
                         >
                           + {suggestion}
@@ -1558,6 +1875,7 @@ export default function Settings() {
                 {!showBackupNotes && (
                   <button
                     type="button"
+                    disabled={planEditingPaused}
                     onClick={() => setShowBackupNotes(true)}
                     className="text-xs text-glow-300 underline"
                   >
@@ -1589,7 +1907,8 @@ export default function Settings() {
                     {(contacts.trim() || showBackupNotes) && (
                       <button
                         type="button"
-                        onClick={() => void clearBackupNotes()}
+                        disabled={planEditingPaused}
+                      onClick={() => void clearBackupNotes()}
                         className="text-xs text-rosesoft-300 underline"
                       >
                         Remove notes
@@ -1598,6 +1917,7 @@ export default function Settings() {
                   </div>
                   <textarea
                     id="safety-backup-contacts"
+                    disabled={planEditingPaused}
                     rows={2}
                     value={contacts}
                     onChange={(e) => setContacts(e.target.value)}
@@ -1625,10 +1945,11 @@ export default function Settings() {
                           <input
                             value={editingEmergencyText}
                             onChange={(e) => setEditingEmergencyText(e.target.value)}
+                            disabled={planEditingPaused}
                             aria-label={`Edit emergency note ${idx + 1}`}
                           />
                           <div className="flex flex-wrap gap-2">
-                            <PrimaryButton onClick={() => void saveEditedEmergencyItem()}>
+                            <PrimaryButton onClick={() => void saveEditedEmergencyItem()} disabled={planEditingPaused}>
                               Save note
                             </PrimaryButton>
                             <GhostButton
@@ -1651,7 +1972,8 @@ export default function Settings() {
                                 setEditingEmergencyIdx(idx);
                                 setEditingEmergencyText(note);
                               }}
-                              aria-label={`Edit emergency note ${idx + 1}`}
+                              disabled={planEditingPaused}
+                            aria-label={`Edit emergency note ${idx + 1}`}
                               className="min-h-9 rounded-lg px-2 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
                             >
                               Edit
@@ -1659,6 +1981,7 @@ export default function Settings() {
                             <button
                               type="button"
                               onClick={() => void removeEmergencyItem(idx)}
+                              disabled={planEditingPaused}
                               aria-label={`Remove emergency note ${idx + 1}`}
                               className="min-h-9 rounded-lg px-2 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
                             >
@@ -1677,9 +2000,11 @@ export default function Settings() {
                   value={newEmergencyText}
                   onChange={(e) => setNewEmergencyText(e.target.value)}
                   placeholder="e.g. National emergency: 999 or nearest hospital"
+                  disabled={planEditingPaused}
                   aria-label="Add emergency note"
                 />
                 <GhostButton
+                  disabled={planEditingPaused}
                   onClick={() => void addEmergencyItem()}
                   className="sm:w-auto sm:shrink-0"
                 >
@@ -1689,20 +2014,20 @@ export default function Settings() {
             </div>
 
             {showBackupNotes && (
-              <PrimaryButton onClick={() => void savePlan()} disabled={planBusy} className="mb-2">
+              <PrimaryButton onClick={() => void savePlan()} disabled={planBusy || planEditingPaused} className="mb-2">
                 {planBusy ? 'Saving…' : 'Save safety plan'}
               </PrimaryButton>
             )}
 
             <div className="grid grid-cols-2 gap-2">
-              <GhostButton onClick={printPlan}>Print</GhostButton>
-              <GhostButton onClick={() => void copyPlan()}>Copy as text</GhostButton>
+              <GhostButton onClick={printPlan} disabled={planEditingPaused}>Print</GhostButton>
+              <GhostButton onClick={() => void copyPlan()} disabled={planEditingPaused}>Copy as text</GhostButton>
             </div>
 
             {!isSafetyPlanEmpty(currentPlan()) && (
               <div className="mt-2">
                 {!confirmClearPlan ? (
-                  <GhostButton danger onClick={() => setConfirmClearPlan(true)}>
+                  <GhostButton danger disabled={planEditingPaused} onClick={() => setConfirmClearPlan(true)}>
                     Remove entire safety plan
                   </GhostButton>
                 ) : (
@@ -1714,7 +2039,7 @@ export default function Settings() {
                       <GhostButton onClick={() => setConfirmClearPlan(false)}>
                         Cancel
                       </GhostButton>
-                      <GhostButton danger onClick={() => void clearEntirePlan()}>
+                      <GhostButton danger disabled={planEditingPaused} onClick={() => void clearEntirePlan()}>
                         Yes, clear safety plan
                       </GhostButton>
                     </div>
@@ -1762,9 +2087,20 @@ export default function Settings() {
               </label>
               {importPreview && (
                 <div className="rounded-2xl border border-glow-400/30 p-3.5">
-                  <p className="mb-2 text-sm text-mist-100">
-                    Backup contains: {Object.entries(importPreview).map(([k, v]) => `${k}: ${v.length}`).join(', ')}.
-                    Restoring merges into your account and will not duplicate records.
+                  <p className="mb-2 text-sm leading-relaxed text-mist-100">
+                    Backup contains:{' '}
+                    {[
+                      ...Object.entries(importPreview.counts).map(
+                        ([k, v]) => `${k}: ${v}`,
+                      ),
+                      ...(importPreview.localStores.length > 0
+                        ? [`on-device data (${importPreview.localStores.join(', ')})`]
+                        : []),
+                    ].join(', ') || 'nothing'}
+                    . Restoring merges into your account and will not
+                    duplicate records. Anything you deleted after this
+                    backup was made stays deleted, unless you explicitly
+                    choose to bring it back afterwards.
                   </p>
                   <div className="flex gap-2">
                     <GhostButton onClick={() => setImportPreview(null)}>Cancel</GhostButton>
@@ -1775,6 +2111,31 @@ export default function Settings() {
                 </div>
               )}
               {importMsg && <p role="status" className="text-sm text-glow-300">{importMsg}</p>}
+              {pendingResurrect && (
+                <div className="rounded-2xl border border-rosesoft-300/30 p-3.5">
+                  <p className="mb-2 text-sm leading-relaxed text-mist-100">
+                    {pendingResurrect.skippedDeleted} deleted item
+                    {pendingResurrect.skippedDeleted === 1 ? ' was' : 's were'}{' '}
+                    left out. Restoring {pendingResurrect.skippedDeleted === 1 ? 'it' : 'them'}{' '}
+                    will bring back data you deleted after this backup.
+                    Only do this if that is what you want.
+                  </p>
+                  <div className="flex gap-2">
+                    <GhostButton
+                      onClick={() => setPendingResurrect(null)}
+                      disabled={exportBusy}
+                    >
+                      Keep them deleted
+                    </GhostButton>
+                    <PrimaryButton
+                      onClick={() => void restoreDeletedAnyway()}
+                      disabled={exportBusy}
+                    >
+                      {exportBusy ? 'Restoring…' : 'Restore deleted items anyway'}
+                    </PrimaryButton>
+                  </div>
+                </div>
+              )}
               {exportError && (
                 <p role="alert" className="text-sm text-rosesoft-300">
                   {exportError}
@@ -1850,8 +2211,11 @@ export default function Settings() {
             <div className="mt-5 rounded-2xl border border-rosesoft-300/30 p-3.5">
               <h4 className="mb-1 text-sm font-semibold text-rosesoft-300">Delete my account</h4>
               <p className="mb-3 text-xs leading-relaxed text-mist-500">
-                Deletes all your stored data, then deletes the account itself.
-                You will be asked to re-authenticate. This cannot be undone.
+                First we verify it is you — your password, or a sign-in
+                prompt for Google/GitHub. Only after that succeeds are
+                your stored data and then the account itself deleted.
+                If verification fails, nothing is deleted. This cannot
+                be undone.
               </p>
               <input
                 type="password"

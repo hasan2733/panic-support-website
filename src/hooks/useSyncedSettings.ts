@@ -13,10 +13,15 @@
 import { useEffect, useState } from 'react';
 import { onSnapshot, doc } from 'firebase/firestore';
 import { db } from '../lib/firestore';
+import { getActiveDataScope } from '../lib/dataStores';
 
 const SYNC_PREF = 'psw_sync_key';
 const KEY_STORAGE = 'psw_openrouter_key';
 const MODEL_STORAGE = 'psw_openrouter_model';
+// The unscoped keys above are the ACTIVE account's working slot:
+// dataStores.activateDataScope stashes/restores them per account on
+// every auth change, so a key entered by one account is never
+// visible to another account or to a guest on the same device.
 const DEFAULT_MODEL =
   import.meta.env.VITE_OPENROUTER_MODEL || 'openai/gpt-oss-20b:free';
 
@@ -35,6 +40,16 @@ export function setSyncPref(on: boolean) {
   localStorage.setItem(SYNC_PREF, String(on));
 }
 
+/** Write the active scope's key/model slot (preferred over raw keys). */
+export function setStoredKey(key: string) {
+  if (key) localStorage.setItem(KEY_STORAGE, key);
+  else localStorage.removeItem(KEY_STORAGE);
+}
+
+export function setStoredModel(model: string) {
+  localStorage.setItem(MODEL_STORAGE, model);
+}
+
 /** Pull account-synced settings onto every signed-in device. */
 export function useSyncedSettings(uid: string | null) {
   const [enabled, setEnabled] = useState(getSyncPref);
@@ -50,6 +65,9 @@ export function useSyncedSettings(uid: string | null) {
     const unsub = onSnapshot(
       doc(db, 'users', uid, 'settings', 'openrouter'),
       (snap) => {
+        // A late snapshot for a previous account must not write its
+        // key into the now-active account's slot.
+        if (getActiveDataScope() !== uid) return;
         setError('');
         if (!snap.exists()) {
           setSyncPref(false);
@@ -83,7 +101,7 @@ export async function pushSyncedSettings(
   key: string,
   model: string,
 ) {
-  if (!uid || !getSyncPref()) return;
+  if (!uid || getActiveDataScope() !== uid || !getSyncPref()) return;
   const { setUserDoc } = await import('../lib/db');
   await setUserDoc(uid, 'settings', 'openrouter', {
     key,

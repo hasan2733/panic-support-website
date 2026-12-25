@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isCrisisMessage } from './crisisDetection';
 import { CRISIS_EXAMPLES, KNOWN_MISSES } from './crisisDetection.fixture';
 import {
+  CRISIS_PROMPT_SUFFIX,
   DEFAULT_MAX_TOKENS,
   getReplyLimits,
   VOICE_MAX_TOKENS,
@@ -22,16 +23,16 @@ describe.each([
     expect(isCrisisMessage(text)).toBe(true);
     // Voice mode must not shorten the reply.
     expect(getReplyLimits(true, text)).toEqual({
-      promptSuffix: '',
+      promptSuffix: CRISIS_PROMPT_SUFFIX,
       maxTokens: DEFAULT_MAX_TOKENS,
     });
-    expect(generateLocalCbtReply(text)).toContain('crisis helpline');
+    expect(generateLocalCbtReply(text)).toContain('999');
   });
 
   it.each(examples(lang, false))('does not react to: %s', (text) => {
     expect(isCrisisMessage(text)).toBe(false);
     expect(getReplyLimits(true, text).maxTokens).toBe(VOICE_MAX_TOKENS);
-    expect(generateLocalCbtReply(text)).not.toContain('crisis helpline');
+    expect(generateLocalCbtReply(text)).not.toContain('999');
   });
 });
 

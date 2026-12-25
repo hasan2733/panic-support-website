@@ -1,6 +1,10 @@
 /**
  * Secret Admin helpers & client-side guard matching `firestore.rules`.
- * Access is strictly restricted to the verified owner GitHub account.
+ * Full admin access is strictly restricted to the verified owner
+ * (GitHub owner account or verified owner email). Moderators appointed
+ * by the admin (see `moderators/{email}` in `firestore.rules`) get a
+ * narrower role: read the user directory and edit site content, but
+ * never manage moderators or delete user summaries.
  */
 import type { User } from 'firebase/auth';
 import type { AdminUserDirectoryEntry, SiteContentItem, SiteContentSection } from '../types';
@@ -45,6 +49,89 @@ export function hasGithubOwner(
   );
 }
 
+/** Canonical form used as the `moderators/{email}` document id. */
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/**
+ * Sane email shape check for moderator appointments (not full RFC 5322):
+ * one `@`, a non-empty local part (<= 64 chars), a dotted domain whose
+ * labels are alphanumeric/hyphen and whose final label has at least two
+ * letters, no whitespace, total length <= 254. Case and surrounding
+ * whitespace are ignored (the normalized form is what gets stored).
+ */
+export function isValidModeratorEmail(email: string): boolean {
+  const normalized = normalizeEmail(email);
+  if (normalized.length < 3 || normalized.length > 254) return false;
+  const at = normalized.indexOf('@');
+  if (at <= 0 || at !== normalized.lastIndexOf('@')) return false;
+  const local = normalized.slice(0, at);
+  const domain = normalized.slice(at + 1);
+  if (local.length > 64 || local.startsWith('.') || local.endsWith('.')) {
+    return false;
+  }
+  if (local.includes('..') || domain.includes('..')) return false;
+  // Note: '/' is excluded from the local part even though RFC 5322
+  // allows it — the address becomes a Firestore document id.
+  return /^[a-z0-9.!#$%&'*+=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/.test(
+    normalized,
+  );
+}
+
+/**
+ * Effective role in the admin console. `admin` is the verified owner;
+ * `moderator` is a verified-email user with a `moderators/{email}` doc
+ * (resolved asynchronously in `adminSync.resolveAdminRole`); everyone
+ * else is `none`.
+ */
+export type AdminRole = 'admin' | 'moderator' | 'none';
+
+/** Only the owner admin may appoint or remove moderators. */
+export function canManageModerators(role: AdminRole): boolean {
+  return role === 'admin';
+}
+
+/**
+ * Only the owner admin may delete another user's directory summary.
+ * (A user deleting their *own* summary is governed separately by the
+ * owner rule in `firestore.rules`, not by this role check.)
+ */
+export function canDeleteUserSummary(role: AdminRole): boolean {
+  return role === 'admin';
+}
+
+/** Admins and moderators may create/update/delete curated site content. */
+export function canEditSiteContent(role: AdminRole): boolean {
+  return role === 'admin' || role === 'moderator';
+}
+
+/**
+ * True when a Firestore error means the security rules denied the
+ * operation — e.g. the moderator rules have not been published yet, so
+ * `moderators/{email}` reads are denied for everyone. The UI uses this
+ * to show a "rules not published" hint instead of a generic failure.
+ */
+export function isRulesPermissionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const { code, message } = err as { code?: unknown; message?: unknown };
+  if (typeof code === 'string') {
+    const normalizedCode = code.trim().toLowerCase();
+    if (
+      normalizedCode === 'permission-denied' ||
+      normalizedCode === 'firestore/permission-denied'
+    ) {
+      return true;
+    }
+  }
+  if (typeof message === 'string') {
+    return /permission[-_ ]denied|missing or insufficient permissions/i.test(
+      message,
+    );
+  }
+  return false;
+}
+
 export function isAuthorizedAdmin(
   user: Pick<User, 'email' | 'emailVerified' | 'providerData'> | null | undefined,
 ): boolean {
@@ -52,7 +139,7 @@ export function isAuthorizedAdmin(
   const githubOwner = hasGithubOwner(user);
   const verifiedEmailOwner =
     user.emailVerified === true &&
-    (user.email ?? '').trim().toLowerCase() === ADMIN_EMAIL;
+    normalizeEmail(user.email ?? '') === ADMIN_EMAIL;
   return githubOwner || verifiedEmailOwner;
 }
 
@@ -62,7 +149,7 @@ export function isUnverifiedOwnerSession(
   if (!user || isAuthorizedAdmin(user)) return false;
   return (
     user.emailVerified !== true &&
-    (user.email ?? '').trim().toLowerCase() === ADMIN_EMAIL
+    normalizeEmail(user.email ?? '') === ADMIN_EMAIL
   );
 }
 

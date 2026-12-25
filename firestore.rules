@@ -10,15 +10,48 @@ rules_version = '2';
 //    Fields: uid (string), displayName (string), email (string),
 //            provider (string), createdAt (number > 0),
 //            lastActiveAt (number > 0), stats (map of 7 non-negative ints).
-//    Written/updated only by owner (`isOwner(userId)`); readable by owner or
-//    verified GitHub owner admin (`isAdmin()`).
+//    Written/updated only by owner (`isOwner(userId)`); readable by the
+//    verified owner, the owner admin (`isAdmin()`), or a moderator
+//    (`isModerator()`); deletable only by the verified owner or admin.
 //
 // 3. Curated site content: siteContent/{contentId}
 //    Fields: section (string enum), title (string), subtitle (string),
 //            body (string), reference (string), sourceUrl (http/https url or ''),
 //            published (bool), createdAt (number > 0), updatedAt (number > 0),
 //            updatedBy (string matching request.auth.uid).
-//    Readable by authenticated users; writable/deletable only by `isAdmin()`.
+//    Readable by verified users; writable/deletable by `isAdmin()` or
+//    `isModerator()`.
+//
+// 4. Moderators: moderators/{email}   (email = trimmed, lowercased address)
+//    Fields: email (string, == document id, never the owner admin email),
+//            uid (string, may be ''), displayName (string, may be ''),
+//            appointedBy (string matching request.auth.uid),
+//            appointedAt (number > 0).
+//    Created/updated/deleted only by `isAdmin()`; readable by `isAdmin()`
+//    or by the moderator themselves (verified token email == document
+//    id), which is how the client checks its own moderator status.
+//    A moderator's powers come from `isModerator()`: authenticated,
+//    token email_verified == true, and a moderators/{email} document
+//    exists for the lowercased token email.
+//
+// Permissions matrix (beyond the owner-only users/{uid}/** tree, which
+// neither admin nor moderator can read):
+//   collection    action          owner*  admin  moderator  other verified
+//   adminUsers    read              yes    yes       yes             no
+//   adminUsers    create/update     yes     no        no             no
+//   adminUsers    delete            yes    yes        no             no
+//   siteContent   read              yes    yes       yes            yes
+//   siteContent   create/update/    no     yes       yes             no
+//                 delete
+//   moderators    read own doc      yes    yes       yes             yes**
+//   moderators    read others'      no     yes        no             no
+//   moderators    create/update/    no     yes        no             no
+//                 delete
+//   * "owner" = the summary's own user, verified (`isVerifiedUser()`);
+//     for moderators, the verified-email holder of that document id.
+//   ** Any verified-email user may read (only) their own would-be
+//      moderator doc, so "doc absent" cleanly means "not a moderator"
+//      while permission-denied means these rules are not published yet.
 // ===============================================================
 
 service cloud.firestore {
@@ -55,6 +88,30 @@ service cloud.firestore {
     }
     function isAdmin() {
       return isGithubOwner() || isVerifiedEmailOwner();
+    }
+    // Moderator = signed in with a verified email that the admin has
+    // appointed, i.e. a moderators/{email} document exists for the
+    // lowercased token email. The verified-email requirement stops
+    // anyone registering an unverified account with a moderator's
+    // address from inheriting the role. Note email.lower() inside the
+    // exists() path: document ids are stored normalized (lowercase).
+    function isModerator() {
+      return isAuthenticated()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/moderators/$(request.auth.token.email.lower()));
+    }
+    // True when the caller's verified token email is exactly this
+    // (already lowercased) moderator document id.
+    function isModeratorDocOwner(email) {
+      return isAuthenticated()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == email;
     }
     function isKnownCollection(collection) {
       return collection in [
@@ -195,6 +252,23 @@ service cloud.firestore {
         && data.updatedAt is number && data.updatedAt > 0
         && data.updatedBy is string && data.updatedBy == request.auth.uid;
     }
+    function isValidModerator(data, email) {
+      return data.keys().hasOnly([
+          'email', 'uid', 'displayName', 'appointedBy', 'appointedAt'
+        ])
+        && data.keys().hasAll([
+          'email', 'uid', 'displayName', 'appointedBy', 'appointedAt'
+        ])
+        && data.email is string && data.email.size() <= 254
+        && data.email == email
+        && data.email == data.email.lower()
+        && data.email != 'hasan.tng33@gmail.com'
+        && data.uid is string && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.appointedBy is string
+        && data.appointedBy == request.auth.uid
+        && data.appointedAt is number && data.appointedAt > 0;
+    }
 
     match /users/{userId}/{collection}/{document} {
       allow read, delete: if isOwner(userId) && isVerifiedUser()
@@ -210,7 +284,10 @@ service cloud.firestore {
     }
 
     match /adminUsers/{userId} {
-      allow read: if (isOwner(userId) && isVerifiedUser()) || isAdmin();
+      // Moderators may read the directory, but only the verified owner
+      // or the admin may delete a summary (never a moderator).
+      allow read: if (isOwner(userId) && isVerifiedUser())
+        || isAdmin() || isModerator();
       allow create: if isOwner(userId) && isVerifiedUser()
         && isValidAdminUserSummary(request.resource.data, userId);
       allow update: if isOwner(userId) && isVerifiedUser()
@@ -222,10 +299,21 @@ service cloud.firestore {
 
     match /siteContent/{contentId} {
       allow read: if isVerifiedUser();
-      allow create: if isAdmin() && isValidSiteContent(request.resource.data);
-      allow update: if isAdmin()
+      allow create: if (isAdmin() || isModerator())
+        && isValidSiteContent(request.resource.data);
+      allow update: if (isAdmin() || isModerator())
         && isValidSiteContent(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin() || isModerator();
+    }
+
+    match /moderators/{email} {
+      // Admin reads all; a verified-email user reads only their own
+      // would-be doc (absent => not a moderator). Only the admin may
+      // appoint, update or remove moderators.
+      allow read: if isAdmin() || isModeratorDocOwner(email);
+      allow create, update: if isAdmin()
+        && isValidModerator(request.resource.data, email);
       allow delete: if isAdmin();
     }
   }

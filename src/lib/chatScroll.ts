@@ -70,3 +70,30 @@ export function prefersReducedMotion(): boolean {
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
 }
+
+/**
+ * How long scroll events are treated as our own smooth-scroll animation
+ * rather than the reader scrolling away. A smooth scroll to the bottom
+ * passes through positions far from the bottom; without this guard those
+ * intermediate events flip stick-to-bottom off mid-animation, so the
+ * next reply shows a pill instead of following.
+ */
+export const PROGRAMMATIC_SCROLL_GUARD_MS = 800;
+
+/**
+ * Next stick-to-bottom state for a transcript scroll event. Reaching
+ * the bottom always re-sticks; during the programmatic-scroll guard
+ * window the previous state is kept; otherwise the reader's position
+ * decides. A genuine user gesture cancels the guard (the caller zeroes
+ * `programmaticUntil`), so scrolling up mid-animation still unsticks.
+ */
+export function nextStickToBottom(opts: {
+  metrics: ScrollMetrics;
+  programmaticUntil: number;
+  now: number;
+  wasSticking: boolean;
+}): boolean {
+  if (isNearBottom(opts.metrics)) return true;
+  if (opts.now < opts.programmaticUntil) return opts.wasSticking;
+  return false;
+}

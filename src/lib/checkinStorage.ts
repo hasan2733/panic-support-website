@@ -203,3 +203,204 @@ export async function writeLocalCheckIns(
     // previously stored value is left untouched, not silently wiped.
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Cache clearing, pending-sync queue, delete tombstones               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Forget the in-memory copy for a scope (wipe / delete-account /
+ * logout). Without this, entries removed from storage resurrect from
+ * RAM on the next read.
+ */
+export function clearCheckInCache(uid: string | null): void {
+  memoryCache.delete(uid ?? 'guest');
+  syncMemoryCache.delete(uid ?? 'guest');
+}
+
+/**
+ * One queued cloud write. Check-in saves/deletes and their linked
+ * episode/sleep/mood writes are queued (encrypted, account-scoped)
+ * whenever the cloud write fails, and retried on mount, on reconnect
+ * and with backoff — "cloud sync will retry later" is now true.
+ * Order is preserved; a later write to the same document replaces an
+ * earlier queued one, and a delete cancels a queued upsert.
+ */
+export interface PendingSyncOp {
+  id: string;
+  collection: string;
+  docId: string;
+  kind: 'upsert' | 'replace' | 'delete';
+  data?: Record<string, unknown>;
+  queuedAt: number;
+  attempts: number;
+}
+
+export interface PendingSyncState {
+  queue: PendingSyncOp[];
+  /** date → deletedAt: check-ins deleted locally, not yet confirmed
+   *  gone from the cloud. Prevents resurrection from a stale cloud
+   *  or local copy while the delete is still retrying. */
+  deletedCheckinDates: Record<string, number>;
+}
+
+const emptySyncState = (): PendingSyncState => ({
+  queue: [],
+  deletedCheckinDates: {},
+});
+
+const syncStorageKey = (uid: string | null) =>
+  `psw_pending_sync_${uid ?? 'guest'}`;
+
+const syncMemoryCache = new Map<string, PendingSyncState>();
+
+async function encryptJson(value: unknown): Promise<string> {
+  const key = await getEncryptionKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(JSON.stringify(value)),
+  );
+  return JSON.stringify({
+    v: 1,
+    iv: bytesToBase64(iv),
+    data: bytesToBase64(new Uint8Array(ciphertext)),
+  });
+}
+
+async function decryptJson(raw: string): Promise<unknown> {
+  const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
+  if (parsed.v !== 1 || !parsed.iv || !parsed.data) {
+    throw new Error('unrecognised encrypted cache format');
+  }
+  const key = await getEncryptionKey();
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: base64ToBytes(parsed.iv) },
+    key,
+    base64ToBytes(parsed.data),
+  );
+  return JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
+}
+
+function isSyncState(value: unknown): value is PendingSyncState {
+  return Boolean(
+    value &&
+    typeof value === 'object' &&
+    Array.isArray((value as PendingSyncState).queue) &&
+    typeof (value as PendingSyncState).deletedCheckinDates === 'object',
+  );
+}
+
+export async function readPendingSync(
+  uid: string | null,
+): Promise<PendingSyncState> {
+  const cacheKey = uid ?? 'guest';
+  try {
+    const raw = localStorage.getItem(syncStorageKey(uid));
+    if (!raw) return syncMemoryCache.get(cacheKey) ?? emptySyncState();
+    const parsed = await decryptJson(raw);
+    if (isSyncState(parsed)) {
+      syncMemoryCache.set(cacheKey, parsed);
+      return parsed;
+    }
+  } catch {
+    /* fall through to memory copy */
+  }
+  return syncMemoryCache.get(cacheKey) ?? emptySyncState();
+}
+
+export async function writePendingSync(
+  uid: string | null,
+  state: PendingSyncState,
+): Promise<void> {
+  const cacheKey = uid ?? 'guest';
+  syncMemoryCache.set(cacheKey, state);
+  try {
+    if (
+      state.queue.length === 0 &&
+      Object.keys(state.deletedCheckinDates).length === 0
+    ) {
+      localStorage.removeItem(syncStorageKey(uid));
+      return;
+    }
+    localStorage.setItem(syncStorageKey(uid), await encryptJson(state));
+  } catch {
+    /* memory-only queue for this session */
+  }
+}
+
+/** Enqueue ops, coalescing writes to the same document. */
+export async function enqueuePendingSync(
+  uid: string | null,
+  ops: Omit<PendingSyncOp, 'id' | 'queuedAt' | 'attempts'>[],
+): Promise<PendingSyncState> {
+  const state = await readPendingSync(uid);
+  const now = Date.now();
+  for (const op of ops) {
+    const id = `${op.collection}/${op.docId}`;
+    state.queue = state.queue.filter((q) => q.id !== id);
+    state.queue.push({ ...op, id, queuedAt: now, attempts: 0 });
+  }
+  await writePendingSync(uid, state);
+  return state;
+}
+
+export async function recordDeletedCheckinDate(
+  uid: string | null,
+  date: string,
+  deletedAt = Date.now(),
+): Promise<void> {
+  const state = await readPendingSync(uid);
+  state.deletedCheckinDates[date] = deletedAt;
+  await writePendingSync(uid, state);
+}
+
+export async function clearDeletedCheckinDate(
+  uid: string | null,
+  date: string,
+): Promise<void> {
+  const state = await readPendingSync(uid);
+  if (date in state.deletedCheckinDates) {
+    delete state.deletedCheckinDates[date];
+    await writePendingSync(uid, state);
+  }
+}
+
+/**
+ * Retry queued cloud writes in order. Stops at the first failure
+ * (preserving order for same-document sequences) and keeps the rest
+ * queued with an incremented attempt count. Returns how many ops
+ * remain. The writer is injected so this stays testable and free of
+ * a static Firestore import.
+ */
+export async function processPendingSync(
+  uid: string | null,
+  write: (op: PendingSyncOp) => Promise<void>,
+): Promise<number> {
+  if (!uid) return 0;
+  const state = await readPendingSync(uid);
+  if (state.queue.length === 0) return 0;
+  const remaining: PendingSyncOp[] = [];
+  let failed = false;
+  for (const op of state.queue) {
+    if (failed) {
+      remaining.push(op);
+      continue;
+    }
+    try {
+      await write(op);
+      if (op.collection === 'dailyCheckins' && op.kind === 'delete') {
+        // Cloud confirmed the delete; the tombstone has done its job
+        // locally. (The cloud tombstone doc still guards other devices.)
+        delete state.deletedCheckinDates[op.docId];
+      }
+    } catch {
+      failed = true;
+      remaining.push({ ...op, attempts: op.attempts + 1 });
+    }
+  }
+  state.queue = remaining;
+  await writePendingSync(uid, state);
+  return remaining.length;
+}

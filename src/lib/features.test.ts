@@ -39,7 +39,23 @@ describe('Local CBT coach fallback', () => {
     expect(generateLocalCbtReply('I feel depressed and exhausted today')).toContain('Depression and exhaustion');
     expect(generateLocalCbtReply('My depression makes me have no energy')).toContain('Quick Check-in');
     expect(generateLocalCbtReply('Give me a Quran ayah')).toContain('Faith Corner');
-    expect(generateLocalCbtReply('I want to hurt myself')).toContain('crisis helpline');
+    expect(generateLocalCbtReply('I want to hurt myself')).toContain('Call 999 first');
+  });
+
+  it('answers Bangla and Roman Bangla crisis messages with 999 first, in that language', () => {
+    const bn = generateLocalCbtReply('আমি আর বাঁচতে চাই না');
+    expect(bn).toContain('প্রথমে 999');
+    expect(bn.indexOf('999')).toBeLessThan(bn.indexOf('বিশ্বস্ত'));
+    const roman = generateLocalCbtReply('ami morte chai');
+    expect(roman).toContain('Prothome 999');
+    expect(generateLocalCbtReply('nijeke shesh kore dite chai')).toContain('999');
+  });
+
+  it('does not treat past or negated feelings as a present crisis', () => {
+    expect(generateLocalCbtReply('আগে মরে যেতে চাইতাম, এখন আর চাই না')).not.toContain('999');
+    expect(generateLocalCbtReply('age morte chaitam, ekhon ar chai na')).not.toContain('999');
+    expect(generateLocalCbtReply('I used to want to die, but not anymore')).not.toContain('999');
+    expect(generateLocalCbtReply('আত্মহত্যা নিয়ে একটা লেখা পড়ছিলাম')).not.toContain('999');
   });
 });
 

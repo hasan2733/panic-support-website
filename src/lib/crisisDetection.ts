@@ -110,6 +110,8 @@ const EN_BENIGN = phrases(
     `(?:song|book|movie|film|novel|article|essay|news|documentary|story|report|assignment|poem|paper)${gap(1)} (?:about|on) (?:suicide|self ?harm)`,
     '(?:dont|do not|didnt|did not|never|not) (?:really |even |actually )?(?:want to|wanna) (?:die|be dead)',
     '(?:want|wanted|wanna)(?: to)? die (?:of|from) (?:embarrassment|laughter|laughing|cringe|boredom)',
+    // The past only. The rest of the message is still checked.
+    'used to (?:want to |wanna |feel like )?(?:die|kill myself|hurt myself|end my life)',
     '(?:accidentally|accidently) (?:cut|hurt|harmed) myself',
     '(?:cut|hurt) myself (?:by accident|accidentally|shaving|cooking|(?:while |when )?(?:shaving|cooking|chopping|running|playing|training|exercising)|at the gym|in the kitchen|on (?:a|the) (?:knife|glass|paper|can))',
   ],
@@ -314,6 +316,7 @@ const BN_CRISIS = bangla([
   `(?:আল্লাহ|আল্লা|খোদা|ভগবান|ঈশ্বর|ঠাকুর|মাবুদ)${gap(3)} (?:আমাকে|আমারে|আমায়) (?:(?:উঠায়|উঠায়া|উঠাইয়া|উঠিয়ে|তুলে|তুইলা) (?:ন|নে|নি|না)|নিয়ে যা|নিয়া যা)${END}`,
   // "Take me away from this pain", but not "from this danger".
   `${BN_GOD}${gap(3)} ${BN_ME}(?!${gap(3)} (?:বিপদ|ঝামেলা|সমস্যা|অসুখ))${gap(5)} ${BN_TAKE}`,
+  `কষ্ট${END} (?:থেকে|থেইকা)${gap(2)} ${BN_TAKE}`,
   `${BN_ME}(?!${gap(3)} (?:বিপদ|ঝামেলা|সমস্যা|অসুখ))${gap(5)} ${BN_TAKE}${gap(1)} ${BN_GOD}`,
   // Suicide and self-harm.
   `(?:(?:আত্ম|আত্ব|আত্ন) ?(?:হত্যা|হত্তা|হনন)|সুইসাইড|সুইসাইট|সুসাইড)${END}`,
@@ -481,6 +484,7 @@ const RO_CRISIS = romanized([
   `(?:allah|alla|khoda|bhogoban|bhagoban|ishshor|thakur|mabud)${gap(3)} (?:amake|amare|amay) (?:(?:uthay|uthaiya|uthiye|tule|tuila) n|niye ja|niya ja)${END}`,
   // "Take me away from this pain", but not "from this danger".
   `${RO_GOD}${gap(3)} ${RO_ME}(?!${gap(3)} (?:bipod|jhamela|shomossha|oshukh))${gap(5)} ${RO_TAKE}`,
+  `kosh?to${END} (?:theke|theika)${gap(2)} ${RO_TAKE}`,
   `${RO_ME}(?!${gap(3)} (?:bipod|jhamela|shomossha|oshukh))${gap(5)} ${RO_TAKE}${gap(1)} ${RO_GOD}`,
   `(?:life|jibon)(?: ta|ta)? end (?:kor|kore)${END}`,
   `be(?:n|a)?che (?:theke|thakar|thaka|thekei)${gap(2)} (?:labh?|mane|ortho|karon|dorkar)(?: ki| ar| hoy| khuje pai| dekhi)* ?(?:ki|${RO_NO})`,

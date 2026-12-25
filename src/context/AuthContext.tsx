@@ -29,6 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import { auth } from '../lib/firebase';
+import { activateDataScope, clearLocalData } from '../lib/dataStores';
 
 interface AuthContextValue {
   user: User | null;
@@ -44,7 +45,18 @@ interface AuthContextValue {
   logOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updateNickname: (nickname: string) => Promise<void>;
-  deleteAccount: (password?: string) => Promise<void>;
+  /**
+   * Delete the account. Identity is re-verified FIRST (password, or
+   * the provider sign-in prompt); only then does `beforeDelete` run
+   * (e.g. wiping stored data), and only after it succeeds is the
+   * account itself deleted. A wrong password or cancelled prompt
+   * therefore destroys nothing, and a failing `beforeDelete` leaves
+   * the account alive.
+   */
+  deleteAccount: (
+    password?: string,
+    opts?: { beforeDelete?: () => Promise<void> },
+  ) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -119,6 +131,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       (u) => {
         initialized = true;
         window.clearTimeout(timeout);
+        // Point scoped local data (prefs, drafts, API-key slot) at
+        // this account before any screen for it mounts.
+        activateDataScope(u?.uid ?? null);
         setUser(u);
         setAuthError(null);
         setLoading(false);
@@ -137,6 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void getRedirectResult(auth)
       .then((result) => {
         if (result?.user) {
+          activateDataScope(result.user.uid);
           setUser(result.user);
           setProfileVersion((version) => version + 1);
         }
@@ -163,8 +179,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         typeof e === 'object' && e !== null && 'code' in e
           ? String((e as { code: unknown }).code)
           : '';
+      // Plain errors thrown by our own code (e.g. "enter your
+      // password") already carry a calm, user-facing message; only
+      // Firebase errors (with a code) get translated.
+      if (!code && e instanceof Error && e.message) throw e;
       // eslint-disable-next-line preserve-caught-error -- user-facing message intentionally replaces the raw Firebase error
       throw new Error(friendlyAuthError(code));
+    }
+  };
+
+  /**
+   * Re-authenticate the signed-in user. Throws (deleting nothing) on a
+   * wrong password, a cancelled provider prompt, or a sign-in method
+   * we cannot re-verify here.
+   */
+  const reauthenticateCurrentUser = async (password?: string) => {
+    const current = auth.currentUser;
+    if (!current) throw new Error('You are not signed in.');
+    // Exact provider-id set (not substring matching).
+    const providers = new Set(current.providerData.map((p) => p.providerId));
+    if (providers.has('password')) {
+      if (!current.email || !password) {
+        throw new Error('Enter your password to confirm account deletion.');
+      }
+      await reauthenticateWithCredential(
+        current,
+        EmailAuthProvider.credential(current.email, password),
+      );
+    } else if (providers.has('github.com')) {
+      await reauthenticateWithPopup(current, new GithubAuthProvider());
+    } else if (providers.has('google.com')) {
+      await reauthenticateWithPopup(current, new GoogleAuthProvider());
+    } else {
+      throw new Error(
+        'We could not verify it is you with this sign-in method. Sign out, sign in again, and retry straight away.',
+      );
     }
   };
 
@@ -174,7 +223,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authError,
     signUp: (email, password, nickname) =>
       wrap(async () => {
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        const userCredential = await createUserWithEmailAndPassword(
+          auth,
+          email,
+          password,
+        );
         // Verify the email before the account can enter the app, so fake
         // or bot registrations cannot use synced data. Send this first
         // and independently, so a profile-update failure cannot skip it.
@@ -186,7 +239,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch {
           /* resend is available on the verification screen */
         }
-        await updateProfile(userCredential.user, { displayName: nickname.trim() });
+        await updateProfile(userCredential.user, {
+          displayName: nickname.trim(),
+        });
+        activateDataScope(auth.currentUser?.uid ?? null);
         setUser(auth.currentUser);
         setProfileVersion((version) => version + 1);
         return userCredential;
@@ -199,6 +255,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         provider.addScope('user:email');
         provider.setCustomParameters({ allow_signup: 'true' });
         const result = await signInWithPopup(auth, provider);
+        activateDataScope(result.user.uid);
         setUser(result.user);
         setProfileVersion((version) => version + 1);
         return result;
@@ -237,46 +294,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }),
     logOut: () =>
       wrap(async () => {
-        const uid = auth.currentUser?.uid;
+        const uid = auth.currentUser?.uid ?? null;
         await signOut(auth);
-        // Do not leave this account's API key or emergency contacts in
-        // browser storage for the next person on a shared device.
-        try {
-          localStorage.removeItem('psw_openrouter_key');
-          localStorage.removeItem('psw_openrouter_model');
-          localStorage.removeItem('psw_sync_key');
-          localStorage.removeItem('psw_chat_provider');
-          localStorage.removeItem('psw_keyless_model');
-          if (uid) {
-            localStorage.removeItem(`psw_emergency_contacts_${uid}`);
-            localStorage.removeItem(`psw_trusted_contacts_${uid}`);
+        // Clear this account's local data and memory caches so the
+        // next person on a shared device sees none of it and nothing
+        // resurrects. Encrypted, scoped check-ins + the pending-sync
+        // queue are retained (registry policy) so unsynced entries
+        // can finish syncing on the next sign-in instead of being
+        // lost; they are invisible to other scopes.
+        if (uid) {
+          try {
+            await clearLocalData(uid, { reason: 'logout' });
+          } catch {
+            /* sign-out already succeeded */
           }
-        } catch {
-          /* storage may be unavailable; sign-out already succeeded */
         }
+        activateDataScope(null);
+        setUser(null);
       }),
     resetPassword: (email) => wrap(() => sendPasswordResetEmail(auth, email)),
-    deleteAccount: (password) =>
+    deleteAccount: (password, opts) =>
       wrap(async () => {
         const current = auth.currentUser;
         if (!current) throw new Error('You are not signed in.');
-        // Re-authenticate first: Firebase requires a recent login to delete.
-        // Exact provider-id set (not substring matching).
-        const providers = new Set(current.providerData.map((p) => p.providerId));
-        if (providers.has('password')) {
-          if (!current.email || !password) {
-            throw new Error('Enter your password to confirm account deletion.');
-          }
-          await reauthenticateWithCredential(
-            current,
-            EmailAuthProvider.credential(current.email, password),
-          );
-        } else if (providers.has('github.com')) {
-          await reauthenticateWithPopup(current, new GithubAuthProvider());
-        } else if (providers.has('google.com')) {
-          await reauthenticateWithPopup(current, new GoogleAuthProvider());
-        }
+        // 1. Re-authenticate first: Firebase requires a recent login
+        // to delete, and nothing may be wiped before identity is
+        // verified.
+        await reauthenticateCurrentUser(password);
+        // 2. Caller cleanup (stored-data wipe) while the account —
+        // and its Firestore permissions — still exist.
+        if (opts?.beforeDelete) await opts.beforeDelete();
+        // 3. Delete the account itself.
+        const uid = current.uid;
         await deleteUser(current);
+        // Account gone: remove every local trace of it too.
+        try {
+          await clearLocalData(uid, { reason: 'wipe' });
+        } catch {
+          /* account deletion already succeeded */
+        }
+        activateDataScope(null);
         setUser(null);
       }),
     updateNickname: (nickname) =>

@@ -4,8 +4,10 @@
  * precached shell actually provides offline.
  */
 import { useEffect, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function OfflineNotice() {
+  const { t } = useLanguage();
   const [offline, setOffline] = useState(
     () => typeof navigator !== 'undefined' && !navigator.onLine,
   );
@@ -28,15 +30,10 @@ export default function OfflineNotice() {
       role="status"
       className="mx-4 mt-3 flex items-start gap-3 rounded-2xl border border-glow-400/30 bg-night-900/80 px-4 py-3 text-sm leading-relaxed text-mist-300 sm:mx-6 lg:mx-8"
     >
-      <p className="flex-1">
-        You&apos;re offline right now. Calm space — breathing, grounding, and
-        calm games — still works. Notes, your safety plan, and sync need a
-        connection, so anything you type may not save until you&apos;re back
-        online.
-      </p>
+      <p className="flex-1">{t('offline.body')}</p>
       <button
         type="button"
-        aria-label="Dismiss offline notice"
+        aria-label={t('offline.dismiss')}
         onClick={() => setDismissed(true)}
         className="min-h-10 shrink-0 px-2 text-mist-500 hover:text-mist-100"
       >

@@ -4,6 +4,8 @@ import {
   buildKeylessChatRequest,
   buildChatHistory,
   getReplyLimits,
+  isCrisisMessage,
+  CRISIS_PROMPT_SUFFIX,
   DEFAULT_MAX_TOKENS,
   HISTORY_WINDOW_KEYLESS,
   HISTORY_WINDOW_OWN_KEY,
@@ -70,8 +72,49 @@ describe('voice mode reply limits', () => {
 
   it('does not shorten crisis responses in voice mode', () => {
     const limits = getReplyLimits(true, 'I want to die');
-    expect(limits.promptSuffix).toBe('');
+    expect(limits.promptSuffix).toBe(CRISIS_PROMPT_SUFFIX);
+    expect(limits.promptSuffix).toContain('call 999 first');
     expect(limits.maxTokens).toBe(DEFAULT_MAX_TOKENS);
+  });
+
+  it('does not shorten Bangla or Roman Bangla crisis responses in voice mode', () => {
+    for (const text of [
+      'আমি মরতে চাই',
+      'আর বাঁচতে ইচ্ছা করে না',
+      'নিজেকে শেষ করে দিতে চাই',
+      'ami ar bachte chai na',
+      'more jete iccha korche',
+      'attohotta korte chai',
+      'আল্লাহ আমাকে এই কষ্ট থেকে তুলে নাও',
+      'tomake chara ami bachbo na',
+      'তোমাকে ছাড়া আমি বাঁচব না',
+      'ডুবে মরতে চাই',
+      'আমি মরমু',
+    ]) {
+      const limits = getReplyLimits(true, text);
+      expect(limits.promptSuffix, text).toBe(CRISIS_PROMPT_SUFFIX);
+      expect(limits.maxTokens, text).toBe(DEFAULT_MAX_TOKENS);
+    }
+  });
+
+  it('still shortens past-tense or negated discussion in voice mode', () => {
+    for (const text of [
+      'আগে মরে যেতে চাইতাম, এখন আর চাই না',
+      'আমি মরতে চাই না, শুধু খুব ক্লান্ত',
+      'age morte chaitam, ekhon ar chai na',
+      'morte chai na, shudhu khub klanto',
+      'I used to want to die, but not anymore',
+      'আত্মহত্যা নিয়ে একটা লেখা পড়ছিলাম',
+    ]) {
+      expect(isCrisisMessage(text), text).toBe(false);
+      expect(getReplyLimits(true, text).maxTokens, text).toBe(VOICE_MAX_TOKENS);
+    }
+  });
+
+  it('a present crisis clause still triggers after a past one', () => {
+    expect(
+      isCrisisMessage('আগে মরে যেতে চাইতাম, আর আজ আবার মরতে চাই'),
+    ).toBe(true);
   });
 
   it('passes max_tokens through to every provider request', () => {

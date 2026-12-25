@@ -1,26 +1,41 @@
 /**
  * All-data report adapter: merges every existing user data source into
- * the report, not only daily check-ins — CBT thought records, quick
- * check-in notes, faith/gratitude notes, reflections, episode tracker,
- * sleep log, mood log and Drama Triangle practice reflections.
+ * the report, not only daily check-ins — CBT thought records (with
+ * feelings, thought tags and behaviours), quick check-in notes,
+ * faith/gratitude notes, reflections, episode tracker, sleep log
+ * (hours + quality), mood log, Drama Triangle practice, practice
+ * sessions, exposure-ladder steps/attempts, and chat message COUNTS
+ * only (chat content is never read into the report).
  * Pure functions; period filtering and honest denominators live here.
  * Keyword counts are simple word counts with honest wording — no AI,
  * no diagnosis.
  */
-import type { Episode, FaithNote, MoodLog, Reflection, SleepLog, ThoughtRecord } from '../types';
+import type {
+  ChatMessage, Episode, ExposureStep, FaithNote, MoodLog, PracticeSession,
+  Reflection, SleepLog, ThoughtRecord,
+} from '../types';
 import type { ReflectionEntry } from '../lib/dramaTriangle';
 
 export type NoteKind = 'cbt' | 'quick' | 'faith' | 'reflection' | 'checkin';
 export interface ReportNote {
   date: string; // YYYY-MM-DD local
   kind: NoteKind;
+  /** Original sub-kind, e.g. faith 'gratitude'|'note', reflection 'weekly'|'general'. */
+  subkind?: string;
   title?: string;
   text: string;
   feelings?: string[];
+  thoughtTags?: string[];
+  behaviors?: string[];
   intensity?: number | null;
 }
 export interface ReportTrackerEpisode {
+  /** Firestore doc id when the caller provides it (WithId). */
+  id?: string;
   date: string;
+  /** Check-in day this episode belongs to, when the data layer links it. */
+  linkedCheckinDate?: string;
+  source?: string;
   intensity: number;
   symptoms: string[];
   context: string;
@@ -28,16 +43,40 @@ export interface ReportTrackerEpisode {
   classification: string;
   minutesToNormal: number | null;
 }
+export interface ReportPractice {
+  date: string;
+  techniqueId: string;
+  kind: PracticeSession['kind'];
+  minutes: number | null;
+}
+export interface ReportExposureAttempt { date: string; before: number; after: number }
+export interface ReportExposureStep {
+  title: string;
+  fear: number; // expected fear 0..10
+  order: number;
+  createdDate: string;
+  /** Attempts inside the selected period (after filterAllData). */
+  attempts: ReportExposureAttempt[];
+  /** Attempts across all time, so period filtering stays honest. */
+  attemptsTotal: number;
+}
+/** Chat is count-only by design: dates and message counts, never content. */
+export interface ReportChatDay { date: string; user: number; assistant: number }
+
 export interface AllReportData {
   notes: ReportNote[];
   trackerEpisodes: ReportTrackerEpisode[];
   sleepLogs: { date: string; hours: number; quality: string }[];
   moodLogs: { date: string; mood: string }[];
   drama: ReflectionEntry[];
+  practice: ReportPractice[];
+  exposure: ReportExposureStep[];
+  chatDays: ReportChatDay[];
 }
 
 export const emptyAllData = (): AllReportData => ({
   notes: [], trackerEpisodes: [], sleepLogs: [], moodLogs: [], drama: [],
+  practice: [], exposure: [], chatDays: [],
 });
 
 export const dateKeyOf = (ms: number): string => {
@@ -62,32 +101,60 @@ export function thoughtRecordToNote(r: ThoughtRecord): ReportNote {
   return {
     date: dateKeyOf(r.createdAt), kind, text,
     feelings: r.feelings?.length ? r.feelings : undefined,
+    thoughtTags: r.thoughtTags?.length ? r.thoughtTags : undefined,
+    behaviors: r.behaviors?.length ? r.behaviors : undefined,
     intensity: typeof r.intensity === 'number' ? r.intensity : null,
   };
 }
 
+/** Episode fields the canonical-data migration may add; read defensively. */
+type EpisodeLike = Episode & {
+  id?: string;
+  linkedCheckinDate?: string;
+  source?: string;
+  localDate?: string;
+};
+
 export function buildAllData(input: {
   thoughtRecords?: ThoughtRecord[];
-  episodes?: Episode[];
+  episodes?: EpisodeLike[];
   sleepLogs?: SleepLog[];
   moodLogs?: MoodLog[];
   faithNotes?: FaithNote[];
   reflections?: Reflection[];
   drama?: ReflectionEntry[];
+  practiceSessions?: (PracticeSession & { id?: string })[];
+  exposureSteps?: (ExposureStep & { id?: string })[];
+  /** Only role + timestamp are read; message content never enters the report. */
+  chatMessages?: Pick<ChatMessage, 'role' | 'createdAt'>[];
 }): AllReportData {
   const notes: ReportNote[] = [
     ...(input.thoughtRecords ?? []).map(thoughtRecordToNote),
     ...(input.faithNotes ?? []).map((n) => ({
-      date: dateKeyOf(n.createdAt), kind: 'faith' as NoteKind, text: n.text,
+      date: dateKeyOf(n.createdAt), kind: 'faith' as NoteKind, subkind: n.kind, text: n.text,
     })),
     ...(input.reflections ?? []).map((n) => ({
-      date: dateKeyOf(n.createdAt), kind: 'reflection' as NoteKind, text: n.text,
+      date: dateKeyOf(n.createdAt), kind: 'reflection' as NoteKind, subkind: n.kind, text: n.text,
     })),
   ].filter((n) => n.text.trim()).sort((a, b) => a.date.localeCompare(b.date));
+
+  const chatByDate = new Map<string, ReportChatDay>();
+  for (const m of input.chatMessages ?? []) {
+    const date = dateKeyOf(m.createdAt);
+    const day = chatByDate.get(date) ?? { date, user: 0, assistant: 0 };
+    if (m.role === 'user') day.user += 1;
+    else if (m.role === 'assistant') day.assistant += 1;
+    chatByDate.set(date, day);
+  }
+
   return {
     notes,
     trackerEpisodes: (input.episodes ?? []).map((e) => ({
-      date: dateKeyOf(e.createdAt), intensity: e.intensity,
+      id: e.id,
+      date: e.localDate ?? e.linkedCheckinDate ?? dateKeyOf(e.createdAt),
+      linkedCheckinDate: e.linkedCheckinDate,
+      source: e.source,
+      intensity: e.intensity,
       symptoms: e.symptoms ?? [], context: e.context ?? '',
       afterwards: e.afterwards ?? '', classification: e.classification,
       minutesToNormal: e.minutesToNormal ?? null,
@@ -99,6 +166,25 @@ export function buildAllData(input: {
       .map((m) => ({ date: dateKeyOf(m.createdAt), mood: m.mood }))
       .sort((a, b) => a.date.localeCompare(b.date)),
     drama: [...(input.drama ?? [])].sort((a, b) => a.date.localeCompare(b.date)),
+    practice: (input.practiceSessions ?? []).map((s) => ({
+      date: s.practicedOn ?? dateKeyOf(s.createdAt),
+      techniqueId: s.techniqueId,
+      kind: s.kind,
+      minutes: typeof s.minutes === 'number' ? s.minutes : null,
+    })).sort((a, b) => a.date.localeCompare(b.date)),
+    exposure: [...(input.exposureSteps ?? [])]
+      .sort((a, b) => a.order - b.order)
+      .map((s) => ({
+        title: s.title,
+        fear: s.fear,
+        order: s.order,
+        createdDate: dateKeyOf(s.createdAt),
+        attempts: (s.attempts ?? [])
+          .map((a) => ({ date: dateKeyOf(a.at), before: a.before, after: a.after }))
+          .sort((a, b) => a.date.localeCompare(b.date)),
+        attemptsTotal: (s.attempts ?? []).length,
+      })),
+    chatDays: [...chatByDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
   };
 }
 
@@ -111,12 +197,21 @@ export function filterAllData(data: AllReportData, start: string, end: string): 
     sleepLogs: data.sleepLogs.filter((s) => inP(s.date)),
     moodLogs: data.moodLogs.filter((m) => inP(m.date)),
     drama: data.drama.filter((d) => inP(d.date)),
+    practice: (data.practice ?? []).filter((p) => inP(p.date)),
+    // A ladder step belongs to the period if it was created then or
+    // practised then; attempts are narrowed to the period, with the
+    // all-time attempt count kept for honest wording.
+    exposure: (data.exposure ?? [])
+      .map((s) => ({ ...s, attempts: s.attempts.filter((a) => inP(a.date)) }))
+      .filter((s) => inP(s.createdDate) || s.attempts.length > 0),
+    chatDays: (data.chatDays ?? []).filter((c) => inP(c.date)),
   };
 }
 
 export const hasAnyData = (d: AllReportData): boolean =>
   d.notes.length + d.trackerEpisodes.length + d.sleepLogs.length +
-  d.moodLogs.length + d.drama.length > 0;
+  d.moodLogs.length + d.drama.length + (d.practice?.length ?? 0) +
+  (d.exposure?.length ?? 0) + (d.chatDays?.length ?? 0) > 0;
 
 const STOP = new Set(('situation thought evidence alternative balanced response next action automatic ' +
   'the and for with that this from have has had was were are is it in on at to of a an i my me we you they he she ' +

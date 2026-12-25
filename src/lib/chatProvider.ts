@@ -8,6 +8,7 @@
  * - Own API key: OpenRouter with user-supplied API key and model presets.
  */
 import { getStoredKey } from '../hooks/useSyncedSettings';
+import { getActiveDataScope, scopedKey } from './dataStores';
 
 export type ChatProvider = 'keyless' | 'own-key';
 export type KeylessBackend = 'llm7' | 'pollinations' | 'local';
@@ -78,16 +79,27 @@ export const OPENROUTER_FREE_PRESETS: { id: string; label: string }[] = [
   { id: 'openai/gpt-oss-20b:free', label: 'GPT-OSS 20B (Free)' },
   { id: 'openrouter/free', label: 'OpenRouter Auto Free Router' },
   { id: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B (Free)' },
-  { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (Free)' },
-  { id: 'mistralai/mistral-small-3.1-24b-instruct:free', label: 'Mistral Small 3.1 (Free)' },
+  {
+    id: 'meta-llama/llama-3.3-70b-instruct:free',
+    label: 'Llama 3.3 70B (Free)',
+  },
+  {
+    id: 'mistralai/mistral-small-3.1-24b-instruct:free',
+    label: 'Mistral Small 3.1 (Free)',
+  },
 ];
 
 const PROVIDER_STORAGE = 'psw_chat_provider';
 const KEYLESS_MODEL_STORAGE = 'psw_keyless_model';
+// Scoped per account/guest (guest keeps the historical keys) so a
+// provider/model choice never leaks between accounts.
+const providerKey = () => scopedKey(PROVIDER_STORAGE, getActiveDataScope());
+const keylessModelKey = () =>
+  scopedKey(KEYLESS_MODEL_STORAGE, getActiveDataScope());
 
 export function getChatProvider(): ChatProvider {
   try {
-    const saved = localStorage.getItem(PROVIDER_STORAGE);
+    const saved = localStorage.getItem(providerKey());
     if (saved === 'keyless' || saved === 'own-key') return saved;
   } catch {
     /* storage unavailable */
@@ -97,7 +109,7 @@ export function getChatProvider(): ChatProvider {
 
 export function setChatProvider(provider: ChatProvider) {
   try {
-    localStorage.setItem(PROVIDER_STORAGE, provider);
+    localStorage.setItem(providerKey(), provider);
   } catch {
     /* storage unavailable */
   }
@@ -105,7 +117,7 @@ export function setChatProvider(provider: ChatProvider) {
 
 export function getKeylessModelId(): string {
   try {
-    const saved = localStorage.getItem(KEYLESS_MODEL_STORAGE);
+    const saved = localStorage.getItem(keylessModelKey());
     if (saved) return saved;
   } catch {
     /* storage unavailable */
@@ -115,7 +127,7 @@ export function getKeylessModelId(): string {
 
 export function setKeylessModelId(id: string) {
   try {
-    localStorage.setItem(KEYLESS_MODEL_STORAGE, id);
+    localStorage.setItem(keylessModelKey(), id);
   } catch {
     /* storage unavailable */
   }
@@ -147,7 +159,9 @@ export async function fetchLiveKeylessModels(
     const res = await fetch('https://api.llm7.io/v1/models', { signal });
     if (!res.ok) return [];
     const payload = (await res.json()) as { data?: unknown };
-    const entries = Array.isArray(payload?.data) ? payload.data.slice(0, 100) : [];
+    const entries = Array.isArray(payload?.data)
+      ? payload.data.slice(0, 100)
+      : [];
     const known = new Set(KEYLESS_MODELS.map((m) => m.id));
     const discovered: KeylessModelOption[] = [];
     for (const rawEntry of entries) {

@@ -39,6 +39,14 @@ Panic attacks are terrifying, and in that moment a complicated app is useless. P
 - **🌙 Optional Faith Corner** — sourced passages and recitations, fully opt-in
 - **♿ Accessible by design** — guest mode without an account, large tap targets, reduced-motion support, text-size settings, Bangla + English
 
+### Daily Check-in, Egogram & Reports
+
+- **📝 Daily Check-in** — log sleep, how you spent your waking hours, mood, anxiety and any panic episodes
+- **📊 Egogram** — reflect on five “inner voices” with a short question for each. The chart shows daily answers as dots and weekly averages as bars once you’ve answered on at least 5 of the last 7 days
+- **📅 Reports** — review weekly, monthly or yearly patterns in your check-ins, notes and logs. Missing days don’t count as zero, and patterns alone can’t tell you what caused a change
+
+Use **Print / Save as PDF** for the selected period. **Download CSV** includes all available dates and may contain personal notes.
+
 ## ⭐ Why star this repo?
 
 A star costs nothing and genuinely helps: it makes the project discoverable for people searching for panic/anxiety tools, signals to new contributors that the project is alive, and helps it qualify for sponsorship programs that keep hosting free. If this app helped you or someone you love, a star is the easiest way to say so.
@@ -85,6 +93,17 @@ Firestore security rules have emulator-based tests (`npm run test:rules`, needs 
 - Emergency contacts are stored only on your device
 - The Firebase web config in the client is public by design; real protection comes from Firestore rules
 - No ads, no tracking for sale, no paid services required
+
+## Admin & moderators
+
+The unlisted `/admin` console is for the owner admin (owner GitHub account or
+verified owner email) and moderators the admin appoints by email from the
+console's Moderators tab. A moderator signs in with that exact verified email
+and opens `/admin`; moderators can view the overview and user directory and
+manage site notes, but only the admin can appoint/remove moderators or remove
+a user directory entry. Moderator access needs the current `firestore.rules`
+published (Firebase Console or `firebase deploy --only firestore:rules`) —
+until then the console shows a reminder banner and admin access keeps working.
 
 ## Deployment
 

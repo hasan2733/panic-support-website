@@ -1,9 +1,14 @@
 /**
  * Top-level error boundary: a render crash in any screen shows a calm
- * recovery message with a reload button instead of a blank page.
+ * recovery message instead of a blank page. It sits outside the
+ * language provider (main.tsx), so it reads the stored language choice
+ * directly and renders in Bangla when that is selected. Recovery is
+ * not a dead end: besides reloading, it offers a self-contained calm
+ * space (breathing + grounding + 999) that needs no app state.
  * Development builds also surface the error details.
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { readStoredLanguage, translate } from '../i18n/LanguageContext';
 
 interface Props {
   children: ReactNode;
@@ -11,12 +16,13 @@ interface Props {
 
 interface State {
   error: Error | null;
+  calmOpen: boolean;
 }
 
 export default class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  state: State = { error: null, calmOpen: false };
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
     return { error };
   }
 
@@ -31,25 +37,50 @@ export default class ErrorBoundary extends Component<Props, State> {
   render() {
     if (!this.state.error) return this.props.children;
     const dev = import.meta.env.DEV;
+    const language = readStoredLanguage();
+    const t = (key: Parameters<typeof translate>[1]) => translate(language, key);
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center px-6 py-12 text-center">
         <div className="w-full max-w-sm flex flex-col gap-4">
           <p className="text-[11px] uppercase tracking-[0.22em] text-glow-400/80 font-medium">
-            Something went wrong
+            {t('error.eyebrow')}
           </p>
-          <h1 className="text-2xl font-semibold text-mist-100">
-            The app hit an unexpected problem
-          </h1>
-          <p className="text-sm text-mist-300 leading-relaxed">
-            Your data is safe. Reload the app to keep going.
-          </p>
+          <h1 className="text-2xl font-semibold text-mist-100">{t('error.title')}</h1>
+          <p className="text-sm text-mist-300 leading-relaxed">{t('error.body')}</p>
           <button
             type="button"
             onClick={this.handleReload}
             className="rounded-2xl bg-glow-400 disabled:opacity-45 disabled:cursor-not-allowed text-on-accent font-semibold px-4 py-3.5 w-full hover:bg-glow-300 active:scale-[0.99] transition-transform"
           >
-            Reload
+            {t('error.reload')}
           </button>
+          <button
+            type="button"
+            aria-expanded={this.state.calmOpen}
+            onClick={() => this.setState((s) => ({ calmOpen: !s.calmOpen }))}
+            className="rounded-2xl border border-glow-400/40 bg-glow-500/15 text-glow-300 font-semibold px-4 py-3.5 w-full hover:bg-glow-500/25"
+          >
+            {t('error.calm')}
+          </button>
+          {this.state.calmOpen && (
+            <section
+              aria-label={t('error.calmTitle')}
+              className="rounded-3xl border border-night-700/60 bg-night-900/70 px-4 py-4 text-left"
+            >
+              <h2 className="font-display text-lg font-medium text-mist-50">
+                {t('error.calmTitle')}
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-mist-300">
+                {t('error.calmBody')}
+              </p>
+              <a
+                href="tel:999"
+                className="mt-3 inline-flex min-h-11 items-center rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
+              >
+                {t('error.call999')}
+              </a>
+            </section>
+          )}
           {dev && (
             <details className="max-w-full text-left">
               <summary className="cursor-pointer text-xs text-mist-300 hover:text-mist-100">

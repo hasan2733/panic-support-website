@@ -9,8 +9,9 @@
  *
  * Coverage: signed-out, owner, another user, anonymous-auth, unknown
  * collections/paths, oversized documents, and invalid field shapes for
- * every private collection/path in firestore.rules, plus adminUsers and
- * siteContent.
+ * every private collection/path in firestore.rules, plus adminUsers,
+ * siteContent, and the moderators/{email} role (moderator powers and
+ * limits, unverified-email impersonation, admin appointment/removal).
  */
 import { readFileSync } from 'node:fs';
 import {
@@ -444,5 +445,229 @@ describe('siteContent/{id}', () => {
       setDoc(doc(adminDb, 'siteContent', 'note4'), siteContent(ALICE)),
     );
     await assertSucceeds(deleteDoc(doc(adminDb, 'siteContent', 'note1')));
+  });
+});
+
+const MOD_UID = 'mod-uid';
+const MOD_EMAIL = 'mod@example.com';
+const OTHER_MOD_EMAIL = 'other-mod@example.com';
+
+/** Verified-email moderator context (moderator doc seeded separately). */
+function moderatorDb(email: string = MOD_EMAIL, uid: string = MOD_UID): Firestore {
+  return dbOf(
+    testEnv.authenticatedContext(uid, {
+      email,
+      email_verified: true,
+      firebase: { sign_in_provider: 'password' },
+    }),
+  );
+}
+
+/** Owner admin via verified owner email (uid 'admin'). */
+function adminDb(): Firestore {
+  return dbOf(
+    testEnv.authenticatedContext('admin', {
+      email: 'hasan.tng33@gmail.com',
+      email_verified: true,
+      firebase: { sign_in_provider: 'password' },
+    }),
+  );
+}
+
+function moderatorDoc(
+  email: string,
+  appointedBy = 'admin',
+): Record<string, unknown> {
+  return {
+    email,
+    uid: '',
+    displayName: '',
+    appointedBy,
+    appointedAt: 3,
+  };
+}
+
+/** Seed moderator docs bypassing rules, as if the admin appointed them. */
+async function seedModerators(...emails: string[]): Promise<void> {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    for (const email of emails) {
+      await setDoc(doc(dbOf(ctx), 'moderators', email), moderatorDoc(email));
+    }
+  });
+}
+
+describe('moderators/{email} and moderator powers', () => {
+  it('moderator can read adminUsers and create/update/delete siteContent', async () => {
+    await seedModerators(MOD_EMAIL);
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'adminUsers', ALICE), adminSummary(ALICE)),
+    );
+
+    const modDb = moderatorDb();
+    await assertSucceeds(getDoc(doc(modDb, 'adminUsers', ALICE)));
+    await assertSucceeds(getDocs(collection(modDb, 'adminUsers')));
+
+    await assertSucceeds(
+      setDoc(doc(modDb, 'siteContent', 'mod-note'), siteContent(MOD_UID)),
+    );
+    await assertSucceeds(
+      setDoc(doc(modDb, 'siteContent', 'mod-note'), {
+        ...siteContent(MOD_UID),
+        title: 'Edited by moderator',
+        updatedAt: 4,
+      }),
+    );
+    await assertSucceeds(deleteDoc(doc(modDb, 'siteContent', 'mod-note')));
+  });
+
+  it('moderator token email matching is case-insensitive', async () => {
+    await seedModerators(MOD_EMAIL);
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'adminUsers', ALICE), adminSummary(ALICE)),
+    );
+    const modDb = moderatorDb('Mod@Example.COM');
+    await assertSucceeds(getDoc(doc(modDb, 'adminUsers', ALICE)));
+    await assertSucceeds(getDoc(doc(modDb, 'moderators', MOD_EMAIL)));
+  });
+
+  it('moderator cannot manage moderators, delete adminUsers, or read private data', async () => {
+    await seedModerators(MOD_EMAIL);
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'adminUsers', ALICE), adminSummary(ALICE)),
+    );
+    await assertSucceeds(
+      setDoc(userDoc(aliceDb, ALICE, 'episodes', 'doc1'), validDoc('episodes')),
+    );
+
+    const modDb = moderatorDb();
+    // Cannot appoint a new moderator, edit own moderator doc, or remove one.
+    await assertFails(
+      setDoc(
+        doc(modDb, 'moderators', 'friend@example.com'),
+        moderatorDoc('friend@example.com', MOD_UID),
+      ),
+    );
+    await assertFails(
+      updateDoc(doc(modDb, 'moderators', MOD_EMAIL), { displayName: 'Me' }),
+    );
+    await assertFails(deleteDoc(doc(modDb, 'moderators', MOD_EMAIL)));
+    // Cannot delete or rewrite another user's directory summary.
+    await assertFails(deleteDoc(doc(modDb, 'adminUsers', ALICE)));
+    await assertFails(
+      updateDoc(doc(modDb, 'adminUsers', ALICE), { displayName: 'Hacked' }),
+    );
+    // Private user data stays owner-only, moderator or not.
+    await assertFails(getDoc(userDoc(modDb, ALICE, 'episodes', 'doc1')));
+    await assertFails(getDocs(collection(modDb, 'users', ALICE, 'episodes')));
+  });
+
+  it('unverified account with a moderator email gets no moderator powers', async () => {
+    await seedModerators(MOD_EMAIL);
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'adminUsers', ALICE), adminSummary(ALICE)),
+    );
+
+    const unverifiedDb = dbOf(
+      testEnv.authenticatedContext('mallory', {
+        email: MOD_EMAIL,
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    await assertFails(getDoc(doc(unverifiedDb, 'adminUsers', ALICE)));
+    await assertFails(
+      setDoc(doc(unverifiedDb, 'siteContent', 'note1'), siteContent('mallory')),
+    );
+    await assertFails(getDoc(doc(unverifiedDb, 'moderators', MOD_EMAIL)));
+  });
+
+  it('normal verified user is denied moderator powers but can check own status', async () => {
+    await seedModerators(MOD_EMAIL);
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'adminUsers', ALICE), adminSummary(ALICE)),
+    );
+
+    const bobDb = verifiedDb(BOB);
+    await assertFails(getDoc(doc(bobDb, 'adminUsers', ALICE)));
+    await assertFails(
+      setDoc(doc(bobDb, 'siteContent', 'note1'), siteContent(BOB)),
+    );
+    await assertFails(deleteDoc(doc(bobDb, 'adminUsers', ALICE)));
+    // Cannot self-appoint.
+    await assertFails(
+      setDoc(
+        doc(bobDb, 'moderators', 'bob@example.com'),
+        moderatorDoc('bob@example.com', BOB),
+      ),
+    );
+    // Reading own (absent) moderator doc succeeds: absent == not a
+    // moderator, distinct from permission-denied (rules unpublished).
+    const ownSnap = await assertSucceeds(
+      getDoc(doc(bobDb, 'moderators', 'bob@example.com')),
+    );
+    if (ownSnap.exists()) {
+      throw new Error('bob@example.com moderator doc should not exist');
+    }
+  });
+
+  it('admin can appoint/remove moderators and delete adminUsers; invalid moderator docs denied', async () => {
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'adminUsers', ALICE), adminSummary(ALICE)),
+    );
+
+    const db = adminDb();
+    await assertSucceeds(
+      setDoc(doc(db, 'moderators', MOD_EMAIL), moderatorDoc(MOD_EMAIL)),
+    );
+    await assertSucceeds(getDocs(collection(db, 'moderators')));
+    // Owner email can never be a moderator doc.
+    await assertFails(
+      setDoc(
+        doc(db, 'moderators', 'hasan.tng33@gmail.com'),
+        moderatorDoc('hasan.tng33@gmail.com'),
+      ),
+    );
+    // email field must equal the (lowercase) document id.
+    await assertFails(
+      setDoc(
+        doc(db, 'moderators', 'someone@example.com'),
+        moderatorDoc('other@example.com'),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(db, 'moderators', 'Upper@Example.com'),
+        moderatorDoc('Upper@Example.com'),
+      ),
+    );
+    // appointedBy must be the appointing admin's uid; no extra fields.
+    await assertFails(
+      setDoc(
+        doc(db, 'moderators', 'someone@example.com'),
+        moderatorDoc('someone@example.com', 'not-the-admin'),
+      ),
+    );
+    await assertFails(
+      setDoc(doc(db, 'moderators', 'someone@example.com'), {
+        ...moderatorDoc('someone@example.com'),
+        role: 'admin',
+      }),
+    );
+    await assertSucceeds(deleteDoc(doc(db, 'moderators', MOD_EMAIL)));
+    await assertSucceeds(deleteDoc(doc(db, 'adminUsers', ALICE)));
+  });
+
+  it('moderator can read own moderator doc but not others or the list', async () => {
+    await seedModerators(MOD_EMAIL, OTHER_MOD_EMAIL);
+    const modDb = moderatorDb();
+    await assertSucceeds(getDoc(doc(modDb, 'moderators', MOD_EMAIL)));
+    await assertFails(getDoc(doc(modDb, 'moderators', OTHER_MOD_EMAIL)));
+    await assertFails(getDocs(collection(modDb, 'moderators')));
   });
 });

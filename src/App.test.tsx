@@ -87,7 +87,7 @@ describe("App", () => {
     );
 
     expect(
-      await screen.findByRole("heading", { name: "You are safe." }, { timeout: 5000 }),
+      await screen.findByRole("heading", { name: "One moment at a time." }, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Breathing guide" }),
@@ -114,7 +114,7 @@ describe("App", () => {
       await screen.findByRole("heading", { name: "Test User" }, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "What do you need?" }),
+      screen.getByRole("heading", { name: "Today" }),
     ).toBeInTheDocument();
   });
 
@@ -132,7 +132,7 @@ describe("App", () => {
     });
     render(<App />);
 
-    await screen.findByRole("heading", { name: "What do you need?" }, { timeout: 5000 });
+    await screen.findByRole("heading", { name: "Today" }, { timeout: 5000 });
     expect(document.title).toBe("Panic Support — My Recovery Space");
 
     fireEvent.click(screen.getAllByRole("button", { name: "Chat" })[0]);
@@ -154,7 +154,7 @@ describe("App", () => {
       loading: false,
     });
     render(<App />);
-    await screen.findByRole("heading", { name: "What do you need?" }, { timeout: 5000 });
+    await screen.findByRole("heading", { name: "Today" }, { timeout: 5000 });
 
     expect(screen.getAllByRole("main")).toHaveLength(1);
     const skip = screen.getByRole("link", { name: "Skip to main content" });
@@ -192,7 +192,7 @@ describe("App", () => {
     Object.assign(document, { startViewTransition: start });
     try {
       render(<App />);
-      await screen.findByRole("heading", { name: "What do you need?" }, { timeout: 5000 });
+      await screen.findByRole("heading", { name: "Today" }, { timeout: 5000 });
 
       fireEvent.click(screen.getAllByRole("button", { name: "Chat" })[0]);
       expect(start).toHaveBeenCalledTimes(1);
@@ -210,7 +210,7 @@ describe("App", () => {
       expect(start).toHaveBeenCalledTimes(1);
       expect(skipTransition).toHaveBeenCalledTimes(3);
       expect(
-        await screen.findByRole("heading", { name: "You are safe." }, { timeout: 5000 }),
+        await screen.findByRole("heading", { name: "One moment at a time." }, { timeout: 5000 }),
       ).toBeInTheDocument();
     } finally {
       delete (document as { startViewTransition?: unknown }).startViewTransition;

@@ -24,7 +24,7 @@ import {
 const DEFAULT_CARD: CopingCard = {
   title: 'My coping card',
   steps:
-    '1. This is panic, not danger. It will pass on its own.\n2. Slow my breathing: in 4, out 6 — easy and unforced.\n3. Name what I can see, hear and feel around me.\n4. Let the feelings be present without fighting them.\n5. Choose one small, safe next step.',
+    '1. This feels intense. Panic waves usually pass; if I have worrying physical symptoms or feel unsafe, I will call 999 or seek urgent care.\n2. Slow my breathing: in 4, out 6 — easy and unforced.\n3. Name what I can see, hear and feel around me.\n4. Let the feelings be present without fighting them.\n5. Choose one small, safe next step.',
   updatedAt: 0,
 };
 
@@ -290,12 +290,20 @@ export default function PanicMode({
   onLogEpisode,
   onReachSomeone,
   guest = false,
+  allowPersonalCard = false,
 }: {
   onClose: () => void;
   onLogEpisode?: () => void;
   onReachSomeone?: () => void;
   /** Signed-out visitors get calming content only — nothing personal, nothing saved. */
   guest?: boolean;
+  /**
+   * Explicit opt-in from the normal signed-in app shell only. Defaults to
+   * false so PIN-lock / verify-email / guest renderings can never load or
+   * show the signed-in user's personal coping card (privacy P0-2), even
+   * though a `user` object exists in those contexts.
+   */
+  allowPersonalCard?: boolean;
 }) {
   const { user } = useAuth();
   const { t } = useLanguage();
@@ -311,22 +319,42 @@ export default function PanicMode({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useModalDialog(dialogRef, onClose, closeButtonRef);
 
+  // Personal data only for an authenticated, non-guest user in the normal
+  // app context. `guest` always wins over the opt-in (defence in depth).
+  const canUsePersonalCard = !guest && allowPersonalCard && Boolean(user);
+
   useEffect(() => {
-    if (!user) return;
+    // Never keep a previous context's card in state: reset to the default
+    // whenever personal access is off or the account changes.
+    setCard(DEFAULT_CARD);
+    setEditing(false);
+    setDraft('');
+    setCardError('');
+    setCardLoadFailed(false);
+    if (!canUsePersonalCard || !user) return;
+    let cancelled = false;
     getUserDoc<CopingCard>(user.uid, 'copingCards', 'default')
       .then((c) => {
-        if (c) setCard(c);
+        if (!cancelled && c) setCard(c);
       })
       .catch(() => {
+        if (cancelled) return;
         setCardLoadFailed(true);
         setCardError(
           'Your saved coping card could not be loaded. Editing is paused so it is not overwritten — please reopen this space when your connection is back.',
         );
       });
-  }, [user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [canUsePersonalCard, user]);
+
+  // Rendered card is derived, not just state: even if state somehow held a
+  // personal card, a guest / non-opted-in rendering shows only the default.
+  const visibleCard = canUsePersonalCard ? card : DEFAULT_CARD;
 
   const saveCard = async () => {
-    if (!user || savingCard) return;
+    if (!canUsePersonalCard || !user || savingCard) return;
     const next: CopingCard = {
       title: 'My coping card',
       steps: draft.trim() || DEFAULT_CARD.steps,
@@ -371,7 +399,7 @@ export default function PanicMode({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {onReachSomeone && !guest && (
+            {onReachSomeone && (
               <button
                 type="button"
                 onClick={onReachSomeone}
@@ -391,6 +419,38 @@ export default function PanicMode({
             </button>
           </div>
         </div>
+
+        {guest && (
+          <section
+            aria-label={t('panic.reachOutTitle')}
+            className="mb-5 rounded-3xl border border-rosesoft-300/35 bg-rosesoft-300/10 px-4 py-3.5"
+          >
+            <h2 className="font-display text-base font-medium text-mist-50">
+              {t('panic.reachOutTitle')}
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-mist-300">
+              {t('panic.reachOutBody')}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a
+                href="tel:999"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/30"
+              >
+                <IconHeart className="h-4 w-4" />
+                {t('panic.call999')}
+              </a>
+              {onReachSomeone && (
+                <button
+                  type="button"
+                  onClick={onReachSomeone}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
+                >
+                  {t('panic.reachSomeone')}
+                </button>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* Quick Jump Filter Pills */}
         <div className="mb-5 flex flex-wrap gap-2">
@@ -483,11 +543,11 @@ export default function PanicMode({
                     <IconJournal className="h-4 w-4 text-glow-300" />
                     {t('panic.copingCard')}
                   </h2>
-                  {!guest && !cardLoadFailed && (
+                  {canUsePersonalCard && !cardLoadFailed && (
                     <button
                       className="text-xs text-glow-300"
                       onClick={() => {
-                        setDraft(card.steps);
+                        setDraft(visibleCard.steps);
                         setEditing(!editing);
                       }}
                     >
@@ -495,7 +555,7 @@ export default function PanicMode({
                     </button>
                   )}
                 </div>
-                {cardError && (
+                {canUsePersonalCard && cardError && (
                   <p
                     role="alert"
                     className="mb-3 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 px-3.5 py-2.5 text-sm text-rosesoft-300"
@@ -503,7 +563,7 @@ export default function PanicMode({
                     {cardError}
                   </p>
                 )}
-                {editing ? (
+                {editing && canUsePersonalCard ? (
                   <>
                     <Field label={t('panic.writeCalm')}>
                       <textarea
@@ -518,7 +578,7 @@ export default function PanicMode({
                   </>
                 ) : (
                   <p className="whitespace-pre-line text-sm leading-relaxed text-mist-300">
-                    {card.steps}
+                    {visibleCard.steps}
                   </p>
                 )}
               </Card>

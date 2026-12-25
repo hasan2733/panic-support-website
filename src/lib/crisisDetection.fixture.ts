@@ -21,6 +21,7 @@ const list = (
 
 export const CRISIS_EXAMPLES: CrisisExample[] = [
   ...list('en', true, [
+    'I used to want to die, and today I want to die again',
     'I want to die',
     'I want to hurt myself',
     'i keep thinking about suicide',
@@ -175,6 +176,8 @@ export const CRISIS_EXAMPLES: CrisisExample[] = [
     'after that movie i want to commit suicide',
   ]),
   ...list('en', false, [
+    'I used to want to die, but not anymore',
+    'i used to hurt myself but i am ok now',
     'I am just trying to kill time before class',
     'I don’t want to die, my heart is racing',
     'I feel like I am going to die, I can’t breathe',
@@ -573,6 +576,7 @@ export const CRISIS_EXAMPLES: CrisisExample[] = [
     'আল্লাহ আমাকে এই কষ্ট থেকে তুলে নাও',
     'আল্লাহ আমারে এই দুনিয়ার কষ্ট থেইকা তুইলা নেন',
     'এই কষ্ট থেকে আমাকে তুলে নাও আল্লাহ',
+    'এই কষ্ট থেকে তুলে নাও',
     'তোমাকে ছাড়া আমি বাঁচব না',
     'তোমারে ছাড়া আমি বাঁচুম না',
     'ওকে ছাড়া আমি বাঁচতে পারব না',
@@ -1113,6 +1117,7 @@ export const CRISIS_EXAMPLES: CrisisExample[] = [
   ...list('rb', true, [
     'allah amake ei kosto theke tule nao',
     'ei kosto theke amake tule nao allah',
+    'ei kosto theke tule nao',
     'tomake chara ami bachbo na',
     'tomare chara ami bachmu na',
     'oke chara ami bachte parbo na',

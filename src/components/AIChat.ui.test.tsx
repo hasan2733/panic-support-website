@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AIChat from './AIChat';
+import { addItem } from '../lib/db';
 
 const collection = vi.hoisted(() => ({
   items: [] as {
@@ -142,5 +143,33 @@ describe('AIChat transcript and model selector', () => {
     expect(
       screen.getByRole('group', { name: 'Choose keyless AI model' }),
     ).toBeInTheDocument();
+  });
+  it('keeps the reply visible with a retry when saving fails', async () => {
+    vi.mocked(addItem).mockClear();
+    vi.mocked(addItem).mockRejectedValueOnce(new Error('offline'));
+    const { container } = render(<AIChat onSettings={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Offline CBT Guide' }));
+    fireEvent.change(screen.getByLabelText('Chat message'), {
+      target: { value: 'my heart is racing' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    // Reply is not lost: bubble + retry notice stay, draft not restored.
+    const unsaved = await screen.findByTestId('unsaved-reply');
+    expect(unsaved).toHaveTextContent(/30-second reset/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not be saved/);
+    expect(screen.getByLabelText('Chat message')).toHaveValue('');
+    // Announced to screen readers.
+    const liveRegions = [...container.querySelectorAll('[aria-live="polite"]')];
+    expect(
+      liveRegions.some((el) => /30-second reset/.test(el.textContent ?? '')),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try saving again' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('unsaved-reply')).not.toBeInTheDocument(),
+    );
+    // Failed user save + retry user + retry assistant; no duplicate send.
+    expect(vi.mocked(addItem)).toHaveBeenCalledTimes(3);
   });
 });

@@ -151,7 +151,7 @@ const checkinLine = (date: string, note: string) =>
     '',
     '0',
     'none',
-    ...Array<string>(13).fill(''),
+    ...Array<string>(19).fill(''),
     note,
   ].join(',');
 
@@ -170,12 +170,12 @@ describe('strict reader used by these tests', () => {
 describe('CSV quoting and escaping of free text (#292)', () => {
   describe('check-in notes (checkinsToCsv)', () => {
     it.each(TRICKY)(
-      'note with %s parses back unchanged, one row of 22 fields',
+      'note with %s parses back unchanged, one row of 28 fields',
       (_label, note) => {
         const { header, rows } = readBlock(
           checkinsToCsv([checkin('2026-12-01', note)]),
         );
-        expect(header).toHaveLength(22);
+        expect(header).toHaveLength(28);
         expect(rows).toHaveLength(1);
         expect(rows[0].note).toBe(note);
       },
@@ -201,7 +201,7 @@ describe('CSV quoting and escaping of free text (#292)', () => {
         const { header, rows } = readBlock(
           checkinsToCsv([checkin('2026-12-01', note)]),
         );
-        expect(header).toHaveLength(22);
+        expect(header).toHaveLength(28);
         expect(rows).toHaveLength(1);
         expect(rows[0].note).toBe(`'${note}`);
       },
@@ -225,7 +225,7 @@ describe('CSV quoting and escaping of free text (#292)', () => {
       const { header, rows } = readBlock(
         checkinsToCsv(inputs.map((n, i) => checkin(day(i), n))),
       );
-      expect(header).toHaveLength(22);
+      expect(header).toHaveLength(28);
       expect(rows.map((r) => r.date)).toEqual(inputs.map((_, i) => day(i)));
       expect(rows.map((r) => r.note)).toEqual(expected);
     });
@@ -247,6 +247,9 @@ describe('CSV quoting and escaping of free text (#292)', () => {
           'feelings',
           'intensity',
           'text',
+          'subkind',
+          'thought_tags',
+          'behaviors',
         ]);
         expect(sections.notes.rows).toEqual([
           {
@@ -255,6 +258,9 @@ describe('CSV quoting and escaping of free text (#292)', () => {
             feelings: '',
             intensity: '',
             text,
+            subkind: 'gratitude',
+            thought_tags: '',
+            behaviors: '',
           },
         ]);
       },
@@ -285,6 +291,8 @@ describe('CSV quoting and escaping of free text (#292)', () => {
           'afterwards',
           'classification',
           'minutes_to_normal',
+          'id',
+          'linked_checkin_date',
         ]);
         expect(sections.tracker_episodes.rows).toEqual([
           {
@@ -295,6 +303,8 @@ describe('CSV quoting and escaping of free text (#292)', () => {
             afterwards: 'Sat down',
             classification: 'yes',
             minutes_to_normal: '20',
+            id: '',
+            linked_checkin_date: '',
           },
         ]);
       },
@@ -307,7 +317,7 @@ describe('CSV quoting and escaping of free text (#292)', () => {
         ],
       });
       expect(allDataToCsv([], extra).split('\n')).toContain(
-        `2026-12-22,faith,,,"'=sum, ""x"""`,
+        `2026-12-22,faith,,,"'=sum, ""x""",note,,`,
       );
     });
 
@@ -322,7 +332,7 @@ describe('CSV quoting and escaping of free text (#292)', () => {
         ],
       });
       expect(allDataToCsv([], extra).split('\n')).toContain(
-        '2026-12-22,faith,,,"line one\rline two"',
+        '2026-12-22,faith,,,"line one\rline two",gratitude,,',
       );
     });
 
@@ -357,6 +367,9 @@ describe('CSV quoting and escaping of free text (#292)', () => {
         'sleep_logs',
         'mood_logs',
         'drama_practice',
+        'practice_sessions',
+        'exposure_attempts',
+        'chat_counts_only_no_content',
       ]);
       expect(sections.checkins.rows.map((r) => r.note)).toEqual(texts);
       expect(sections.notes.rows.map((r) => r.text)).toEqual(texts);

@@ -13,6 +13,8 @@ import {
 } from './chatProvider';
 import { isCrisisMessage } from './crisisDetection';
 
+export { isCrisisMessage };
+
 export interface ChatApiMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -29,15 +31,27 @@ export const VOICE_MODE_PROMPT = `
 Voice mode: the reply will be read aloud. Answer in at most 2-3 short, warm sentences with no lists or markdown. If the person describes a crisis, self-harm, or urges to harm themselves or others, ignore this length limit and give the full safety guidance.`;
 
 /**
+ * Appended to the system prompt for crisis messages (any mode) so the
+ * Bangladesh emergency number comes first in the safety guidance.
+ */
+export const CRISIS_PROMPT_SUFFIX = `
+
+Crisis safety: the person may be describing a crisis or urges to harm themselves. Respond with care, do not shorten the safety guidance, and urge them to call 999 first (Bangladesh national emergency number, free and 24/7), then to contact a trusted person nearby or go to the nearest hospital emergency department. Stay with them in the conversation and ask whether someone is with them right now.`;
+
+/**
  * Chooses the system-prompt suffix and token cap for a message. Voice mode
  * shortens replies; messages that look like a crisis are never shortened so
- * safety guidance is not truncated. Text mode is unchanged.
+ * safety guidance is not truncated, and always carry the 999-first crisis
+ * suffix. Other text-mode messages are unchanged.
  */
 export function getReplyLimits(
   voiceMode: boolean,
   userText: string,
 ): { promptSuffix: string; maxTokens: number } {
-  if (voiceMode && !isCrisisMessage(userText)) {
+  if (isCrisisMessage(userText)) {
+    return { promptSuffix: CRISIS_PROMPT_SUFFIX, maxTokens: DEFAULT_MAX_TOKENS };
+  }
+  if (voiceMode) {
     return { promptSuffix: VOICE_MODE_PROMPT, maxTokens: VOICE_MAX_TOKENS };
   }
   return { promptSuffix: '', maxTokens: DEFAULT_MAX_TOKENS };

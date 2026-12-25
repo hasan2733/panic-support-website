@@ -3,7 +3,7 @@
  * and a floating "need help now" button visible on every screen.
  * Also listens for emergency alert events.
  */
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AuthScreen from './components/AuthScreen';
 import VerifyEmailScreen from './components/VerifyEmailScreen';
@@ -20,6 +20,7 @@ import { useCheckInReminder } from './hooks/useCheckInReminder';
 import OfflineNotice from './components/OfflineNotice';
 import AppFooter from './components/AppFooter';
 import PinLockScreen from './components/PinLockScreen';
+import ErrorBoundary from './components/ErrorBoundary';
 import { useDocumentTitle } from './hooks/useDocumentTitle';
 import { screenTitleKey } from './lib/screenTitle';
 import {
@@ -75,6 +76,9 @@ function Shell() {
   const [moreView, setMoreView] = useState<MoreView>(null);
   const [navExpanded, setNavExpanded] = useState(true);
   const [panicOpen, setPanicOpen] = useState(false);
+  const [screenAnnouncement, setScreenAnnouncement] = useState('');
+  const mainRef = useRef<HTMLElement>(null);
+  const prevScreenRef = useRef<string | null>(null);
   const [guestPanicOpen, setGuestPanicOpen] = useState(false);
   const [showEmergencyAlert, setShowEmergencyAlert] = useState(false);
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
@@ -154,6 +158,27 @@ function Shell() {
   const signedInScreen = !loading && !adminRoute && !!user && !needsEmailVerification(user) && !pinLocked;
   useDocumentTitle(aboutRoute || signedInScreen || guestPanicOpen ? (titleKey ? t(titleKey) : null) : null);
 
+  // Screen changes (accessibility P0-3): move focus to the main container
+  // and announce the new screen politely. Suppressed on first mount and
+  // while a modal (Panic / emergency) owns focus; preventScroll keeps the
+  // existing scroll-to-top behaviour in goTab/goMore. This runs after
+  // TabBar's More-sheet selection handler (which refocuses its trigger),
+  // so the final focus lands on the new screen, not back on the trigger.
+  const screenId = `${tab}:${moreView ?? ''}`;
+  useEffect(() => {
+    if (prevScreenRef.current === null) {
+      prevScreenRef.current = screenId;
+      return;
+    }
+    if (prevScreenRef.current === screenId) return;
+    prevScreenRef.current = screenId;
+    if (!signedInScreen || panicOpen || guestPanicOpen || showEmergencyAlert) return;
+    const nameKey =
+      screenTitleKey({ about: false, panic: false, tab, moreView }) ?? 'nav.home';
+    setScreenAnnouncement(t(nameKey));
+    mainRef.current?.focus({ preventScroll: true });
+  }, [screenId, tab, moreView, signedInScreen, panicOpen, guestPanicOpen, showEmergencyAlert, t]);
+
   if (loading) {
     return <LoadingFallback />;
   }
@@ -162,6 +187,7 @@ function Shell() {
     return (
       <>
         <OfflineNotice />
+        <ErrorBoundary>
         <Suspense fallback={<LoadingFallback />}>
           <AboutPage
             onExit={() => {
@@ -171,6 +197,7 @@ function Shell() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       </>
     );
   }
@@ -179,6 +206,7 @@ function Shell() {
     return (
       <>
         <OfflineNotice />
+        <ErrorBoundary>
         <Suspense fallback={<LoadingFallback />}>
           <AdminConsole
             onExit={() => {
@@ -191,6 +219,7 @@ function Shell() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       </>
     );
   }
@@ -204,6 +233,7 @@ function Shell() {
           onGuestHelp={() => setGuestPanicOpen(true)}
         />
         {guestPanicOpen && (
+          <ErrorBoundary>
           <Suspense
             fallback={
               <div className="fixed inset-0 z-50 bg-night-950/95">
@@ -211,8 +241,9 @@ function Shell() {
               </div>
             }
           >
-            <PanicMode guest onClose={() => setGuestPanicOpen(false)} />
+            <PanicMode guest allowPersonalCard={false} onClose={() => setGuestPanicOpen(false)} />
           </Suspense>
+          </ErrorBoundary>
         )}
       </>
     );
@@ -225,6 +256,7 @@ function Shell() {
         <VerifyEmailScreen onGuestHelp={() => setGuestPanicOpen(true)} />
         <AppFooter />
         {guestPanicOpen && (
+          <ErrorBoundary>
           <Suspense
             fallback={
               <div className="fixed inset-0 z-50 bg-night-950/95">
@@ -232,8 +264,9 @@ function Shell() {
               </div>
             }
           >
-            <PanicMode guest onClose={() => setGuestPanicOpen(false)} />
+            <PanicMode guest allowPersonalCard={false} onClose={() => setGuestPanicOpen(false)} />
           </Suspense>
+          </ErrorBoundary>
         )}
       </>
     );
@@ -259,6 +292,7 @@ function Shell() {
         />
         <AppFooter />
         {guestPanicOpen && (
+          <ErrorBoundary>
           <Suspense
             fallback={
               <div className="fixed inset-0 z-50 bg-night-950/95">
@@ -266,8 +300,9 @@ function Shell() {
               </div>
             }
           >
-            <PanicMode guest onClose={() => setGuestPanicOpen(false)} />
+            <PanicMode guest allowPersonalCard={false} onClose={() => setGuestPanicOpen(false)} />
           </Suspense>
+          </ErrorBoundary>
         )}
       </>
     );
@@ -409,12 +444,40 @@ function Shell() {
       )}
 
       <OfflineNotice />
+      {/* Polite screen-change announcement (EN/BN via t()); focus itself
+          moves to <main> in the effect above. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {screenAnnouncement}
+      </div>
+      {/* TabBar is fixed-positioned, so DOM order is free: placing it
+          before <main> makes keyboard order match the visual nav-first
+          order instead of navigation-last (accessibility P0-3). The skip
+          link above stays the first focusable element. */}
+      <TabBar
+        tab={tab}
+        moreView={moreView}
+        onTab={goTab}
+        moreOpen={moreOpen}
+        onMoreOpen={setMoreOpen}
+        onMoreSelect={goMore}
+        navExpanded={navExpanded}
+        onNavToggle={() => setNavExpanded((expanded) => !expanded)}
+        onPanic={openPanic}
+        onEmergency={() => setShowEmergencyAlert(true)}
+      />
       <main
+        ref={mainRef}
         id="main-content"
         tabIndex={-1}
         className={`outline-none ${onChatScreen ? 'min-h-0 flex-1' : ''}`}
       >
-        <Suspense fallback={<LoadingFallback />}>{renderTab()}</Suspense>
+        {/* Inner boundary: a lazy-chunk/render failure in one screen shows
+            ErrorBoundary's reload + calm-space recovery inside <main> only,
+            leaving header/nav (and thus PanicMode) reachable. Keyed by
+            screen so navigating away clears the crashed screen. */}
+        <ErrorBoundary key={screenId}>
+          <Suspense fallback={<LoadingFallback />}>{renderTab()}</Suspense>
+        </ErrorBoundary>
       </main>
       {/* No footer on the chat shell: it would sit below the fold and force
           page scroll. Footer links stay on every other screen. */}
@@ -431,20 +494,8 @@ function Shell() {
         />
       )}
 
-      <TabBar
-        tab={tab}
-        moreView={moreView}
-        onTab={goTab}
-        moreOpen={moreOpen}
-        onMoreOpen={setMoreOpen}
-        onMoreSelect={goMore}
-        navExpanded={navExpanded}
-        onNavToggle={() => setNavExpanded((expanded) => !expanded)}
-        onPanic={openPanic}
-        onEmergency={() => setShowEmergencyAlert(true)}
-      />
-
       {panicOpen && (
+        <ErrorBoundary>
         <Suspense
           fallback={
             <div className="fixed inset-0 z-50 bg-night-950/95">
@@ -453,6 +504,7 @@ function Shell() {
           }
         >
           <PanicMode
+            allowPersonalCard
             onClose={() => setPanicOpen(false)}
             onLogEpisode={() => {
               setPanicOpen(false);
@@ -464,6 +516,7 @@ function Shell() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

@@ -25,7 +25,7 @@ export interface ToolboxTool {
 }
 
 const smallButton =
-  'min-h-10 rounded-full border border-night-700 px-3 text-xs font-medium text-mist-300 hover:text-mist-50 disabled:cursor-not-allowed disabled:opacity-40';
+  'min-h-11 rounded-full border border-night-700 px-3 text-xs font-medium text-mist-300 hover:text-mist-50 disabled:cursor-not-allowed disabled:opacity-40';
 
 export default function Toolbox({ tools }: { tools: ToolboxTool[] }) {
   const { t } = useLanguage();
@@ -84,7 +84,7 @@ export default function Toolbox({ tools }: { tools: ToolboxTool[] }) {
                 onClick={tool.action}
                 className="flex min-h-11 items-center gap-2 rounded-2xl border border-glow-400/30 bg-glow-500/10 px-3 text-sm font-medium text-mist-100 hover:bg-glow-500/20"
               >
-                <tool.Icon className="h-4 w-4 text-glow-300" />
+                <tool.Icon className="h-[18px] w-[18px] shrink-0 text-glow-300" />
                 {tool.title}
               </button>
             </li>
@@ -101,7 +101,7 @@ export default function Toolbox({ tools }: { tools: ToolboxTool[] }) {
                 className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-night-700/70 bg-night-900/75 px-3 py-2"
               >
                 <span className="flex items-center gap-2 text-sm text-mist-100">
-                  <tool.Icon className="h-4 w-4 text-glow-300" />
+                  <tool.Icon className="h-[18px] w-[18px] shrink-0 text-glow-300" />
                   {tool.title}
                 </span>
                 <span className="flex gap-1.5">

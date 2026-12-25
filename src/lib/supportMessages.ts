@@ -32,7 +32,23 @@ const KEY_DB_NAME = 'psw-secure-storage';
 const KEY_STORE_NAME = 'keys';
 const KEY_ID = 'support-messages-aes-gcm';
 
-const memoryCache = new Map<string, SupportMessageTemplate[]>();
+interface MessagesMeta {
+  messages: SupportMessageTemplate[];
+  updatedAt: number;
+  /** See trustedContacts: a previously-synced copy whose cloud doc
+   *  disappeared was deleted elsewhere and must not re-upload. */
+  syncedOnce: boolean;
+}
+
+const memoryCache = new Map<string, MessagesMeta>();
+const clearedScopes = new Set<string>();
+
+/** Forget the in-memory copy so wiped messages cannot resurrect. */
+export function clearSupportMessagesCache(uid: string | null): void {
+  const cacheKey = uid ?? 'guest';
+  memoryCache.delete(cacheKey);
+  clearedScopes.add(cacheKey);
+}
 
 export function sanitizeSupportMessages(
   items: SupportMessageTemplate[],
@@ -49,13 +65,12 @@ export function sanitizeSupportMessages(
 function isMessageArray(value: unknown): value is SupportMessageTemplate[] {
   return (
     Array.isArray(value) &&
-    value.every(
-      (item) =>
-        Boolean(
-          item &&
-            typeof item === 'object' &&
-            typeof (item as SupportMessageTemplate).text === 'string',
-        ),
+    value.every((item) =>
+      Boolean(
+        item &&
+        typeof item === 'object' &&
+        typeof (item as SupportMessageTemplate).text === 'string',
+      ),
     )
   );
 }
@@ -103,15 +118,22 @@ function getEncryptionKey(): Promise<CryptoKey> {
       const db = await openKeyDb();
       try {
         const existing = await idbRequest<CryptoKey | undefined>(
-          db.transaction(KEY_STORE_NAME, 'readonly').objectStore(KEY_STORE_NAME).get(KEY_ID),
+          db
+            .transaction(KEY_STORE_NAME, 'readonly')
+            .objectStore(KEY_STORE_NAME)
+            .get(KEY_ID),
         );
         if (existing) return existing;
-        const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-          'encrypt',
-          'decrypt',
-        ]);
+        const key = await crypto.subtle.generateKey(
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt'],
+        );
         await idbRequest(
-          db.transaction(KEY_STORE_NAME, 'readwrite').objectStore(KEY_STORE_NAME).put(key, KEY_ID),
+          db
+            .transaction(KEY_STORE_NAME, 'readwrite')
+            .objectStore(KEY_STORE_NAME)
+            .put(key, KEY_ID),
         );
         return key;
       } finally {
@@ -125,11 +147,15 @@ function getEncryptionKey(): Promise<CryptoKey> {
   return keyPromise;
 }
 
-async function encryptMessages(messages: SupportMessageTemplate[]): Promise<string> {
+async function encryptMessages(meta: MessagesMeta): Promise<string> {
   const key = await getEncryptionKey();
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const plaintext = new TextEncoder().encode(JSON.stringify(messages));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  const plaintext = new TextEncoder().encode(JSON.stringify(meta));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    plaintext,
+  );
   return JSON.stringify({
     v: 1,
     iv: bytesToBase64(iv),
@@ -137,28 +163,54 @@ async function encryptMessages(messages: SupportMessageTemplate[]): Promise<stri
   });
 }
 
-async function decryptMessages(raw: string): Promise<SupportMessageTemplate[]> {
+async function decryptMessages(raw: string): Promise<MessagesMeta> {
+  const empty: MessagesMeta = { messages: [], updatedAt: 0, syncedOnce: false };
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
-  if (parsed.v !== 1 || !parsed.iv || !parsed.data) return [];
+  if (parsed.v !== 1 || !parsed.iv || !parsed.data) return empty;
   const key = await getEncryptionKey();
   const plaintext = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: base64ToBytes(parsed.iv) },
     key,
     base64ToBytes(parsed.data),
   );
-  const items = JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
-  return isMessageArray(items) ? sanitizeSupportMessages(items) : [];
+  const decoded = JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
+  if (isMessageArray(decoded)) {
+    return {
+      messages: sanitizeSupportMessages(decoded),
+      updatedAt: 0,
+      syncedOnce: false,
+    };
+  }
+  if (decoded && typeof decoded === 'object') {
+    const meta = decoded as Partial<MessagesMeta>;
+    if (isMessageArray(meta.messages)) {
+      return {
+        messages: sanitizeSupportMessages(meta.messages),
+        updatedAt: typeof meta.updatedAt === 'number' ? meta.updatedAt : 0,
+        syncedOnce: meta.syncedOnce === true,
+      };
+    }
+  }
+  return empty;
 }
 
 async function writeLocalCustomSupportMessages(
   uid: string | null,
   messages: SupportMessageTemplate[],
+  opts: { syncedOnce?: boolean; updatedAt?: number } = {},
 ): Promise<void> {
   const clean = sanitizeSupportMessages(messages);
   const cacheKey = uid ?? 'guest';
-  memoryCache.set(cacheKey, clean);
+  clearedScopes.delete(cacheKey);
+  const previous = memoryCache.get(cacheKey);
+  const meta: MessagesMeta = {
+    messages: clean,
+    updatedAt: opts.updatedAt ?? Date.now(),
+    syncedOnce: opts.syncedOnce ?? previous?.syncedOnce ?? false,
+  };
+  memoryCache.set(cacheKey, meta);
   try {
-    const encrypted = await encryptMessages(clean);
+    const encrypted = await encryptMessages(meta);
     localStorage.setItem(`${MESSAGES_STORAGE_PREFIX}${cacheKey}`, encrypted);
   } catch {
     try {
@@ -170,9 +222,9 @@ async function writeLocalCustomSupportMessages(
   window.dispatchEvent(new Event('psw-support-messages-changed'));
 }
 
-async function readLocalCustomSupportMessages(
+async function readLocalMessagesMeta(
   uid: string | null,
-): Promise<SupportMessageTemplate[]> {
+): Promise<MessagesMeta> {
   const cacheKey = uid ?? 'guest';
   try {
     const raw = localStorage.getItem(`${MESSAGES_STORAGE_PREFIX}${cacheKey}`);
@@ -181,34 +233,59 @@ async function readLocalCustomSupportMessages(
       memoryCache.set(cacheKey, decoded);
       return decoded;
     }
+    if (clearedScopes.has(cacheKey)) {
+      return { messages: [], updatedAt: 0, syncedOnce: true };
+    }
   } catch {
     /* fall back to in-memory cache */
   }
-  return memoryCache.get(cacheKey) ?? [];
+  return (
+    memoryCache.get(cacheKey) ?? {
+      messages: [],
+      updatedAt: 0,
+      syncedOnce: false,
+    }
+  );
+}
+
+/** Local custom messages only (for export; no cloud round-trip). */
+export async function readLocalCustomSupportMessages(
+  uid: string | null,
+): Promise<SupportMessageTemplate[]> {
+  return (await readLocalMessagesMeta(uid)).messages;
 }
 
 export async function loadCustomSupportMessages(
   uid: string | null,
 ): Promise<SupportMessageTemplate[]> {
-  const local = await readLocalCustomSupportMessages(uid);
+  const meta = await readLocalMessagesMeta(uid);
+  const local = meta.messages;
   if (!uid) return local;
   try {
     const { getUserDoc, setUserDoc } = await import('./db');
-    const remote = await getUserDoc<{ messages?: SupportMessageTemplate[] }>(
-      uid,
-      'settings',
-      'supportMessages',
-    );
+    const remote = await getUserDoc<{
+      messages?: SupportMessageTemplate[];
+      updatedAt?: number;
+    }>(uid, 'settings', 'supportMessages');
     if (remote && Array.isArray(remote.messages)) {
       const cleanRemote = sanitizeSupportMessages(remote.messages);
-      await writeLocalCustomSupportMessages(uid, cleanRemote);
+      await writeLocalCustomSupportMessages(uid, cleanRemote, {
+        syncedOnce: true,
+        updatedAt: remote.updatedAt ?? Date.now(),
+      });
       return cleanRemote;
+    }
+    if (meta.syncedOnce) {
+      // Deleted elsewhere (or wiped): clear locally, never re-upload.
+      await writeLocalCustomSupportMessages(uid, [], { syncedOnce: true });
+      return [];
     }
     if (local.length > 0) {
       await setUserDoc(uid, 'settings', 'supportMessages', {
         messages: local,
         updatedAt: Date.now(),
       });
+      await writeLocalCustomSupportMessages(uid, local, { syncedOnce: true });
     }
   } catch {
     /* keep local cache when offline */
@@ -228,4 +305,5 @@ export async function saveCustomSupportMessages(
     messages: clean,
     updatedAt: Date.now(),
   });
+  await writeLocalCustomSupportMessages(uid, clean, { syncedOnce: true });
 }

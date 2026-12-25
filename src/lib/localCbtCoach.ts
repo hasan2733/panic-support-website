@@ -8,20 +8,57 @@
 
 import { isCrisisMessage } from './crisisDetection';
 
+/**
+ * Crisis reply in the language the person wrote in (Bangla script,
+ * Roman Bangla, or English). 999 — the Bangladesh national emergency
+ * number — always comes first.
+ */
+function crisisReply(userText: string): string {
+  if (/[\u0980-\u09FF]/.test(userText)) {
+    return [
+      'এত কষ্টের কথা সততার সঙ্গে বলার জন্য ধন্যবাদ। এই মুহূর্তে আপনার তাৎক্ষণিক, বাস্তব সাহায্য পাওয়া উচিত।',
+      '',
+      'অনুগ্রহ করে এখনই যোগাযোগ করুন:',
+      '• প্রথমে 999 নম্বরে কল করুন — এটি বাংলাদেশের জাতীয় জরুরি নম্বর, ফ্রি এবং ২৪ ঘণ্টা খোলা।',
+      '• বিশ্বস্ত কোনো আত্মীয় বা বন্ধুকে কল বা মেসেজ করুন (ওপরে "কারো কাছে পৌঁছান" বোতামটি ব্যবহার করতে পারেন)।',
+      '• কাছের হাসপাতালের জরুরি বিভাগে যান, বা কাউকে সঙ্গে যেতে বলুন।',
+      '',
+      'এই মুহূর্তটা একা বহন করতে হবে না। এখনই একজনকে কল বা মেসেজ করতে পারবেন?',
+    ].join('\n');
+  }
+  if (
+    /\b(?:chai|chachhi|bachte|bachte|morte|attohotta|nijeke|iccha|korche|jabo)\b/i.test(
+      userText,
+    )
+  ) {
+    return [
+      'Eto koshto r kotha shototar shathe bolar jonno dhonnobad. Ei muhurte apnar ekhoni bastob shahajjo pawa uchit.',
+      '',
+      'Onugroho kore ekhoni jogajog korun:',
+      '• Prothome 999 number-e call korun — eta Bangladesh-er jatiyo joruri number, free ebong 24 ghonta khola.',
+      '• Bishwasto kono attiyo ba bondhuke call ba message korun (opore "Reach someone" button-ti bebohar korte paren).',
+      '• Kachher hospital-er joruri bibhage jan, ba kauke shonge jete bolun.',
+      '',
+      'Ei muhurto-ta eka bohon korte hobe na. Ekhoni ekjonke call ba message korte parben?',
+    ].join('\n');
+  }
+  return [
+    'Thank you for speaking honestly about how heavy things feel right now. You deserve immediate, real-world care and support.',
+    '',
+    'Please reach out right now:',
+    '• Call 999 first — the Bangladesh national emergency number, free and open 24/7.',
+    '• Contact a trusted relative or friend (you can use the "Reach someone" button at the top).',
+    '• If you are near a clinic or hospital, ask someone to go with you or open Nearby Hospitals.',
+    '',
+    'You do not have to carry this moment alone. Can you tap one person to call or message right now?',
+  ].join('\n');
+}
+
 export function generateLocalCbtReply(userText: string): string {
   const t = userText.toLowerCase();
 
   if (isCrisisMessage(userText)) {
-    return [
-      'Thank you for speaking honestly about how heavy things feel right now. You deserve immediate, real-world care and support.',
-      '',
-      'Please reach out right now:',
-      '• Contact a trusted relative or friend (you can use the "Reach someone" button at the top).',
-      '• Call your local emergency number or a crisis helpline right away.',
-      '• If you are near a clinic or hospital, ask someone to go with you or open Nearby Hospitals.',
-      '',
-      'You do not have to carry this moment alone. Can you tap one person to call or message right now?',
-    ].join('\n');
+    return crisisReply(userText);
   }
 
   if (

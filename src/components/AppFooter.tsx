@@ -7,12 +7,12 @@ import { useLanguage } from '../i18n/LanguageContext';
 export default function AppFooter({ className = '' }: { className?: string }) {
   const { t } = useLanguage();
   const linkClass =
-    'text-mist-500 hover:text-glow-300 whitespace-nowrap text-[13px] font-medium underline-offset-4 transition hover:underline sm:text-sm';
+    'text-mist-500 hover:text-glow-300 text-center text-[13px] font-medium leading-snug underline-offset-4 transition hover:underline sm:text-sm';
   return (
     <footer
       className={`border-night-700/50 mx-auto w-full max-w-7xl border-t px-4 pb-28 pt-6 text-center lg:pb-10 ${className}`}
     >
-      <nav aria-label="Footer" className="flex flex-nowrap items-center justify-center gap-x-3 sm:gap-x-5">
+      <nav aria-label={t('footer.navLabel')} className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-1 sm:gap-x-5">
         <a href="/about" className={linkClass}>
           {t('about.link')}
         </a>
@@ -33,8 +33,8 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           Portfolio
         </a>
       </nav>
-      <p className="text-mist-500 mt-4 text-sm">
-        Built with ❤️ by{' '}
+      <p className="text-mist-500 mt-4 px-1 text-sm leading-relaxed">
+        {t('footer.builtWith')}{' '}
         <a
           href="https://abidhasan27.me"
           target="_blank"

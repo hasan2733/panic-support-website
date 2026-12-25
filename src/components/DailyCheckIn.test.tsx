@@ -43,12 +43,12 @@ describe('DailyCheckIn', () => {
     expect(saved[0].time.activities).toBe(0.5);
   });
 
-  it('report tab is honest when empty and offers periods + CSV', () => {
+  it('report tab is honest when empty and offers periods + CSV', async () => {
     localStorage.setItem('psw_checkin_learned_guest', '1');
     localStorage.removeItem('psw_daily_checkins_guest');
     render(<DailyCheckIn />);
     fireEvent.click(screen.getByRole('tab', { name: /Report \(PDF\)/i }));
-    expect(screen.getByText(/nothing honest to report/i)).toBeInTheDocument();
+    expect(await screen.findByText(/nothing honest to report/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Weekly/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download CSV/i })).toBeDisabled();
   });

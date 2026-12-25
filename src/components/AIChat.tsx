@@ -46,8 +46,9 @@ import {
 import { generateLocalCbtReply } from '../lib/localCbtCoach';
 import {
   decideScrollAction,
-  isNearBottom,
+  nextStickToBottom,
   prefersReducedMotion,
+  PROGRAMMATIC_SCROLL_GUARD_MS,
   scrollContainerToBottom,
 } from '../lib/chatScroll';
 import { speakInSentences } from '../lib/speech';
@@ -291,7 +292,21 @@ export default function AIChat({
   // Whether the reader is following the bottom of the transcript. Only
   // then do new replies auto-scroll; scrolled-up readers get a pill.
   const stickToBottomRef = useRef(true);
+  // Until this timestamp, transcript scroll events are our own smooth
+  // scroll passing far-from-bottom positions, not the reader leaving.
+  const programmaticScrollUntilRef = useRef(0);
   const [showNewMessagePill, setShowNewMessagePill] = useState(false);
+  // A reply that arrived but could not be saved: kept visible with a
+  // retry-save notice instead of vanishing with the error.
+  const [unsavedReply, setUnsavedReply] = useState<{
+    userText: string;
+    reply: string;
+    userSaved: boolean;
+    skipUserRecord: boolean;
+  } | null>(null);
+  const [savingUnsaved, setSavingUnsaved] = useState(false);
+  // Latest assistant reply, announced to screen readers via aria-live.
+  const [liveReply, setLiveReply] = useState('');
   const prevMessageCountRef = useRef(0);
   const didInitialScrollRef = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -404,20 +419,79 @@ export default function AIChat({
       stickToBottomRef.current = true;
       setShowNewMessagePill(false);
       // Next frame, after the new bubble has laid out.
-      requestAnimationFrame(() =>
-        scrollContainerToBottom(transcriptRef.current, prefersReducedMotion()),
-      );
+      requestAnimationFrame(() => scrollToBottomGuarded());
     } else {
       setShowNewMessagePill(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sortedMessages, pendingUserText, sending]);
+
+  // Scroll to the bottom while shielding stick-to-bottom from the
+  // intermediate scroll events of the smooth animation itself.
+  const scrollToBottomGuarded = () => {
+    programmaticScrollUntilRef.current =
+      Date.now() + PROGRAMMATIC_SCROLL_GUARD_MS;
+    scrollContainerToBottom(transcriptRef.current, prefersReducedMotion());
+  };
 
   const handleTranscriptScroll = () => {
     const el = transcriptRef.current;
     if (!el) return;
-    stickToBottomRef.current = isNearBottom(el);
+    stickToBottomRef.current = nextStickToBottom({
+      metrics: el,
+      programmaticUntil: programmaticScrollUntilRef.current,
+      now: Date.now(),
+      wasSticking: stickToBottomRef.current,
+    });
     if (stickToBottomRef.current) setShowNewMessagePill(false);
   };
+
+  // A genuine gesture means the reader is taking over: cancel the
+  // guard so scrolling up mid-animation unsticks immediately.
+  const cancelProgrammaticScrollGuard = () => {
+    programmaticScrollUntilRef.current = 0;
+  };
+
+  // Re-stick on resize (rotation, keyboard open/close, window resize):
+  // if the reader was following the bottom, keep the latest reply in
+  // view instead of leaving it below the fold.
+  useEffect(() => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    const restick = () => {
+      if (stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+    };
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(restick) : null;
+    observer?.observe(el);
+    window.addEventListener('resize', restick);
+    window.visualViewport?.addEventListener('resize', restick);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', restick);
+      window.visualViewport?.removeEventListener('resize', restick);
+    };
+  }, []);
+
+  // Announce each new assistant reply once (not streaming chunks, and
+  // not the history that was already there on first load).
+  const announcedReplyIdRef = useRef<string | null>(null);
+  const announcementPrimedRef = useRef(false);
+  useEffect(() => {
+    const lastAssistant = [...sortedMessages]
+      .reverse()
+      .find((m) => m.role === 'assistant');
+    if (!lastAssistant) return;
+    if (!announcementPrimedRef.current) {
+      announcementPrimedRef.current = true;
+      announcedReplyIdRef.current = lastAssistant.id;
+      return;
+    }
+    if (announcedReplyIdRef.current !== lastAssistant.id) {
+      announcedReplyIdRef.current = lastAssistant.id;
+      setLiveReply(lastAssistant.content.trim());
+    }
+  }, [sortedMessages]);
 
   // Follow a streaming reply, unless the reader has scrolled up.
   useEffect(() => {
@@ -428,7 +502,7 @@ export default function AIChat({
   const jumpToLatest = () => {
     stickToBottomRef.current = true;
     setShowNewMessagePill(false);
-    scrollContainerToBottom(transcriptRef.current, prefersReducedMotion());
+    scrollToBottomGuarded();
   };
 
   useEffect(() => {
@@ -583,6 +657,10 @@ export default function AIChat({
     setShowPrompts(false);
 
     let superseded = false;
+    // Tracked so a save failure after the reply arrives keeps the
+    // reply visible (with retry) instead of losing it.
+    let receivedReply = '';
+    let userRecordSaved = Boolean(opts?.skipUserRecord);
     try {
       const now = Date.now();
       let reply = '';
@@ -757,6 +835,7 @@ export default function AIChat({
         }
       }
 
+      receivedReply = reply;
       setStreamedText((shown) => (shown ? reply : ''));
       if (!opts?.skipUserRecord) {
         await addItem(uid, 'chatMessages', {
@@ -764,6 +843,7 @@ export default function AIChat({
           content: text,
           timestamp: now,
         });
+        userRecordSaved = true;
       }
       const assistantRef = await addItem(uid, 'chatMessages', {
         role: 'assistant',
@@ -774,7 +854,19 @@ export default function AIChat({
     } catch (e) {
       // A retry from the slow-reply notice stopped this request on purpose.
       superseded = supersedeRef.current !== null;
-      if (!superseded) {
+      if (!superseded && receivedReply) {
+        // The reply arrived but saving failed: keep it on screen with
+        // a retry-save notice. Do not restore the draft — resending
+        // would duplicate the exchange.
+        setUnsavedReply({
+          userText: text,
+          reply: receivedReply,
+          userSaved: userRecordSaved,
+          skipUserRecord: Boolean(opts?.skipUserRecord),
+        });
+        setLiveReply(receivedReply.trim());
+        if (speakReplies) speak(receivedReply, 'unsaved-reply');
+      } else if (!superseded) {
         setInput(text);
         setFailedDraft(text);
         setError(
@@ -823,12 +915,39 @@ export default function AIChat({
   const replySaved =
     lastMessage?.role === 'assistant' && lastMessage.content.trim() === streamedText.trim();
 
+  // Re-save only the missing half of an unsaved exchange.
+  const retrySaveUnsaved = async () => {
+    if (!uid || !unsavedReply || savingUnsaved) return;
+    setSavingUnsaved(true);
+    try {
+      if (!unsavedReply.userSaved && !unsavedReply.skipUserRecord) {
+        await addItem(uid, 'chatMessages', {
+          role: 'user',
+          content: unsavedReply.userText,
+          timestamp: Date.now(),
+        });
+        setUnsavedReply((cur) => (cur ? { ...cur, userSaved: true } : cur));
+      }
+      await addItem(uid, 'chatMessages', {
+        role: 'assistant',
+        content: unsavedReply.reply,
+        timestamp: Date.now(),
+      });
+      setUnsavedReply(null);
+    } catch {
+      // Still unsaved: the bubble and notice stay for another retry.
+    } finally {
+      setSavingUnsaved(false);
+    }
+  };
+
   const clearChat = async () => {
     if (!uid || !(await confirmDialog('Delete the whole chat history?'))) return;
     stopSpeaking();
     recognitionRef.current?.abort();
     setError('');
     setRouteNotice('');
+    setUnsavedReply(null);
     try {
       await clearUserCollection(uid, 'chatMessages');
     } catch {
@@ -1055,6 +1174,9 @@ export default function AIChat({
           <div
             ref={transcriptRef}
             onScroll={handleTranscriptScroll}
+            onWheel={cancelProgrammaticScrollGuard}
+            onTouchMove={cancelProgrammaticScrollGuard}
+            onPointerDown={cancelProgrammaticScrollGuard}
             data-testid="chat-transcript"
             role="region"
             aria-label={t('chat.conversation')}
@@ -1214,6 +1336,41 @@ export default function AIChat({
               </div>
             )}
 
+            {unsavedReply && !sending && (
+              <>
+                {!unsavedReply.userSaved && !unsavedReply.skipUserRecord && (
+                  <div className="flex justify-end" data-testid="unsaved-user-message">
+                    <div className="max-w-[92%] sm:max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-glow-400/30 bg-glow-500/15 px-4 py-3 text-sm text-mist-50">
+                      {unsavedReply.userText}
+                    </div>
+                  </div>
+                )}
+                <div className="flex justify-start" data-testid="unsaved-reply">
+                  <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
+                      Reflection companion
+                    </p>
+                    {unsavedReply.reply.trim()}
+                  </div>
+                </div>
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3.5 py-2.5 text-xs text-rosesoft-300"
+                >
+                  <p className="font-semibold">{t('chat.unsavedTitle')}</p>
+                  <p className="mt-0.5 leading-relaxed">{t('chat.unsavedBody')}</p>
+                  <button
+                    type="button"
+                    disabled={savingUnsaved}
+                    onClick={() => void retrySaveUnsaved()}
+                    className="mt-2 rounded-xl border border-glow-400/40 bg-glow-500/15 px-3 py-1.5 font-semibold text-glow-300 disabled:opacity-50"
+                  >
+                    {savingUnsaved ? t('chat.savingReply') : t('chat.retrySave')}
+                  </button>
+                </div>
+              </>
+            )}
+
             {sending && slowReply && !(streamedText && provider === 'own-key') && (
               <div className="flex justify-start">
                 <div className="max-w-[92%] sm:max-w-[85%]">
@@ -1233,6 +1390,9 @@ export default function AIChat({
                 </div>
               </div>
             )}
+          </div>
+          <div aria-live="polite" aria-atomic="true" className="sr-only">
+            {liveReply}
           </div>
           {showNewMessagePill && (
             <button

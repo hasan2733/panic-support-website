@@ -164,6 +164,22 @@ export interface AdminUserDirectoryEntry {
   stats: AdminUserStats;
 }
 
+/**
+ * A moderator appointed by the owner admin. Stored at
+ * `moderators/{normalizedEmail}` in Firestore, so `email` is always the
+ * trimmed, lowercased document id. `uid`/`displayName` are optional
+ * snapshots captured at appointment time and may be empty strings when
+ * the appointee has not signed in yet (identity is proven by the
+ * verified email on their auth token, not by these fields).
+ */
+export interface ModeratorEntry {
+  email: string;
+  uid: string;
+  displayName: string;
+  appointedBy: string;
+  appointedAt: number;
+}
+
 /** Firestore document with its id attached (used by the useCollection hook). */
 export type WithId<T> = T & { id: string };
 
