@@ -102,7 +102,10 @@ export function buildKeylessChatRequest(
   option: KeylessModelOption,
   messages: ChatApiMessage[],
   maxTokens: number = DEFAULT_MAX_TOKENS,
+  stream = false,
 ): ChatRequest {
+  // Left out of the body entirely for a non-streaming request.
+  const streaming = stream ? { stream: true } : {};
   if (option.backend === 'llm7') {
     return {
       url: 'https://api.llm7.io/v1/chat/completions',
@@ -113,6 +116,7 @@ export function buildKeylessChatRequest(
           model: option.model,
           messages,
           max_tokens: maxTokens,
+          ...streaming,
         }),
       },
     };
@@ -126,6 +130,7 @@ export function buildKeylessChatRequest(
         model: option.model || 'openai',
         messages,
         max_tokens: maxTokens,
+        ...streaming,
       }),
     },
   };
@@ -138,13 +143,15 @@ export function buildChatRequest(
   messages: ChatApiMessage[],
   origin: string,
   maxTokens: number = DEFAULT_MAX_TOKENS,
+  stream = false,
 ): ChatRequest {
+  const streaming = stream ? { stream: true } : {};
   if (provider === 'keyless') {
     if (model.startsWith('llm7:')) {
-      return buildKeylessChatRequest(resolveKeylessModel(model), messages, maxTokens);
+      return buildKeylessChatRequest(resolveKeylessModel(model), messages, maxTokens, stream);
     }
     if (model.startsWith('pollinations:')) {
-      return buildKeylessChatRequest(resolveKeylessModel(model), messages, maxTokens);
+      return buildKeylessChatRequest(resolveKeylessModel(model), messages, maxTokens, stream);
     }
     // Preserve direct Pollinations fallback for plain model strings.
     return {
@@ -152,7 +159,7 @@ export function buildChatRequest(
       init: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: 'openai', messages, max_tokens: maxTokens }),
+        body: JSON.stringify({ model: 'openai', messages, max_tokens: maxTokens, ...streaming }),
       },
     };
   }
@@ -166,7 +173,7 @@ export function buildChatRequest(
         'HTTP-Referer': origin,
         'X-Title': 'Panic Support Website',
       },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens }),
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, ...streaming }),
     },
   };
 }

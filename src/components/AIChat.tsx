@@ -36,6 +36,7 @@ import {
   buildChatRequest,
   getReplyLimits,
 } from '../lib/chatRequest';
+import { ChatStreamError, readChatStream } from '../lib/chatStream';
 import { useSlowReply } from '../hooks/useSlowReply';
 import {
   KEYLESS_ATTEMPT_TIMEOUT_MS,
@@ -151,7 +152,10 @@ export function SlowReplyNotice({
   onRetry,
   retryLabel,
   onOffline,
+  writing = false,
 }: {
+  /** Part of the reply is already on screen. */
+  writing?: boolean;
   onRetry?: () => void;
   retryLabel?: string;
   onOffline?: () => void;
@@ -163,7 +167,9 @@ export function SlowReplyNotice({
       className="rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-xs text-mist-300"
     >
       <p className="leading-relaxed">
-        Still thinking… this free model is slow right now. (এখনও ভাবছি… মডেলটি ধীর।)
+        {writing
+          ? 'Still writing… this free model is slow right now. (এখনও লিখছি… মডেলটি ধীর।)'
+          : 'Still thinking… this free model is slow right now. (এখনও ভাবছি… মডেলটি ধীর।)'}
       </p>
       {(onRetry || onOffline) && (
         <div className="mt-2 flex flex-wrap gap-2">
@@ -260,6 +266,8 @@ export default function AIChat({
   const slowReply = useSlowReply(sending, undefined, attempt);
   // Shown immediately while a reply is pending; the saved message replaces it.
   const [pendingUserText, setPendingUserText] = useState('');
+  // The reply so far while it streams in; only the finished reply is saved.
+  const [streamedText, setStreamedText] = useState('');
   const [error, setError] = useState('');
   const [failedDraft, setFailedDraft] = useState('');
   // Calm auto-route status ("X was busy, trying Y…"), shown instead of an
@@ -410,6 +418,12 @@ export default function AIChat({
     stickToBottomRef.current = isNearBottom(el);
     if (stickToBottomRef.current) setShowNewMessagePill(false);
   };
+
+  // Follow a streaming reply, unless the reader has scrolled up.
+  useEffect(() => {
+    const el = transcriptRef.current;
+    if (el && streamedText && stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [streamedText]);
 
   const jumpToLatest = () => {
     stickToBottomRef.current = true;
@@ -591,25 +605,55 @@ export default function AIChat({
           ...history,
         ];
 
-        // One model request. A timeout is converted to a plain Error so
+        const readReply = async (res: Response): Promise<string> => {
+          const data = await res.json().catch(() => null);
+          const rawReply = data?.choices?.[0]?.message?.content;
+          return typeof rawReply === 'string'
+            ? rawReply.trim().slice(0, 12000)
+            : '';
+        };
+
+        // One HTTP request. A timeout is converted to a plain Error so
         // auto-route moves to the next model; an abort from the
         // slow-reply notice stays an AbortError, which stops the send.
+        // While streaming, the timeout restarts with each piece received.
         const attemptRequest = async (
           request: { url: string; init: RequestInit },
           timeoutMs: number,
-        ): Promise<Response> => {
+        ): Promise<{ status: number; ok: boolean; text: string }> => {
           const controller = new AbortController();
           if (inflightRef.current) inflightRef.current.controller = controller;
+          setStreamedText('');
           let timedOut = false;
-          const timeout = window.setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-          }, timeoutMs);
+          let timeout = 0;
+          const restartTimeout = () => {
+            window.clearTimeout(timeout);
+            timeout = window.setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+            }, timeoutMs);
+          };
+          restartTimeout();
           try {
-            return await fetch(request.url, {
+            const res = await fetch(request.url, {
               ...request.init,
               signal: controller.signal,
             });
+            const { status, ok } = res;
+            if (!ok) return { status, ok, text: '' };
+            // A provider may ignore `stream` and answer with plain JSON.
+            if (res.body && res.headers.get('content-type')?.includes('text/event-stream')) {
+              const streamed = await readChatStream(res.body, {
+                signal: controller.signal,
+                onText: (soFar) => setStreamedText(soFar.slice(0, 12000)),
+                onActivity: restartTimeout,
+              });
+              return { status, ok, text: streamed.trim().slice(0, 12000) };
+            }
+            window.clearTimeout(timeout);
+            const plain = await readReply(res);
+            if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            return { status, ok, text: plain };
           } catch (e) {
             if (timedOut) {
               const timeoutError = new Error(
@@ -624,12 +668,19 @@ export default function AIChat({
           }
         };
 
-        const readReply = async (res: Response): Promise<string> => {
-          const data = await res.json().catch(() => null);
-          const rawReply = data?.choices?.[0]?.message?.content;
-          return typeof rawReply === 'string'
-            ? rawReply.trim().slice(0, 12000)
-            : '';
+        // Streams the reply, asking once more without streaming if the
+        // stream fails or the provider refuses a streaming request.
+        const requestReply = async (
+          build: (stream: boolean) => { url: string; init: RequestInit },
+          timeoutMs: number,
+        ) => {
+          try {
+            const streamed = await attemptRequest(build(true), timeoutMs);
+            if (![400, 415, 422].includes(streamed.status)) return streamed;
+          } catch (e) {
+            if (!(e instanceof ChatStreamError)) throw e;
+          }
+          return attemptRequest(build(false), timeoutMs);
         };
 
         if (provider === 'keyless') {
@@ -643,8 +694,8 @@ export default function AIChat({
             offlineModel: resolveKeylessModel('local:cbt-coach'),
             attempt: async (model) => {
               setAttemptModelId(model.id);
-              const res = await attemptRequest(
-                buildKeylessChatRequest(model, apiMessages, maxTokens),
+              const res = await requestReply(
+                (stream) => buildKeylessChatRequest(model, apiMessages, maxTokens, stream),
                 KEYLESS_ATTEMPT_TIMEOUT_MS,
               );
               if (!res.ok) {
@@ -654,7 +705,7 @@ export default function AIChat({
               }
               // Empty text counts as a failure inside runKeylessAutoRoute,
               // so "could not generate" replies route to the next model.
-              return readReply(res);
+              return res.text;
             },
             offlineReply: () => generateLocalCbtReply(text),
             onSwitch: (from, to) =>
@@ -674,15 +725,17 @@ export default function AIChat({
             );
           }
         } else {
-          const res = await attemptRequest(
-            buildChatRequest(
-              'own-key',
-              key,
-              getStoredModel(),
-              apiMessages,
-              window.location.origin,
-              maxTokens,
-            ),
+          const res = await requestReply(
+            (stream) =>
+              buildChatRequest(
+                'own-key',
+                key,
+                getStoredModel(),
+                apiMessages,
+                window.location.origin,
+                maxTokens,
+                stream,
+              ),
             30000,
           );
 
@@ -700,12 +753,11 @@ export default function AIChat({
             throw new Error(`OpenRouter returned an error (${res.status}).`);
           }
 
-          reply =
-            (await readReply(res)) ||
-            'I could not generate a reply just now. Please try again.';
+          reply = res.text || 'I could not generate a reply just now. Please try again.';
         }
       }
 
+      setStreamedText((shown) => (shown ? reply : ''));
       if (!opts?.skipUserRecord) {
         await addItem(uid, 'chatMessages', {
           role: 'user',
@@ -735,6 +787,7 @@ export default function AIChat({
       inflightRef.current = null;
       setSending(false);
       setPendingUserText('');
+      setStreamedText('');
       const next = superseded ? supersedeRef.current : null;
       supersedeRef.current = null;
       if (next) {
@@ -764,6 +817,11 @@ export default function AIChat({
       KEYLESS_MODELS[KEYLESS_MODELS.length - 1]
     );
   }, [allKeylessModels, activeKeyless, attemptModelId]);
+
+  // The saved message can appear before the save resolves; don't show it twice.
+  const lastMessage = sortedMessages[sortedMessages.length - 1];
+  const replySaved =
+    lastMessage?.role === 'assistant' && lastMessage.content.trim() === streamedText.trim();
 
   const clearChat = async () => {
     if (!uid || !(await confirmDialog('Delete the whole chat history?'))) return;
@@ -1131,7 +1189,18 @@ export default function AIChat({
               </div>
             )}
 
-            {sending && (
+            {sending && streamedText && !replySaved && (
+              <div className="flex justify-start" data-testid="streaming-reply">
+                <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
+                    Reflection companion
+                  </p>
+                  {streamedText.trim()}
+                </div>
+              </div>
+            )}
+
+            {sending && !streamedText && (
               <div className="flex justify-start">
                 <div className="rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm text-mist-500">
                   <TypingIndicator />
@@ -1142,10 +1211,11 @@ export default function AIChat({
               </div>
             )}
 
-            {sending && slowReply && (
+            {sending && slowReply && !(streamedText && provider === 'own-key') && (
               <div className="flex justify-start">
                 <div className="max-w-[92%] sm:max-w-[85%]">
                   <SlowReplyNotice
+                    writing={Boolean(streamedText)}
                     {...(provider === 'keyless'
                       ? {
                           onRetry:
