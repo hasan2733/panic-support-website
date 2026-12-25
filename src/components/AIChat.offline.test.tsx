@@ -83,5 +83,5 @@ it('continues the exercise when the free models are down', async () => {
   );
   store.items = [];
   render(<AIChat onSettings={() => undefined} />);
-  expect(await send('আমার খুব ভয় লাগছে')).toContain('ঠিক কী হবে');
+  expect(await send('আমার খুব ভয় লাগছে')).toContain('কী ঘটতে পারে');
 });
