@@ -11,6 +11,7 @@ import {
   type ChatProvider,
   type KeylessModelOption,
 } from './chatProvider';
+import { isCrisisMessage } from './crisisDetection';
 
 export interface ChatApiMessage {
   role: 'system' | 'user' | 'assistant';
@@ -27,9 +28,6 @@ export const VOICE_MODE_PROMPT = `
 
 Voice mode: the reply will be read aloud. Answer in at most 2-3 short, warm sentences with no lists or markdown. If the person describes a crisis, self-harm, or urges to harm themselves or others, ignore this length limit and give the full safety guidance.`;
 
-const CRISIS_PATTERN =
-  /\b(suicide|suicidal|kill myself|end my life|self.?harm|hurt myself|want to die|better off dead)\b/i;
-
 /**
  * Chooses the system-prompt suffix and token cap for a message. Voice mode
  * shortens replies; messages that look like a crisis are never shortened so
@@ -39,7 +37,7 @@ export function getReplyLimits(
   voiceMode: boolean,
   userText: string,
 ): { promptSuffix: string; maxTokens: number } {
-  if (voiceMode && !CRISIS_PATTERN.test(userText)) {
+  if (voiceMode && !isCrisisMessage(userText)) {
     return { promptSuffix: VOICE_MODE_PROMPT, maxTokens: VOICE_MAX_TOKENS };
   }
   return { promptSuffix: '', maxTokens: DEFAULT_MAX_TOKENS };

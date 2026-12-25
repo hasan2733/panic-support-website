@@ -6,14 +6,12 @@
  * diagnoses, and never generates religious texts.
  */
 
+import { isCrisisMessage } from './crisisDetection';
+
 export function generateLocalCbtReply(userText: string): string {
   const t = userText.toLowerCase();
 
-  if (
-    /\b(suicide|kill myself|end my life|self.?harm|hurt myself|want to die|better off dead)\b/.test(
-      t,
-    )
-  ) {
+  if (isCrisisMessage(userText)) {
     return [
       'Thank you for speaking honestly about how heavy things feel right now. You deserve immediate, real-world care and support.',
       '',
