@@ -205,6 +205,10 @@ describe("App", () => {
       fireEvent.click(screen.getAllByRole("button", { name: "Calm space" })[0]);
       expect(start).toHaveBeenCalledTimes(1);
       expect(skipTransition).toHaveBeenCalledTimes(2);
+
+      fireEvent.click(screen.getAllByRole("button", { name: "Nearby hospitals" })[0]);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(skipTransition).toHaveBeenCalledTimes(3);
       expect(
         await screen.findByRole("heading", { name: "You are safe." }, { timeout: 5000 }),
       ).toBeInTheDocument();

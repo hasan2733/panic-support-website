@@ -281,13 +281,21 @@ function Shell() {
       window.scrollTo({ top: 0 });
     });
 
-  const goMore = (v: Exclude<MoreView, null>) =>
-    runScreenTransition(() => {
+  const goMore = (v: Exclude<MoreView, null>) => {
+    const show = () => {
       setTab('more');
       setMoreView(v);
       setMoreOpen(false);
       window.scrollTo({ top: 0 });
-    });
+    };
+    if (v === 'emergency-map') {
+      // Someone looking for a hospital should not wait for an animation.
+      skipScreenTransition();
+      show();
+    } else {
+      runScreenTransition(show);
+    }
+  };
 
   const openPanic = () => setPanicOpen(true);
 
