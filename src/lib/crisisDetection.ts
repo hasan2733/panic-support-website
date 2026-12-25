@@ -29,7 +29,7 @@ const END = '[^ |]*';
 const gap = (max: number) => `(?: ${WORD}){0,${max}}`;
 
 /** Lower case, 0-9 digits, one space between words, " | " around sentences. */
-function toWords(text: string): string {
+export function toWords(text: string): string {
   const words = text
     .normalize('NFKC')
     .toLowerCase()
@@ -59,7 +59,7 @@ const RO_DIALECT =
  * i and u, the three s letters, n, a final o that is often left out, and
  * dialect verb endings.
  */
-function foldBangla(text: string): string {
+export function foldBangla(text: string): string {
   return text
     .normalize('NFKC')
     .replace(/[\u0981\u09cb]/g, '')
@@ -75,7 +75,7 @@ function foldBangla(text: string): string {
  * Folds romanized Bangla: ch/chh/cch, sh/s, z/j, v/bh, y/i, doubled letters,
  * and dialect verb endings ("mormu" for "morbo").
  */
-function foldRomanized(text: string): string {
+export function foldRomanized(text: string): string {
   return text
     .replace(/(?:ch|c)+h*/g, 'c')
     .replace(/sh/g, 's')
