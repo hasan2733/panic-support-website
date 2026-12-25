@@ -6,7 +6,7 @@
  * diagnoses, and never generates religious texts.
  */
 
-import { isCrisisMessage } from './chatRequest';
+import { isCrisisMessage } from './crisisDetection';
 
 /**
  * Crisis reply in the language the person wrote in (Bangla script,
