@@ -511,12 +511,32 @@ html[lang="bn"] .font-display {
     resize: vertical;
   }
 
+  /* Reset the text-field box above: without this, checkboxes/radios inherit
+     0.75rem padding, a 1px border and a 1rem radius, so the native control
+     renders inside an inflated rounded box. */
   input[type="checkbox"],
   input[type="radio"] {
     width: 1.25rem;
     height: 1.25rem;
     flex-shrink: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0.375rem;
+    background: transparent;
+    cursor: pointer;
     accent-color: var(--color-glow-400);
+  }
+
+  input[type="radio"] {
+    border-radius: 50%;
+  }
+
+  /* The whole label is the tap target, so give checkbox/radio rows the
+     same 44px minimum height as buttons. */
+  label:has(input[type="checkbox"]),
+  label:has(input[type="radio"]) {
+    min-height: 2.75rem;
   }
 
   input[type="range"] {
@@ -661,7 +681,10 @@ img, video, iframe, svg { max-width: 100%; }
 ::placeholder { color: var(--color-mist-600); opacity: 1; }
 button, [role='button'] { touch-action: manipulation; }
 /* 44px minimum tap height for primary controls (#148); inline text links
-   are deliberately excluded so paragraph layout does not shift. */
+   are deliberately excluded so paragraph layout does not shift.
+   Switches must keep the 44px on an outer hit-area button with the visible
+   48x28 pill as an inner span (see Switch in components/ui.tsx) — putting
+   h-7 on the button itself is inflated by this rule into a 48x44 circle. */
 button, summary, select { min-height: 2.75rem; }
 button { overflow-wrap: break-word; }
 /* Keep keyboard focus clear of the sticky header / fixed bottom nav (#139). */

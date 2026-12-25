@@ -11,11 +11,27 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
 } from 'react';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  getActiveDataScope,
+  scopedKey,
+  type DataScope,
+} from '../lib/dataStores';
 
 export const ISLAMIC_COMFORT_STORAGE_KEY = 'psw_islamic_comfort_opt_in';
+
+/**
+ * Account-scoped key; the guest scope keeps the historical key.
+ * Opting in on one account never shows Islamic content to another
+ * account (or a guest) on the same device.
+ */
+export const islamicComfortStorageKey = (
+  scope: DataScope = getActiveDataScope(),
+) => scopedKey(ISLAMIC_COMFORT_STORAGE_KEY, scope);
 
 interface IslamicComfort {
   optedIn: boolean;
@@ -24,17 +40,22 @@ interface IslamicComfort {
 
 const IslamicComfortContext = createContext<IslamicComfort | null>(null);
 
-export function readIslamicComfortOptIn(): boolean {
+export function readIslamicComfortOptIn(
+  scope: DataScope = getActiveDataScope(),
+): boolean {
   try {
-    return localStorage.getItem(ISLAMIC_COMFORT_STORAGE_KEY) === 'true';
+    return localStorage.getItem(islamicComfortStorageKey(scope)) === 'true';
   } catch {
     return false;
   }
 }
 
-function writeIslamicComfortOptIn(optedIn: boolean) {
+function writeIslamicComfortOptIn(
+  optedIn: boolean,
+  scope: DataScope = getActiveDataScope(),
+) {
   try {
-    localStorage.setItem(ISLAMIC_COMFORT_STORAGE_KEY, String(optedIn));
+    localStorage.setItem(islamicComfortStorageKey(scope), String(optedIn));
   } catch {
     // Storage unavailable (private mode): the in-memory choice still applies
     // for this session, and content stays hidden on the next visit.
@@ -42,7 +63,15 @@ function writeIslamicComfortOptIn(optedIn: boolean) {
 }
 
 export function IslamicComfortProvider({ children }: { children: ReactNode }) {
-  const [optedIn, setOptedInState] = useState(readIslamicComfortOptIn);
+  const [optedIn, setOptedInState] = useState(() => readIslamicComfortOptIn());
+
+  // Account switch / sign-out: re-read the new scope's choice so the
+  // previous account's opt-in never carries over.
+  useEffect(() => {
+    const onScope = () => setOptedInState(readIslamicComfortOptIn());
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, onScope);
+    return () => window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, onScope);
+  }, []);
 
   const setOptedIn = useCallback((next: boolean) => {
     writeIslamicComfortOptIn(next);
@@ -63,6 +92,6 @@ export function useIslamicComfort(): IslamicComfort {
   // in still records the choice on this device.
   return {
     optedIn: readIslamicComfortOptIn(),
-    setOptedIn: writeIslamicComfortOptIn,
+    setOptedIn: (next: boolean) => writeIslamicComfortOptIn(next),
   };
 }

@@ -3,7 +3,7 @@
  * The choice stays on this device only — it is not synced or shared.
  */
 import { useIslamicComfort } from '../context/IslamicComfortContext';
-import { Card } from './ui';
+import { Card, Switch } from './ui';
 
 export default function IslamicComfortSettings() {
   const { optedIn, setOptedIn } = useIslamicComfort();
@@ -24,22 +24,11 @@ export default function IslamicComfortSettings() {
         <span className="text-sm text-mist-100" id="islamic-comfort-label">
           Show Islamic comfort content
         </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={optedIn}
-          aria-labelledby="islamic-comfort-label"
-          onClick={() => setOptedIn(!optedIn)}
-          className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
-            optedIn ? 'border-glow-400 bg-glow-400' : 'border-night-700/60 bg-night-700'
-          }`}
-        >
-          <span
-            className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
-              optedIn ? 'translate-x-6' : 'translate-x-0.5'
-            }`}
-          />
-        </button>
+        <Switch
+          checked={optedIn}
+          onChange={setOptedIn}
+          labelledBy="islamic-comfort-label"
+        />
       </div>
       <p role="status" className="mt-2 text-xs leading-relaxed text-mist-500">
         {optedIn

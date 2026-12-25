@@ -6,6 +6,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -23,29 +24,24 @@ import {
   checkRateLimit,
 } from './rateLimit';
 
+import {
+  FIRESTORE_COLLECTIONS,
+  clearLocalData,
+  deterministicImportId,
+  exportLocalData,
+  importLocalData,
+  tombstoneHash,
+  validateBackup,
+  type DataTombstones,
+  type ImportRow,
+} from './dataStores';
+
 /**
- * Every collection used by the app (for export + delete-all).
- * Keep this list in sync when a component starts writing to a new
- * `users/{uid}/<collection>` path, so exports and wipes include it.
+ * Every collection used by the app (for export + delete-all). The
+ * registry in dataStores.ts is the source of truth; add new
+ * collections there so export/import/wipe pick them up everywhere.
  */
-export const USER_COLLECTIONS = [
-  'thoughtRecords',
-  'episodes',
-  'reflections',
-  'practiceSessions',
-  'favorites',
-  'faithNotes',
-  'chatMessages',
-  'plans',
-  'copingCards',
-  'moodLogs',
-  'sleepLogs',
-  'dailyCheckins',
-  'exposureSteps',
-  // Account-synced AI settings (opt-in). Included so "delete all my data"
-  // also removes a synced OpenRouter key from Firestore.
-  'settings',
-] as const;
+export const USER_COLLECTIONS = FIRESTORE_COLLECTIONS;
 
 const userCol = (uid: string, name: string) =>
   collection(db, 'users', uid, name);
@@ -58,11 +54,7 @@ const userCol = (uid: string, name: string) =>
  * RateLimitError with a calm message callers already surface as a
  * save error, keeping the user's entry on screen.
  */
-export async function addItem(
-  uid: string,
-  col: string,
-  data: object,
-) {
+export async function addItem(uid: string, col: string, data: object) {
   checkRateLimit(
     `write_${col}`,
     col === 'chatMessages' ? CHAT_WRITE_RULE : WRITE_RULE,
@@ -78,10 +70,7 @@ export async function updateItem(
   id: string,
   data: object,
 ) {
-  return updateDoc(
-    doc(db, 'users', uid, col, id),
-    data as DocumentData,
-  );
+  return updateDoc(doc(db, 'users', uid, col, id), data as DocumentData);
 }
 
 /** Delete one document. */
@@ -96,11 +85,31 @@ export async function setUserDoc(
   id: string,
   data: object,
 ) {
-  return setDoc(
-    doc(db, 'users', uid, col, id),
-    data as DocumentData,
-    { merge: true },
-  );
+  return setDoc(doc(db, 'users', uid, col, id), data as DocumentData, {
+    merge: true,
+  });
+}
+
+/** Replace a document exactly (no merge), dropping stale fields. */
+export async function replaceUserDoc(
+  uid: string,
+  col: string,
+  id: string,
+  data: object,
+) {
+  return setDoc(doc(db, 'users', uid, col, id), data as DocumentData);
+}
+
+/** Remove specific fields from a document (e.g. episode linkage). */
+export async function deleteUserDocFields(
+  uid: string,
+  col: string,
+  id: string,
+  fields: string[],
+) {
+  const patch: Record<string, unknown> = {};
+  for (const f of fields) patch[f] = deleteField();
+  return updateDoc(doc(db, 'users', uid, col, id), patch as DocumentData);
 }
 
 /** Read a single document with a fixed id (null when it does not exist). */
@@ -113,21 +122,59 @@ export async function getUserDoc<T>(
   return snap.exists() ? (snap.data() as T) : null;
 }
 
-/** Download everything the user has stored, as a plain JSON object. */
-export async function exportUserData(
+export interface ExportV2 {
+  schemaVersion: 2;
+  app: 'panic-support-website';
+  exportedAt: number;
+  /** Registry local stores (Drama, prefs, local-only check-ins...). */
+  local: Record<string, unknown>;
+  /** Firestore collections, also mirrored at top level for older readers. */
+  firestore: Record<string, ImportRow[]>;
+  [collection: string]: unknown;
+}
+
+async function exportFirestore(
   uid: string,
-): Promise<Record<string, unknown[]>> {
-  const out: Record<string, unknown[]> = {};
+): Promise<Record<string, ImportRow[]>> {
+  const out: Record<string, ImportRow[]> = {};
   for (const col of USER_COLLECTIONS) {
     const snap = await getDocs(query(userCol(uid, col)));
-    out[col] = snap.docs.map((d) => {
-      const data = { id: d.id, ...d.data() } as Record<string, unknown>;
-      // Never put a synced API key into an export file the user may share.
-      if (col === 'settings' && 'key' in data) data.key = '[redacted]';
-      return data;
-    });
+    out[col] = snap.docs
+      .filter((d) => !(col === 'settings' && d.id === 'dataTombstones'))
+      .map((d) => {
+        const data = { id: d.id, ...d.data() } as Record<string, unknown>;
+        // Never put a synced API key into an export file the user may share.
+        if (col === 'settings' && 'key' in data) data.key = '[redacted]';
+        return data;
+      });
   }
   return out;
+}
+
+/**
+ * Download EVERYTHING: all Firestore collections plus every local
+ * store in the registry (export v2). Top-level collection keys are
+ * kept alongside the envelope so existing readers (Settings CSV)
+ * keep working. Guest scope (uid null) exports local stores only.
+ */
+export async function exportUserDataV2(uid: string | null): Promise<ExportV2> {
+  const firestore = uid ? await exportFirestore(uid) : {};
+  const local = await exportLocalData(uid);
+  return {
+    schemaVersion: 2,
+    app: 'panic-support-website',
+    exportedAt: Date.now(),
+    local,
+    firestore,
+    ...firestore,
+  };
+}
+
+/** Backwards-compatible name; now returns the complete v2 export. */
+export async function exportUserData(
+  uid: string,
+): Promise<Record<string, unknown>> {
+  return exportUserDataV2(uid) as Promise<Record<string, unknown>>;
 }
 
 /** Delete every document in a single per-user collection in batches. */
@@ -141,76 +188,232 @@ export async function clearUserCollection(uid: string, col: string) {
   }
 }
 
-/** Permanently delete EVERYTHING the user has stored. Cannot be undone. */
-export async function wipeUserData(uid: string) {
+async function readTombstones(uid: string): Promise<DataTombstones | null> {
+  try {
+    const docData = await getUserDoc<DataTombstones>(
+      uid,
+      'settings',
+      'dataTombstones',
+    );
+    if (docData && Array.isArray(docData.deletedHashes)) return docData;
+  } catch {
+    /* tombstones are best-effort */
+  }
+  return null;
+}
+
+/**
+ * Permanently delete EVERYTHING the user has stored: every Firestore
+ * collection, the admin directory summary, and every local store for
+ * the account (registry-driven), including module memory caches so
+ * trusted contacts / support messages cannot resurrect. A hashed
+ * tombstone record remains so importing a pre-wipe backup does not
+ * silently resurrect deleted records. Cannot be undone.
+ */
+export async function wipeUserData(
+  uid: string,
+  opts: { keepTombstone?: boolean } = {},
+) {
+  const previous = await readTombstones(uid);
+  const deletedHashes = new Set(previous?.deletedHashes ?? []);
   for (const col of USER_COLLECTIONS) {
-    await clearUserCollection(uid, col);
+    const snap = await getDocs(query(userCol(uid, col)));
+    snap.docs.forEach((d) => {
+      if (!(col === 'settings' && d.id === 'dataTombstones')) {
+        deletedHashes.add(tombstoneHash(col, d.id));
+      }
+    });
+    for (let i = 0; i < snap.docs.length; i += 500) {
+      const batch = writeBatch(db);
+      snap.docs.slice(i, i + 500).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
   }
   try {
     await deleteDoc(doc(db, 'adminUsers', uid));
   } catch {
     /* ignore if directory summary document does not exist */
   }
+  if (opts.keepTombstone !== false) {
+    await setUserDoc(uid, 'settings', 'dataTombstones', {
+      wipedAt: Date.now(),
+      deletedHashes: [...deletedHashes].slice(-5000),
+      updatedAt: Date.now(),
+    });
+  }
+  await clearLocalData(uid, { reason: 'wipe' });
 }
 
 /**
- * Restore a previously exported JSON backup. Validates the whole shape
- * before writing anything; unknown collections and malformed rows are
- * rejected with no partial writes. Existing document ids are preserved
- * (merge), so restoring twice does not duplicate entries.
+ * Validate a backup file (v1 or v2) and return its Firestore
+ * collections. Kept for the existing Settings import flow; new code
+ * should use importUserDataV2 so the local section is restored too.
  */
-export function validateImportData(data: unknown): Record<string, Record<string, unknown>[]> {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new Error('That file is not a panic-support JSON backup.');
-  }
-  const out: Record<string, Record<string, unknown>[]> = {};
-  let totalRows = 0;
-  for (const [col, rows] of Object.entries(data as Record<string, unknown>)) {
-    if (!(USER_COLLECTIONS as readonly string[]).includes(col)) {
-      throw new Error(`Unknown collection "${col}" in backup file. Nothing was imported.`);
-    }
-    if (!Array.isArray(rows)) {
-      throw new Error(`Collection "${col}" is not a list. Nothing was imported.`);
-    }
-    for (const row of rows) {
-      if (!row || typeof row !== 'object' || Array.isArray(row)) {
-        throw new Error(`A row in "${col}" is malformed. Nothing was imported.`);
-      }
-    }
-    totalRows += rows.length;
-    // Anti-flood cap: a real personal backup is far below this.
-    if (totalRows > 5000) {
-      throw new Error('That backup file is too large to import safely. Nothing was imported.');
-    }
-    out[col] = rows as Record<string, unknown>[];
-  }
-  if (Object.keys(out).length === 0) {
-    throw new Error('That backup file is empty. Nothing was imported.');
-  }
-  return out;
+export function validateImportData(
+  data: unknown,
+): Record<string, Record<string, unknown>[]> {
+  return validateBackup(data).firestore;
 }
 
-export async function importUserData(
+export interface ImportResult {
+  counts: Record<string, number>;
+  localStores: string[];
+  /** Rows skipped because they were deleted after the backup was made. */
+  skippedDeleted: number;
+}
+
+function rowTimestamp(row: ImportRow): number {
+  if (typeof row.updatedAt === 'number') return row.updatedAt;
+  if (typeof row.createdAt === 'number') return row.createdAt;
+  return 0;
+}
+
+async function importFirestore(
   uid: string,
-  data: Record<string, Record<string, unknown>[]>,
-): Promise<Record<string, number>> {
+  collections: Record<string, ImportRow[]>,
+  opts: { allowResurrectDeleted?: boolean; exportedAt?: number | null },
+): Promise<{ counts: Record<string, number>; skippedDeleted: number }> {
+  const tombstones = opts.allowResurrectDeleted
+    ? null
+    : await readTombstones(uid);
+  const deletedHashes = new Set(tombstones?.deletedHashes ?? []);
+  // Check-ins deleted on any device stay deleted unless recreated newer.
+  let deletedCheckinDates: Record<string, number> = {};
+  try {
+    const docData = await getUserDoc<{ dates?: Record<string, number> }>(
+      uid,
+      'settings',
+      'deletedCheckins',
+    );
+    if (docData?.dates) deletedCheckinDates = docData.dates;
+  } catch {
+    /* best effort */
+  }
+  const backupDeleted = (collections.settings ?? []).find(
+    (r) => r.id === 'deletedCheckins',
+  ) as { dates?: Record<string, number> } | undefined;
+  if (backupDeleted?.dates) {
+    for (const [date, at] of Object.entries(backupDeleted.dates)) {
+      deletedCheckinDates[date] = Math.max(deletedCheckinDates[date] ?? 0, at);
+    }
+  }
+
   const counts: Record<string, number> = {};
-  for (const [col, rows] of Object.entries(data)) {
+  let skippedDeleted = 0;
+  for (const [col, rows] of Object.entries(collections)) {
     let written = 0;
-    for (let i = 0; i < rows.length; i += 400) {
+    const prepared: { id: string; fields: Record<string, unknown> }[] = [];
+    for (const row of rows) {
+      const { id: rawId, ...fields } = row;
+      let id =
+        typeof rawId === 'string' && rawId
+          ? rawId
+          : deterministicImportId(col, row);
+      if (col === 'dailyCheckins' && typeof row.date === 'string')
+        id = row.date;
+      if (col === 'settings' && id === 'dataTombstones') {
+        skippedDeleted += 1;
+        continue;
+      }
+      if (
+        tombstones &&
+        deletedHashes.has(tombstoneHash(col, id)) &&
+        rowTimestamp(row) <= tombstones.wipedAt
+      ) {
+        skippedDeleted += 1;
+        continue;
+      }
+      if (
+        col === 'dailyCheckins' &&
+        typeof row.date === 'string' &&
+        (deletedCheckinDates[row.date] ?? 0) > rowTimestamp(row) &&
+        !opts.allowResurrectDeleted
+      ) {
+        skippedDeleted += 1;
+        continue;
+      }
+      // A synced API key is never imported (exports redact it anyway).
+      if (col === 'settings' && 'key' in fields) delete fields.key;
+      if (typeof fields.createdAt !== 'number' || fields.createdAt <= 0) {
+        const fromDate =
+          typeof row.date === 'string'
+            ? Date.parse(`${row.date}T12:00:00`)
+            : NaN;
+        fields.createdAt =
+          (typeof row.updatedAt === 'number' && row.updatedAt > 0
+            ? row.updatedAt
+            : Number.isFinite(fromDate)
+              ? fromDate
+              : opts.exportedAt) || Date.now();
+      }
+      prepared.push({ id, fields });
+    }
+    for (let i = 0; i < prepared.length; i += 400) {
       const batch = writeBatch(db);
-      for (const row of rows.slice(i, i + 400)) {
-        const { id, ...fields } = row;
-        if (col === 'settings' && fields.key === '[redacted]') delete fields.key;
-        const ref = typeof id === 'string' && id
-          ? doc(db, 'users', uid, col, id)
-          : doc(userCol(uid, col));
-        batch.set(ref, fields as DocumentData, { merge: true });
+      for (const { id, fields } of prepared.slice(i, i + 400)) {
+        batch.set(doc(db, 'users', uid, col, id), fields as DocumentData, {
+          merge: true,
+        });
         written += 1;
       }
       await batch.commit();
     }
     counts[col] = written;
   }
+  return { counts, skippedDeleted };
+}
+
+/**
+ * Restore a backup (v1 or v2): schema-validated, idempotent
+ * (deterministic ids, merge writes — importing twice duplicates
+ * nothing) and tombstone-aware (records deleted after the backup
+ * are not resurrected unless allowResurrectDeleted is set after
+ * asking the user). Guest scope restores local stores only.
+ */
+export async function importUserDataV2(
+  uid: string | null,
+  data: unknown,
+  opts: { allowResurrectDeleted?: boolean } = {},
+): Promise<ImportResult> {
+  const backup = validateBackup(data);
+  let counts: Record<string, number> = {};
+  let skippedDeleted = 0;
+  if (uid) {
+    ({ counts, skippedDeleted } = await importFirestore(uid, backup.firestore, {
+      ...opts,
+      exportedAt: backup.exportedAt,
+    }));
+  }
+  let localStores: string[] = [];
+  const tombstones =
+    uid && !opts.allowResurrectDeleted ? await readTombstones(uid) : null;
+  if (
+    tombstones &&
+    backup.exportedAt !== null &&
+    backup.exportedAt <= tombstones.wipedAt &&
+    Object.keys(backup.local).length > 0
+  ) {
+    // Pre-wipe local section: restoring it would resurrect deleted
+    // local data. Count it as skipped; the caller can ask the user
+    // and retry with allowResurrectDeleted.
+    skippedDeleted += Object.keys(backup.local).length;
+  } else if (Object.keys(backup.local).length > 0) {
+    localStores = await importLocalData(uid, backup.local);
+  }
+  return { counts, localStores, skippedDeleted };
+}
+
+/**
+ * Backwards-compatible import for the existing Settings flow
+ * (collections only). New code should use importUserDataV2.
+ */
+export async function importUserData(
+  uid: string,
+  data: Record<string, Record<string, unknown>[]>,
+): Promise<Record<string, number>> {
+  const validated = validateBackup(data);
+  const { counts } = await importFirestore(uid, validated.firestore, {
+    exportedAt: validated.exportedAt,
+  });
   return counts;
 }

@@ -222,6 +222,10 @@ export const SCALE_LABELS: Bilingual[] = [
 
 export interface PanicFields {
   hadEpisode: boolean;
+  /** Peak intensity 1..10 (optional; older check-ins may not have it). */
+  intensity?: number | null;
+  /** Minutes until feeling normal again (optional). */
+  minutesToNormal?: number | null;
   caffeine: 'none' | 'usual' | 'more' | '';
   place: string;
   sensation: string;
@@ -236,6 +240,10 @@ export interface DailyCheckIn {
   /** Local date YYYY-MM-DD */
   date: string;
   sleepHours: number;
+  /** Sleep quality, synced with the canonical sleep log for the date. */
+  sleepQuality?: 'poor' | 'okay' | 'good' | 'great';
+  /** IANA timezone the day was recorded in. */
+  timezone?: string;
   /** Hours per category; should sum to waking hours (24 − sleep). */
   time: Record<TimeCategoryId, number>;
   followUps: Partial<Record<TimeCategoryId, string>>;
@@ -316,22 +324,57 @@ export const checkinLearnedKey = (uid: string | null) =>
 export const dramaReflectionKey = (uid: string | null) =>
   `psw_drama_triangle_reflections_${uid ?? 'guest'}`;
 
-/** Remove every local feature record for one scope (or all scopes when uid undefined). */
+/**
+ * Remove local feature records for one scope (or all scopes when uid
+ * is undefined). Delegates to the dataStores registry so check-ins,
+ * Drama reflections, journal drafts, scoped prefs and legacy keys
+ * are all covered — previously guest Drama data and several stores
+ * survived a wipe. Key removal happens synchronously; memory-cache
+ * clearing finishes asynchronously.
+ */
 export function clearLocalFeatureData(uid?: string | null): void {
+  if (uid === undefined) {
+    try {
+      const prefixes = [
+        'psw_daily_checkins', 'psw_checkin_learned', 'psw_pending_sync',
+        'psw_drama_triangle_reflections', 'psw_drama_triangle_recent',
+        'psw_journal_draft', 'psw_trusted_contacts', 'psw_emergency_contacts',
+        'psw_support_messages_enc', 'psw_islamic_comfort_opt_in',
+        'psw_checkin_reminder', 'psw_toolbox', 'psw_chat_provider',
+        'psw_keyless_model', 'psw_openrouter_key', 'psw_openrouter_model',
+        'psw_sync_key',
+      ];
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && prefixes.some((pre) => k === pre || k.startsWith(`${pre}_`) || k.startsWith(`${pre}:`))) {
+          keys.push(k);
+        }
+      }
+      keys.forEach((k) => localStorage.removeItem(k));
+    } catch { /* storage blocked */ }
+    return;
+  }
+  void import('./dataStores').then(({ clearLocalData }) =>
+    clearLocalData(uid, { reason: 'wipe' }),
+  ).catch(() => { /* registry unavailable: keys already handled by caller */ });
+  // Synchronous key removal for the stores this function has always
+  // owned, so callers/tests never observe a half-cleared state while
+  // the registry module loads.
   try {
-    const prefixes = ['psw_daily_checkins', 'psw_checkin_learned', 'psw_drama_triangle_reflections', 'psw_drama_triangle_recent'];
-    const keys: string[] = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const k = localStorage.key(i);
-      if (!k) continue;
-      if (uid === undefined) {
-        if (prefixes.some((pre) => k === pre || k.startsWith(`${pre}_`))) keys.push(k);
-      } else if (
-        k === checkinStorageKey(uid) || k === checkinLearnedKey(uid) ||
-        k === dramaReflectionKey(uid) || prefixes.includes(k) ||
-        k.endsWith(`:${uid ?? 'guest'}`) || k.endsWith(`_${uid ?? 'guest'}`)
-      ) keys.push(k);
-    }
+    const keys = [
+      checkinStorageKey(uid),
+      checkinLearnedKey(uid),
+      dramaReflectionKey(uid),
+      'psw_daily_checkins',
+      'psw_checkin_learned',
+      uid
+        ? `psw_drama_triangle_reflections_v1:${encodeURIComponent(uid)}`
+        : 'psw_drama_triangle_reflections_v1',
+      uid
+        ? `psw_drama_triangle_recent_v1:${encodeURIComponent(uid)}`
+        : 'psw_drama_triangle_recent_v1',
+    ];
     keys.forEach((k) => localStorage.removeItem(k));
   } catch { /* storage blocked */ }
 }

@@ -116,11 +116,6 @@ const en = {
   'dash.goodEvening': 'Good evening',
   'dash.sub':
     'Everything you need for panic waves, anxiety, or heavy low-energy days is right here.',
-  'dash.whatNeed': 'What do you need?',
-  'dash.whatNeedSub': 'All tools in one place — jump straight to what fits right now.',
-  'dash.cardCalmTitle': 'Calm space & games',
-  'dash.cardCalmBody':
-    'Breathing, 5-4-3-2-1 grounding, and interactive calm games.',
   'dash.cardNotesTitle': 'Notes: feel, think, behave',
   'dash.cardNotesBody': '30-second checkboxes & prompts or full CBT records.',
   'dash.cardPracticeTitle': 'Practice & synced audio',
@@ -153,6 +148,12 @@ const en = {
   'empty.episodesTitle': 'No episodes logged yet',
   'empty.episodesBody': 'Nothing here yet — log an episode when you feel ready. Each record helps you notice patterns over time.',
   'empty.episodesCta': 'Log your first episode',
+  'episodes.panicLogged': 'panic episodes logged',
+  'episodes.notCounted': '{n} marked “not panic / unsure” — not counted as panic.',
+  'episodes.fromCheckin': 'From daily check-in',
+  'episodes.linkedCheckin': 'Linked to daily check-in',
+  'episodes.todaySummary': 'Today: {panic} panic episode(s) in the tracker. Your daily check-in shows the same count — logging in both places never double-counts.',
+  'episodes.checkinAlready': 'A panic from today’s check-in is already logged here. Logging another entry adds a separate episode.',
   'dash.toolboxEmpty': 'Pin the tools you use most so they are one tap away.',
   'dash.toolboxPin': 'Pin',
   'dash.toolboxUnpin': 'Unpin',
@@ -187,13 +188,57 @@ const en = {
   'dash.smallStepNote':
     'Doing one meaningful thing, even with some anxiety present, is how confidence grows.',
 
-  'dash.calmNowBody': 'Breathing, grounding, and calm games — one tap, nothing to decide.',
+  'dash.calmNowBody':
+    'Breathing, grounding, and calm games — one tap, nothing to decide.',
   'dash.progressEmptyTitle': 'Your progress will grow here',
   'dash.progressEmptyBody':
     'Practices, notes, and gentle streaks will appear here as you use your space. There is nothing to catch up on — start with one small, kind step.',
   'dash.quoteAuto': 'Auto-updates hourly',
   'dash.quoteIslamic': 'Islamic',
   'dash.quoteFaithLink': 'Open full Faith & Quotes space →',
+  'dash.today': 'Today',
+  'dash.todaySub':
+    'Where today stands, at a glance. Tap any tile to fill it in.',
+  'dash.todayMood': 'Mood',
+  'dash.todayCheckin': 'Daily check-in',
+  'dash.todaySleep': 'Sleep',
+  'dash.todayPractice': 'Practice',
+  'dash.done': 'Done',
+  'dash.notYet': 'Not yet',
+  'dash.moodScore': '{score}/10',
+  'dash.sleepValue': '{hours}h · {quality}',
+  'dash.practiceCount': '{n} today',
+  'dash.loadingToday': 'Loading today…',
+  'dash.nextStep': 'One gentle next step',
+  'dash.nextMood':
+    'Pick the face that fits right now — ten seconds, nothing to explain.',
+  'dash.nextSleep': "Note last night's sleep, roughly is fine.",
+  'dash.nextPractice': 'One short practice counts. Two minutes is enough.',
+  'dash.nextCheckin':
+    "Today's check-in takes about two minutes, whenever you are ready.",
+  'dash.nextDoneTitle': 'Everything gentle is done for today',
+  'dash.nextDoneBody':
+    'Mood, sleep, practice and check-in are all noted. Rest is allowed.',
+  'dash.chooseMood': 'Choose a mood',
+  'dash.logSleep': 'Log sleep',
+  'dash.goPractice': 'Open practice',
+  'dash.goCheckin': 'Open daily check-in',
+  'dash.pattern': 'Your last 7 days',
+  'dash.patternSub':
+    'Gentle signals from the last week — not scores, just patterns.',
+  'dash.weekActive': 'Active days',
+  'dash.weekCheckins': 'Check-ins',
+  'dash.weekSleepAvg': 'Avg sleep',
+  'dash.ofSeven': '{n} of 7',
+  'dash.welcomeTitle': 'Welcome — start small',
+  'dash.welcomeBody':
+    'Nothing is logged yet, and there is nothing to catch up on. One mood tap or a two-minute check-in is a complete start.',
+  'dash.welcomeGuestBody':
+    "You are browsing as a guest. Today's check-in keeps your mood and patterns on this device only — no account needed.",
+  'dash.welcomeCta': "Do today's check-in",
+  'dash.moodGuest':
+    "Mood faces save to an account. As a guest, today's check-in keeps your mood on this device.",
+  'dash.toolboxSub': 'Your pinned shortcuts, one tap away.',
   'theme.legend': 'Theme',
   'theme.day': 'Day — light and fresh',
   'theme.night': 'Night — low-light colours',
@@ -234,9 +279,9 @@ const en = {
   'sleep.noteMore': ' Keep logging; patterns are easier to notice with more days recorded.',
 
   'panic.youAreHere': 'You are here',
-  'panic.youAreSafe': 'You are safe.',
+  'panic.youAreSafe': 'One moment at a time.',
   'panic.feelingPass':
-    'This feeling is uncomfortable, not dangerous. It will pass on its own.',
+    'This feeling is uncomfortable, and panic waves usually pass. This app cannot tell whether symptoms need medical care — if you have chest pain, trouble breathing, fainting, or feel unsafe, call 999 or seek urgent care.',
   'panic.reachSomeone': 'Reach someone',
   'panic.close': 'Close panic mode',
   'worry.tab': 'Worry balloon',
@@ -354,6 +399,30 @@ const en = {
   'panic.logEpisode': 'Log this episode',
   'panic.guestNote':
     'Guest mode shows calming tools only — nothing is saved. Closing this space returns to the sign-in screen.',
+  'panic.reachOutTitle': 'Need a person right now?',
+  'panic.reachOutBody':
+    'You do not need an account to reach out. Call 999 for emergency help, or call a trusted person from your phone contacts.',
+  'panic.call999': 'Call 999 (emergency)',
+  'error.eyebrow': 'Something went wrong',
+  'error.title': 'The app hit an unexpected problem',
+  'error.body':
+    'Your data is safe. You can reload the app, or stay here in a calm space for a moment first.',
+  'error.reload': 'Reload app',
+  'error.calm': 'Open calm space',
+  'error.calmTitle': 'A quiet moment, right here',
+  'error.calmBody':
+    'Drop your shoulders and unclench your jaw. Breathe in gently for 4 seconds, then let the out-breath fall out for 6. Name 3 steady things you can see. If you feel unsafe or have worrying physical symptoms, call 999.',
+  'error.call999': 'Call 999 (emergency)',
+  'offline.body':
+    "You're offline right now. Calm space — breathing, grounding, and calm games — still works. Notes, your safety plan, and sync need a connection, so anything you type may not save until you're back online.",
+  'offline.dismiss': 'Dismiss offline notice',
+  'footer.navLabel': 'Footer',
+  'footer.builtWith': 'Built with ❤️ by',
+  'chat.unsavedTitle': 'This reply could not be saved',
+  'chat.unsavedBody':
+    'It is still shown here so you do not lose it. Check your connection, then try saving again — no need to send your message again.',
+  'chat.retrySave': 'Try saving again',
+  'chat.savingReply': 'Saving…',
 } as const;
 
 export type StringKey = keyof typeof en;
@@ -446,24 +515,16 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.goodEvening': 'শুভ সন্ধ্যা',
   'dash.sub':
     'প্যানিকের ঢেউ, উদ্বেগ বা ভারী কম-শক্তির দিনের জন্য যা যা দরকার, সব এখানেই আছে।',
-  'dash.whatNeed': 'আপনার কী দরকার?',
-  'dash.whatNeedSub':
-    'সব টুল এক জায়গায় — এখন যেটা মানানসই, সোজা সেখানে যান।',
-  'dash.cardCalmTitle': 'শান্ত জায়গা ও খেলা',
-  'dash.cardCalmBody':
-    'শ্বাস-প্রশ্বাস, 5-4-3-2-1 গ্রাউন্ডিং এবং ইন্টারঅ্যাক্টিভ শান্ত খেলা।',
   'dash.cardNotesTitle': 'নোট: অনুভব, ভাবনা, আচরণ',
   'dash.cardNotesBody': '30-সেকেন্ডের চেকবক্স ও প্রম্পট অথবা পূর্ণ CBT রেকর্ড।',
   'dash.cardPracticeTitle': 'অনুশীলন ও সিঙ্ক করা অডিও',
-  'dash.cardPracticeBody':
-    'ট্রান্সক্রিপ্ট ও বলা ধাপের সঙ্গে সিঙ্ক করা গাইডেড অডিও।',
+  'dash.cardPracticeBody': 'ট্রান্সক্রিপ্ট ও বলা ধাপের সঙ্গে সিঙ্ক করা গাইডেড অডিও।',
   'dash.cardChatTitle': 'AI সঙ্গীর সঙ্গে কথা বলুন',
   'dash.cardChatBody': 'ফ্রি কী-ছাড়া AI মডেল + অফলাইন CBT গাইড।',
   'dash.cardReachTitle': 'আত্মীয় বা বন্ধুর কাছে পৌঁছান',
   'dash.cardReachBody': '1-ট্যাপে কল, WhatsApp, SMS, শেয়ার বা ইমেইল।',
   'dash.cardFaithTitle': 'উক্তি ও বিশ্বাসের কোণ',
-  'dash.cardFaithBodyOn':
-    'প্রতি ঘণ্টায় অনুপ্রেরণামূলক ও যাচাইকৃত ইসলামিক ভাবনা।',
+  'dash.cardFaithBodyOn': 'প্রতি ঘণ্টায় অনুপ্রেরণামূলক ও যাচাইকৃত ইসলামিক ভাবনা।',
   'dash.cardFaithBodyOff':
     'প্রতি ঘণ্টায় অনুপ্রেরণামূলক নোট, সঙ্গে ঐচ্ছিক বিশ্বাসের ভাবনা যা আপনি চালু করতে পারেন।',
   'dash.cardEpisodesTitle': 'এপিসোড ট্র্যাকার',
@@ -483,6 +544,12 @@ const bn: Partial<Record<StringKey, string>> = {
   'empty.episodesTitle': 'এখনও কোনো এপিসোড লেখা হয়নি',
   'empty.episodesBody': 'এখানে এখনও কিছু নেই — প্রস্তুত মনে হলে একটি এপিসোড লিখে রাখুন। প্রতিটি রেকর্ড সময়ের সাথে ধরন বুঝতে সাহায্য করে।',
   'empty.episodesCta': 'প্রথম এপিসোড লিখুন',
+  'episodes.panicLogged': 'টি প্যানিক এপিসোড লেখা আছে',
+  'episodes.notCounted': '{n}টি “প্যানিক নয় / নিশ্চিত নই” হিসেবে চিহ্নিত — প্যানিক হিসেবে গণনা হয় না।',
+  'episodes.fromCheckin': 'দৈনিক চেক-ইন থেকে',
+  'episodes.linkedCheckin': 'দৈনিক চেক-ইনের সঙ্গে যুক্ত',
+  'episodes.todaySummary': 'আজ: ট্র্যাকারে {panic}টি প্যানিক এপিসোড। দৈনিক চেক-ইনেও একই সংখ্যা দেখায় — দুই জায়গায় লিখলে দ্বিগুণ গণনা হয় না।',
+  'episodes.checkinAlready': 'আজকের চেক-ইনের প্যানিক ইতিমধ্যে এখানে লেখা আছে। আরেকটি এন্ট্রি লিখলে তা আলাদা এপিসোড হিসেবে যোগ হবে।',
   'dash.toolboxEmpty': 'যে টুলগুলো সবচেয়ে বেশি ব্যবহার করেন সেগুলো পিন করুন, এক ট্যাপেই পাবেন।',
   'dash.toolboxPin': 'পিন',
   'dash.toolboxUnpin': 'আনপিন',
@@ -517,13 +584,54 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.smallStepNote':
     'উদ্বেগ থাকলেও একটি অর্থপূর্ণ কাজ করাই আত্মবিশ্বাস বাড়ার উপায়।',
 
-  'dash.calmNowBody': 'শ্বাস-প্রশ্বাস, গ্রাউন্ডিং ও শান্ত খেলা — এক ট্যাপ, কিছু ভাবতে হবে না।',
+  'dash.calmNowBody':
+    'শ্বাস-প্রশ্বাস, গ্রাউন্ডিং ও শান্ত খেলা — এক ট্যাপ, কিছু ভাবতে হবে না।',
   'dash.progressEmptyTitle': 'আপনার অগ্রগতি এখানেই বাড়বে',
   'dash.progressEmptyBody':
     'আপনার জায়গাটি ব্যবহারের সঙ্গে সঙ্গে অনুশীলন, নোট ও মৃদু ধারাবাহিকতা এখানে দেখা যাবে। পিছিয়ে থাকার কিছু নেই — একটি ছোট, সদয় পদক্ষেপ দিয়ে শুরু করুন।',
   'dash.quoteAuto': 'প্রতি ঘণ্টায় নিজে থেকে হালনাগাদ হয়',
   'dash.quoteIslamic': 'ইসলামিক',
   'dash.quoteFaithLink': 'পূর্ণ বিশ্বাস ও উক্তির জায়গা খুলুন →',
+  'dash.today': 'আজ',
+  'dash.todaySub': 'আজ কোথায় আছেন, এক নজরে। পূরণ করতে যেকোনো টাইলে ট্যাপ করুন।',
+  'dash.todayMood': 'মেজাজ',
+  'dash.todayCheckin': 'দৈনিক চেক-ইন',
+  'dash.todaySleep': 'ঘুম',
+  'dash.todayPractice': 'অনুশীলন',
+  'dash.done': 'হয়েছে',
+  'dash.notYet': 'এখনও হয়নি',
+  'dash.moodScore': '{score}/10',
+  'dash.sleepValue': '{hours} ঘণ্টা · {quality}',
+  'dash.practiceCount': 'আজ {n}টি',
+  'dash.loadingToday': 'আজকের তথ্য লোড হচ্ছে…',
+  'dash.nextStep': 'একটি মৃদু পরের পদক্ষেপ',
+  'dash.nextMood':
+    'এখন যেই মুখটা মানায় সেটি বেছে নিন — দশ সেকেন্ড, ব্যাখ্যার কিছু নেই।',
+  'dash.nextSleep': 'গত রাতের ঘুম লিখে রাখুন, মোটামুটি হলেই চলবে।',
+  'dash.nextPractice': 'একটি ছোট অনুশীলনই যথেষ্ট। দুই মিনিটই অনেক।',
+  'dash.nextCheckin': 'আজকের চেক-ইনে প্রায় দুই মিনিট লাগে, যখন প্রস্তুত হন।',
+  'dash.nextDoneTitle': 'আজকের সব মৃদু কাজ হয়ে গেছে',
+  'dash.nextDoneBody':
+    'মেজাজ, ঘুম, অনুশীলন ও চেক-ইন — সব লেখা হয়েছে। বিশ্রাম নেওয়া যায়।',
+  'dash.chooseMood': 'মেজাজ বেছে নিন',
+  'dash.logSleep': 'ঘুম লিখুন',
+  'dash.goPractice': 'অনুশীলন খুলুন',
+  'dash.goCheckin': 'দৈনিক চেক-ইন খুলুন',
+  'dash.pattern': 'আপনার গত ৭ দিন',
+  'dash.patternSub': 'গত সপ্তাহের মৃদু ইঙ্গিত — স্কোর নয়, শুধু ধাঁচ।',
+  'dash.weekActive': 'সক্রিয় দিন',
+  'dash.weekCheckins': 'চেক-ইন',
+  'dash.weekSleepAvg': 'গড় ঘুম',
+  'dash.ofSeven': '৭ দিনের {n} দিন',
+  'dash.welcomeTitle': 'স্বাগতম — ছোট করে শুরু করুন',
+  'dash.welcomeBody':
+    'এখনও কিছু লেখা হয়নি, আর পিছিয়ে থাকারও কিছু নেই। একটি মেজাজ ট্যাপ বা দুই মিনিটের চেক-ইনই পূর্ণ শুরু।',
+  'dash.welcomeGuestBody':
+    'আপনি অতিথি হিসেবে দেখছেন। আজকের চেক-ইন আপনার মেজাজ ও ধাঁচ শুধু এই ডিভাইসেই রাখে — অ্যাকাউন্ট লাগে না।',
+  'dash.welcomeCta': 'আজকের চেক-ইন করুন',
+  'dash.moodGuest':
+    'মেজাজের মুখ অ্যাকাউন্টে সংরক্ষিত হয়। অতিথি হিসেবে আজকের চেক-ইন আপনার মেজাজ এই ডিভাইসেই রাখে।',
+  'dash.toolboxSub': 'আপনার পিন করা শর্টকাট, এক ট্যাপ দূরে।',
   'theme.legend': 'থিম',
   'theme.day': 'দিন — হালকা ও সতেজ',
   'theme.night': 'রাত — কম আলোর রঙ',
@@ -564,9 +672,9 @@ const bn: Partial<Record<StringKey, string>> = {
   'sleep.noteMore': ' লিখতে থাকুন; বেশি দিনের লেখা থাকলে ধাঁচ বোঝা সহজ হয়।',
 
   'panic.youAreHere': 'আপনি এখানে আছেন',
-  'panic.youAreSafe': 'আপনি নিরাপদ।',
+  'panic.youAreSafe': 'এক মুহূর্ত করে এগিয়ে যান।',
   'panic.feelingPass':
-    'এই অনুভূতিটা অস্বস্তিকর, বিপজ্জনক নয়। নিজে থেকেই কেটে যাবে।',
+    'এই অনুভূতিটা অস্বস্তিকর, আর প্যানিকের ঢেউ সাধারণত কেটে যায়। লক্ষণে চিকিৎসা দরকার কি না, এই অ্যাপ তা বলতে পারে না — বুকে ব্যথা, শ্বাসকষ্ট, অজ্ঞান ভাব হলে বা অনিরাপদ বোধ করলে 999 নম্বরে কল করুন বা জরুরি চিকিৎসা নিন।',
   'panic.reachSomeone': 'কারো কাছে পৌঁছান',
   'panic.close': 'প্যানিক মোড বন্ধ করুন',
   'worry.tab': 'দুশ্চিন্তার বেলুন',
@@ -684,6 +792,30 @@ const bn: Partial<Record<StringKey, string>> = {
   'panic.logEpisode': 'এই এপিসোড লগ করুন',
   'panic.guestNote':
     'অতিথি মোডে শুধু শান্ত করার টুল দেখায় — কিছুই সংরক্ষিত হয় না। এই জায়গা বন্ধ করলে সাইন-ইন স্ক্রিনে ফিরে যাবেন।',
+  'panic.reachOutTitle': 'এখনই একজন মানুষের সাহায্য দরকার?',
+  'panic.reachOutBody':
+    'কারো কাছে পৌঁছাতে অ্যাকাউন্ট লাগবে না। জরুরি সাহায্যের জন্য 999 নম্বরে কল করুন, অথবা ফোনের কন্টাক্ট থেকে বিশ্বস্ত কাউকে কল করুন।',
+  'panic.call999': '999 নম্বরে কল করুন (জরুরি)',
+  'error.eyebrow': 'কিছু একটা ভুল হয়েছে',
+  'error.title': 'অ্যাপে অপ্রত্যাশিত একটি সমস্যা হয়েছে',
+  'error.body':
+    'আপনার তথ্য নিরাপদ আছে। অ্যাপটি আবার লোড করতে পারেন, অথবা আগে এখানে কিছুক্ষণ শান্ত জায়গায় থাকতে পারেন।',
+  'error.reload': 'অ্যাপ আবার লোড করুন',
+  'error.calm': 'শান্ত জায়গা খুলুন',
+  'error.calmTitle': 'এখানেই একটি শান্ত মুহূর্ত',
+  'error.calmBody':
+    'কাঁধ নামিয়ে দিন, চোয়ালের টান ছেড়ে দিন। ৪ সেকেন্ড ধরে আলতো করে শ্বাস নিন, তারপর ৬ সেকেন্ডে শ্বাস ছেড়ে দিন। চারপাশে দেখতে পাওয়া ৩টি স্থির জিনিসের নাম বলুন। অনিরাপদ বোধ করলে বা শারীরিক লক্ষণ নিয়ে দুশ্চিন্তা হলে 999 নম্বরে কল করুন।',
+  'error.call999': '999 নম্বরে কল করুন (জরুরি)',
+  'offline.body':
+    'আপনি এখন অফলাইন আছেন। শান্ত জায়গা — শ্বাস-প্রশ্বাস, গ্রাউন্ডিং ও শান্ত খেলা — এখনো কাজ করে। নোট, নিরাপত্তা পরিকল্পনা ও সিঙ্কের জন্য সংযোগ দরকার, তাই অনলাইনে ফিরে না আসা পর্যন্ত লেখা কিছু সংরক্ষিত নাও হতে পারে।',
+  'offline.dismiss': 'অফলাইন বার্তা বন্ধ করুন',
+  'footer.navLabel': 'ফুটার',
+  'footer.builtWith': 'ভালোবাসা দিয়ে তৈরি করেছেন',
+  'chat.unsavedTitle': 'এই উত্তরটি সংরক্ষণ করা যায়নি',
+  'chat.unsavedBody':
+    'হারিয়ে না যায় বলে এটি এখানেই দেখানো হচ্ছে। সংযোগ দেখে আবার সংরক্ষণের চেষ্টা করুন — বার্তাটি আবার পাঠাতে হবে না।',
+  'chat.retrySave': 'আবার সংরক্ষণের চেষ্টা করুন',
+  'chat.savingReply': 'সংরক্ষণ হচ্ছে…',
 };
 
 const STRINGS: Record<Language, Partial<Record<StringKey, string>>> = {
@@ -714,7 +846,7 @@ interface LanguageValue {
 
 const LanguageContext = createContext<LanguageValue | null>(null);
 
-function readStoredLanguage(): Language {
+export function readStoredLanguage(): Language {
   try {
     return localStorage.getItem(LANGUAGE_STORAGE_KEY) === 'bn' ? 'bn' : 'en';
   } catch {

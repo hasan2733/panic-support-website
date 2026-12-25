@@ -4,6 +4,8 @@ import {
   decideScrollAction,
   distanceFromBottom,
   isNearBottom,
+  nextStickToBottom,
+  PROGRAMMATIC_SCROLL_GUARD_MS,
   scrollBehavior,
   scrollContainerToBottom,
 } from './chatScroll';
@@ -66,5 +68,54 @@ describe('scrollContainerToBottom', () => {
 
   it('is a no-op without an element', () => {
     expect(() => scrollContainerToBottom(null, false)).not.toThrow();
+  });
+});
+
+describe('nextStickToBottom', () => {
+  const farFromBottom = { scrollTop: 0, scrollHeight: 3000, clientHeight: 500 };
+  const atBottom = { scrollTop: 2500, scrollHeight: 3000, clientHeight: 500 };
+
+  it('keeps sticking during our own smooth-scroll animation', () => {
+    expect(
+      nextStickToBottom({
+        metrics: farFromBottom,
+        programmaticUntil: 1000 + PROGRAMMATIC_SCROLL_GUARD_MS,
+        now: 1200,
+        wasSticking: true,
+      }),
+    ).toBe(true);
+  });
+
+  it('unsticks when the reader scrolls up after the guard window', () => {
+    expect(
+      nextStickToBottom({
+        metrics: farFromBottom,
+        programmaticUntil: 1000,
+        now: 2000,
+        wasSticking: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('unsticks immediately when a user gesture cancelled the guard', () => {
+    expect(
+      nextStickToBottom({
+        metrics: farFromBottom,
+        programmaticUntil: 0,
+        now: 1200,
+        wasSticking: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('re-sticks on reaching the bottom', () => {
+    expect(
+      nextStickToBottom({
+        metrics: atBottom,
+        programmaticUntil: 0,
+        now: 1200,
+        wasSticking: false,
+      }),
+    ).toBe(true);
   });
 });

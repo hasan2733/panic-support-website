@@ -139,7 +139,7 @@ describe('report summary with notes only (no check-ins)', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Sources: check-ins 0/7 · CBT 2 · quick 1 · other notes 0 · tracker episodes 0 · sleep logs 0 · mood logs 0 · Drama 0',
+        'Sources: check-ins 0/7 · CBT 2 · quick 1 · other notes 0 · tracker episodes 0 · sleep logs 0 · mood logs 0 · Drama 0 · practice 0 · exposure steps 0 · chat messages (count only) 0',
       ),
     ).toBeInTheDocument();
     expect(

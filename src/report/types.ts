@@ -7,6 +7,13 @@ export const TIME_MODES: TimeMode[] = ['withdrawal', 'rituals', 'pastimes', 'act
 
 export interface EgogramAnswer { questionId: string; state: EgoState; value: number | null } // 0-4, null = didn't come up
 export interface PanicEpisode {
+  /** Canonical episode id when known (e.g. deterministic `checkin_YYYY-MM-DD`). */
+  id?: string;
+  /** Check-in day this episode is linked to, when known. */
+  linkedCheckinDate?: string;
+  source?: 'checkin' | 'tracker';
+  /** User's own classification; 'no'/'unsure' are never counted as panic. */
+  classification?: 'yes' | 'no' | 'unsure';
   place?: string; sensation?: string; fearedThought?: string;
   peak: number; durationMin?: number; beliefBefore?: number; beliefAfter?: number;
   safetyBehaviour?: string; outcome?: string; whatHelped?: string; avoided?: string;
@@ -30,6 +37,8 @@ export interface DailyCheckin {
   stress: number | null;
   timeStructuring: { wakingMinutes: number; allocations: Record<TimeMode, number> } | null; // minutes
   egogram: { bankVersion: number; rotationIndex: number; answers: EgogramAnswer[] } | null;
+  /** Follow-up answers keyed by time mode (games/withdrawal/intimacy). */
+  followUps?: Partial<Record<TimeMode, string>>;
   note?: string;
 }
 export type ReportPeriod = 'week' | 'month' | 'year';

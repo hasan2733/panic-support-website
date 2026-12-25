@@ -1,0 +1,735 @@
+/**
+ * Canonical data rules shared by Daily Check-in, the Episode tracker,
+ * sleep/mood logs and (via the exported helpers) the report.
+ *
+ * The one-source-of-truth decisions:
+ * - Episodes are canonical for panic. A check-in that says "panic
+ *   today" auto-logs ONE deterministic episode `checkin_{date}` with
+ *   source/localDate/timezone/linkedCheckinDate; editing or removing
+ *   panic in the check-in updates/removes that linked episode. If a
+ *   manual tracker episode already exists that day, the check-in
+ *   links to it instead of creating a second record — manual entry in
+ *   both places never double-counts.
+ * - A tracker episode shows in the check-in as a derived summary;
+ *   no check-in record is fabricated for it.
+ * - Classification 'no' / 'unsure' is NEVER counted as panic. Only
+ *   'yes' counts, everywhere. (Report counting lives in src/report;
+ *   it should use isPanicEpisode / countPanicEpisodes / dedupeEpisodes
+ *   from here so the rule cannot drift.)
+ * - Sleep: one canonical entry per local date. The check-in writes
+ *   deterministic `sleep_{date}`; the sleep card's manual entries are
+ *   reconciled by updatedAt (latest wins), corrections update the
+ *   same document instead of appending duplicates.
+ * - Mood: one canonical entry per local date, deterministic
+ *   `mood_{date}` from the check-in (0–10 score + label); dashboard
+ *   one-tap moods are reconciled the same way.
+ */
+import {
+  emptyTime,
+  localDateKey,
+  type DailyCheckIn,
+  type PanicFields,
+} from './checkin';
+import type {
+  Episode,
+  EpisodeClassification,
+  MoodLog,
+  SleepLog,
+  WithId,
+} from '../types';
+
+/* ------------------------------------------------------------------ */
+/* Episodes                                                            */
+/* ------------------------------------------------------------------ */
+
+export type EpisodeSource = 'tracker' | 'checkin';
+
+/** Episode document as stored now (older docs may lack the new fields). */
+export interface CanonicalEpisode extends Episode {
+  source?: EpisodeSource;
+  /** Local calendar day the episode belongs to (YYYY-MM-DD). */
+  localDate?: string;
+  timezone?: string;
+  /** Set when this episode is the one a daily check-in refers to. */
+  linkedCheckinDate?: string;
+  /** Snapshot of the check-in panic fields that produced this episode. */
+  checkinPanic?: PanicFields;
+  updatedAt?: number;
+}
+
+export type EpisodeWithId = WithId<CanonicalEpisode>;
+
+export const checkinEpisodeId = (date: string): string => `checkin_${date}`;
+export const sleepLogId = (date: string): string => `sleep_${date}`;
+export const moodLogId = (date: string): string => `mood_${date}`;
+
+export const localTimezone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
+  } catch {
+    return 'local';
+  }
+};
+
+/** The ONLY panic-counting rule: classification must be exactly 'yes'. */
+export const isPanicEpisode = (e: Pick<Episode, 'classification'>): boolean =>
+  e.classification === 'yes';
+
+export const countPanicEpisodes = (
+  episodes: readonly Pick<Episode, 'classification'>[],
+): number => episodes.filter(isPanicEpisode).length;
+
+/** Local date an episode belongs to, from its fields or createdAt. */
+export function episodeLocalDate(e: CanonicalEpisode): string {
+  if (e.localDate) return e.localDate;
+  if (e.linkedCheckinDate) return e.linkedCheckinDate;
+  return localDateKey(new Date(e.createdAt));
+}
+
+export const isCheckinLinked = (e: EpisodeWithId, date?: string): boolean =>
+  e.id === checkinEpisodeId(date ?? e.linkedCheckinDate ?? '') ||
+  (date !== undefined && e.linkedCheckinDate === date) ||
+  (date === undefined && Boolean(e.linkedCheckinDate));
+
+/**
+ * De-duplicate an episode list for counting/display: same document id
+ * once, and a check-in-linked episode plus the deterministic
+ * checkin_{date} document for the same date collapse to one (the
+ * linked/manual record wins, it carries the richer detail). Distinct
+ * manual episodes on the same day are kept — two attacks in a day
+ * are two episodes.
+ */
+export function dedupeEpisodes(
+  episodes: readonly EpisodeWithId[],
+): EpisodeWithId[] {
+  const byId = new Map<string, EpisodeWithId>();
+  for (const e of episodes) {
+    const cur = byId.get(e.id);
+    if (
+      !cur ||
+      (e.updatedAt ?? e.createdAt) >= (cur.updatedAt ?? cur.createdAt)
+    ) {
+      byId.set(e.id, e);
+    }
+  }
+  const list = [...byId.values()];
+  const linkedDates = new Set(
+    list
+      .filter(
+        (e) =>
+          e.linkedCheckinDate && e.id !== checkinEpisodeId(e.linkedCheckinDate),
+      )
+      .map((e) => e.linkedCheckinDate as string),
+  );
+  return list.filter(
+    (e) =>
+      !(
+        e.linkedCheckinDate &&
+        e.id === checkinEpisodeId(e.linkedCheckinDate) &&
+        linkedDates.has(e.linkedCheckinDate)
+      ),
+  );
+}
+
+/** Panic episodes (classification 'yes' only), de-duplicated. */
+export const panicEpisodes = (
+  episodes: readonly EpisodeWithId[],
+): EpisodeWithId[] => dedupeEpisodes(episodes).filter(isPanicEpisode);
+
+/** The episode a check-in date is linked to, if any. */
+export function linkedEpisodeForDate(
+  episodes: readonly EpisodeWithId[],
+  date: string,
+): EpisodeWithId | undefined {
+  const deduped = dedupeEpisodes(episodes);
+  return (
+    deduped.find((e) => e.linkedCheckinDate === date) ??
+    deduped.find((e) => e.id === checkinEpisodeId(date))
+  );
+}
+
+/** Build the canonical episode document from check-in panic fields. */
+export function episodeFromCheckin(
+  checkin: Pick<DailyCheckIn, 'date' | 'panic' | 'anxietyPeak' | 'createdAt'>,
+  now: number,
+  existing?: EpisodeWithId,
+): CanonicalEpisode {
+  const p = checkin.panic;
+  const symptoms = p.sensation.trim() ? [p.sensation.trim()] : [];
+  const contextParts = [p.place.trim(), p.fearedThought.trim()].filter(Boolean);
+  return {
+    symptoms:
+      existing && existing.source !== 'checkin' && existing.symptoms.length
+        ? existing.symptoms
+        : symptoms,
+    intensity: clampIntensity(
+      p.intensity ?? checkin.anxietyPeak ?? existing?.intensity ?? 5,
+    ),
+    context: contextParts.join(' — ') || existing?.context || '',
+    afterwards: p.whatHelped.trim() || existing?.afterwards || '',
+    classification: 'yes',
+    minutesToNormal: p.minutesToNormal ?? existing?.minutesToNormal ?? null,
+    createdAt: existing?.createdAt ?? checkin.createdAt ?? now,
+    updatedAt: now,
+    source: existing?.source ?? 'checkin',
+    localDate: checkin.date,
+    timezone: localTimezone(),
+    linkedCheckinDate: checkin.date,
+    checkinPanic: { ...p, hadEpisode: true },
+  };
+}
+
+export const clampIntensity = (v: number): number =>
+  Math.min(10, Math.max(1, Math.round(v)));
+
+/**
+ * What saving a check-in must do to the episodes collection.
+ * - 'upsert': write `episode` at `id` (deterministic, idempotent).
+ * - 'delete': panic was removed and the linked episode was created
+ *   by the check-in, so it goes away with it.
+ * - 'unlink': panic was removed but the linked episode is a manual
+ *   tracker record — keep the record, drop only the linkage.
+ * - 'none': nothing to do.
+ */
+export type EpisodeSyncAction =
+  | { kind: 'upsert'; id: string; episode: CanonicalEpisode }
+  | { kind: 'delete'; id: string }
+  | { kind: 'unlink'; id: string; episode: CanonicalEpisode }
+  | { kind: 'none' };
+
+export function planEpisodeSync(
+  checkin: DailyCheckIn,
+  episodes: readonly EpisodeWithId[],
+  now: number,
+): EpisodeSyncAction {
+  const linked = linkedEpisodeForDate(episodes, checkin.date);
+  if (checkin.panic.hadEpisode) {
+    if (linked) {
+      return {
+        kind: 'upsert',
+        id: linked.id,
+        episode: episodeFromCheckin(checkin, now, linked),
+      };
+    }
+    // Manual tracker panic already logged that day: link to the
+    // earliest one instead of creating a duplicate checkin episode.
+    const manual = dedupeEpisodes(episodes)
+      .filter(
+        (e) =>
+          isPanicEpisode(e) &&
+          episodeLocalDate(e) === checkin.date &&
+          !e.linkedCheckinDate,
+      )
+      .sort((a, b) => a.createdAt - b.createdAt)[0];
+    if (manual) {
+      return {
+        kind: 'upsert',
+        id: manual.id,
+        episode: episodeFromCheckin(checkin, now, manual),
+      };
+    }
+    return {
+      kind: 'upsert',
+      id: checkinEpisodeId(checkin.date),
+      episode: episodeFromCheckin(checkin, now),
+    };
+  }
+  if (!linked) return { kind: 'none' };
+  if (
+    linked.source === 'checkin' ||
+    linked.id === checkinEpisodeId(checkin.date)
+  ) {
+    return { kind: 'delete', id: linked.id };
+  }
+  const { linkedCheckinDate: _l, checkinPanic: _c, ...rest } = linked;
+  const { id: _id, ...fields } = rest;
+  return {
+    kind: 'unlink',
+    id: linked.id,
+    episode: { ...fields, updatedAt: now },
+  };
+}
+
+/**
+ * Derived check-in summary for one date, from canonical episodes.
+ * Shown in DailyCheckIn / EpisodeTracker; never writes a check-in.
+ */
+export interface DerivedDaySummary {
+  date: string;
+  /** Panic episodes that day (classification 'yes', de-duplicated). */
+  panicCount: number;
+  /** Episodes logged that day that are NOT counted as panic. */
+  notPanicCount: number;
+  /** True when the day's panic came from the check-in itself. */
+  fromCheckin: boolean;
+  /** True when a tracker episode exists but no check-in panic does. */
+  trackerOnly: boolean;
+  maxIntensity: number | null;
+}
+
+export function derivedDaySummary(
+  episodes: readonly EpisodeWithId[],
+  date: string,
+  checkin?: Pick<DailyCheckIn, 'panic'> | null,
+): DerivedDaySummary {
+  const thatDay = dedupeEpisodes(episodes).filter(
+    (e) => episodeLocalDate(e) === date,
+  );
+  const panic = thatDay.filter(isPanicEpisode);
+  return {
+    date,
+    panicCount: panic.length,
+    notPanicCount: thatDay.length - panic.length,
+    fromCheckin: panic.some(
+      (e) => e.source === 'checkin' || e.linkedCheckinDate === date,
+    ),
+    trackerOnly: panic.length > 0 && !checkin?.panic.hadEpisode,
+    maxIntensity: panic.length
+      ? Math.max(...panic.map((e) => e.intensity))
+      : null,
+  };
+}
+
+/**
+ * Panic fields to show in the check-in draft for a date: the linked
+ * episode is canonical, so if it is newer than the check-in (edited
+ * in the tracker), its snapshot wins; a linked episode reclassified
+ * to 'no'/'unsure' means the check-in no longer claims a panic.
+ */
+export function panicFieldsForDraft(
+  checkin: DailyCheckIn | undefined,
+  episodes: readonly EpisodeWithId[],
+  date: string,
+): PanicFields | null {
+  const linked = linkedEpisodeForDate(episodes, date);
+  if (!linked) return null;
+  if (!isPanicEpisode(linked)) {
+    return {
+      hadEpisode: false,
+      caffeine: '',
+      place: '',
+      sensation: '',
+      fearedThought: '',
+      beliefPeak: null,
+      beliefAfter: null,
+      avoidance: '',
+      whatHelped: '',
+      intensity: null,
+      minutesToNormal: null,
+    };
+  }
+  const episodeNewer =
+    (linked.updatedAt ?? linked.createdAt) >= (checkin?.updatedAt ?? 0);
+  if (linked.checkinPanic && episodeNewer) {
+    return { ...linked.checkinPanic, hadEpisode: true };
+  }
+  if (checkin?.panic.hadEpisode) return null; // check-in copy is current
+  // Tracker-only panic: derive editable fields from the episode so
+  // saving the check-in links/updates it instead of duplicating.
+  return {
+    hadEpisode: true,
+    caffeine: '',
+    place: linked.context,
+    sensation: linked.symptoms.join(', '),
+    fearedThought: '',
+    beliefPeak: null,
+    beliefAfter: null,
+    avoidance: '',
+    whatHelped: linked.afterwards,
+    intensity: linked.intensity,
+    minutesToNormal: linked.minutesToNormal,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Sleep                                                               */
+/* ------------------------------------------------------------------ */
+
+export type SleepQuality = SleepLog['quality'];
+
+export interface CanonicalSleepLog extends Omit<SleepLog, 'quality'> {
+  quality: SleepQuality;
+  source?: 'sleep-log' | 'checkin';
+  localDate?: string;
+  timezone?: string;
+  linkedCheckinDate?: string;
+  updatedAt?: number;
+}
+
+export type SleepLogWithId = WithId<CanonicalSleepLog>;
+
+const stamp = (r: { createdAt: number; updatedAt?: number }): number =>
+  r.updatedAt ?? r.createdAt;
+
+/**
+ * One canonical sleep entry per date: latest updatedAt wins, the
+ * deterministic check-in document wins ties. Manual duplicates from
+ * before deterministic ids collapse instead of double-counting.
+ */
+export function canonicalSleepByDate(
+  logs: readonly SleepLogWithId[],
+): Map<string, SleepLogWithId> {
+  const byDate = new Map<string, SleepLogWithId>();
+  for (const log of logs) {
+    const date = log.date || log.localDate;
+    if (!date) continue;
+    const cur = byDate.get(date);
+    if (
+      !cur ||
+      stamp(log) > stamp(cur) ||
+      (stamp(log) === stamp(cur) && log.id === sleepLogId(date))
+    ) {
+      byDate.set(date, log);
+    }
+  }
+  return byDate;
+}
+
+export function sleepDocFromCheckin(
+  checkin: Pick<
+    DailyCheckIn,
+    'date' | 'sleepHours' | 'sleepQuality' | 'createdAt'
+  >,
+  now: number,
+  existing?: SleepLogWithId,
+): CanonicalSleepLog {
+  return {
+    date: checkin.date,
+    hours: checkin.sleepHours,
+    quality: checkin.sleepQuality ?? existing?.quality ?? 'okay',
+    createdAt: existing?.createdAt ?? checkin.createdAt ?? now,
+    updatedAt: now,
+    source: 'checkin',
+    localDate: checkin.date,
+    timezone: localTimezone(),
+    linkedCheckinDate: checkin.date,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Mood                                                                */
+/* ------------------------------------------------------------------ */
+
+export type MoodLabel = MoodLog['mood'];
+
+export interface CanonicalMoodLog extends MoodLog {
+  /** 0–10 score when it came from (or was mapped for) the check-in. */
+  score?: number;
+  source?: 'dashboard' | 'checkin';
+  localDate?: string;
+  timezone?: string;
+  linkedCheckinDate?: string;
+  updatedAt?: number;
+}
+
+export type MoodLogWithId = WithId<CanonicalMoodLog>;
+
+/** Label → 0–10, matching ProgressTrendChart's 1–5 ordering ×2. */
+export const MOOD_LABEL_SCORE: Record<MoodLabel, number> = {
+  low: 2,
+  tense: 4,
+  anxious: 6,
+  okay: 8,
+  calm: 10,
+};
+
+export function moodLabelForScore(score: number): MoodLabel {
+  if (score < 3) return 'low';
+  if (score < 5) return 'tense';
+  if (score < 7) return 'anxious';
+  if (score < 9) return 'okay';
+  return 'calm';
+}
+
+export const moodScoreOf = (log: CanonicalMoodLog): number =>
+  typeof log.score === 'number' ? log.score : MOOD_LABEL_SCORE[log.mood];
+
+export function moodLocalDate(log: CanonicalMoodLog): string {
+  return (
+    log.localDate ??
+    log.linkedCheckinDate ??
+    localDateKey(new Date(log.createdAt))
+  );
+}
+
+/** One canonical mood entry per date (latest wins, deterministic ties). */
+export function canonicalMoodByDate(
+  logs: readonly MoodLogWithId[],
+): Map<string, MoodLogWithId> {
+  const byDate = new Map<string, MoodLogWithId>();
+  for (const log of logs) {
+    const date = moodLocalDate(log);
+    const cur = byDate.get(date);
+    if (
+      !cur ||
+      stamp(log) > stamp(cur) ||
+      (stamp(log) === stamp(cur) && log.id === moodLogId(date))
+    ) {
+      byDate.set(date, log);
+    }
+  }
+  return byDate;
+}
+
+export function moodDocFromCheckin(
+  checkin: Pick<DailyCheckIn, 'date' | 'mood' | 'createdAt'>,
+  now: number,
+  existing?: MoodLogWithId,
+): CanonicalMoodLog | null {
+  if (checkin.mood === null || checkin.mood === undefined) return null;
+  return {
+    mood: moodLabelForScore(checkin.mood),
+    score: checkin.mood,
+    createdAt: existing?.createdAt ?? checkin.createdAt ?? now,
+    updatedAt: now,
+    source: 'checkin',
+    localDate: checkin.date,
+    timezone: localTimezone(),
+    linkedCheckinDate: checkin.date,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Check-in draft merging (stale draft vs newer cloud)                 */
+/* ------------------------------------------------------------------ */
+
+const eq = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Merge a dirty draft (edited from `base`) onto a newer saved
+ * version: fields the user changed win, everything else takes the
+ * newer version. A stale draft therefore never blank-overwrites
+ * newer cloud data, and the user's edits are not thrown away.
+ */
+export function mergeCheckinDraft(
+  base: DailyCheckIn,
+  draft: DailyCheckIn,
+  newer: DailyCheckIn,
+): DailyCheckIn {
+  const out: DailyCheckIn = { ...newer };
+  const scalarKeys = [
+    'sleepHours',
+    'sleepQuality',
+    'mood',
+    'anxietyAvg',
+    'anxietyPeak',
+    'anxietyNow',
+    'note',
+  ] as const;
+  for (const k of scalarKeys) {
+    if (!eq(draft[k], base[k])) {
+      (out as unknown as Record<string, unknown>)[k] = draft[k];
+    }
+  }
+  out.time = { ...newer.time };
+  for (const k of Object.keys(draft.time) as (keyof typeof draft.time)[]) {
+    if (draft.time[k] !== base.time[k]) out.time[k] = draft.time[k];
+  }
+  out.followUps = { ...newer.followUps };
+  for (const k of new Set([
+    ...Object.keys(base.followUps),
+    ...Object.keys(draft.followUps),
+  ]) as Set<keyof typeof draft.followUps>) {
+    if (!eq(draft.followUps[k], base.followUps[k])) {
+      if (draft.followUps[k] === undefined) delete out.followUps[k];
+      else out.followUps[k] = draft.followUps[k];
+    }
+  }
+  out.egogram = { ...newer.egogram };
+  for (const k of new Set([
+    ...Object.keys(base.egogram),
+    ...Object.keys(draft.egogram),
+  ])) {
+    if (!eq(draft.egogram[k], base.egogram[k])) {
+      if (draft.egogram[k] === undefined) delete out.egogram[k];
+      else out.egogram[k] = draft.egogram[k];
+    }
+  }
+  out.panic = { ...newer.panic };
+  for (const k of Object.keys(draft.panic) as (keyof PanicFields)[]) {
+    if (!eq(draft.panic[k], base.panic[k])) {
+      (out.panic as unknown as Record<string, unknown>)[k] = draft.panic[k];
+    }
+  }
+  out.date = newer.date;
+  out.createdAt = newer.createdAt;
+  out.updatedAt = Math.max(newer.updatedAt, draft.updatedAt);
+  return out;
+}
+
+/** A blank check-in draft for a date (sleep default is display-only). */
+export function blankCheckIn(date: string, now = Date.now()): DailyCheckIn {
+  return {
+    date,
+    sleepHours: 7,
+    time: emptyTime(),
+    followUps: {},
+    egogram: {},
+    mood: null,
+    anxietyAvg: null,
+    anxietyPeak: null,
+    anxietyNow: null,
+    panic: {
+      hadEpisode: false,
+      caffeine: '',
+      place: '',
+      sensation: '',
+      fearedThought: '',
+      beliefPeak: null,
+      beliefAfter: null,
+      avoidance: '',
+      whatHelped: '',
+      intensity: null,
+      minutesToNormal: null,
+    },
+    note: '',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Idempotent migration planning                                       */
+/* ------------------------------------------------------------------ */
+
+export interface MigrationWrite {
+  collection: 'episodes' | 'sleepLogs' | 'moodLogs' | 'dailyCheckins';
+  id: string;
+  data: Record<string, unknown>;
+  /** Replace the document exactly (used to drop stale linkage). */
+  replace?: boolean;
+}
+
+/**
+ * Plan the one-time (but idempotent — safe to run on every load)
+ * reconciliation of pre-existing data:
+ * - check-in panic with no linked episode → create/link canonical
+ *   episode (never when a delete tombstone is newer than the check-in);
+ * - check-in sleep/mood → deterministic sleep/mood docs when the
+ *   check-in is the newer source; a newer manual sleep log updates
+ *   the check-in's sleepHours instead;
+ * - manual sleep/mood duplicates are left in place (canonical
+ *   pickers collapse them) — migration never deletes user records.
+ * Running it twice produces no writes the second time.
+ */
+export function planMigration(input: {
+  checkins: readonly DailyCheckIn[];
+  episodes: readonly EpisodeWithId[];
+  sleepLogs: readonly SleepLogWithId[];
+  moodLogs: readonly MoodLogWithId[];
+  /** date → deletedAt for check-ins deleted on any device. */
+  deletedCheckinDates?: Record<string, number>;
+  /** episode id → deletedAt; a deleted check-in episode is not recreated. */
+  deletedEpisodeIds?: Record<string, number>;
+  now: number;
+}): MigrationWrite[] {
+  const { checkins, episodes, sleepLogs, moodLogs, now } = input;
+  const deleted = input.deletedCheckinDates ?? {};
+  const writes: MigrationWrite[] = [];
+  const sleepByDate = canonicalSleepByDate(sleepLogs);
+  const moodByDate = canonicalMoodByDate(moodLogs);
+  // Episodes as they will exist after planned writes, so two
+  // check-ins cannot both claim the same manual episode.
+  const workingEpisodes: EpisodeWithId[] = [...episodes];
+
+  for (const checkin of [...checkins].sort((a, b) =>
+    a.date.localeCompare(b.date),
+  )) {
+    const tombstone = deleted[checkin.date] ?? 0;
+    if (tombstone > (checkin.updatedAt ?? 0)) continue;
+
+    const episodeTombstone =
+      input.deletedEpisodeIds?.[checkinEpisodeId(checkin.date)] ?? 0;
+    if (
+      checkin.panic.hadEpisode &&
+      episodeTombstone <= (checkin.updatedAt ?? 0) &&
+      !linkedEpisodeForDate(workingEpisodes, checkin.date)
+    ) {
+      const action = planEpisodeSync(checkin, workingEpisodes, now);
+      if (action.kind === 'upsert') {
+        writes.push({
+          collection: 'episodes',
+          id: action.id,
+          data: action.episode as unknown as Record<string, unknown>,
+        });
+        workingEpisodes.push({ ...action.episode, id: action.id });
+      }
+    }
+
+    const sleep = sleepByDate.get(checkin.date);
+    if (!sleep) {
+      // Only migrate sleep the user actually recorded: a check-in
+      // that exists is a recorded day, so its sleepHours is real
+      // (unlike the blank-draft default, which is never saved alone).
+      writes.push({
+        collection: 'sleepLogs',
+        id: sleepLogId(checkin.date),
+        data: sleepDocFromCheckin(
+          checkin,
+          checkin.updatedAt || now,
+        ) as unknown as Record<string, unknown>,
+      });
+    } else if (
+      sleep.hours !== checkin.sleepHours ||
+      (checkin.sleepQuality && sleep.quality !== checkin.sleepQuality)
+    ) {
+      if ((checkin.updatedAt ?? 0) >= stamp(sleep)) {
+        if (
+          sleep.id !== sleepLogId(checkin.date) ||
+          sleep.source !== 'checkin'
+        ) {
+          writes.push({
+            collection: 'sleepLogs',
+            id: sleepLogId(checkin.date),
+            data: sleepDocFromCheckin(
+              checkin,
+              checkin.updatedAt || now,
+              sleep,
+            ) as unknown as Record<string, unknown>,
+          });
+        }
+      } else {
+        writes.push({
+          collection: 'dailyCheckins',
+          id: checkin.date,
+          data: {
+            sleepHours: sleep.hours,
+            sleepQuality: sleep.quality,
+            updatedAt: stamp(sleep),
+          },
+        });
+      }
+    }
+
+    if (checkin.mood !== null && checkin.mood !== undefined) {
+      const mood = moodByDate.get(checkin.date);
+      if (!mood) {
+        const doc = moodDocFromCheckin(checkin, checkin.updatedAt || now);
+        if (doc) {
+          writes.push({
+            collection: 'moodLogs',
+            id: moodLogId(checkin.date),
+            data: doc as unknown as Record<string, unknown>,
+          });
+        }
+      } else if (
+        moodScoreOf(mood) !== checkin.mood &&
+        (checkin.updatedAt ?? 0) >= stamp(mood) &&
+        mood.id !== moodLogId(checkin.date)
+      ) {
+        const doc = moodDocFromCheckin(checkin, checkin.updatedAt || now, mood);
+        if (doc) {
+          writes.push({
+            collection: 'moodLogs',
+            id: moodLogId(checkin.date),
+            data: doc as unknown as Record<string, unknown>,
+          });
+        }
+      }
+    }
+  }
+  return writes;
+}
+
+export type { EpisodeClassification };

@@ -80,7 +80,9 @@ describe('report window in UTC+6 (Asia/Dhaka) (#253)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-24T00:30:00+06:00'));
     render(<ReportView checkins={[]} period="week" lang="en" />);
-    expect(screen.getByText(/2026-12-18 → 2026-12-24/)).toBeInTheDocument();
+    // Period-empty: honest empty state naming the window, no zero report.
+    expect(screen.getByText(/No data was logged in this period/)).toBeInTheDocument();
+    expect(screen.getByText('2026-12-18 → 2026-12-24')).toBeInTheDocument();
   });
 });
 

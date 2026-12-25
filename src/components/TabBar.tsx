@@ -7,10 +7,10 @@ import type { MoreView, TabId } from '../types';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
 import {
   IconBook,
+  IconCalendarCheck,
   IconChart,
   IconChat,
-  IconGear,
-  IconGround,
+  IconHospitalPin,
   IconHands,
   IconHeart,
   IconHelp,
@@ -19,6 +19,7 @@ import {
   IconLeaf,
   IconMore,
   IconPanelLeft,
+  IconSliders,
 } from './icons';
 
 type NavEntry =
@@ -44,11 +45,11 @@ const DESKTOP_ENTRIES: NavEntry[] = [
   { tab: 'practice', labelKey: 'nav.practice', Icon: IconLeaf },
   { tab: 'learn', labelKey: 'nav.learn', Icon: IconBook },
   { tab: 'chat', labelKey: 'nav.chat', Icon: IconChat },
-  { view: 'checkin', labelKey: 'nav.checkin', Icon: IconLeaf },
+  { view: 'checkin', labelKey: 'nav.checkin', Icon: IconCalendarCheck },
   { view: 'episodes', labelKey: 'nav.episodes', Icon: IconChart },
   { view: 'faith', labelKey: 'nav.faith', Icon: IconHands },
-  { view: 'emergency-map', labelKey: 'nav.hospitals', Icon: IconGround },
-  { view: 'settings', labelKey: 'nav.settings', Icon: IconGear },
+  { view: 'emergency-map', labelKey: 'nav.hospitals', Icon: IconHospitalPin },
+  { view: 'settings', labelKey: 'nav.settings', Icon: IconSliders },
 ];
 
 const MORE_ITEMS: {
@@ -57,11 +58,11 @@ const MORE_ITEMS: {
   hintKey: StringKey;
   Icon: ComponentType<{ className?: string }>;
 }[] = [
-  { view: 'checkin', labelKey: 'nav.checkin', hintKey: 'nav.checkinHint', Icon: IconLeaf },
+  { view: 'checkin', labelKey: 'nav.checkin', hintKey: 'nav.checkinHint', Icon: IconCalendarCheck },
   { view: 'episodes', labelKey: 'nav.episodes', hintKey: 'nav.episodesHint', Icon: IconChart },
   { view: 'faith', labelKey: 'nav.faith', hintKey: 'nav.faithHint', Icon: IconHands },
-  { view: 'emergency-map', labelKey: 'nav.hospitals', hintKey: 'nav.hospitalsHint', Icon: IconGround },
-  { view: 'settings', labelKey: 'nav.settings', hintKey: 'nav.settingsHint', Icon: IconGear },
+  { view: 'emergency-map', labelKey: 'nav.hospitals', hintKey: 'nav.hospitalsHint', Icon: IconHospitalPin },
+  { view: 'settings', labelKey: 'nav.settings', hintKey: 'nav.settingsHint', Icon: IconSliders },
 ];
 
 export default function TabBar({
@@ -90,7 +91,7 @@ export default function TabBar({
   const { t } = useLanguage();
   const morePanelId = useId();
   const moreTrigger = useRef<HTMLButtonElement>(null);
-  const firstMoreItem = useRef<HTMLButtonElement>(null);
+  const moreItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const dismissMore = useCallback(() => {
     onMoreOpen(false);
@@ -98,8 +99,21 @@ export default function TabBar({
   }, [onMoreOpen]);
 
   useEffect(() => {
-    if (moreOpen) firstMoreItem.current?.focus();
+    if (!moreOpen) return;
+    const activeIndex = MORE_ITEMS.findIndex((item) => item.view === moreView);
+    moreItemRefs.current[activeIndex >= 0 ? activeIndex : 0]?.focus();
+    // Only on open: re-running when moreView changes would steal focus
+    // back into the menu after a selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moreOpen]);
+
+  const selectMore = useCallback(
+    (view: Exclude<MoreView, null>) => {
+      onMoreSelect(view);
+      moreTrigger.current?.focus();
+    },
+    [onMoreSelect],
+  );
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -151,9 +165,9 @@ export default function TabBar({
               return (
                 <button
                   key={item.view}
-                  ref={index === 0 ? firstMoreItem : undefined}
+                  ref={(el) => { moreItemRefs.current[index] = el; }}
                   type="button"
-                  onClick={() => onMoreSelect(item.view)}
+                  onClick={() => selectMore(item.view)}
                   aria-current={itemActive ? 'page' : undefined}
                   className={`flex min-h-12 w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-mist-50 ${
                     itemActive ? 'bg-glow-500/20' : 'hover:bg-night-850'
@@ -264,7 +278,7 @@ export default function TabBar({
                   key={item.id}
                   ref={item.id === 'more' ? moreTrigger : undefined}
                   onClick={() => item.id === 'more' ? (moreOpen ? dismissMore() : onMoreOpen(true)) : onTab(item.id)}
-                  aria-current={active && item.id !== 'more' ? 'page' : undefined}
+                  aria-current={active && (item.id !== 'more' || moreView !== null) ? 'page' : undefined}
                   aria-expanded={item.id === 'more' ? moreOpen : undefined}
                   aria-controls={item.id === 'more' ? morePanelId : undefined}
                   className={`relative flex min-w-0 flex-col items-center gap-1 px-0.5 py-2 text-[11px] font-medium leading-tight ${

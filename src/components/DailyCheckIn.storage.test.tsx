@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import DailyCheckIn from './DailyCheckIn';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
-import { deleteItem, setUserDoc } from '../lib/db';
+import { deleteItem, replaceUserDoc, setUserDoc } from '../lib/db';
 import {
   clearLocalFeatureData,
   emptyTime,
@@ -16,7 +16,12 @@ import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 
 vi.mock('../context/AuthContext', () => ({ useAuth: vi.fn() }));
 vi.mock('../hooks/useCollection', () => ({ useCollection: vi.fn() }));
-vi.mock('../lib/db', () => ({ setUserDoc: vi.fn(), deleteItem: vi.fn() }));
+vi.mock('../lib/db', () => ({
+  setUserDoc: vi.fn(),
+  replaceUserDoc: vi.fn(),
+  deleteItem: vi.fn(),
+  getUserDoc: vi.fn(async () => null),
+}));
 vi.mock('../i18n/LanguageContext', () => ({
   useLanguage: () => ({
     language: 'en',
@@ -95,6 +100,7 @@ describe('DailyCheckIn account-scoped storage', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.mocked(setUserDoc).mockClear();
+    vi.mocked(replaceUserDoc).mockClear();
     vi.mocked(deleteItem).mockClear();
     setUser(null);
     setCloud({});
@@ -189,8 +195,9 @@ describe('DailyCheckIn account-scoped storage', () => {
     );
     expect(localStorage.getItem('psw_daily_checkins_user-b')).toBe(bBefore);
     expect(localStorage.getItem('psw_daily_checkins_guest')).toBe(guestBefore);
-    expect(setUserDoc).toHaveBeenCalledTimes(1);
-    expect(setUserDoc).toHaveBeenCalledWith(
+    // Check-in save is a replace write to the current account only.
+    expect(replaceUserDoc).toHaveBeenCalledTimes(1);
+    expect(replaceUserDoc).toHaveBeenCalledWith(
       'user-a',
       'dailyCheckins',
       today,

@@ -92,10 +92,10 @@ describe('all-data csv formula guard (free-text cells)', () => {
       ],
     });
     const lines = allDataToCsv([], extra).split('\n');
-    expect(lines).toContain("2026-12-22,faith,,,'=1+1");
-    expect(lines).toContain("2026-12-22,faith,,,'+1+1");
-    expect(lines).toContain("2026-12-22,faith,,,'-1+1");
-    expect(lines).toContain("2026-12-22,faith,,,'@SUM(A1)");
+    expect(lines).toContain("2026-12-22,faith,,,'=1+1,gratitude,,");
+    expect(lines).toContain("2026-12-22,faith,,,'+1+1,gratitude,,");
+    expect(lines).toContain("2026-12-22,faith,,,'-1+1,gratitude,,");
+    expect(lines).toContain("2026-12-22,faith,,,'@SUM(A1),gratitude,,");
   });
   it('guards an episode context that starts with a formula prefix', () => {
     const extra = buildAllData({
@@ -112,7 +112,7 @@ describe('all-data csv formula guard (free-text cells)', () => {
       ],
     });
     expect(allDataToCsv([], extra).split('\n')).toContain(
-      "2026-12-20,6,dizzy,'@SUM(A1),,unsure,",
+      "2026-12-20,6,dizzy,'@SUM(A1),,unsure,,,",
     );
   });
   it('leaves formula characters in the middle of an episode context unchanged', () => {
@@ -130,7 +130,7 @@ describe('all-data csv formula guard (free-text cells)', () => {
       ],
     });
     expect(allDataToCsv([], extra).split('\n')).toContain(
-      '2026-12-20,6,dizzy,Bus=queue+wait,,unsure,',
+      '2026-12-20,6,dizzy,Bus=queue+wait,,unsure,,,',
     );
   });
   it('guards a drama trigger that starts with a formula prefix', () => {

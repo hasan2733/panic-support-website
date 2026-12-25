@@ -16,14 +16,16 @@ export function useCollection<T extends { createdAt?: number }>(
   const [error, setError] = useState('');
 
   useEffect(() => {
+    // Never show the previous account's (or collection's) documents
+    // while the new subscription loads.
+    setItems([]);
+    setError('');
     if (!uid) {
-      setItems([]);
       setLoading(false);
-      setError('');
       return;
     }
     setLoading(true);
-    setError('');
+    let cancelled = false;
     const q = query(
       collection(db, 'users', uid, collectionName),
       orderBy('createdAt', 'asc'),
@@ -31,17 +33,20 @@ export function useCollection<T extends { createdAt?: number }>(
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setItems(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as T) })),
-        );
+        if (cancelled) return;
+        setItems(snap.docs.map((d) => ({ id: d.id, ...(d.data() as T) })));
         setLoading(false);
       },
       (snapshotError) => {
+        if (cancelled) return;
         setError(snapshotError.message);
         setLoading(false);
       },
     );
-    return unsub;
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, [uid, collectionName]);
 
   return { items, loading, error };

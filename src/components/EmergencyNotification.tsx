@@ -392,6 +392,7 @@ export function EmergencyNotification({
                             setNote(c.message ?? '');
                             setNoteCustomized(true);
                           }}
+                          aria-label={`Edit before sending — ${c.name}`}
                           className="shrink-0 text-[11px] font-semibold text-glow-300 underline"
                         >
                           Edit before sending
@@ -402,6 +403,7 @@ export function EmergencyNotification({
                       {tel && (
                         <a
                           href={`tel:${tel}`}
+                          aria-label={`Call now — ${c.name}`}
                           className="inline-flex min-h-10 items-center rounded-xl border border-glow-400/40 bg-glow-500/20 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/30"
                         >
                           Call now
@@ -410,6 +412,7 @@ export function EmergencyNotification({
                       {wa && (
                         <a
                           href={`https://wa.me/${wa}?text=${encodedText}`}
+                          aria-label={`WhatsApp — ${c.name}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex min-h-10 items-center rounded-xl border border-glow-400/35 bg-glow-500/10 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/20"
@@ -420,6 +423,7 @@ export function EmergencyNotification({
                       {tel && (
                         <a
                           href={`sms:${tel}?body=${encodedText}`}
+                          aria-label={`SMS — ${c.name}`}
                           className="inline-flex min-h-10 items-center rounded-xl border border-night-700 bg-night-800 px-3 text-xs font-semibold text-mist-100 hover:bg-night-700"
                         >
                           SMS
@@ -430,6 +434,7 @@ export function EmergencyNotification({
                           href={`mailto:${c.email}?subject=${encodeURIComponent(
                             `Support check-in: ${activeTemplate.label}`,
                           )}&body=${encodedText}`}
+                          aria-label={`Email — ${c.name}`}
                           className="inline-flex min-h-10 items-center rounded-xl border border-night-700 bg-night-800 px-3 text-xs font-semibold text-mist-100 hover:bg-night-700"
                         >
                           Email
@@ -564,6 +569,7 @@ export function EmergencyNotification({
           {mailtoAll && (
             <a
               href={mailtoAll}
+              aria-label={`Email all — ${emailContacts.map((c) => c.name).join(', ')}`}
               className="inline-flex w-full items-center justify-center rounded-2xl border border-glow-400/35 bg-glow-500/15 px-4 py-3 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
             >
               Email all

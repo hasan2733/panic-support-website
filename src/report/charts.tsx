@@ -1,26 +1,124 @@
 import type { DailyCheckin, TimeMode } from './types';
 import { TIME_MODES } from './types';
+import { hasRealTime, mean } from './aggregate';
+
 const MODE_COLORS: Record<TimeMode, string> = {
   withdrawal: '#94a3b8', rituals: '#a7c4a0', pastimes: '#7fb3c8', activities: '#2f7f76', games: '#d97757', intimacy: '#8b7bb8',
 };
-export function TrendDots({ data, pick, color, label }: { data: DailyCheckin[]; pick: (c: DailyCheckin) => number | null; color: string; label: string }) {
-  const w = 640, h = 120, pad = 24;
-  const pts = data.map((c, i) => ({ x: pad + (i / Math.max(data.length - 1, 1)) * (w - pad * 2), v: pick(c), date: c.date })).filter((p) => p.v != null);
+
+const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
+const DAY = 86400000;
+
+export interface TrendPoint { date: string; label: string; value: number }
+
+/**
+ * Points for a trend chart, positioned by real calendar date (never by
+ * row index, so gaps stay visible). Spans over ~3 months are averaged
+ * into monthly buckets so a yearly report is 12 points, not 365.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- pure helper, unit-tested
+export function trendPoints(
+  data: DailyCheckin[],
+  pick: (c: DailyCheckin) => number | null,
+  window?: { start: string; end: string },
+): { points: TrendPoint[]; start: string; end: string; monthly: boolean } {
+  const sorted = [...data].sort((a, b) => a.date.localeCompare(b.date));
+  const start = window?.start ?? sorted[0]?.date ?? '';
+  const end = window?.end ?? sorted[sorted.length - 1]?.date ?? '';
+  const spanDays = start && end ? Math.round((dayMs(end) - dayMs(start)) / DAY) + 1 : 0;
+  const monthly = spanDays > 92;
+  if (!monthly) {
+    return {
+      start, end, monthly,
+      points: sorted
+        .map((c) => ({ date: c.date, label: c.date, value: pick(c) }))
+        .filter((p): p is TrendPoint => p.value != null && Number.isFinite(p.value)),
+    };
+  }
+  const buckets = new Map<string, number[]>();
+  for (const c of sorted) {
+    const v = pick(c);
+    if (v == null || !Number.isFinite(v)) continue;
+    const key = c.date.slice(0, 7); // YYYY-MM
+    buckets.set(key, [...(buckets.get(key) ?? []), v]);
+  }
+  return {
+    start, end, monthly,
+    points: [...buckets.entries()].sort().map(([month, vs]) => ({
+      date: `${month}-15`,
+      label: month,
+      value: mean(vs) ?? 0,
+    })),
+  };
+}
+
+export function TrendDots({ data, pick, color, label, window, unit }: {
+  data: DailyCheckin[];
+  pick: (c: DailyCheckin) => number | null;
+  color: string;
+  label: string;
+  window?: { start: string; end: string };
+  unit?: string;
+}) {
+  const w = 640, h = 132, pad = 30;
+  const { points, start, end, monthly } = trendPoints(data, pick, window);
+  if (!points.length || !start || !end) return null;
+  // Y scale fits the data: sleep over 10h is shown, never clipped.
+  const maxV = Math.max(10, Math.ceil(Math.max(...points.map((p) => p.value))));
+  const t0 = dayMs(start), t1 = Math.max(dayMs(end), t0 + DAY);
+  const x = (date: string) => pad + ((dayMs(date) - t0) / (t1 - t0)) * (w - pad * 2);
+  const y = (v: number) => h - pad - (v / maxV) * (h - pad * 2);
+  const grid = [0, maxV / 2, maxV];
   return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} style={{ width: '100%' }}>
-    {[0, 5, 10].map((g) => <g key={g}><line x1={pad} x2={w - pad} y1={h - pad - (g / 10) * (h - pad * 2)} y2={h - pad - (g / 10) * (h - pad * 2)} stroke="#e2e8f0" /><text x={2} y={h - pad - (g / 10) * (h - pad * 2) + 4} fontSize="10" fill="#64748b">{g}</text></g>)}
-    <polyline fill="none" stroke={color} strokeWidth="2" points={pts.map((p) => `${p.x},${h - pad - (p.v! / 10) * (h - pad * 2)}`).join(' ')} />
-    {pts.map((p) => <circle key={p.date} cx={p.x} cy={h - pad - (p.v! / 10) * (h - pad * 2)} r="3.5" fill={color}><title>{p.date}: {p.v}</title></circle>)}
+    {grid.map((g) => <g key={g}><line x1={pad} x2={w - pad} y1={y(g)} y2={y(g)} stroke="#e2e8f0" /><text x={2} y={y(g) + 4} fontSize="10" fill="#64748b">{Number.isInteger(g) ? g : g.toFixed(1)}</text></g>)}
+    {points.length > 1 && <polyline fill="none" stroke={color} strokeWidth="2" points={points.map((p) => `${x(p.date)},${y(p.value)}`).join(' ')} />}
+    {points.map((p) => <circle key={p.label} cx={x(p.date)} cy={y(p.value)} r="3.5" fill={color}><title>{p.label}: {Math.round(p.value * 10) / 10}{unit ?? ''}{monthly ? ' (monthly average)' : ''}</title></circle>)}
+    <text x={pad} y={h - 6} fontSize="10" fill="#64748b">{start}</text>
+    <text x={w - pad} y={h - 6} fontSize="10" fill="#64748b" textAnchor="end">{end}</text>
+    <text x={w / 2} y={12} fontSize="11" fontWeight="600" fill="#334155" textAnchor="middle">{label}{monthly ? ' · monthly' : ''}</text>
   </svg>);
 }
+
+interface StackRow { label: string; shares: Record<TimeMode, number>; hours: Record<TimeMode, number> }
+
+/**
+ * Stacked time rows. Daily rows for up to a month; beyond that,
+ * monthly average rows (a year is 12 rows, never 365). All-zero /
+ * unfilled days are excluded, not drawn as empty real days.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- pure helper, unit-tested
+export function stackedRows(data: DailyCheckin[]): StackRow[] {
+  const days = [...data].filter(hasRealTime).sort((a, b) => a.date.localeCompare(b.date));
+  const toRow = (label: string, list: DailyCheckin[]): StackRow => {
+    const shares = {} as Record<TimeMode, number>;
+    const hours = {} as Record<TimeMode, number>;
+    for (const m of TIME_MODES) {
+      shares[m] = mean(list.map((c) => (c.timeStructuring!.wakingMinutes
+        ? c.timeStructuring!.allocations[m] / c.timeStructuring!.wakingMinutes : null))) ?? 0;
+      hours[m] = mean(list.map((c) => c.timeStructuring!.allocations[m] / 60)) ?? 0;
+    }
+    return { label, shares, hours };
+  };
+  if (days.length <= 31) return days.map((c) => toRow(c.date.slice(5), [c]));
+  const byMonth = new Map<string, DailyCheckin[]>();
+  for (const c of days) {
+    const key = c.date.slice(0, 7);
+    byMonth.set(key, [...(byMonth.get(key) ?? []), c]);
+  }
+  return [...byMonth.entries()].sort().map(([month, list]) => toRow(month, list));
+}
+
 export function StackedDays({ data, labels }: { data: DailyCheckin[]; labels: Record<TimeMode, string> }) {
-  const w = 640, rowH = 18, h = data.length * rowH + 8;
+  const rows = stackedRows(data);
+  if (!rows.length) return null;
+  const w = 640, rowH = 18, h = rows.length * rowH + 8;
   return (<div>
     <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Time structuring per day" style={{ width: '100%' }}>
-      {data.map((c, i) => {
-        if (!c.timeStructuring) return null;
-        let x = 86; const total = c.timeStructuring.wakingMinutes;
-        return (<g key={c.date}><text x={0} y={i * rowH + 13} fontSize="10" fill="#475569">{c.date.slice(5)}</text>
-          {TIME_MODES.map((m) => { const segW = (c.timeStructuring!.allocations[m] / total) * (w - 90); const r = <rect key={m} x={x} y={i * rowH + 2} width={Math.max(segW, 0)} height={rowH - 5} fill={MODE_COLORS[m]}><title>{labels[m]}: {(c.timeStructuring!.allocations[m] / 60).toFixed(1)}h</title></rect>; x += segW; return r; })}
+      {rows.map((row, i) => {
+        let x = 86;
+        const totalShare = TIME_MODES.reduce((a, m) => a + row.shares[m], 0) || 1;
+        return (<g key={row.label}><text x={0} y={i * rowH + 13} fontSize="10" fill="#475569">{row.label}</text>
+          {TIME_MODES.map((m) => { const segW = (row.shares[m] / totalShare) * (w - 90); const r = <rect key={m} x={x} y={i * rowH + 2} width={Math.max(segW, 0)} height={rowH - 5} fill={MODE_COLORS[m]}><title>{labels[m]}: {row.hours[m].toFixed(1)}h</title></rect>; x += segW; return r; })}
         </g>);
       })}
     </svg>
@@ -28,6 +126,7 @@ export function StackedDays({ data, labels }: { data: DailyCheckin[]; labels: Re
       {TIME_MODES.map((m) => <span key={m}><span style={{ display: 'inline-block', width: 10, height: 10, background: MODE_COLORS[m], borderRadius: 2, marginRight: 4 }} />{labels[m]}</span>)}
     </div></div>);
 }
+
 export function EgogramBars({ means, ghost, labels }: { means: Record<string, number | null>; ghost?: Record<string, number | null>; labels: Record<string, string> }) {
   const states = ['CP', 'NP', 'A', 'FC', 'AC']; const w = 640, h = 190, bw = 72;
   return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Egogram" style={{ width: '100%' }}>

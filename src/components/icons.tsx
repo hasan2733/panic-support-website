@@ -48,11 +48,12 @@ export function IconLeaf({ className }: { className?: string }) {
   );
 }
 
+/** Open book — Learn. Deliberately unlike the closed, lined Notes journal. */
 export function IconBook({ className }: { className?: string }) {
   return (
     <Icon className={className}>
-      <path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h12v16H7a2.5 2.5 0 0 0-2.5 2.5V5.5z" />
-      <path d="M7 19h12" />
+      <path d="M12 6.2C10.2 4.8 7.8 4.2 4 4.2v13.6c3.8 0 6.2.6 8 2 1.8-1.4 4.2-2 8-2V4.2c-3.8 0-6.2.6-8 2z" />
+      <path d="M12 6.2v13.6" />
     </Icon>
   );
 }
@@ -61,6 +62,44 @@ export function IconChat({ className }: { className?: string }) {
   return (
     <Icon className={className}>
       <path d="M5 17.5 3.5 21l3.8-1.4A8.5 8.5 0 1 0 5 17.5z" />
+      <circle cx="8.6" cy="12" r="1.15" fill="currentColor" stroke="none" />
+      <circle cx="12.2" cy="12" r="1.15" fill="currentColor" stroke="none" />
+      <circle cx="15.8" cy="12" r="1.15" fill="currentColor" stroke="none" />
+    </Icon>
+  );
+}
+
+/** Calendar with a tick — Daily check-in (Practice keeps the leaf). */
+export function IconCalendarCheck({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <rect x="4" y="5.5" width="16" height="15" rx="2.5" />
+      <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+      <path d="m9.2 15.4 2.1 2.1 3.6-4" />
+    </Icon>
+  );
+}
+
+/** Map pin with a cross — Nearby hospitals (not a globe). */
+export function IconHospitalPin({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M12 21s-6.5-5.4-6.5-10.2A6.5 6.5 0 0 1 12 4.3a6.5 6.5 0 0 1 6.5 6.5C18.5 15.6 12 21 12 21z" />
+      <path d="M12 8.2v5.2M9.4 10.8h5.2" />
+    </Icon>
+  );
+}
+
+/** Adjustment sliders — Settings (the old gear read as a sun). */
+export function IconSliders({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M4 7h8.5M17.5 7H20" />
+      <circle cx="15" cy="7" r="2.2" />
+      <path d="M4 12h2.5M11.5 12H20" />
+      <circle cx="9" cy="12" r="2.2" />
+      <path d="M4 17h10.5M19.5 17H20" />
+      <circle cx="17" cy="17" r="2.2" />
     </Icon>
   );
 }
@@ -75,31 +114,40 @@ export function IconMore({ className }: { className?: string }) {
   );
 }
 
+/** Episode tracker — axis plus solid-feeling bars, readable at nav size. */
 export function IconChart({ className }: { className?: string }) {
   return (
     <Icon className={className}>
-      <path d="M4 19h16" />
-      <path d="M7 16v-4M12 16V8M17 16v-7" />
+      <path d="M4 4v15.5A.5.5 0 0 0 4.5 20H20" />
+      <rect x="7.2" y="11.5" width="3" height="6.5" rx="1" />
+      <rect x="12" y="7" width="3" height="11" rx="1" />
+      <rect x="16.8" y="9.5" width="3" height="8.5" rx="1" />
     </Icon>
   );
 }
 
+/**
+ * Faith corner — two cupped palms holding a small heart. Inclusive on
+ * purpose: no crescent, no droplet (the old glyph read as a water drop).
+ */
 export function IconHands({ className }: { className?: string }) {
   return (
     <Icon className={className}>
-      <path d="M8 13c0-3 1.5-6 4-8 2.5 2 4 5 4 8" />
-      <path d="M7 16.5c1.5 2 3.2 3 5 3s3.5-1 5-3" />
+      <path d="M12 9.4c-.6-1.1-2.1-1.4-2.9-.5-.7.8-.4 1.9.4 2.6l2.5 2.2 2.5-2.2c.8-.7 1.1-1.8.4-2.6-.8-.9-2.3-.6-2.9.5z" />
+      <path d="m3.8 13.2 3-3.1M20.2 13.2l-3-3.1" />
+      <path d="M3.8 13.2c.7 4 4 6.8 8.2 6.8s7.5-2.8 8.2-6.8" />
+      <path d="M7.2 14.6c1 2.2 2.7 3.4 4.8 3.4s3.8-1.2 4.8-3.4" />
     </Icon>
   );
 }
 
+/**
+ * @deprecated Settings now uses {@link IconSliders}; this alias keeps any
+ * not-yet-migrated surface (e.g. Dashboard cards) on the new glyph instead
+ * of the old sun-like gear. Prefer IconSliders in new code.
+ */
 export function IconGear({ className }: { className?: string }) {
-  return (
-    <Icon className={className}>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 3.5v2.2M12 18.3V21M4.6 7.2l1.9 1.1M17.5 15.7l1.9 1.1M4.6 16.8l1.9-1.1M17.5 8.3l1.9-1.1" />
-    </Icon>
-  );
+  return <IconSliders className={className} />;
 }
 
 export function IconSpark({ className }: { className?: string }) {

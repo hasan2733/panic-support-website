@@ -19,7 +19,24 @@ const KEY_DB_NAME = 'psw-secure-storage';
 const KEY_STORE_NAME = 'keys';
 const KEY_ID = 'trusted-contacts-aes-gcm';
 
-const memoryCache = new Map<string, TrustedContact[]>();
+interface ContactsMeta {
+  contacts: TrustedContact[];
+  updatedAt: number;
+  /** True once this local copy has been seen in / written to the cloud.
+   *  If the cloud doc later disappears (wipe on another device), a
+   *  synced local copy must be cleared, not re-uploaded. */
+  syncedOnce: boolean;
+}
+
+const memoryCache = new Map<string, ContactsMeta>();
+const clearedScopes = new Set<string>();
+
+/** Forget the in-memory copy so wiped contacts cannot resurrect. */
+export function clearTrustedContactsCache(uid: string | null): void {
+  const cacheKey = uid ?? 'guest';
+  memoryCache.delete(cacheKey);
+  clearedScopes.add(cacheKey);
+}
 
 export function parseLegacyContactsText(value: string): TrustedContact[] {
   return value
@@ -36,14 +53,20 @@ export function parseLegacyContactsText(value: string): TrustedContact[] {
         email,
       };
     })
-    .filter((c) => Boolean(c.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email)));
+    .filter((c) =>
+      Boolean(c.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email)),
+    );
 }
 
 function isTrustedContactArray(value: unknown): value is TrustedContact[] {
   return (
     Array.isArray(value) &&
-    value.every(
-      (c) => Boolean(c && typeof c === 'object' && typeof (c as TrustedContact).name === 'string'),
+    value.every((c) =>
+      Boolean(
+        c &&
+        typeof c === 'object' &&
+        typeof (c as TrustedContact).name === 'string',
+      ),
     )
   );
 }
@@ -52,7 +75,9 @@ function isTrustedContactArray(value: unknown): value is TrustedContact[] {
  * Strip `undefined` and blank optional fields before storing locally or writing
  * to Firestore (Firestore `setDoc` throws on `undefined` properties inside arrays).
  */
-export function sanitizeTrustedContact(contact: TrustedContact): TrustedContact {
+export function sanitizeTrustedContact(
+  contact: TrustedContact,
+): TrustedContact {
   const clean: TrustedContact = {
     id: contact.id || `c-${Date.now()}`,
     name: contact.name.trim(),
@@ -68,7 +93,9 @@ export function sanitizeTrustedContact(contact: TrustedContact): TrustedContact 
   return clean;
 }
 
-export function sanitizeTrustedContacts(contacts: TrustedContact[]): TrustedContact[] {
+export function sanitizeTrustedContacts(
+  contacts: TrustedContact[],
+): TrustedContact[] {
   return contacts
     .filter((c) => Boolean(c && c.name?.trim()))
     .map(sanitizeTrustedContact);
@@ -115,15 +142,22 @@ function getEncryptionKey(): Promise<CryptoKey> {
       const db = await openKeyDb();
       try {
         const existing = await idbRequest<CryptoKey | undefined>(
-          db.transaction(KEY_STORE_NAME, 'readonly').objectStore(KEY_STORE_NAME).get(KEY_ID),
+          db
+            .transaction(KEY_STORE_NAME, 'readonly')
+            .objectStore(KEY_STORE_NAME)
+            .get(KEY_ID),
         );
         if (existing) return existing;
-        const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-          'encrypt',
-          'decrypt',
-        ]);
+        const key = await crypto.subtle.generateKey(
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt'],
+        );
         await idbRequest(
-          db.transaction(KEY_STORE_NAME, 'readwrite').objectStore(KEY_STORE_NAME).put(key, KEY_ID),
+          db
+            .transaction(KEY_STORE_NAME, 'readwrite')
+            .objectStore(KEY_STORE_NAME)
+            .put(key, KEY_ID),
         );
         return key;
       } finally {
@@ -138,11 +172,15 @@ function getEncryptionKey(): Promise<CryptoKey> {
   return keyPromise;
 }
 
-async function encryptContacts(contacts: TrustedContact[]): Promise<string> {
+async function encryptContacts(meta: ContactsMeta): Promise<string> {
   const key = await getEncryptionKey();
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const plaintext = new TextEncoder().encode(JSON.stringify(contacts));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  const plaintext = new TextEncoder().encode(JSON.stringify(meta));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    plaintext,
+  );
   return JSON.stringify({
     v: 1,
     iv: bytesToBase64(iv),
@@ -150,71 +188,127 @@ async function encryptContacts(contacts: TrustedContact[]): Promise<string> {
   });
 }
 
-async function decryptContacts(raw: string): Promise<TrustedContact[]> {
+async function decryptContacts(raw: string): Promise<ContactsMeta> {
+  const empty: ContactsMeta = { contacts: [], updatedAt: 0, syncedOnce: false };
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
-  if (parsed.v !== 1 || !parsed.iv || !parsed.data) return [];
+  if (parsed.v !== 1 || !parsed.iv || !parsed.data) return empty;
   const key = await getEncryptionKey();
   const plaintext = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: base64ToBytes(parsed.iv) },
     key,
     base64ToBytes(parsed.data),
   );
-  const contacts = JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
-  return isTrustedContactArray(contacts) ? contacts : [];
+  const decoded = JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
+  // Legacy payloads were a bare array (never synced-flagged).
+  if (isTrustedContactArray(decoded)) {
+    return { contacts: decoded, updatedAt: 0, syncedOnce: false };
+  }
+  if (decoded && typeof decoded === 'object') {
+    const meta = decoded as Partial<ContactsMeta>;
+    if (isTrustedContactArray(meta.contacts)) {
+      return {
+        contacts: meta.contacts,
+        updatedAt: typeof meta.updatedAt === 'number' ? meta.updatedAt : 0,
+        syncedOnce: meta.syncedOnce === true,
+      };
+    }
+  }
+  return empty;
 }
 
 function removeLegacyPlaintext(uid: string | null) {
   try {
-    localStorage.removeItem(`${LEGACY_CONTACTS_STORAGE_PREFIX}${uid ?? 'guest'}`);
+    localStorage.removeItem(
+      `${LEGACY_CONTACTS_STORAGE_PREFIX}${uid ?? 'guest'}`,
+    );
     localStorage.removeItem(`${LEGACY_EMAIL_STORAGE_PREFIX}${uid ?? 'guest'}`);
   } catch {
     /* ignore storage errors */
   }
 }
 
-export async function readLocalTrustedContacts(
+async function readLocalContactsMeta(
   uid: string | null,
-): Promise<TrustedContact[]> {
+): Promise<ContactsMeta> {
   const cacheKey = uid ?? 'guest';
   try {
     const raw = localStorage.getItem(`${CONTACTS_STORAGE_PREFIX}${cacheKey}`);
     if (raw) {
-      const contacts = await decryptContacts(raw);
-      memoryCache.set(cacheKey, contacts);
+      const meta = await decryptContacts(raw);
+      memoryCache.set(cacheKey, meta);
       removeLegacyPlaintext(uid);
-      return contacts;
+      return meta;
+    }
+    if (clearedScopes.has(cacheKey)) {
+      return { contacts: [], updatedAt: 0, syncedOnce: true };
     }
     // One-time migration: read any pre-encryption clear-text cache, re-store
     // it encrypted, and delete the clear-text copies.
-    const legacyRaw = localStorage.getItem(`${LEGACY_CONTACTS_STORAGE_PREFIX}${cacheKey}`);
+    const legacyRaw = localStorage.getItem(
+      `${LEGACY_CONTACTS_STORAGE_PREFIX}${cacheKey}`,
+    );
     if (legacyRaw) {
       const parsed = JSON.parse(legacyRaw) as unknown;
       if (isTrustedContactArray(parsed)) {
         await writeLocalTrustedContacts(uid, parsed);
-        return parsed;
+        return (
+          memoryCache.get(cacheKey) ?? {
+            contacts: parsed,
+            updatedAt: 0,
+            syncedOnce: false,
+          }
+        );
       }
     }
-    const legacy = localStorage.getItem(`${LEGACY_EMAIL_STORAGE_PREFIX}${cacheKey}`);
+    const legacy = localStorage.getItem(
+      `${LEGACY_EMAIL_STORAGE_PREFIX}${cacheKey}`,
+    );
     if (legacy) {
       const contacts = parseLegacyContactsText(legacy);
       await writeLocalTrustedContacts(uid, contacts);
-      return contacts;
+      return (
+        memoryCache.get(cacheKey) ?? {
+          contacts,
+          updatedAt: 0,
+          syncedOnce: false,
+        }
+      );
     }
   } catch {
     /* fall through to the in-memory cache */
   }
-  return memoryCache.get(cacheKey) ?? [];
+  return (
+    memoryCache.get(cacheKey) ?? {
+      contacts: [],
+      updatedAt: 0,
+      syncedOnce: false,
+    }
+  );
+}
+
+export async function readLocalTrustedContacts(
+  uid: string | null,
+): Promise<TrustedContact[]> {
+  return (await readLocalContactsMeta(uid)).contacts;
 }
 
 export async function writeLocalTrustedContacts(
   uid: string | null,
   contacts: TrustedContact[],
+  opts: { syncedOnce?: boolean; updatedAt?: number } = {},
 ): Promise<void> {
   const cleanContacts = sanitizeTrustedContacts(contacts);
   const cacheKey = uid ?? 'guest';
-  memoryCache.set(cacheKey, cleanContacts);
+  clearedScopes.delete(cacheKey);
+  const previous = memoryCache.get(cacheKey);
+  const meta: ContactsMeta = {
+    contacts: cleanContacts,
+    updatedAt: opts.updatedAt ?? Date.now(),
+    syncedOnce: opts.syncedOnce ?? previous?.syncedOnce ?? false,
+  };
+  memoryCache.set(cacheKey, meta);
   try {
-    const encrypted = await encryptContacts(cleanContacts);
+    const encrypted = await encryptContacts(meta);
     localStorage.setItem(`${CONTACTS_STORAGE_PREFIX}${cacheKey}`, encrypted);
   } catch {
     // No secure storage available: keep contacts in memory only rather than
@@ -229,20 +323,32 @@ export async function writeLocalTrustedContacts(
   window.dispatchEvent(new Event('psw-contacts-changed'));
 }
 
-export async function loadTrustedContacts(uid: string | null): Promise<TrustedContact[]> {
-  const local = sanitizeTrustedContacts(await readLocalTrustedContacts(uid));
+export async function loadTrustedContacts(
+  uid: string | null,
+): Promise<TrustedContact[]> {
+  const meta = await readLocalContactsMeta(uid);
+  const local = sanitizeTrustedContacts(meta.contacts);
   if (!uid) return local;
   try {
     const { getUserDoc, setUserDoc } = await import('./db');
-    const remote = await getUserDoc<{ contacts?: TrustedContact[] }>(
-      uid,
-      'settings',
-      'trustedContacts',
-    );
+    const remote = await getUserDoc<{
+      contacts?: TrustedContact[];
+      updatedAt?: number;
+    }>(uid, 'settings', 'trustedContacts');
     if (remote && Array.isArray(remote.contacts)) {
       const cleanRemote = sanitizeTrustedContacts(remote.contacts);
-      await writeLocalTrustedContacts(uid, cleanRemote);
+      await writeLocalTrustedContacts(uid, cleanRemote, {
+        syncedOnce: true,
+        updatedAt: remote.updatedAt ?? Date.now(),
+      });
       return cleanRemote;
+    }
+    if (meta.syncedOnce) {
+      // This copy was synced before and the cloud doc is gone: the
+      // contacts were deleted (wipe / another device). Clear the
+      // local copy instead of resurrecting it by re-uploading.
+      await writeLocalTrustedContacts(uid, [], { syncedOnce: true });
+      return [];
     }
     // Migrate local-only legacy contacts into account sync once found.
     if (local.length > 0) {
@@ -250,6 +356,7 @@ export async function loadTrustedContacts(uid: string | null): Promise<TrustedCo
         contacts: local,
         updatedAt: Date.now(),
       });
+      await writeLocalTrustedContacts(uid, local, { syncedOnce: true });
     }
   } catch {
     /* fall back to local cache offline */
@@ -269,6 +376,7 @@ export async function saveTrustedContacts(
     contacts: cleanContacts,
     updatedAt: Date.now(),
   });
+  await writeLocalTrustedContacts(uid, cleanContacts, { syncedOnce: true });
 }
 
 export function cleanTelNumber(phone?: string): string {

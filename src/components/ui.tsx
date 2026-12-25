@@ -190,6 +190,66 @@ export function Chip({
   );
 }
 
+/**
+ * On/off switch. The button itself is only the 44px-tall hit area; the
+ * visible 48×28 pill is an inner span. That split matters: the global
+ * `button { min-height: 2.75rem }` tap-target rule in index.css used to
+ * inflate a bare `h-7 w-12` pill button to 48×44, rendering a circle with
+ * the knob stuck in its top-left corner.
+ *
+ * Name it with `label` (aria-label) or `labelledBy` (id of visible text).
+ * Native button keyboard behaviour (Space/Enter) toggles it.
+ */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  labelledBy,
+  disabled = false,
+  id,
+  className = '',
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label?: string;
+  labelledBy?: string;
+  disabled?: boolean;
+  id?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      id={id}
+      aria-checked={checked}
+      aria-label={label}
+      aria-labelledby={labelledBy}
+      disabled={disabled}
+      data-state={checked ? 'on' : 'off'}
+      onClick={() => onChange(!checked)}
+      className={`inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400 disabled:cursor-not-allowed disabled:opacity-45 ${className}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`relative block h-7 w-12 rounded-full border transition-colors ${
+          checked
+            ? 'border-glow-400 bg-glow-400'
+            : 'border-night-700/60 bg-night-700'
+        }`}
+      >
+        {/* 22px knob, 2px in from the track edge; translate-x-5 (20px)
+            mirrors that gap on the right, so it sits centred both ways. */}
+        <span
+          className={`absolute left-0.5 top-0.5 h-[22px] w-[22px] rounded-full bg-night-950 transition-transform ${
+            checked ? 'translate-x-5' : 'translate-x-0'
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
 export function LoadErrorNotice({ message }: { message?: string }) {
   if (!message) return null;
   return (
