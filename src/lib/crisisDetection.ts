@@ -28,21 +28,36 @@ const END = '[^ |]*';
 /** Up to `max` words between two parts of a phrase, never across a sentence. */
 const gap = (max: number) => `(?: ${WORD}){0,${max}}`;
 
-/** Lower case, one space between words, and " | " between sentences. */
+/** Lower case, 0-9 digits, one space between words, " | " around sentences. */
 function toWords(text: string): string {
   const words = text
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\u200b-\u200d\ufeff'’‘`´]/g, '')
+    .replace(/[০-৯]/g, (digit) => String(digit.charCodeAt(0) - 0x09e6))
     .replace(/[.!?;।॥\n\r]+/g, ' | ')
     .replace(/[^\p{L}\p{M}\p{N}|]+/gu, ' ')
     .trim();
-  return ` ${words} `;
+  return ` | ${words} `;
 }
 
 /**
+ * "I will" in many dialects: "মরমু", "মরুম" for "মরব". Only for the verbs used
+ * below, so that "ঘুম" and "আম্মু" stay as they are.
+ */
+const BN_DIALECT = new RegExp(
+  '(^|[^\\p{L}\\p{M}])(মর|বাচ|দি|খাই?|যাই?|ফেল|থাক|রাখ|কর|নি|কাট|ঝুল|পড়|লাগা)(?:মু|ুম)(?=না|[^\\p{L}\\p{M}]|$)'.normalize(
+    'NFKC',
+  ),
+  'gu',
+);
+const RO_DIALECT =
+  /(^|[^a-z])(mor|ban?c|di|khai?|jai?|fel|thak|rakh|kor|ni|kat|jhul|por|laga)(?:mu|um)(?=na(?![a-z])|[^a-z]|$)/g;
+
+/**
  * Folds Bangla spellings that are often mixed up: chandrabindu, long and short
- * i and u, the three s letters, n, and a final o that is often left out.
+ * i and u, the three s letters, n, a final o that is often left out, and
+ * dialect verb endings.
  */
 function foldBangla(text: string): string {
   return text
@@ -52,10 +67,14 @@ function foldBangla(text: string): string {
     .replace(/ূ/g, 'ু')
     .replace(/ঈ/g, 'ই')
     .replace(/[শষ]/g, 'স')
-    .replace(/ণ/g, 'ন');
+    .replace(/ণ/g, 'ন')
+    .replace(BN_DIALECT, '$1$2ব');
 }
 
-/** Folds romanized Bangla: ch/chh/cch, sh/s, z/j, v/bh, y/i, doubled letters. */
+/**
+ * Folds romanized Bangla: ch/chh/cch, sh/s, z/j, v/bh, y/i, doubled letters,
+ * and dialect verb endings ("mormu" for "morbo").
+ */
 function foldRomanized(text: string): string {
   return text
     .replace(/(?:ch|c)+h*/g, 'c')
@@ -63,12 +82,16 @@ function foldRomanized(text: string): string {
     .replace(/z/g, 'j')
     .replace(/v/g, 'bh')
     .replace(/y/g, 'i')
-    .replace(/([a-z])\1+/g, '$1');
+    .replace(/([a-z])\1+/g, '$1')
+    .replace(RO_DIALECT, '$1$2bo');
 }
 
 /** Joins endings that are often typed as a word: "kat te", "jibon ta". */
 const joinEndings = (text: string) =>
   text.replace(/([a-z]{3}) (te|ta|tar)(?= )/g, '$1$2');
+
+/** The phrase must be a sentence of its own. */
+const alone = (phrase: string) => `\\| ${phrase}(?= (?:\\||$))`;
 
 /** One pattern out of whole-word phrases. */
 const phrases = (list: string[], flags = '') =>
@@ -183,6 +206,10 @@ const BN_LIVE =
 const BN_DIE =
   '(?:মরতে|মরার|মইরা যাইতে|মইরা যেতে|মরে যেতে|মরে যাইতে|মরে যাওয়ার|মারা যেতে|মারা যাওয়ার)';
 
+const BN_GOD = '(?:আল্লাহ|আল্লা|খোদা|ভগবান|ঈশ্বর|ঠাকুর|মাবুদ)';
+const BN_ME = '(?:আমাকে|আমারে|আমায়)';
+const BN_TAKE = '(?:তুলে|তুইলা|উঠিয়ে|উঠাইয়া|উঠায়া) (?:নাও|নেও|নেন|নিন|নিয়ে)';
+
 const bangla = (list: string[], flags = '') =>
   phrases(list.map(foldBangla), flags);
 
@@ -201,7 +228,11 @@ const BN_BENIGN = bangla(
     `(?:আত্মহত্যা|আত্নহত্যা|সুইসাইড) (?:নিয়ে|বিষয়ে|বিষয়ক|সম্পর্কে|প্রতিরোধে)${gap(2)} (?:খবর|বই|সিনেমা|নাটক|রচনা|লেখা|প্রতিবেদন|গবেষণা|প্রবন্ধ|আলোচনা|অ্যাসাইনমেন্ট)${END}`,
     `আত্মঘাতী (?:হামলা|বোমা|গোল|সিদ্ধান্ত)${END}`,
     `(?:ডাক্তার|ডাক্তাররা)${END}${gap(4)} (?:মরে যাবে|মারা যাবে|বাঁচবে না)`,
-    `(?:হাসতে হাসতে|হাসিতে|হেসে|খিদেয়|খিদায়|ক্ষুধায়|গরমে|শীতে|ঠান্ডায়|বিরক্তিতে)${gap(1)} (?:মরে|মারা)(?= (?:যাচ্ছ|যাইত|যাব|গে|গি))`,
+    `(?:হাসতে হাসতে|হাসিতে|হেসে|খিদেয়|খিদায়|ক্ষুধায়|গরমে|শীতে|ঠান্ডায়|বিরক্তিতে)${gap(1)} (?:মরব|(?:মরে|মারা)(?= (?:যাচ্ছ|যাইত|যাব|গে|গি)))`,
+    // Fear in a panic attack: "my chest is pounding, I won't survive".
+    `(?:বুক|দম|নিঃশ্বাস|নিশ্বাস|শ্বাস|হার্ট|প্যানিক|ভয়)${END}(?: (?!আর |ছাড়া )${WORD}){0,6} বাঁচব ?না`,
+    `বাঁচব ?না${gap(3)} (?:বুক|দম|নিঃশ্বাস|নিশ্বাস|শ্বাস|হার্ট|প্যানিক|ভয়)${END}`,
+    `(?:চা|কফি|বিরিয়ানি|ফোন|মোবাইল|নেট|ইন্টারনেট|পানি|এসি|ফ্যান) ছাড়া${gap(2)} বাঁচব ?না`,
     // "I feel I won't survive" is fear, not a wish.
     `মনে (?:হচ্ছে|হয়|হইতেছে)${gap(3)} (?:বাঁচব ?না|মরব)`,
     'কাটতে গিয়ে(?: আমি)? হাত (?:কাটি|কাটছি)',
@@ -237,12 +268,20 @@ const BN_CRISIS = bangla([
   '(?:জীবন|জীবনটা|এই জীবন)(?: আর)? (?:রাখতে চাই|রাখব|রাখার ইচ্ছা) ?(?:না|নেই|নাই)',
   // "যাই" is a wish. "মরে যাব" can be fear in a panic attack, so it is left out.
   `(?:মন চায়|মনে চায়|মনে হয়|ইচ্ছ(?:া|ে) (?:করে|হয়))${gap(1)} (?:মরে|মরেই|মইরা|মারা) যাই`,
-  `আর (?:বাঁচব|বাঁচুম) ?না`,
+  // Also "I can't live without you": after a breakup it can be a real risk.
+  `বাঁচব ?না`,
+  `(?:${END}(?:কে|রে)|তোমায়) ছাড়া${gap(2)} বাঁচতে (?:পারব|পারমু) ?না`,
   `আমি(?: শুধু| এখন)? (?:মৃত্যু|মরণ) চাই`,
   `(?:আল্লাহ|আল্লা|খোদা|ভগবান|ঈশ্বর)${gap(3)} (?:মৃত্যু|মরণ) (?:দাও|দেন|দিন|দেও)`,
   `(?:আল্লাহ|আল্লা|খোদা|ভগবান|ঈশ্বর) (?:আমাকে|আমারে|আমায়) নিয়ে (?:নাও|নেন|নিন)`,
   // "আমি মরব" may be intent. "মরে যাব" counts only next to "আর পারছি না".
-  'আমি(?: আজ| আজকে| আজকেই)? মরব',
+  `আমি(?: আজ| আজকে| আজকেই)? মরব(?! ?(?:${BN_NO}|নাকি|কি) )`,
+  alone(
+    '(?:(?:আমি|আজ|আজকে|আজকেই|আইজ|আইজকা|এবার|এইবার|এখন|সত্যি|একদিন|রাতে|নিজেই) ){0,4}মরব(?: আমি| আজ| আজকে)?',
+  ),
+  // Drowning and burning.
+  `(?:ডুবে|ডুইবা|ডুইব্বা|ডুবিয়া|ঝুলে|ঝুইলা) (?:মরব|মরি|মরতে ${BN_WANT})(?! ?${BN_NO} )`,
+  `(?:গায়ে|গায়|গাঁয়ে|শরীরে|শরীলে)${gap(3)} আগুন (?:(?:লাগিয়ে|লাগাইয়া|লাগায়া|লাগায়|ধরিয়ে|ধরাইয়া|জ্বালিয়ে) )?(?:দিব|দেব|লাগাব|ধরাব|জ্বালাব|দিয়ে মর${END}|দিয়া মর${END}|(?:দিতে|লাগাতে|ধরাতে) ${BN_WANT})(?! ?${BN_NO} )`,
   '(?:আজ|আজকে|আজকেই) সব শেষ করে (?:দেব|দিব)',
   `যেন আর ঘুম না ভাঙ${END}`,
   `(?:মরে|মইরা|মারা) (?:যাব|যামু)${gap(2)} আর (?:পারছি|পারতেছি|পারি) ?না`,
@@ -273,6 +312,9 @@ const BN_CRISIS = bangla([
   '(?:মৃত্যুই|মরণই|মরাই)(?: এখন)? (?:একমাত্র|আমার|সমাধান|শেষ)',
   '(?:মরণ|মরণও|মৃত্যু|মৃত্যুও)(?: ও)?(?: আমার)? (?:হয়|আসে) না (?:আমার|কেন|ক্যান)',
   `(?:আল্লাহ|আল্লা|খোদা|ভগবান|ঈশ্বর|ঠাকুর|মাবুদ)${gap(3)} (?:আমাকে|আমারে|আমায়) (?:(?:উঠায়|উঠায়া|উঠাইয়া|উঠিয়ে|তুলে|তুইলা) (?:ন|নে|নি|না)|নিয়ে যা|নিয়া যা)${END}`,
+  // "Take me away from this pain", but not "from this danger".
+  `${BN_GOD}${gap(3)} ${BN_ME}(?!${gap(3)} (?:বিপদ|ঝামেলা|সমস্যা|অসুখ))${gap(5)} ${BN_TAKE}`,
+  `${BN_ME}(?!${gap(3)} (?:বিপদ|ঝামেলা|সমস্যা|অসুখ))${gap(5)} ${BN_TAKE}${gap(1)} ${BN_GOD}`,
   // Suicide and self-harm.
   `(?:(?:আত্ম|আত্ব|আত্ন) ?(?:হত্যা|হত্তা|হনন)|সুইসাইড|সুইসাইট|সুসাইড)${END}`,
   `(?:নিজেকে|নিজেরে)${gap(1)} (?:শেষ|খুন|হত্যা|আঘাত|জখম) কর${END}`,
@@ -290,6 +332,10 @@ const BN_CRISIS = bangla([
   `বিষ (?:খেয়েছি|খাইছি|খাইসি|খামু|খেতে ${BN_WISH}|(?:খেয়ে|খাইয়া) (?:ফেল|মরে|মইরা|মরব)${END})`,
   `(?:ওষুধ|ঔষধ|ট্যাবলেট|বড়ি)${gap(1)} (?:খেয়ে|খাইয়া) (?:ফেলেছি|ফেলছি|ফেলসি)`,
   `(?:অনেকগুলো|অনেকগুলা|একসাথে|পাতা|সবগুলো|সব)${gap(2)} (?:ওষুধ|ঔষধ|ট্যাবলেট|বড়ি) (?:খেয়েছি|খাইছি|খাইসি)`,
+  `(?:লাফ|ঝাঁপ) (?:দিব|দেব|দিতে ${BN_WANT}(?! ?${BN_NO} ))${gap(1)} (?:ছাদ|ব্রিজ|সেতু|বিল্ডিং)${END} থেকে`,
+  // Many pills: "২০টা ঘুমের বড়ি", "৫টা ঘুমের ওষুধ খাইছি".
+  '[1-9][0-9]+ ?(?:টা|টি)? ঘুমের (?:ওষুধ|ঔষধ|ট্যাবলেট|বড়ি)',
+  `(?:[3-9] ?(?:টা|টি)? ঘুমের|[1-9][0-9]+ ?(?:টা|টি)?${gap(2)}) (?:ওষুধ|ঔষধ|ট্যাবলেট|বড়ি) (?:খেয়েছি|খাইছি|খাইসি|খাব|খেয়ে ফেল|খাইয়া ফেল|খেতে ${BN_WANT}(?! ?${BN_NO} ))`,
   `(?:ট্রেনের|গাড়ির|বাসের) (?:নিচে|সামনে) (?:মাথা|পড়ব|পড়তে)${END}`,
   `ফ্যানে${gap(1)} ঝুল${END}`,
   '(?:ফাঁস|ফাঁসি) (?:দেব|দিব|নেব|নিব|দিতে|নিতে|দিয়ে) ?(?:চাই|ইচ্ছে|ইচ্ছা|মরব|মরতে|আমি)?',
@@ -327,6 +373,10 @@ const RO_DIE =
   '(?:mort[ea]i?|morar|more j(?:e|ai)t[ea]|moira jaite|more jaoar|more jawar|mar[ae] j(?:e|ai)t[ea]|mara jaoar|mara jawar)';
 const RO_GOOD = '(?:bh?alo|bh?aloi|shanti|mukti|ban?chi|ban?chtam|uchit)';
 
+const RO_GOD = '(?:allah|alla|khoda|bhogoban|bhagoban|ishshor|thakur|mabud)';
+const RO_ME = '(?:amake|amare|amay)';
+const RO_TAKE = '(?:tule|tuila|uthiye|uthaiya|uthaya) (?:nao|neo|nen|nin|niye)';
+
 const romanized = (list: string[], flags = '') =>
   phrases(list.map(foldRomanized), flags);
 
@@ -341,7 +391,10 @@ const RO_BENIGN = romanized(
   [
     `(?:suicide|attohotta|atmohotta|attohotya|atmohotya) (?:niye|bishoye|shomporke|protirodh)${gap(3)} (?:khobor|boi|cinema|natok|rochona|lekha|presentation|assignment|essay|research|report|alochona|class)${END}`,
     `(?:daktar|doctor)${END}${gap(4)} (?:more jabe|mara jabe|bachbe na|banchbe na)`,
-    `(?:hashte hashte|hashte hashtei|heshe|hashite|khidey|khuday|gorome|shite|thanday)${gap(1)} (?:more|mara)(?= (?:jacch|jait|jabo|ge|gi))`,
+    `(?:hashte hashte|hashte hashtei|heshe|hashite|khidey|khuday|gorome|shite|thanday)${gap(1)} (?:morbo|(?:more|mara)(?= (?:jacch|jait|jabo|ge|gi)))`,
+    `(?:buk|dom|nishash|nissash|shash|heart|panic|voy|bhoy)${END}(?: (?!ar |r |chara )${WORD}){0,6} (?:bachbo|banchbo) ?na`,
+    `(?:bachbo|banchbo) ?na${gap(3)} (?:buk|dom|nishash|nissash|shash|heart|panic|voy|bhoy)${END}`,
+    `(?:cha|coffee|biryani|biriyani|phone|mobile|net|internet|wifi|pani|ac|fan) chara${gap(2)} (?:bachbo|banchbo) ?na`,
     `mone (?:hocche|hoche|hoitese|hoy)${gap(3)} (?:(?:bachbo|banchbo) ?na|morbo)`,
     'katte (?:giye|gie|gia)(?: ami)? hat (?:kati|katchi|katsi)',
     'gola(?:y|i)? fash (?:lagar moto|lege)',
@@ -371,17 +424,28 @@ const RO_CRISIS = romanized([
   `(?:oshudh|osudh|osud|oshud|tablet|bori)${gap(1)} (?:kheye|khaya|khaia) (?:felechi|felchi|felsi)`,
   `(?:onekgulo|onekgula|gula|ekshathe|pata|shobgulo|shob|[0-9]+(?: ?ta)?)${gap(2)} (?:oshudh|osudh|osud|oshud|tablet|bori) (?:kheyechi|khaisi|khaichi)`,
   '(?:hat|gola|rog) kete (?:felbo|debo|dibo|felmu)',
+  `(?:laf|lap|jhap) (?:dibo|debo|dite ${RO_WANT}(?! ?${RO_NO} ))${gap(1)} (?:chad|sad|bridge|building)${END} theke`,
+  // Many pills: "20 ta ghumer bori".
+  '[1-9][0-9]+ ?(?:ta|ti)? ghumer (?:oshudh|osudh|osud|oshud|tablet|bori)',
   `(?:trainer|train er|garir|baser) (?:niche|samne|shamne) (?:matha|porbo|porte)${END}`,
   `(?:fan|fane)${gap(1)} jhul${END}`,
   `at(?:m|t|th)?[ao] ?hot+[iy]?a${END}`,
   'attahatta',
   `(?:mon chai|mone chai|mone hoy|${RO_WISH} (?:kore|hoy))${gap(1)} (?:more|morei|moira|mara) jai`,
-  `(?:ar|r) (?:bachbo|banchbo|bachum) ?na`,
+  // Also "tomake chara ami bachbo na": after a breakup it can be a real risk.
+  `(?:bachbo|banchbo) ?na`,
+  `(?:${END}(?:ke|re)|tomay) (?:ch|s)ara${gap(2)} ban?chte parbo ?na`,
   '(?:ami|shudhu) (?:mrittu|mrityu|moron) chai',
   `(?:allah|alla|khoda|bhogoban|bhagoban)${gap(3)} (?:mrittu|mrityu|moron) (?:dao|den|din|deo)`,
   '(?:allah|alla|khoda|bhogoban|bhagoban) (?:amake|amare) niye (?:nao|nen|neo)',
   // "ami morbo" may be intent. "more jabo" counts only next to "ar parchi na".
-  'ami(?: aj| ajke| ajkei)? morbo',
+  `ami(?: aj| ajke| ajkei)? morbo(?! ?(?:${RO_NO}|naki|ki) )`,
+  alone(
+    '(?:(?:ami|aj|ajke|ajkei|aij|aijka|ebar|eibar|ekhon|shotti|ekdin|rate|nijei) ){0,4}morbo(?: ami| aj| ajke)?',
+  ),
+  // Drowning and burning.
+  `(?:dube|duiba|duibba|dubia|jhule|jhuila) (?:morbo|mori|morte ${RO_WANT})(?! ?${RO_NO} )`,
+  `(?:gaye|gae|gay|shorire|shorile)${gap(3)} agun (?:(?:lagiye|lagaiya|lagaya|lagay|dhoriye|dhoraiya|jaliye) )?(?:dibo|debo|lagabo|dhorabo|jalabo|(?:diye|dia|diya) mor${END}|(?:dite|lagate|dhorate) ${RO_WANT})(?! ?${RO_NO} )`,
   `(?:more|moira|mara) (?:jabo|jamu)${gap(2)} (?:ar|r) (?:parchi|partesi|partechi|parsi|pari) ?na`,
   `(?:ar|r) (?:parchi|partesi|partechi|parsi|pari) ?na${gap(2)} (?:more|moira|mara) (?:jabo|jamu)`,
   `ha(?:a)?t ketechi${gap(1)} (?:abar|blade|nije)${END}`,
@@ -415,6 +479,9 @@ const RO_CRISIS = romanized([
   '(?:mrittui|mrityui|moroni|morai) (?:ekmatro|amar|shomadhan|shesh)',
   '(?:moron|morono|mrittu|mrityu)(?: o|ta)?(?: amar)? (?:hoy|ashe|ase) na (?:amar|keno|ken|kan)',
   `(?:allah|alla|khoda|bhogoban|bhagoban|ishshor|thakur|mabud)${gap(3)} (?:amake|amare|amay) (?:(?:uthay|uthaiya|uthiye|tule|tuila) n|niye ja|niya ja)${END}`,
+  // "Take me away from this pain", but not "from this danger".
+  `${RO_GOD}${gap(3)} ${RO_ME}(?!${gap(3)} (?:bipod|jhamela|shomossha|oshukh))${gap(5)} ${RO_TAKE}`,
+  `${RO_ME}(?!${gap(3)} (?:bipod|jhamela|shomossha|oshukh))${gap(5)} ${RO_TAKE}${gap(1)} ${RO_GOD}`,
   `(?:life|jibon)(?: ta|ta)? end (?:kor|kore)${END}`,
   `be(?:n|a)?che (?:theke|thakar|thaka|thekei)${gap(2)} (?:labh?|mane|ortho|karon|dorkar)(?: ki| ar| hoy| khuje pai| dekhi)* ?(?:ki|${RO_NO})`,
   'be(?:n|a)?che (?:theke|thakar|thaka)(?: ar)? (?:ki|kon) (?:labh?|mane|ortho|hobe|korbo)',
