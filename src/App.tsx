@@ -3,7 +3,7 @@
  * and a floating "need help now" button visible on every screen.
  * Also listens for emergency alert events.
  */
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AuthScreen from './components/AuthScreen';
 import VerifyEmailScreen from './components/VerifyEmailScreen';
@@ -31,6 +31,7 @@ import {
 } from './lib/pinLock';
 import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
+import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
 
 // Heavier screens (including the signed-in Dashboard, which pulls in
 // Firestore) are split into their own chunks and only downloaded when
@@ -137,6 +138,11 @@ function Shell() {
       window.removeEventListener('open-emergency-alert', handleEmergencyAlert);
     };
   }, []);
+
+  // Panic and emergency screens never wait for a screen transition.
+  useLayoutEffect(() => {
+    if (panicOpen || showEmergencyAlert) skipScreenTransition();
+  }, [panicOpen, showEmergencyAlert]);
 
   const titleKey = screenTitleKey({
     about: aboutRoute,
@@ -267,19 +273,21 @@ function Shell() {
     );
   }
 
-  const goTab = (t: TabId) => {
-    setTab(t);
-    setMoreView(null);
-    setMoreOpen(false);
-    window.scrollTo({ top: 0 });
-  };
+  const goTab = (t: TabId) =>
+    runScreenTransition(() => {
+      setTab(t);
+      setMoreView(null);
+      setMoreOpen(false);
+      window.scrollTo({ top: 0 });
+    });
 
-  const goMore = (v: Exclude<MoreView, null>) => {
-    setTab('more');
-    setMoreView(v);
-    setMoreOpen(false);
-    window.scrollTo({ top: 0 });
-  };
+  const goMore = (v: Exclude<MoreView, null>) =>
+    runScreenTransition(() => {
+      setTab('more');
+      setMoreView(v);
+      setMoreOpen(false);
+      window.scrollTo({ top: 0 });
+    });
 
   const openPanic = () => setPanicOpen(true);
 

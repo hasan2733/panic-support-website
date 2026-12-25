@@ -726,3 +726,30 @@ button, a, input, textarea, select, summary, [tabindex] {
     animation-duration: 4s !important;
   }
 }
+
+/* Screen transitions: 280ms fade with a 6px rise (see lib/viewTransition.ts).
+   The class is only present while one is running, so <main> does not become a
+   stacking context the rest of the time. */
+html.screen-transition { view-transition-name: none; }
+html.screen-transition #main-content { view-transition-name: screen; }
+/* Taps reach the live navigation while the content fades. */
+html.screen-transition::view-transition { pointer-events: none; }
+html.screen-transition::view-transition-group(screen) { animation: none; }
+html.screen-transition::view-transition-old(screen) {
+  animation: screen-out 280ms ease both;
+}
+html.screen-transition::view-transition-new(screen) {
+  animation: screen-in 280ms ease both;
+}
+@keyframes screen-out {
+  to { opacity: 0; }
+}
+@keyframes screen-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+/* Keep the fading content from being drawn over the fixed bottom bar. */
+@media (max-width: 1023px) {
+  html.screen-transition::view-transition {
+    clip-path: inset(0 0 calc(5.6rem + env(safe-area-inset-bottom)) 0);
+  }
+}

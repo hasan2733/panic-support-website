@@ -167,4 +167,49 @@ describe("App", () => {
     expect(screen.getByRole("main")).toHaveFocus();
     expect(window.location.hash).toBe("");
   });
+
+  it("animates tab switches but never Panic or Emergency entry", async () => {
+    setAuthState({
+      user: {
+        uid: "test-user",
+        displayName: "Test User",
+        email: "test@example.com",
+        emailVerified: true,
+        providerData: [{ providerId: "password" }],
+      } as User,
+      loading: false,
+    });
+    const skipTransition = vi.fn();
+    // A transition that stays running until the test ends.
+    const start = vi.fn((update: () => void) => {
+      update();
+      return {
+        ready: Promise.resolve(),
+        finished: new Promise<void>(() => {}),
+        skipTransition,
+      };
+    });
+    Object.assign(document, { startViewTransition: start });
+    try {
+      render(<App />);
+      await screen.findByRole("heading", { name: "What do you need?" }, { timeout: 5000 });
+
+      fireEvent.click(screen.getAllByRole("button", { name: "Chat" })[0]);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(skipTransition).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getAllByRole("button", { name: "Reach someone" })[0]);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(skipTransition).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getAllByRole("button", { name: "Calm space" })[0]);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(skipTransition).toHaveBeenCalledTimes(2);
+      expect(
+        await screen.findByRole("heading", { name: "You are safe." }, { timeout: 5000 }),
+      ).toBeInTheDocument();
+    } finally {
+      delete (document as { startViewTransition?: unknown }).startViewTransition;
+    }
+  });
 });
