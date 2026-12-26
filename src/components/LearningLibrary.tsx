@@ -323,7 +323,7 @@ export default function LearningLibrary() {
       <LoadErrorNotice message={favoritesError} />
       {writeError && <p role="alert" className="mb-5 text-sm text-rosesoft-300">{writeError}</p>}
       <Field label="Search the library">
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search resources and books…" />
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search resources and books…" enterKeyHint="search" />
       </Field>
       <SectionTitle sub="New panic and anxiety research, summarised with links to the original articles.">
         Latest articles

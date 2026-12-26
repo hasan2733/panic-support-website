@@ -61,6 +61,11 @@ describe('AIChat transcript and model selector', () => {
     expect(screen.getAllByText('Reflection companion')).toHaveLength(1);
   });
 
+  it('shows a Send key on mobile keyboards', () => {
+    render(<AIChat onSettings={() => undefined} />);
+    expect(screen.getByLabelText('Chat message')).toHaveAttribute('enterkeyhint', 'send');
+  });
+
   it('has one model selector: pills only, no duplicate dropdown', () => {
     render(<AIChat onSettings={() => undefined} />);
 

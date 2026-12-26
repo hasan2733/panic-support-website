@@ -120,6 +120,7 @@ export default function AuthScreen({
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 autoComplete="email"
+                enterKeyHint={mode === 'reset' ? 'send' : 'next'}
               />
             </Field>
             {mode === 'signup' && (
@@ -131,6 +132,7 @@ export default function AuthScreen({
                   onChange={(e) => setNickname(e.target.value)}
                   placeholder={t('auth.namePlaceholder')}
                   autoComplete="name"
+                  enterKeyHint="next"
                 />
               </Field>
             )}
@@ -144,6 +146,7 @@ export default function AuthScreen({
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                    enterKeyHint="done"
                     className="pr-14"
                   />
                   <button

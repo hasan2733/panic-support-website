@@ -571,6 +571,8 @@ export default function EpisodeTracker() {
                     setMinutes(e.target.value);
                   }}
                   placeholder="e.g. 15"
+                  inputMode="numeric"
+                  enterKeyHint="done"
                 />
               </Field>
 
@@ -611,6 +613,7 @@ export default function EpisodeTracker() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search context or afterwards…"
+                  enterKeyHint="search"
                 />
               </Field>
               <div

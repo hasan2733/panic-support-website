@@ -106,6 +106,12 @@ describe('EpisodeTracker canonical counting', () => {
     expect(screen.getByText(/already logged here/)).toBeInTheDocument();
   });
 
+  it('opens a number pad for the duration', () => {
+    render(<EpisodeTracker />);
+    fireEvent.click(screen.getByRole('button', { name: 'Log an episode' }));
+    expect(screen.getByPlaceholderText('e.g. 15')).toHaveAttribute('inputmode', 'numeric');
+  });
+
   it('new manual episode carries source/localDate/timezone', async () => {
     render(<EpisodeTracker />);
     fireEvent.click(screen.getByRole('button', { name: 'Log an episode' }));
