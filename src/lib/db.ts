@@ -122,6 +122,15 @@ export async function getUserDoc<T>(
   return snap.exists() ? (snap.data() as T) : null;
 }
 
+/** Read every document in one per-user collection (id included). */
+export async function listUserDocs(
+  uid: string,
+  col: string,
+): Promise<Record<string, unknown>[]> {
+  const snap = await getDocs(query(userCol(uid, col)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
 export interface ExportV2 {
   schemaVersion: 2;
   app: 'panic-support-website';

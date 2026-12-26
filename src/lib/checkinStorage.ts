@@ -242,6 +242,9 @@ export interface PendingSyncState {
    *  gone from the cloud. Prevents resurrection from a stale cloud
    *  or local copy while the delete is still retrying. */
   deletedCheckinDates: Record<string, number>;
+  /** routineItemId → deletedAt: medicine/routine tombstones, same
+   *  purpose as deletedCheckinDates (lib/routine.ts). */
+  deletedRoutineIds?: Record<string, number>;
 }
 
 const emptySyncState = (): PendingSyncState => ({
@@ -319,7 +322,8 @@ export async function writePendingSync(
   try {
     if (
       state.queue.length === 0 &&
-      Object.keys(state.deletedCheckinDates).length === 0
+      Object.keys(state.deletedCheckinDates).length === 0 &&
+      Object.keys(state.deletedRoutineIds ?? {}).length === 0
     ) {
       localStorage.removeItem(syncStorageKey(uid));
       return;
@@ -374,33 +378,69 @@ export async function clearDeletedCheckinDate(
  * remain. The writer is injected so this stays testable and free of
  * a static Firestore import.
  */
-export async function processPendingSync(
+const processInFlight = new Map<string, Promise<number>>();
+
+export function processPendingSync(
   uid: string | null,
   write: (op: PendingSyncOp) => Promise<void>,
 ): Promise<number> {
-  if (!uid) return 0;
-  const state = await readPendingSync(uid);
-  if (state.queue.length === 0) return 0;
-  const remaining: PendingSyncOp[] = [];
-  let failed = false;
-  for (const op of state.queue) {
-    if (failed) {
-      remaining.push(op);
-      continue;
-    }
-    try {
-      await write(op);
-      if (op.collection === 'dailyCheckins' && op.kind === 'delete') {
-        // Cloud confirmed the delete; the tombstone has done its job
-        // locally. (The cloud tombstone doc still guards other devices.)
-        delete state.deletedCheckinDates[op.docId];
+  if (!uid) return Promise.resolve(0);
+  // DailyCheckIn and routine sync can both trigger a flush; one
+  // processor per account keeps queue state from racing.
+  const existing = processInFlight.get(uid);
+  if (existing) return existing;
+  const job = processPendingSyncInner(uid, write);
+  processInFlight.set(uid, job);
+  void job.finally(() => {
+    if (processInFlight.get(uid) === job) processInFlight.delete(uid);
+  });
+  return job;
+}
+
+async function processPendingSyncInner(
+  uid: string,
+  write: (op: PendingSyncOp) => Promise<void>,
+): Promise<number> {
+  // Loop: ops enqueued while a flush was running (routine writes do
+  // this) must not be overwritten by the flush's final queue write.
+  for (;;) {
+    const state = await readPendingSync(uid);
+    if (state.queue.length === 0) return 0;
+    const snapshotIds = new Set(state.queue.map((op) => op.id));
+    const remaining: PendingSyncOp[] = [];
+    let failed = false;
+    for (const op of state.queue) {
+      if (failed) {
+        remaining.push(op);
+        continue;
       }
-    } catch {
-      failed = true;
-      remaining.push({ ...op, attempts: op.attempts + 1 });
+      try {
+        await write(op);
+        if (op.collection === 'dailyCheckins' && op.kind === 'delete') {
+          // Cloud confirmed the delete; the tombstone has done its job
+          // locally. (The cloud tombstone doc still guards other devices.)
+          delete state.deletedCheckinDates[op.docId];
+        }
+      } catch {
+        failed = true;
+        remaining.push({ ...op, attempts: op.attempts + 1 });
+      }
     }
+    const latest = await readPendingSync(uid);
+    const arrivedDuringFlush = latest.queue.filter(
+      (op) => !snapshotIds.has(op.id),
+    );
+    // Tombstones recorded during the flush win over our snapshot.
+    state.deletedCheckinDates = {
+      ...state.deletedCheckinDates,
+      ...latest.deletedCheckinDates,
+    };
+    state.deletedRoutineIds = {
+      ...(state.deletedRoutineIds ?? {}),
+      ...(latest.deletedRoutineIds ?? {}),
+    };
+    state.queue = [...remaining, ...arrivedDuringFlush];
+    await writePendingSync(uid, state);
+    if (failed || arrivedDuringFlush.length === 0) return state.queue.length;
   }
-  state.queue = remaining;
-  await writePendingSync(uid, state);
-  return remaining.length;
 }

@@ -117,7 +117,8 @@ service cloud.firestore {
       return collection in [
         'thoughtRecords', 'episodes', 'reflections', 'practiceSessions',
         'favorites', 'faithNotes', 'chatMessages', 'plans', 'copingCards',
-        'moodLogs', 'sleepLogs', 'settings', 'exposureSteps', 'dailyCheckins'
+        'moodLogs', 'sleepLogs', 'settings', 'exposureSteps', 'dailyCheckins',
+        'routineItems', 'routineLog'
       ];
     }
     function validCreatedAt(data) {
@@ -191,6 +192,44 @@ service cloud.firestore {
           data.keys().hasOnly(['contacts', 'updatedAt'])
           && data.contacts is list && data.contacts.size() <= 50
           && data.updatedAt is number
+        ));
+    }
+    // Medicine/routine reminders: owner-only like every users/{uid}
+    // collection (admin/moderator get no read path), with tight field
+    // caps because this is sensitive health data.
+    function validRoutine(collection, data) {
+      return (collection != 'routineItems' || (
+          data.keys().hasOnly([
+            'id', 'name', 'type', 'times', 'food', 'days',
+            'startDate', 'endDate', 'note', 'enabled',
+            'createdAt', 'updatedAt'
+          ])
+          && data.name is string && data.name.size() >= 1
+          && data.name.size() <= 80
+          && data.type in ['medicine', 'exercise', 'breathing', 'routine']
+          && data.times is list && data.times.size() >= 1
+          && data.times.size() <= 6
+          && (!('food' in data) || data.food == null
+            || data.food in ['before', 'after', 'with'])
+          && (!('days' in data)
+            || (data.days is list && data.days.size() <= 7))
+          && validStringField(data, 'startDate', 10)
+          && validStringField(data, 'endDate', 10)
+          && validStringField(data, 'note', 200)
+          && (!('enabled' in data) || data.enabled is bool)
+          && data.updatedAt is number && data.updatedAt > 0
+        ))
+        && (collection != 'routineLog' || (
+          data.keys().hasOnly([
+            'id', 'itemId', 'scheduledFor', 'status', 'at', 'snoozedUntil',
+            'createdAt'
+          ])
+          && data.itemId is string && data.itemId.size() >= 1
+          && data.itemId.size() <= 200
+          && data.scheduledFor is string && data.scheduledFor.size() <= 20
+          && data.status in ['taken', 'skipped']
+          && data.at is string && data.at.size() <= 40
+          && validStringField(data, 'snoozedUntil', 40)
         ));
     }
     function isValidStatInt(val) {
@@ -280,7 +319,8 @@ service cloud.firestore {
         && validCreatedAt(request.resource.data)
         && validFixedDoc(collection, document, request.resource.data)
         && validCopingCard(collection, document, request.resource.data)
-        && validSettings(collection, document, request.resource.data);
+        && validSettings(collection, document, request.resource.data)
+        && validRoutine(collection, request.resource.data);
     }
 
     match /adminUsers/{userId} {

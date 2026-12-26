@@ -52,6 +52,8 @@ const KNOWN_COLLECTIONS = [
   'sleepLogs',
   'settings',
   'exposureSteps',
+  'routineItems',
+  'routineLog',
 ] as const;
 
 /** A minimal valid document for a collection (fixed-shape docs differ). */
@@ -61,6 +63,28 @@ function validDoc(col: string): Record<string, unknown> {
   }
   if (col === 'copingCards') {
     return { title: 'Card', steps: 'Breathe.', updatedAt: 1 };
+  }
+  if (col === 'routineItems') {
+    return {
+      id: 'doc1',
+      name: 'Morning tablet',
+      type: 'medicine',
+      times: ['08:00'],
+      food: 'after',
+      days: [],
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+  }
+  if (col === 'routineLog') {
+    return {
+      id: 'doc1',
+      itemId: 'item1',
+      scheduledFor: '2026-12-27T08:00',
+      status: 'taken',
+      at: '2026-12-27T08:05:00.000Z',
+    };
   }
   return { text: 'hello', createdAt: 1 };
 }
@@ -308,6 +332,104 @@ describe('users/{uid}/{collection}/{document}', () => {
     for (let i = 0; i < 25; i += 1) tooManySettings[`k${i}`] = i;
     await assertFails(
       setDoc(userDoc(db, ALICE, 'settings', 'misc'), tooManySettings),
+    );
+  });
+
+  it('medicine/routine data is owner-only: admin and moderator cannot read it', async () => {
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(
+        userDoc(aliceDb, ALICE, 'routineItems', 'doc1'),
+        validDoc('routineItems'),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        userDoc(aliceDb, ALICE, 'routineLog', 'doc1'),
+        validDoc('routineLog'),
+      ),
+    );
+    // Seed a moderator doc bypassing rules.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', 'mod@example.com'), {
+        email: 'mod@example.com',
+        uid: '',
+        displayName: '',
+        appointedBy: 'admin',
+        appointedAt: 3,
+      });
+    });
+    const modDb = dbOf(
+      testEnv.authenticatedContext('mod-uid', {
+        email: 'mod@example.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    const admin = dbOf(
+      testEnv.authenticatedContext('admin', {
+        email: 'hasan.tng33@gmail.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    for (const other of [modDb, admin, verifiedDb(BOB)]) {
+      await assertFails(getDoc(userDoc(other, ALICE, 'routineItems', 'doc1')));
+      await assertFails(
+        getDocs(collection(other, 'users', ALICE, 'routineItems')),
+      );
+      await assertFails(getDoc(userDoc(other, ALICE, 'routineLog', 'doc1')));
+      await assertFails(
+        setDoc(
+          userDoc(other, ALICE, 'routineItems', 'doc2'),
+          validDoc('routineItems'),
+        ),
+      );
+      await assertFails(deleteDoc(userDoc(other, ALICE, 'routineItems', 'doc1')));
+    }
+  });
+
+  it('invalid medicine/routine shapes are denied', async () => {
+    const db = verifiedDb(ALICE);
+    const item = validDoc('routineItems');
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'a'), {
+        ...item,
+        name: 'x'.repeat(81),
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'b'), {
+        ...item,
+        type: 'prescription',
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'c'), { ...item, times: [] }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'd'), {
+        ...item,
+        note: 'x'.repeat(201),
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'e'), {
+        ...item,
+        extra: true,
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineLog', 'a'), {
+        ...validDoc('routineLog'),
+        status: 'done',
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineLog', 'b'), {
+        ...validDoc('routineLog'),
+        scheduledFor: 'x'.repeat(21),
+      }),
     );
   });
 });

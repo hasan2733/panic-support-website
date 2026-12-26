@@ -45,6 +45,19 @@ describe('TabBar mobile More menu', () => {
     expect(more).toHaveFocus();
   });
 
+  it('lists Medicine & routine in the sidebar and More menu, guest included', () => {
+    render(<Harness />);
+    // Desktop sidebar entry (exact label, no sign-in badge for guests).
+    expect(
+      screen.getByRole('button', { name: 'Medicine & routine' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /More/ }));
+    // Label-only More entry (#355): no hint text in the accessible name.
+    expect(
+      screen.getAllByRole('button', { name: 'Medicine & routine' }).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
   it('Escape closes the menu and returns focus to More', () => {
     render(<Harness />);
     const more = screen.getByRole('button', { name: /More/ });

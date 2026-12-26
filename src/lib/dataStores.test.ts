@@ -89,6 +89,17 @@ describe('account scoping', () => {
     expect(byId.get('dramaReflections')?.key('user-a')).toBe(
       'psw_drama_triangle_reflections_v1:user-a',
     );
+    // Routine reminders: local-only, always account-scoped, wiped on
+    // delete-all and logout, included in export.
+    for (const id of ['routineItems', 'routineLog']) {
+      const store = byId.get(id);
+      expect(store?.exportable, id).toBe(true);
+      expect(store?.clearOnWipe, id).toBe(true);
+      expect(store?.clearOnLogout, id).toBe(true);
+    }
+    expect(byId.get('routineItems')?.key(null)).toBe('psw_routine_items_guest');
+    expect(byId.get('routineItems')?.key('user-a')).toBe('psw_routine_items_user-a');
+    expect(byId.get('routineLog')?.key(null)).toBe('psw_routine_log_guest');
   });
 });
 

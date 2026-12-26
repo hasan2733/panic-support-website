@@ -122,6 +122,10 @@ export const FIRESTORE_COLLECTIONS = [
   'sleepLogs',
   'dailyCheckins',
   'exposureSteps',
+  // Medicine/routine reminders (lib/routine.ts): signed-in sync to
+  // the account database; guests keep encrypted local copies only.
+  'routineItems',
+  'routineLog',
   // Account-synced settings docs (trusted contacts, support messages,
   // language, motivational prefs, tombstones, opt-in synced API key).
   // Included so export/delete-all cover them; the API key value itself
@@ -135,6 +139,7 @@ export type LocalStoreKind =
   | 'encrypted-checkins'
   | 'encrypted-contacts'
   | 'encrypted-emergency-contacts'
+  | 'encrypted-routine'
   | 'encrypted-support-messages'
   | 'pending-sync'
   | 'json'
@@ -284,6 +289,25 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'checkinReminder',
     kind: 'json',
     key: guestBase('psw_checkin_reminder'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Medicine/routine reminders (lib/routine.ts): AES-GCM encrypted
+    // local cache, always account-scoped (guest included); signed-in
+    // rows also sync to users/{uid}/routineItems.
+    id: 'routineItems',
+    kind: 'encrypted-routine',
+    key: always('psw_routine_items'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    id: 'routineLog',
+    kind: 'encrypted-routine',
+    key: always('psw_routine_log'),
     exportable: true,
     clearOnWipe: true,
     clearOnLogout: true,
@@ -484,7 +508,10 @@ export function registerMemoryCacheClearer(
   };
 }
 
-export async function clearMemoryCaches(scope: DataScope): Promise<void> {
+export async function clearMemoryCaches(
+  scope: DataScope,
+  reason: 'wipe' | 'logout' = 'wipe',
+): Promise<void> {
   // Each clearer is isolated: one failing dynamic import must not
   // stop the others (or make a completed key wipe look failed).
   const jobs: Promise<void>[] = [
@@ -494,6 +521,27 @@ export async function clearMemoryCaches(scope: DataScope): Promise<void> {
     import('./emergencyContacts').then((m) =>
       m.clearEmergencyContactsCache(scope),
     ),
+    import('./routine').then(async (m) => {
+      m.clearRoutineCache(scope);
+      // On wipe, strip queued routine writes so delete-all cannot
+      // be undone by a pending op flushing afterwards. On logout the
+      // encrypted queue is retained (like check-ins) so unsynced
+      // rows still reach the account on next sign-in; the local
+      // cache itself is cleared above.
+      if (scope && reason === 'wipe') {
+        const { readPendingSync, writePendingSync } =
+          await import('./checkinStorage');
+        const state = await readPendingSync(scope);
+        const queue = state.queue.filter(
+          (op) =>
+            op.collection !== 'routineItems' && op.collection !== 'routineLog',
+        );
+        if (queue.length !== state.queue.length) {
+          state.queue = queue;
+          await writePendingSync(scope, state);
+        }
+      }
+    }),
     ...[...registeredCacheClearers.values()].map(async (clear) => {
       await clear(scope);
     }),
@@ -558,7 +606,7 @@ export async function clearLocalData(
     }
   }
   removeKeys(keys);
-  await clearMemoryCaches(scope);
+  await clearMemoryCaches(scope, reason);
   try {
     window.dispatchEvent(new Event('psw-contacts-changed'));
     window.dispatchEvent(new Event('psw-support-messages-changed'));
@@ -566,6 +614,7 @@ export async function clearLocalData(
     window.dispatchEvent(new Event('psw-settings-changed'));
     window.dispatchEvent(new Event('psw-emergency-contacts-changed'));
     window.dispatchEvent(new Event('psw-learning-progress-changed'));
+    window.dispatchEvent(new Event('psw-routine-changed'));
   } catch {
     /* non-DOM */
   }
@@ -814,6 +863,34 @@ const COLLECTION_SCHEMAS: Record<
     },
     optional: { order: { type: 'number' }, attempts: { type: 'any' } },
   },
+  routineItems: {
+    required: {
+      name: { type: 'string', max: 80 },
+      type: {
+        type: 'string',
+        enum: ['medicine', 'exercise', 'breathing', 'routine'],
+      },
+      times: { type: 'string[]', max: 6 },
+    },
+    optional: {
+      food: { type: 'string', enum: ['before', 'after', 'with'] },
+      days: { type: 'any' },
+      startDate: { type: 'string' },
+      endDate: { type: 'string' },
+      note: { type: 'string', max: 200 },
+      enabled: { type: 'boolean' },
+      updatedAt: { type: 'number', min: 0 },
+    },
+  },
+  routineLog: {
+    required: {
+      itemId: { type: 'string' },
+      scheduledFor: { type: 'string', max: 20 },
+      status: { type: 'string', enum: ['taken', 'skipped'] },
+      at: { type: 'string' },
+    },
+    optional: { snoozedUntil: { type: 'string' } },
+  },
   settings: {
     required: {},
     optional: { updatedAt: { type: 'number', min: 0 } },
@@ -1056,6 +1133,23 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       }
       return;
     }
+    case 'encrypted-routine': {
+      if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
+      for (const row of value as unknown[]) {
+        if (!isPlainObject(row) || typeof row.id !== 'string' || !row.id) bad();
+        const r = row as Record<string, unknown>;
+        if (store.id === 'routineItems') {
+          if (typeof r.name !== 'string' || !Array.isArray(r.times)) bad();
+        } else if (
+          typeof r.itemId !== 'string' ||
+          typeof r.scheduledFor !== 'string' ||
+          (r.status !== 'taken' && r.status !== 'skipped')
+        ) {
+          bad();
+        }
+      }
+      return;
+    }
     case 'json': {
       if (store.id === 'toolbox' || store.id === 'dramaRecent') {
         if (
@@ -1252,6 +1346,16 @@ export async function exportLocalData(
           }
           break;
         }
+        case 'encrypted-routine': {
+          const { readRoutineItemsAsync, readRoutineLogAsync } =
+            await import('./routine');
+          const rows =
+            store.id === 'routineItems'
+              ? await readRoutineItemsAsync(scope)
+              : await readRoutineLogAsync(scope);
+          if (rows.length) out[store.id] = rows;
+          break;
+        }
         case 'encrypted-support-messages': {
           const { readLocalCustomSupportMessages } =
             await import('./supportMessages');
@@ -1431,6 +1535,41 @@ export async function importLocalData(
           scope,
         );
         await flushEmergencyContactsWrites(scope);
+        applied.push(id);
+        break;
+      }
+      case 'encrypted-routine': {
+        if (!Array.isArray(value))
+          fail('Medicine/routine data in the backup is malformed.');
+        // Merge by id through the encrypted store (newer wins); the
+        // write queues cloud sync when signed in. Never raw JSON.
+        const routine = await import('./routine');
+        if (id === 'routineItems') {
+          const existing = await routine.readRoutineItemsAsync(scope);
+          const merged = new Map(existing.map((i) => [i.id, i]));
+          for (const row of value as unknown[]) {
+            const item = routine.sanitizeRoutineItem(row);
+            if (!item) continue;
+            const cur = merged.get(item.id);
+            if (!cur || item.updatedAt >= cur.updatedAt) {
+              merged.set(item.id, item);
+            }
+          }
+          routine.writeRoutineItems([...merged.values()], scope);
+        } else {
+          const existing = await routine.readRoutineLogAsync(scope);
+          const keyOf = (e: { itemId: string; scheduledFor: string }) =>
+            `${e.itemId}|${e.scheduledFor}`;
+          const merged = new Map(existing.map((e) => [keyOf(e), e]));
+          for (const row of value as unknown[]) {
+            const entry = routine.sanitizeRoutineLogEntry(row);
+            if (!entry) continue;
+            const cur = merged.get(keyOf(entry));
+            if (!cur || entry.at >= cur.at) merged.set(keyOf(entry), entry);
+          }
+          routine.writeRoutineLog([...merged.values()], scope);
+        }
+        await routine.flushRoutineWrites(scope);
         applied.push(id);
         break;
       }
