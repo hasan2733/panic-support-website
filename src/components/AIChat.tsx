@@ -521,7 +521,7 @@ export default function AIChat({
   onEmergency?: () => void;
 }) {
   const { user } = useAuth();
-  const { t, tr } = useLanguage();
+  const { t, tr, language } = useLanguage();
   const uid = user?.uid ?? null;
   const {
     items: messages,
@@ -1048,9 +1048,16 @@ export default function AIChat({
     try {
       const now = Date.now();
       let reply = '';
+      // The guide works out where the conversation is from the chat itself.
+      const offlineReply = () =>
+        generateLocalCbtReply(text, {
+          history: sortedMessages,
+          language,
+          regenerate: opts?.skipUserRecord,
+        });
 
       if (provider === 'keyless' && chosenOption.backend === 'local') {
-        reply = generateLocalCbtReply(text);
+        reply = offlineReply();
         replySource = 'offline-guide';
       } else if (
         provider === 'keyless' &&
@@ -1061,7 +1068,7 @@ export default function AIChat({
         // so answer instantly on-device instead of timing out model by
         // model. (Own-key sends keep their error path — the user chose
         // that provider explicitly.)
-        reply = generateLocalCbtReply(text);
+        reply = offlineReply();
         replySource = 'offline-guide';
         setRouteNotice(
           tr(
@@ -1290,7 +1297,7 @@ export default function AIChat({
               // so "could not generate" replies route to the next model.
               return res.text;
             },
-            offlineReply: () => generateLocalCbtReply(text),
+            offlineReply,
             onSwitch: (from, to) =>
               setRouteNotice(
                 t('chat.autoRouteSwitching', {
