@@ -34,13 +34,13 @@ import {
 import { Card, Field, GhostButton, PrimaryButton, SectionTitle } from './ui';
 
 const inputClass =
-  'w-full min-h-12 rounded-2xl border border-night-700/70 bg-night-900/60 px-4 py-3 text-base text-mist-50 placeholder:text-mist-600 focus:border-glow-400/60 focus:outline-none';
+  'w-full min-h-12 rounded-2xl border border-night-600/70 bg-night-900/60 px-4 py-3 text-base text-mist-50 placeholder:text-mist-400 focus:border-glow-400/60 focus:outline-none';
 
 const callLinkClass =
   'inline-flex min-h-12 shrink-0 items-center justify-center rounded-full bg-glow-400 px-5 py-3 font-semibold text-on-accent hover:bg-glow-300 active:scale-[0.99] transition-transform';
 
 const smallButtonClass =
-  'inline-flex min-h-11 items-center justify-center rounded-full border border-night-700/70 px-4 py-2 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100 active:scale-[0.99]';
+  'inline-flex min-h-11 items-center justify-center rounded-full border border-night-600/70 px-4 py-2 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100 active:scale-[0.99]';
 
 function useEmergencyContactsState(): EmergencyContactsState {
   const [state, setState] = useState<EmergencyContactsState>(
@@ -66,7 +66,7 @@ function HelplineRow({
   const { language, tr } = useLanguage();
   const name = helpline.name[language];
   return (
-    <li className="rounded-2xl border border-night-700/60 bg-night-900/40 p-4">
+    <li className="rounded-2xl border border-night-600/60 bg-night-900/40 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-mist-50">{name}</p>
@@ -75,16 +75,16 @@ function HelplineRow({
           </p>
           {!compact && (
             <>
-              <p className="mt-1 text-sm leading-relaxed text-mist-500">
+              <p className="mt-1 text-sm leading-relaxed text-mist-400">
                 {helpline.description[language]}
               </p>
-              <p className="mt-1.5 text-xs leading-relaxed text-mist-600">
+              <p className="mt-1.5 text-xs leading-relaxed text-mist-400">
                 {helpline.hours[language]} · {helpline.cost[language]}
               </p>
             </>
           )}
           {compact && (
-            <p className="mt-0.5 text-xs leading-relaxed text-mist-600">
+            <p className="mt-0.5 text-xs leading-relaxed text-mist-400">
               {helpline.hours[language]} · {helpline.cost[language]}
             </p>
           )}
@@ -128,7 +128,7 @@ function OwnContactRow({
   const { tr } = useLanguage();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   return (
-    <li className="rounded-2xl border border-night-700/60 bg-night-900/40 p-4">
+    <li className="rounded-2xl border border-night-600/60 bg-night-900/40 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-mist-50">{contact.name}</p>
@@ -136,7 +136,7 @@ function OwnContactRow({
             {contact.phone}
           </p>
           {contact.note && (
-            <p className="mt-1 text-sm leading-relaxed text-mist-500">
+            <p className="mt-1 text-sm leading-relaxed text-mist-400">
               {contact.note}
             </p>
           )}
@@ -203,23 +203,23 @@ function OwnContactRow({
   );
 }
 
-export function SafetyRulesList() {
+export function SafetyRulesList({ compact = false }: { compact?: boolean }) {
   const { language, tr } = useLanguage();
   return (
     <div>
       <h3 className="mb-3 font-display text-lg text-mist-50">
         {tr('Safety rules', 'নিরাপত্তার নিয়ম')}
       </h3>
-      <ol className="space-y-3">
+      <ol className={compact ? 'space-y-3' : 'grid gap-3 lg:grid-cols-2'}>
         {SAFETY_RULES.map((rule, index) => (
           <li
             key={rule.id}
-            className="rounded-2xl border border-night-700/60 bg-night-900/40 p-4"
+            className="rounded-2xl border border-night-600/60 bg-night-900/40 p-4"
           >
             <p className="font-medium text-mist-50">
               {index + 1}. {rule.title[language]}
             </p>
-            <p className="mt-1 text-sm leading-relaxed text-mist-500">
+            <p className="mt-1 text-sm leading-relaxed text-mist-400">
               {rule.body[language]}
             </p>
           </li>
@@ -329,14 +329,14 @@ export default function EmergencyContacts({
           {tr('Helplines in Bangladesh', 'বাংলাদেশের হেল্পলাইন')}
         </h3>
         {visible.length === 0 ? (
-          <p className="text-sm leading-relaxed text-mist-500">
+          <p className="text-sm leading-relaxed text-mist-400">
             {tr(
               'You have hidden every helpline. You can restore them below — 999 still works from your phone keypad.',
               'আপনি সব হেল্পলাইন লুকিয়েছেন। নিচে থেকে ফিরিয়ে আনতে পারেন — ফোনের কিপ্যাড থেকে 999 এখনও কাজ করে।',
             )}
           </p>
         ) : (
-          <ul className="space-y-3">
+          <ul className={compact ? 'space-y-3' : 'grid gap-3 lg:grid-cols-2'}>
             {visible.map((helpline) => (
               <HelplineRow
                 key={helpline.id}
@@ -348,7 +348,7 @@ export default function EmergencyContacts({
           </ul>
         )}
         {!compact && hidden.length > 0 && (
-          <div className="mt-4 rounded-2xl border border-dashed border-night-700/70 p-4">
+          <div className="mt-4 rounded-2xl border border-dashed border-night-600/70 p-4">
             <p className="text-sm font-medium text-mist-300">
               {tr('Hidden helplines', 'লুকানো হেল্পলাইন')}
             </p>
@@ -358,7 +358,7 @@ export default function EmergencyContacts({
                   key={helpline.id}
                   className="flex flex-wrap items-center justify-between gap-2"
                 >
-                  <span className="text-sm text-mist-500">
+                  <span className="text-sm text-mist-400">
                     {helpline.name[language]} · {helpline.phone}
                   </span>
                   <button
@@ -389,7 +389,7 @@ export default function EmergencyContacts({
           {tr('My contacts', 'আমার যোগাযোগ')}
         </h3>
         {state.contacts.length === 0 ? (
-          <p className="text-sm leading-relaxed text-mist-500">
+          <p className="text-sm leading-relaxed text-mist-400">
             {compact
               ? tr(
                   'No personal contacts saved yet. Add them in Settings while you feel calm.',
@@ -401,7 +401,7 @@ export default function EmergencyContacts({
                 )}
           </p>
         ) : (
-          <ul className="space-y-3">
+          <ul className={compact ? 'space-y-3' : 'grid gap-3 lg:grid-cols-2'}>
             {state.contacts.map((contact) => (
               <OwnContactRow
                 key={contact.id}
@@ -420,7 +420,7 @@ export default function EmergencyContacts({
   if (compact) {
     return (
       <div>
-        <p className="mb-4 text-sm leading-relaxed text-mist-500">
+        <p className="mb-4 text-sm leading-relaxed text-mist-400">
           {tr(
             'In immediate danger, call 999 first. If a line is closed or unanswered, call a trusted person or 999 instead of waiting.',
             'সরাসরি বিপদে প্রথমে 999-এ কল করুন। কোনো লাইন বন্ধ থাকলে বা না ধরলে অপেক্ষা না করে বিশ্বস্ত কাউকে বা 999-এ কল করুন।',
@@ -429,7 +429,7 @@ export default function EmergencyContacts({
         {groups}
         {showSafetyRules && (
           <div className="mt-8">
-            <SafetyRulesList />
+            <SafetyRulesList compact />
           </div>
         )}
       </div>
@@ -461,7 +461,8 @@ export default function EmergencyContacts({
             ? tr('Edit contact', 'যোগাযোগ সম্পাদনা')
             : tr('Add my contact', 'আমার যোগাযোগ যোগ করুন')}
         </h3>
-        <Field label={tr('Name', 'নাম')}>
+        <div className="mb-4 grid gap-4 sm:grid-cols-2">
+        <Field label={tr('Name', 'নাম')} className="!mb-0">
           <input
             value={formName}
             onChange={(event) => setFormName(event.target.value)}
@@ -475,6 +476,7 @@ export default function EmergencyContacts({
           />
         </Field>
         <Field
+          className="!mb-0"
           label={tr('Phone number', 'ফোন নম্বর')}
           hint={tr(
             'Digits, spaces and dashes are fine. Add +880 if the number is outside Bangladesh.',
@@ -491,6 +493,7 @@ export default function EmergencyContacts({
             className={inputClass}
           />
         </Field>
+        </div>
         <Field label={tr('Note (optional)', 'নোট (ঐচ্ছিক)')}>
           <input
             value={formNote}

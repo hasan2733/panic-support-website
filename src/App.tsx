@@ -32,6 +32,8 @@ import {
 } from './lib/pinLock';
 import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
+import { readGuestMode, writeGuestMode } from './lib/guestMode';
+import GuestSignInPrompt from './components/GuestSignInPrompt';
 import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
 
 // Heavier screens (including the signed-in Dashboard, which pulls in
@@ -81,6 +83,18 @@ function Shell() {
   const mainRef = useRef<HTMLElement>(null);
   const prevScreenRef = useRef<string | null>(null);
   const [guestPanicOpen, setGuestPanicOpen] = useState(false);
+  // Guest mode: the full shell without an account (Panic Mode,
+  // breathing/grounding, games, helplines, hospitals, learning, chat,
+  // local contacts, basic settings). Account-only screens show a
+  // sign-in prompt instead of dead controls. Persisted so a reload
+  // returns to the guest shell; cleared once a verified user is in,
+  // so signing out lands on the sign-in screen (guest data itself is
+  // never wiped — see lib/guestMode).
+  const [guestMode, setGuestMode] = useState(() => readGuestMode());
+  // A guest who taps "Sign in" inside the app sees AuthScreen over
+  // the guest shell, with a way back.
+  const [authOpen, setAuthOpen] = useState(false);
+  const isGuest = !user && guestMode && !authOpen;
   const [showEmergencyAlert, setShowEmergencyAlert] = useState(false);
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
@@ -107,6 +121,17 @@ function Shell() {
   }, []);
 
   useEffect(() => {
+    if (user && !needsEmailVerification(user)) {
+      setAuthOpen(false);
+      if (guestMode) {
+        writeGuestMode(false);
+        setGuestMode(false);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- guestMode read once per sign-in
+  }, [user]);
+
+  useEffect(() => {
     if (user && !adminRoute && !needsEmailVerification(user)) {
       // Firestore-backed directory sync is not needed for the first
       // (sign-in/guest) screen; load it only after sign-in (#123).
@@ -116,7 +141,8 @@ function Shell() {
     }
   }, [user, adminRoute]);
 
-  useCheckInReminder(Boolean(user), () => {
+  // Local-only reminder; guests who opted in on this device get it too.
+  useCheckInReminder(Boolean(user) || isGuest, () => {
     if ('Notification' in window && Notification.permission === 'granted') {
       const notification = new Notification(tr('A gentle check-in', 'একটি হালকা চেক-ইন'), {
         body: tr('How are you feeling right now? Tap to open your calm space.', 'এখন কেমন অনুভব করছেন? আপনার শান্ত জায়গা খুলতে ট্যাপ করুন।'),
@@ -155,8 +181,11 @@ function Shell() {
     tab,
     moreView,
   });
-  // only signed-in app screens are titled; sign-in, admin and loading keep the base title
-  const signedInScreen = !loading && !adminRoute && !!user && !needsEmailVerification(user) && !pinLocked;
+  // only app screens are titled; sign-in, admin and loading keep the base title
+  const signedInScreen =
+    !loading &&
+    !adminRoute &&
+    ((!!user && !needsEmailVerification(user) && !pinLocked) || isGuest);
   useDocumentTitle(aboutRoute || signedInScreen || guestPanicOpen ? (titleKey ? t(titleKey) : null) : null);
 
   // Screen changes (accessibility P0-3): move focus to the main container
@@ -225,13 +254,21 @@ function Shell() {
     );
   }
 
-  if (!user) {
+  if (!user && !isGuest) {
     return (
       <>
         <OfflineNotice />
         <AuthScreen
           startupError={authError}
           onGuestHelp={() => setGuestPanicOpen(true)}
+          onContinueAsGuest={() => {
+            writeGuestMode(true);
+            setGuestMode(true);
+            setAuthOpen(false);
+          }}
+          onBackToGuest={
+            guestMode ? () => setAuthOpen(false) : undefined
+          }
         />
         {guestPanicOpen && (
           <ErrorBoundary>
@@ -273,7 +310,7 @@ function Shell() {
     );
   }
 
-  if (pinLocked) {
+  if (user && pinLocked) {
     return (
       <>
         <OfflineNotice />
@@ -340,9 +377,21 @@ function Shell() {
       case 'checkin':
         return <DailyCheckIn />;
       case 'episodes':
-        return <EpisodeTracker />;
+        return isGuest ? (
+          <GuestSignInPrompt
+            title={tr('Episode tracker needs an account', 'এপিসোড ট্র্যাকারের জন্য অ্যাকাউন্ট লাগবে')}
+            body={tr(
+              'Episode history is saved to your account so patterns stay private and follow you across devices. As a guest, today’s check-in still keeps notes on this device.',
+              'এপিসোডের ইতিহাস আপনার অ্যাকাউন্টে সংরক্ষিত হয়, যাতে ধাঁচগুলো ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়। অতিথি হিসেবে আজকের চেক-ইন এই ডিভাইসেই নোট রাখে।',
+            )}
+            onSignIn={() => setAuthOpen(true)}
+            onGuestTools={() => goMore('checkin')}
+          />
+        ) : (
+          <EpisodeTracker />
+        );
       case 'faith':
-        return <FaithCorner />;
+        return <FaithCorner onSignIn={() => setAuthOpen(true)} />;
       case 'settings':
         return <Settings />;
       case 'emergency-map':
@@ -362,12 +411,25 @@ function Shell() {
             onMore={goMore}
             onPanic={openPanic}
             onEmergency={() => setShowEmergencyAlert(true)}
+            onSignIn={() => setAuthOpen(true)}
           />
         );
       case 'journal':
-        return <ThoughtJournal />;
+        return isGuest ? (
+          <GuestSignInPrompt
+            title={tr('Thought journal needs an account', 'ভাবনার জার্নালের জন্য অ্যাকাউন্ট লাগবে')}
+            body={tr(
+              'Journal entries are saved to your account so they stay private and follow you across devices.',
+              'জার্নালের লেখা আপনার অ্যাকাউন্টে সংরক্ষিত হয়, যাতে তা ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়।',
+            )}
+            onSignIn={() => setAuthOpen(true)}
+            onGuestTools={() => goTab('practice')}
+          />
+        ) : (
+          <ThoughtJournal />
+        );
       case 'practice':
-        return <PracticeStudio />;
+        return <PracticeStudio onSignIn={() => setAuthOpen(true)} />;
       case 'learn':
         return <LearningLibrary />;
       case 'chat':
@@ -465,6 +527,7 @@ function Shell() {
         onNavToggle={() => setNavExpanded((expanded) => !expanded)}
         onPanic={openPanic}
         onEmergency={() => setShowEmergencyAlert(true)}
+        guest={isGuest}
       />
       <main
         ref={mainRef}
@@ -505,7 +568,8 @@ function Shell() {
           }
         >
           <PanicMode
-            allowPersonalCard
+            guest={isGuest}
+            allowPersonalCard={Boolean(user)}
             onClose={() => setPanicOpen(false)}
             onLogEpisode={() => {
               setPanicOpen(false);

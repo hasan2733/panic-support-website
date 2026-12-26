@@ -129,15 +129,18 @@ export default function PinLockSettings() {
       <h3 className="mb-1 font-display text-lg text-mist-50">
         {tr('PIN lock on this device', 'এই ডিভাইসে PIN লক')}
       </h3>
-      <p className="mb-4 text-sm leading-relaxed text-mist-500">
+      <p className="mb-4 text-sm leading-relaxed text-mist-400">
         {tr(
           'Optional privacy screen for a shared device. It is off unless you set a PIN, the PIN is never stored or synced (only a salted hash stays on this device), and calm tools remain reachable from the lock screen without it. If you forget the PIN, signing out and back in with your account password removes it.',
           'ভাগ করে ব্যবহার করা ডিভাইসের জন্য ঐচ্ছিক গোপনীয়তার পর্দা। PIN না দিলে এটি বন্ধ থাকে, PIN কখনো সংরক্ষিত বা সিঙ্ক হয় না (শুধু একটি সল্টেড হ্যাশ এই ডিভাইসে থাকে), এবং PIN ছাড়াই লক স্ক্রিন থেকে মন শান্ত করার টুলগুলো পাওয়া যায়। PIN ভুলে গেলে সাইন আউট করে অ্যাকাউন্টের পাসওয়ার্ড দিয়ে আবার সাইন ইন করলে তা সরে যাবে।',
         )}
       </p>
 
+      <div
+        className={`mb-4 grid gap-4 sm:grid-cols-2 ${enabled ? 'lg:grid-cols-3' : ''}`}
+      >
       {enabled && (
-        <Field label={tr('Current PIN', 'বর্তমান PIN')}>
+        <Field label={tr('Current PIN', 'বর্তমান PIN')} className="!mb-0">
           <input
             type="password"
             inputMode="numeric"
@@ -149,6 +152,7 @@ export default function PinLockSettings() {
         </Field>
       )}
       <Field
+        className="!mb-0"
         label={
           enabled
             ? tr('New PIN (4–6 digits)', 'নতুন PIN (4–6 অঙ্ক)')
@@ -164,7 +168,7 @@ export default function PinLockSettings() {
           placeholder="••••"
         />
       </Field>
-      <Field label={tr('Repeat PIN', 'PIN আবার দিন')}>
+      <Field label={tr('Repeat PIN', 'PIN আবার দিন')} className="!mb-0">
         <input
           type="password"
           inputMode="numeric"
@@ -174,6 +178,7 @@ export default function PinLockSettings() {
           placeholder="••••"
         />
       </Field>
+      </div>
 
       {error && (
         <p role="alert" className="mb-3 text-sm text-rosesoft-300">

@@ -165,3 +165,21 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     }
   }
 }
+
+/** Guest safety plan: device-local only, never uploaded. */
+export const GUEST_SAFETY_PLAN_KEY = 'psw_guest_safety_plan';
+export function loadGuestSafetyPlan(): SafetyPlanFields {
+  try {
+    const raw = localStorage.getItem(GUEST_SAFETY_PLAN_KEY);
+    if (!raw) return { steps: '', contacts: '', emergency: '' };
+    const p = JSON.parse(raw) as Partial<SafetyPlanFields>;
+    return {
+      steps: typeof p.steps === 'string' ? p.steps : '',
+      contacts: typeof p.contacts === 'string' ? p.contacts : '',
+      emergency: typeof p.emergency === 'string' ? p.emergency : '',
+    };
+  } catch { return { steps: '', contacts: '', emergency: '' }; }
+}
+export function saveGuestSafetyPlan(plan: SafetyPlanFields): void {
+  try { localStorage.setItem(GUEST_SAFETY_PLAN_KEY, JSON.stringify(plan)); } catch { /* storage unavailable */ }
+}

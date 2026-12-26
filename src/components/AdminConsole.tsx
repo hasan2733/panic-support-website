@@ -612,7 +612,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   const rulesBannerEl = rulesBanner ? (
     <div
       role="alert"
-      className="mb-4 rounded-2xl border border-glow-400/40 bg-night-950/60 p-3 text-xs leading-relaxed text-mist-200"
+      className="mb-4 rounded-2xl border border-glow-400/40 bg-night-950/60 p-3 text-xs leading-relaxed text-mist-100"
     >
       <p>{t('admin.rulesBanner')}</p>
     </div>
@@ -672,7 +672,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
             )}
 
             {needsVerification && (
-              <div className="mb-4 rounded-2xl border border-glow-400/30 bg-night-950/60 p-3 text-xs leading-relaxed text-mist-200">
+              <div className="mb-4 rounded-2xl border border-glow-400/30 bg-night-950/60 p-3 text-xs leading-relaxed text-mist-100">
                 <p className="font-semibold text-glow-300">
                   One quick security check remaining
                 </p>
@@ -693,7 +693,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                     type="button"
                     disabled={authBusy}
                     onClick={() => void handleRecheckVerification()}
-                    className="min-h-11 rounded-xl border border-night-700 px-3 text-xs text-mist-200 hover:bg-night-850"
+                    className="min-h-11 rounded-xl border border-night-700 px-3 text-xs text-mist-100 hover:bg-night-850"
                   >
                     Check verification
                   </button>
@@ -723,7 +723,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                 type="button"
                 disabled={authBusy}
                 onClick={() => void handleGithubRedirect()}
-                className="block min-h-11 w-full text-center text-xs text-mist-400 underline hover:text-mist-200"
+                className="block min-h-11 w-full text-center text-xs text-mist-400 underline hover:text-mist-100"
               >
                 Use GitHub redirect instead (if popup is blocked)
               </button>
@@ -861,7 +861,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
             type="button"
             onClick={() => void fetchAdminData()}
             disabled={loading}
-            className="min-h-11 rounded-full border border-night-700 px-3.5 text-xs font-medium text-mist-200 hover:bg-night-850"
+            className="min-h-11 rounded-full border border-night-700 px-3.5 text-xs font-medium text-mist-100 hover:bg-night-850"
           >
             {loading ? 'Refreshing…' : 'Refresh data'}
           </button>

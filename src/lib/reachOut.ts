@@ -13,14 +13,26 @@
  *    fixed address instead of the chosen contact. Free tier is
  *    rate/volume limited by EmailJS.
  * 2. FormSubmit AJAX (default, no config): POST
- *    https://formsubmit.co/ajax/<recipient-email>. FormSubmit is a
- *    third party: the recipient address, the message, and the
- *    optional location link (only when the user explicitly opted in)
- *    pass through formsubmit.co. FIRST-SEND ACTIVATION: the first
- *    submission to a given recipient does NOT deliver the message —
- *    FormSubmit emails that recipient an "Activate Form" link and
- *    only delivers submissions after they click it. That state is
+ *    https://formsubmit.co/ajax/<recipient-email> — the address goes
+ *    in the path exactly as written (FormSubmit's documented form);
+ *    percent-encoding the `@` makes it reject the address as badly
+ *    formatted. FormSubmit is a third party: the recipient address,
+ *    the message, and the optional location link (only when the user
+ *    explicitly opted in) pass through formsubmit.co. FIRST-SEND
+ *    ACTIVATION: the first submission to a given recipient does NOT
+ *    deliver the message as a normal email — FormSubmit emails that
+ *    recipient an "Activate Form" link; it says pre-activation
+ *    submissions are held (30 days) and may be delivered once they
+ *    click, so the UI tells the user to send again after activation
+ *    to be sure (a duplicate is then possible). That state is
  *    reported as `activation-needed`, never as sent.
+ *
+ *    Deployment requirement: the hosting CSP `connect-src` must list
+ *    https://formsubmit.co (and https://api.emailjs.com for path 1),
+ *    otherwise the browser blocks the fetch before it leaves the
+ *    page and every send fails as an opaque network error — that was
+ *    the original "could not be confirmed" bug. A regression test
+ *    pins both hosts in firebase.json.
  *
  * Honesty contract: `sent` is returned only when the provider's API
  * confirms success. Network errors, timeouts, non-2xx responses and
@@ -47,7 +59,15 @@ export type AutoEmailResult =
   | {
       status: 'failed';
       reason:
-        'invalid-email' | 'network' | 'timeout' | 'rejected' | 'unconfirmed';
+        | 'invalid-email'
+        | 'network'
+        | 'timeout'
+        | 'rejected'
+        | 'unconfirmed'
+        /** Provider said the recipient address is badly formatted. */
+        | 'bad-recipient'
+        /** Provider refused the page context (no Referer / not a web page). */
+        | 'blocked-page';
       detail?: string;
     };
 
@@ -92,6 +112,26 @@ export interface SendAutoEmailOptions {
   /** Pass null to force FormSubmit; undefined reads the build env. */
   emailJsConfig?: EmailJsConfig | null;
   timeoutMs?: number;
+  /**
+   * Public URL of the page sending the form, sent to FormSubmit as
+   * `_url`. FormSubmit refuses submissions with no Referer ("open
+   * this page through a web server"); `_url` is its documented
+   * substitute when a browser/privacy setting strips the header.
+   * Defaults to the site origin root (stable across routes).
+   */
+  pageUrl?: string;
+}
+
+function defaultPageUrl(): string | undefined {
+  try {
+    const { protocol, origin } = window.location;
+    if (protocol !== 'https:' && protocol !== 'http:') return undefined;
+    // Origin root only: stable across routes, so a recipient's
+    // one-time activation is not tied to whichever page was open.
+    return `${origin}/`;
+  } catch {
+    return undefined;
+  }
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -170,13 +210,19 @@ async function sendViaFormSubmit(
   input: AutoEmailInput,
   fetchFn: typeof fetch,
   timeoutMs: number,
+  pageUrl?: string,
 ): Promise<AutoEmailResult> {
   const to = input.toEmail.trim();
+  const url = pageUrl ?? defaultPageUrl();
   let response: Response;
   try {
     response = await fetchWithTimeout(
       fetchFn,
-      `https://formsubmit.co/ajax/${encodeURIComponent(to)}`,
+      // Documented endpoint form: the plain address in the path.
+      // `to` is already validated (no spaces/slashes), and `+` tags
+      // stay literal in a path segment. Do NOT encodeURIComponent
+      // this — `%40` is rejected as a badly formatted address.
+      `https://formsubmit.co/ajax/${to}`,
       {
         method: 'POST',
         headers: {
@@ -197,34 +243,62 @@ async function sendViaFormSubmit(
           // FormSubmit's own spam filtering still applies.
           _captcha: 'false',
           _template: 'basic',
+          _honey: '',
+          ...(url ? { _url: url } : {}),
         }),
       },
       timeoutMs,
     );
   } catch (error) {
+    // Includes CSP/CORS blocks and offline: the browser gives no
+    // detail, so this stays an honest generic network failure.
     return {
       status: 'failed',
       reason: isAbortError(error) ? 'timeout' : 'network',
     };
   }
 
-  const payload = (await response.json().catch(() => null)) as {
-    success?: unknown;
-    message?: unknown;
-  } | null;
+  // FormSubmit answers almost everything with HTTP 200 and
+  // {"success":"true"|"false","message":"…"} — the string matters,
+  // not the status code. Read as text first so a JSON body served
+  // with a non-JSON content type still parses.
+  const raw = (await response.text?.().catch(() => '')) ?? '';
+  let payload: { success?: unknown; message?: unknown } | null;
+  try {
+    payload = JSON.parse(raw) as { success?: unknown; message?: unknown };
+  } catch {
+    payload = null;
+  }
   const detail =
-    typeof payload?.message === 'string' ? payload.message : undefined;
+    typeof payload?.message === 'string' && payload.message.trim()
+      ? payload.message.trim()
+      : undefined;
 
   // First submission to this recipient: FormSubmit sends them an
-  // activation email instead of delivering this message.
+  // activation email instead of delivering this message normally.
+  // (Its AJAX wording even misspells it "will be actived".)
   if (detail && /activat/i.test(detail)) {
     return { status: 'activation-needed', provider: 'formsubmit', detail };
   }
-  const confirmed = payload?.success === true || payload?.success === 'true';
+  const confirmed =
+    payload?.success === true ||
+    (typeof payload?.success === 'string' &&
+      payload.success.trim().toLowerCase() === 'true');
   if (response.ok && confirmed) {
     return { status: 'sent', provider: 'formsubmit' };
   }
-  if (!response.ok) {
+  if (detail && /check email|not formatted correctly/i.test(detail)) {
+    return { status: 'failed', reason: 'bad-recipient', detail };
+  }
+  if (detail && /web server|html files/i.test(detail)) {
+    return { status: 'failed', reason: 'blocked-page', detail };
+  }
+  if (
+    !response.ok ||
+    payload?.success === false ||
+    (typeof payload?.success === 'string' &&
+      payload.success.trim().toLowerCase() === 'false')
+  ) {
     return {
       status: 'failed',
       reason: 'rejected',
@@ -261,9 +335,9 @@ export async function sendAutoEmail(
     // Whatever FormSubmit answers is the final, most actionable state
     // (sent / activation-needed / failed) — the EmailJS failure alone
     // must not mask it.
-    return sendViaFormSubmit(input, fetchFn, timeoutMs);
+    return sendViaFormSubmit(input, fetchFn, timeoutMs, options.pageUrl);
   }
-  return sendViaFormSubmit(input, fetchFn, timeoutMs);
+  return sendViaFormSubmit(input, fetchFn, timeoutMs, options.pageUrl);
 }
 
 export interface ContactAutoEmailResult {

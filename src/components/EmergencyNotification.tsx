@@ -28,7 +28,6 @@ import {
   buildWhatsAppLink,
   isEmailJsConfigured,
   sendAutoEmail,
-  sendAutoEmailToContacts,
   type AutoEmailResult,
 } from '../lib/reachOut';
 import { PANIC_SYMPTOMS, symptomBn } from '../data/symptoms';
@@ -62,14 +61,17 @@ type AutoEmailUiState =
   | { status: 'sending' }
   | { status: 'sent'; provider: string }
   | { status: 'activation-needed' }
-  | { status: 'failed' };
+  | {
+      status: 'failed';
+      reason: Extract<AutoEmailResult, { status: 'failed' }>['reason'];
+    };
 
 const toUiState = (result: AutoEmailResult): AutoEmailUiState =>
   result.status === 'sent'
     ? { status: 'sent', provider: result.provider }
     : result.status === 'activation-needed'
       ? { status: 'activation-needed' }
-      : { status: 'failed' };
+      : { status: 'failed', reason: result.reason };
 
 export function EmergencyNotification({
   onClose,
@@ -280,28 +282,60 @@ export function EmergencyNotification({
     setAutoEmailState((prev) => ({ ...prev, [contact.id]: toUiState(result) }));
   };
 
-  const autoEmailAll = async () => {
-    if (autoEmailAllSending || emailContacts.length === 0) return;
+  /**
+   * Send to several people one at a time, updating each person's
+   * status as their own result lands (never mark everyone "sending"
+   * up front). Same address saved twice is emailed once; both cards
+   * show that one result. Retry is manual on purpose: FormSubmit has
+   * no idempotency key, so an automatic retry could double-send a
+   * panic email that actually went through.
+   */
+  const runAutoEmail = async (targets: TrustedContact[]) => {
+    if (autoEmailAllSending || targets.length === 0) return;
     setAutoEmailAllSending(true);
-    setAutoEmailState((prev) => {
-      const next = { ...prev };
-      for (const c of emailContacts) next[c.id] = { status: 'sending' };
-      return next;
-    });
     try {
-      const results = await sendAutoEmailToContacts(
-        emailContacts,
-        autoEmailInput,
-      );
-      setAutoEmailState((prev) => {
-        const next = { ...prev };
-        for (const r of results) next[r.contactId] = toUiState(r.result);
-        return next;
-      });
+      const byAddress = new Map<string, AutoEmailUiState>();
+      for (const contact of targets) {
+        const key = (contact.email ?? '').trim().toLowerCase();
+        const already = byAddress.get(key);
+        if (already) {
+          setAutoEmailState((prev) => ({ ...prev, [contact.id]: already }));
+          continue;
+        }
+        setAutoEmailState((prev) => ({
+          ...prev,
+          [contact.id]: { status: 'sending' },
+        }));
+        const result = await sendAutoEmail({
+          ...autoEmailInput(contact),
+          toEmail: contact.email!,
+          toName: contact.name,
+        });
+        const ui = toUiState(result);
+        byAddress.set(key, ui);
+        setAutoEmailState((prev) => ({ ...prev, [contact.id]: ui }));
+      }
     } finally {
       setAutoEmailAllSending(false);
     }
   };
+
+  const autoEmailAll = () => runAutoEmail(emailContacts);
+
+  const failedEmailContacts = emailContacts.filter(
+    (c) => autoEmailState[c.id]?.status === 'failed',
+  );
+  const autoEmailCounts = {
+    sent: emailContacts.filter((c) => autoEmailState[c.id]?.status === 'sent')
+      .length,
+    activation: emailContacts.filter(
+      (c) => autoEmailState[c.id]?.status === 'activation-needed',
+    ).length,
+    failed: failedEmailContacts.length,
+  };
+  const hasAutoEmailResults =
+    autoEmailCounts.sent + autoEmailCounts.activation + autoEmailCounts.failed >
+    0;
 
   const autoEmailStatusText = (
     contact: TrustedContact,
@@ -320,14 +354,38 @@ export function EmergencyNotification({
         };
       case 'activation-needed':
         return {
-          en: `Not delivered yet: ${contact.name} must open the FormSubmit activation email in their inbox and tap “Activate Form”, then you send again. If this is urgent, use WhatsApp, SMS or Call now.`,
-          bn: `এখনো পৌঁছায়নি: ${contact.name}-কে তাঁর ইনবক্সে FormSubmit-এর সক্রিয়করণ ইমেইল খুলে “Activate Form”-এ ট্যাপ করতে হবে, তারপর আবার পাঠান। জরুরি হলে এখন WhatsApp, SMS বা কল ব্যবহার করুন।`,
+          en: `Not delivered yet: ${contact.name} must open the FormSubmit activation email in their inbox (check Spam/Promotions too) and tap “Activate Form”. After that, tap “Send again” here to be sure — a held copy may also arrive, so a duplicate is possible. If this is urgent, use WhatsApp, SMS or Call now.`,
+          bn: `এখনো পৌঁছায়নি: ${contact.name}-কে তাঁর ইনবক্সে (Spam/Promotions-ও দেখুন) FormSubmit-এর সক্রিয়করণ ইমেইল খুলে “Activate Form”-এ ট্যাপ করতে হবে। তারপর নিশ্চিত হতে এখানে “আবার পাঠান” ট্যাপ করুন — আটকে থাকা কপিও পৌঁছাতে পারে, তাই দুটি কপি যাওয়া সম্ভব। জরুরি হলে এখন WhatsApp, SMS বা কল ব্যবহার করুন।`,
         };
       case 'failed':
-        return {
-          en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. Use WhatsApp, SMS, Call, or the Email app button instead.`,
-          bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। এর বদলে WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
-        };
+        switch (state.reason) {
+          case 'timeout':
+            return {
+              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. It timed out and may still arrive — check with ${contact.name} before retrying to avoid a duplicate. For urgent help use WhatsApp, SMS or Call now.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। সময় শেষ হয়ে গেছে এবং এটি এখনো পৌঁছাতে পারে — দুটি কপি এড়াতে আবার চেষ্টার আগে ${contact.name}-এর কাছে জেনে নিন। জরুরি সাহায্যের জন্য এখন WhatsApp, SMS বা কল ব্যবহার করুন।`,
+            };
+          case 'bad-recipient':
+          case 'invalid-email':
+            return {
+              en: `Auto email to ${contact.name} was not sent: the email address (${contact.email}) was rejected as badly formatted. Check the spelling in Settings, or use WhatsApp, SMS, Call, or the Email app button instead.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল পাঠানো হয়নি: ইমেইল ঠিকানাটি (${contact.email}) ভুল ফরম্যাট বলে ফিরিয়ে দেওয়া হয়েছে। সেটিংসে বানান দেখুন, অথবা WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
+            };
+          case 'blocked-page':
+            return {
+              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. FormSubmit refused this page context. Open the site directly in your browser and try again, or use WhatsApp, SMS, Call, or the Email app button now.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। FormSubmit এই পেজের প্রেক্ষাপট গ্রহণ করেনি। সাইটটি সরাসরি ব্রাউজারে খুলে আবার চেষ্টা করুন, অথবা এখন WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
+            };
+          case 'network':
+            return {
+              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. The connection or browser blocked it — check your internet and try again, or use WhatsApp, SMS, Call, or the Email app button now.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। সংযোগ বা ব্রাউজার এটি আটকে দিয়েছে — ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা এখন WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
+            };
+          default:
+            return {
+              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. The email service did not confirm it. Try again, or use WhatsApp, SMS, Call, or the Email app button instead.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। ইমেইল সেবাটি এটি নিশ্চিত করেনি। আবার চেষ্টা করুন, অথবা WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
+            };
+        }
     }
   };
 
@@ -438,6 +496,11 @@ export function EmergencyNotification({
     await copyMessage();
   };
 
+  const actionBtn =
+    'flex min-h-11 flex-col items-center justify-center rounded-2xl border px-3 py-2 text-center';
+  const actionLabel = 'text-sm font-semibold leading-tight';
+  const actionHint = 'mt-0.5 text-[11px] leading-tight opacity-80';
+
   return (
     <div
       className="fixed inset-0 z-[60] overflow-y-auto bg-night-950/85 p-3 backdrop-blur-sm sm:grid sm:place-items-center sm:p-4"
@@ -468,10 +531,10 @@ export function EmergencyNotification({
                 'আত্মীয় বা বন্ধুর সঙ্গে যোগাযোগ করুন',
               )}
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-mist-500">
+            <p className="mt-1 text-[13px] leading-relaxed text-mist-300">
               {tr(
-                'One tap to call, WhatsApp, SMS, share, or auto-email someone you trust — works even without GPS. Location is only included if you tick it below.',
-                'এক ট্যাপে বিশ্বস্ত কারো কাছে কল, WhatsApp, SMS, শেয়ার বা স্বয়ংক্রিয় ইমেইল করুন — GPS ছাড়াও কাজ করে। নিচে টিক দিলেই কেবল লোকেশন যোগ হবে।',
+                'Step 1: check your message. Step 2: pick a person and how to reach them. In a hurry, Call is fastest — you can skip straight to step 2.',
+                'ধাপ ১: আপনার বার্তা দেখে নিন। ধাপ ২: একজন মানুষ ও যোগাযোগের উপায় বেছে নিন। তাড়া থাকলে কল সবচেয়ে দ্রুত — সরাসরি ধাপ ২-এ যেতে পারেন।',
               )}
             </p>
           </div>
@@ -488,18 +551,181 @@ export function EmergencyNotification({
           </button>
         </div>
 
-        {/* 1. Saved Relatives & Friends */}
+        {/* 1. Message first, so nothing is sent before it is seen. */}
+        <Card className="mb-4 !p-4">
+          <h3 className="mb-3 font-medium text-mist-100">
+            {tr('1 · Your message', '১ · আপনার বার্তা')}
+          </h3>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-300">
+            {tr('Quick message template', 'দ্রুত বার্তার টেমপ্লেট')}
+          </p>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {allTemplates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                aria-pressed={templateId === tpl.id}
+                onClick={() => {
+                  setTemplateId(tpl.id);
+                  setNote(templateText(tpl));
+                  setNoteCustomized(true);
+                }}
+                className={`min-h-11 rounded-full border px-3.5 text-[13px] font-semibold ${
+                  templateId === tpl.id
+                    ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+                    : 'border-night-700 text-mist-300 hover:text-mist-100'
+                }`}
+              >
+                {templateLabel(tpl)}
+              </button>
+            ))}
+          </div>
+
+          <Field
+            label={tr('Message to send', 'পাঠানোর বার্তা')}
+            hint={
+              contacts.some((c) => c.message)
+                ? noteCustomized
+                  ? tr(
+                      'Using your selected message above for everyone.',
+                      'সবার জন্য উপরে বেছে নেওয়া আপনার বার্তাটি ব্যবহার করা হচ্ছে।',
+                    )
+                  : tr(
+                      'People with a saved personal message will get theirs automatically unless you pick/type a message here.',
+                      'যাদের সংরক্ষিত ব্যক্তিগত বার্তা আছে, তারা সেটিই স্বয়ংক্রিয়ভাবে পাবেন — যদি না আপনি এখানে বার্তা বেছে নেন বা লেখেন।',
+                    )
+                : undefined
+            }
+          >
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={note}
+              onChange={(event) => {
+                setNote(event.target.value);
+                setNoteCustomized(true);
+              }}
+              placeholder={tr(
+                'Write what you need right now…',
+                'এখন আপনার যা দরকার তা লিখুন…',
+              )}
+            />
+          </Field>
+
+          <details className="mb-3 rounded-2xl border border-night-700/80 bg-night-950/50 px-3">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-mist-100">
+              {tr(
+                `Add what you're feeling (optional)${symptoms.length ? ` — ${symptoms.length} selected` : ''}`,
+                `কেমন অনুভব করছেন যোগ করুন (ঐচ্ছিক)${symptoms.length ? ` — ${symptoms.length}টি বেছে নেওয়া হয়েছে` : ''}`,
+              )}
+            </summary>
+            <div className="grid gap-1.5 pb-3 sm:grid-cols-2">
+              {SYMPTOMS.map((symptom) => (
+                <label
+                  key={symptom}
+                  className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-night-700/60 px-3 py-2 text-[13px] text-mist-100"
+                >
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 shrink-0"
+                    checked={symptoms.includes(symptom)}
+                    onChange={() => toggleSymptom(symptom)}
+                  />
+                  {tr(symptom, symptomDisplayBn(symptom))}
+                </label>
+              ))}
+            </div>
+          </details>
+
+          <div className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-mist-100">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0"
+                  checked={includeLocation}
+                  onChange={(e) => {
+                    setIncludeLocation(e.target.checked);
+                    if (e.target.checked && !location) requestLocation();
+                  }}
+                />
+                <IconGround className="h-4 w-4 text-glow-300" />
+                {tr(
+                  'Attach current GPS location (optional)',
+                  'বর্তমান GPS লোকেশন যোগ করুন (ঐচ্ছিক)',
+                )}
+              </label>
+              <button
+                type="button"
+                onClick={requestLocation}
+                className="min-h-11 px-2 text-[13px] font-semibold text-glow-300 underline"
+              >
+                {locLoading
+                  ? tr('Detecting…', 'শনাক্ত করা হচ্ছে…')
+                  : tr('Refresh GPS', 'GPS রিফ্রেশ করুন')}
+              </button>
+            </div>
+            <p className="text-[13px] leading-relaxed text-mist-300">
+              {tr(
+                'Off unless you tick it. If ticked, a map link is added to the message — and with Auto email it also passes through FormSubmit.',
+                'টিক না দিলে বন্ধ থাকে। টিক দিলে বার্তায় মানচিত্রের লিংক যোগ হয় — এবং স্বয়ংক্রিয় ইমেইলের ক্ষেত্রে তা FormSubmit হয়েও যায়।',
+              )}
+            </p>
+            {location && includeLocation && (
+              <p className="mt-1.5 text-[13px] font-medium text-mist-100">
+                {tr(
+                  `Location ready: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)} (±${Math.round(location.accuracy)} m)`,
+                  `লোকেশন প্রস্তুত: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)} (±${Math.round(location.accuracy)} মি.)`,
+                )}
+              </p>
+            )}
+            {includeLocation && !location && !locLoading && (
+              <p className="mt-1.5 text-[13px] font-medium text-rosesoft-300">
+                {tr(
+                  'Location is not ready yet — if you send now, the message goes without it.',
+                  'লোকেশন এখনো প্রস্তুত নয় — এখন পাঠালে বার্তাটি লোকেশন ছাড়াই যাবে।',
+                )}
+              </p>
+            )}
+            {locationError && (
+              <p className="mt-1.5 text-[13px] text-mist-300">
+                {tr(locationError.en, locationError.bn)}
+              </p>
+            )}
+          </div>
+
+          <details className="mt-3 rounded-2xl border border-night-700/80 bg-night-950/50 px-3">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-mist-100">
+              {tr('Preview the exact message', 'হুবহু বার্তাটি দেখুন')}
+            </summary>
+            <div className="pb-3">
+              <pre className="whitespace-pre-wrap break-words rounded-xl bg-night-900/70 p-3 font-sans text-[13px] leading-relaxed text-mist-100">
+                {preparedMessage}
+              </pre>
+              {contacts.some((c) => c.message) && !noteCustomized && (
+                <p className="mt-2 text-[13px] text-mist-300">
+                  {tr(
+                    'People with a saved personal message get that text instead of this preview.',
+                    'যাদের সংরক্ষিত ব্যক্তিগত বার্তা আছে, তাঁরা এই প্রিভিউয়ের বদলে সেই লেখাটিই পাবেন।',
+                  )}
+                </p>
+              )}
+            </div>
+          </details>
+        </Card>
+
+        {/* 2. People + one clear action grid each. */}
         <Card className="mb-4 !p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 font-medium text-mist-100">
               <IconHeart className="h-4 w-4 text-rosesoft-300" />
-              {tr('Your trusted people', 'আপনার বিশ্বস্ত মানুষজন')}
+              {tr('2 · Who to reach', '২ · কার সঙ্গে যোগাযোগ করবেন')}
             </h3>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setAddingContact((v) => !v)}
-                className="rounded-full border border-glow-400/35 bg-glow-500/15 px-3 py-1 text-xs font-semibold text-glow-300"
+                className="min-h-11 rounded-full border border-glow-400/35 bg-glow-500/15 px-3.5 text-[13px] font-semibold text-glow-300"
               >
                 {addingContact
                   ? tr('Cancel', 'বাতিল')
@@ -509,7 +735,7 @@ export function EmergencyNotification({
                 <button
                   type="button"
                   onClick={onOpenSettings}
-                  className="text-xs font-medium text-mist-500 underline"
+                  className="min-h-11 px-1 text-[13px] font-medium text-mist-300 underline"
                 >
                   {tr('Manage in Settings', 'সেটিংসে পরিচালনা করুন')}
                 </button>
@@ -519,6 +745,12 @@ export function EmergencyNotification({
 
           {addingContact && (
             <div className="mb-4 rounded-2xl border border-night-700 bg-night-950/60 p-3">
+              <p className="mb-2 text-[13px] text-mist-300">
+                {tr(
+                  'Phone number enables Call, WhatsApp and SMS. Email enables Auto email and Email app.',
+                  'ফোন নম্বর থাকলে কল, WhatsApp ও SMS করা যাবে। ইমেইল থাকলে স্বয়ংক্রিয় ইমেইল ও ইমেইল অ্যাপ ব্যবহার করা যাবে।',
+                )}
+              </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <input
                   value={newName}
@@ -577,7 +809,7 @@ export function EmergencyNotification({
                 />
               </div>
               {addError && (
-                <p className="mt-2 text-xs text-rosesoft-300">
+                <p className="mt-2 text-[13px] font-medium text-rosesoft-300">
                   {tr(addError.en, addError.bn)}
                 </p>
               )}
@@ -594,11 +826,11 @@ export function EmergencyNotification({
           )}
 
           {contactsLoading ? (
-            <p className="text-xs text-mist-500">
+            <p className="text-[13px] text-mist-300">
               {tr('Loading contacts…', 'কন্টাক্ট লোড হচ্ছে…')}
             </p>
           ) : contacts.length === 0 ? (
-            <p className="text-sm text-mist-300">
+            <p className="text-sm leading-relaxed text-mist-100">
               {tr(
                 'No contacts saved yet. Tap ',
                 'এখনো কোনো কন্টাক্ট সংরক্ষিত নেই। আত্মীয় বা বন্ধুর ফোন/WhatsApp/ইমেইল সংরক্ষণ করতে উপরে ',
@@ -607,12 +839,12 @@ export function EmergencyNotification({
                 {tr('+ Quick add', '+ দ্রুত যোগ করুন')}
               </strong>
               {tr(
-                " above to save a relative or friend's phone/WhatsApp/email, or use Share / Copy below for any app.",
+                ' above to save a relative or friend, or use Share / Copy below for any app.',
                 ' ট্যাপ করুন, অথবা যেকোনো অ্যাপের জন্য নিচের শেয়ার / কপি ব্যবহার করুন।',
               )}
             </p>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {contacts.map((c) => {
                 const tel = cleanTelNumber(c.phone);
                 const contactMessage = messageForContact(c);
@@ -629,23 +861,23 @@ export function EmergencyNotification({
                     key={c.id}
                     className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3"
                   >
-                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                       <div>
-                        <span className="font-semibold text-mist-50">
+                        <span className="text-base font-semibold text-mist-50">
                           {c.name}
                         </span>
                         {c.relation && (
-                          <span className="ml-2 rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-500">
+                          <span className="ml-2 rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-300">
                             {c.relation}
                           </span>
                         )}
                       </div>
-                      <span className="text-xs text-mist-600">
+                      <span className="break-all text-[13px] text-mist-300">
                         {[c.phone, c.email].filter(Boolean).join(' · ')}
                       </span>
                     </div>
                     {c.message && (
-                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-night-700/60 bg-night-900/60 px-2.5 py-1.5 text-xs text-mist-300">
+                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-night-700/60 bg-night-900/60 px-2.5 py-1.5 text-[13px] text-mist-100">
                         <span className="min-w-0 flex-1">
                           <span className="font-semibold text-glow-300">
                             {!noteCustomized
@@ -667,13 +899,13 @@ export function EmergencyNotification({
                             `Edit before sending — ${c.name}`,
                             `পাঠানোর আগে সম্পাদনা করুন — ${c.name}`,
                           )}
-                          className="shrink-0 text-[11px] font-semibold text-glow-300 underline"
+                          className="min-h-11 shrink-0 px-1 text-[13px] font-semibold text-glow-300 underline"
                         >
                           {tr('Edit before sending', 'পাঠানোর আগে সম্পাদনা করুন')}
                         </button>
                       </div>
                     )}
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       {tel && (
                         <a
                           href={`tel:${tel}`}
@@ -681,9 +913,14 @@ export function EmergencyNotification({
                             `Call now — ${c.name}`,
                             `এখনই কল করুন — ${c.name}`,
                           )}
-                          className="inline-flex min-h-10 items-center rounded-xl border border-glow-400/40 bg-glow-500/20 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/30"
+                          className={`${actionBtn} border-glow-400/50 bg-glow-500/25 text-glow-300 hover:bg-glow-500/35`}
                         >
-                          {tr('Call now', 'এখনই কল করুন')}
+                          <span className={actionLabel}>
+                            {tr('Call now', 'এখনই কল করুন')}
+                          </span>
+                          <span className={actionHint}>
+                            {tr('fastest', 'সবচেয়ে দ্রুত')}
+                          </span>
                         </a>
                       )}
                       {waLink && (
@@ -692,18 +929,30 @@ export function EmergencyNotification({
                           aria-label={`WhatsApp — ${c.name}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-10 items-center rounded-xl border border-glow-400/35 bg-glow-500/10 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/20"
+                          className={`${actionBtn} border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
                         >
-                          WhatsApp ↗
+                          <span className={actionLabel}>WhatsApp ↗</span>
+                          <span className={actionHint}>
+                            {tr(
+                              'opens app · you press send',
+                              'অ্যাপ খুলবে · আপনি পাঠাবেন',
+                            )}
+                          </span>
                         </a>
                       )}
                       {smsLink && (
                         <a
                           href={smsLink}
                           aria-label={`SMS — ${c.name}`}
-                          className="inline-flex min-h-10 items-center rounded-xl border border-night-700 bg-night-800 px-3 text-xs font-semibold text-mist-100 hover:bg-night-700"
+                          className={`${actionBtn} border-night-700 bg-night-800 text-mist-100 hover:bg-night-700`}
                         >
-                          SMS
+                          <span className={actionLabel}>SMS</span>
+                          <span className={actionHint}>
+                            {tr(
+                              'opens app · you press send',
+                              'অ্যাপ খুলবে · আপনি পাঠাবেন',
+                            )}
+                          </span>
                         </a>
                       )}
                       {mailtoLink && (
@@ -718,13 +967,21 @@ export function EmergencyNotification({
                               `Auto email — ${c.name}`,
                               `স্বয়ংক্রিয় ইমেইল — ${c.name}`,
                             )}
-                            className="inline-flex min-h-10 items-center rounded-xl border border-glow-400/40 bg-glow-500/20 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/30 disabled:opacity-50"
+                            className={`${actionBtn} border-glow-400/50 bg-glow-500/25 text-glow-300 hover:bg-glow-500/35 disabled:opacity-50`}
                           >
-                            {autoState?.status === 'sending'
-                              ? tr('Sending…', 'পাঠানো হচ্ছে…')
-                              : includeLocation && locLoading
-                                ? tr('Waiting for GPS…', 'GPS-এর জন্য অপেক্ষা…')
-                                : tr('Auto email', 'স্বয়ংক্রিয় ইমেইল')}
+                            <span className={actionLabel}>
+                              {autoState?.status === 'sending'
+                                ? tr('Sending…', 'পাঠানো হচ্ছে…')
+                                : includeLocation && locLoading
+                                  ? tr('Waiting for GPS…', 'GPS-এর জন্য অপেক্ষা…')
+                                  : tr('Auto email', 'স্বয়ংক্রিয় ইমেইল')}
+                            </span>
+                            <span className={actionHint}>
+                              {tr(
+                                'sends now · no app opens',
+                                'এখনই পাঠায় · অ্যাপ খোলে না',
+                              )}
+                            </span>
                           </button>
                           <a
                             href={mailtoLink}
@@ -732,15 +989,23 @@ export function EmergencyNotification({
                               `Email — ${c.name}`,
                               `ইমেইল — ${c.name}`,
                             )}
-                            className="inline-flex min-h-10 items-center rounded-xl border border-night-700 bg-night-800 px-3 text-xs font-semibold text-mist-100 hover:bg-night-700"
+                            className={`${actionBtn} border-night-700 bg-night-800 text-mist-100 hover:bg-night-700`}
                           >
-                            {tr('Email app', 'ইমেইল অ্যাপ')}
+                            <span className={actionLabel}>
+                              {tr('Email app', 'ইমেইল অ্যাপ')}
+                            </span>
+                            <span className={actionHint}>
+                              {tr(
+                                'opens app · you press send',
+                                'অ্যাপ খুলবে · আপনি পাঠাবেন',
+                              )}
+                            </span>
                           </a>
                         </>
                       )}
                     </div>
                     {c.email && !isValidEmail(c.email) && (
-                      <p className="mt-2 text-xs text-rosesoft-300">
+                      <p className="mt-2 text-[13px] font-medium leading-relaxed text-rosesoft-300">
                         {tr(
                           `This email looks invalid (${c.email}), so email is unavailable for ${c.name}. Fix it in Settings or quick-add a corrected contact.`,
                           `এই ইমেইলটি সঠিক মনে হচ্ছে না (${c.email}), তাই ${c.name}-এর জন্য ইমেইল পাওয়া যাচ্ছে না। সেটিংসে ঠিক করুন অথবা সংশোধিত কন্টাক্ট দ্রুত যোগ করুন।`,
@@ -748,21 +1013,60 @@ export function EmergencyNotification({
                       </p>
                     )}
                     {autoState && (
-                      <p
+                      <div
                         role="status"
-                        className={`mt-2 text-xs font-medium ${
+                        className={`mt-2.5 rounded-xl border px-3 py-2.5 text-[13px] leading-relaxed text-mist-100 ${
                           autoState.status === 'sent'
-                            ? 'text-glow-300'
+                            ? 'border-glow-400/50 bg-glow-500/15'
                             : autoState.status === 'sending'
-                              ? 'text-mist-300'
-                              : 'text-rosesoft-300'
+                              ? 'border-night-700 bg-night-900/60'
+                              : 'border-rosesoft-300/50 bg-rosesoft-300/10'
                         }`}
                       >
-                        {tr(
-                          autoEmailStatusText(c, autoState).en,
-                          autoEmailStatusText(c, autoState).bn,
+                        <p>
+                          <span aria-hidden="true" className="mr-1.5 font-bold">
+                            {autoState.status === 'sent'
+                              ? '✓'
+                              : autoState.status === 'sending'
+                                ? '…'
+                                : '!'}
+                          </span>
+                          {tr(
+                            autoEmailStatusText(c, autoState).en,
+                            autoEmailStatusText(c, autoState).bn,
+                          )}
+                        </p>
+                        {(autoState.status === 'failed' ||
+                          autoState.status === 'activation-needed') && (
+                          <button
+                            type="button"
+                            disabled={autoBusy}
+                            onClick={() => void autoEmailOne(c)}
+                            aria-label={
+                              autoState.status === 'failed'
+                                ? tr(
+                                    `Try auto email again — ${c.name}`,
+                                    `স্বয়ংক্রিয় ইমেইল আবার চেষ্টা করুন — ${c.name}`,
+                                  )
+                                : tr(
+                                    `Send again after activation — ${c.name}`,
+                                    `সক্রিয়করণের পর আবার পাঠান — ${c.name}`,
+                                  )
+                            }
+                            className="mt-2 inline-flex min-h-11 items-center rounded-xl border border-glow-400/50 bg-glow-500/20 px-3.5 text-[13px] font-semibold text-glow-300 hover:bg-glow-500/30 disabled:opacity-50"
+                          >
+                            {autoState.status === 'failed'
+                              ? tr(
+                                  'Try auto email again',
+                                  'স্বয়ংক্রিয় ইমেইল আবার চেষ্টা করুন',
+                                )
+                              : tr(
+                                  'Send again after activation',
+                                  'সক্রিয়করণের পর আবার পাঠান',
+                                )}
+                          </button>
                         )}
-                      </p>
+                      </div>
                     )}
                   </div>
                 );
@@ -772,189 +1076,141 @@ export function EmergencyNotification({
 
           {emailContacts.length > 0 && (
             <div className="mt-3 rounded-2xl border border-night-700/80 bg-night-950/50 p-3">
-              <p className="text-xs leading-relaxed text-mist-500">
-                {emailJsConfigured
-                  ? tr(
-                      'Auto email sends through the configured EmailJS service — no email app opens. It is only shown as sent when EmailJS confirms. If it cannot be confirmed, use WhatsApp, SMS, Call, or Email app instead.',
-                      'স্বয়ংক্রিয় ইমেইল কনফিগার করা EmailJS সেবার মাধ্যমে পাঠানো হয় — কোনো ইমেইল অ্যাপ খোলে না। EmailJS নিশ্চিত করলেই কেবল পাঠানো হয়েছে বলে দেখানো হয়। নিশ্চিত না হলে WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।',
-                    )
-                  : tr(
-                      'Auto email sends through FormSubmit (a third-party service) — no email app opens, and your message (plus location only if you tick it below) passes through formsubmit.co. The first time for each person, FormSubmit emails them an activation link instead of your message: they must tap “Activate Form” once, then you send again. It is only shown as sent when FormSubmit confirms.',
-                      'স্বয়ংক্রিয় ইমেইল FormSubmit (একটি তৃতীয়-পক্ষের সেবা) দিয়ে পাঠানো হয় — কোনো ইমেইল অ্যাপ খোলে না, এবং আপনার বার্তা (নিচে টিক দিলে তবেই লোকেশনসহ) formsubmit.co হয়ে যায়। প্রতিটি ব্যক্তির ক্ষেত্রে প্রথমবার FormSubmit আপনার বার্তার বদলে তাঁকে একটি সক্রিয়করণ লিংক পাঠায়: তাঁকে একবার “Activate Form”-এ ট্যাপ করতে হবে, তারপর আবার পাঠান। FormSubmit নিশ্চিত করলেই কেবল পাঠানো হয়েছে বলে দেখানো হয়।',
+              <h4 className="mb-2 text-sm font-semibold text-mist-100">
+                {tr('How Auto email works', 'স্বয়ংক্রিয় ইমেইল যেভাবে কাজ করে')}
+              </h4>
+              {emailJsConfigured ? (
+                <p className="text-[13px] leading-relaxed text-mist-300">
+                  {tr(
+                    'Auto email sends through the configured EmailJS service — no email app opens. It is only shown as sent when EmailJS confirms. If it cannot be confirmed, use WhatsApp, SMS, Call, or Email app instead.',
+                    'স্বয়ংক্রিয় ইমেইল কনফিগার করা EmailJS সেবার মাধ্যমে পাঠানো হয় — কোনো ইমেইল অ্যাপ খোলে না। EmailJS নিশ্চিত করলেই কেবল পাঠানো হয়েছে বলে দেখানো হয়। নিশ্চিত না হলে WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।',
+                  )}
+                </p>
+              ) : (
+                <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-mist-300">
+                  <li>
+                    {tr(
+                      'Tap Auto email: it sends straight away through FormSubmit (a third-party service) — no email app opens. Your message, and location only if you ticked it above, passes through formsubmit.co.',
+                      'স্বয়ংক্রিয় ইমেইল ট্যাপ করুন: এটি FormSubmit (একটি তৃতীয়-পক্ষের সেবা) দিয়ে সরাসরি পাঠানো হয় — কোনো ইমেইল অ্যাপ খোলে না। আপনার বার্তা, এবং উপরে টিক দিলে তবেই লোকেশন, formsubmit.co হয়ে যায়।',
                     )}
-              </p>
-              <button
-                type="button"
-                disabled={
-                  autoEmailAllSending || (includeLocation && locLoading)
-                }
-                onClick={() => void autoEmailAll()}
-                aria-label={tr(
-                  `Auto email all — ${emailContacts.map((c) => c.name).join(', ')}`,
-                  `সবাইকে স্বয়ংক্রিয় ইমেইল করুন — ${emailContacts.map((c) => c.name).join(', ')}`,
+                  </li>
+                  <li>
+                    {tr(
+                      'The first time for each person, FormSubmit emails them an activation link instead of your message. They must open it (check Spam/Promotions) and tap “Activate Form” once. Until then, your message is not delivered.',
+                      'প্রতিটি ব্যক্তির ক্ষেত্রে প্রথমবার FormSubmit আপনার বার্তার বদলে তাঁকে একটি সক্রিয়করণ লিংক পাঠায়। তাঁকে সেটি খুলে (Spam/Promotions-ও দেখুন) একবার “Activate Form”-এ ট্যাপ করতে হবে। ততক্ষণ আপনার বার্তা পৌঁছায় না।',
+                    )}
+                  </li>
+                  <li>
+                    {tr(
+                      'After they activate, tap Auto email / Send again here. It is only shown as “confirmed sent” when FormSubmit confirms — anything else means use WhatsApp, SMS, Call or Email app.',
+                      'তিনি সক্রিয় করার পর এখানে স্বয়ংক্রিয় ইমেইল / আবার পাঠান ট্যাপ করুন। FormSubmit নিশ্চিত করলেই কেবল “পাঠানো নিশ্চিত” দেখানো হয় — অন্য কিছু মানে WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।',
+                    )}
+                  </li>
+                </ol>
+              )}
+              {hasAutoEmailResults && (
+                <p
+                  role="status"
+                  className="mt-3 text-[13px] font-medium text-mist-100"
+                >
+                  {tr(
+                    `Auto email results: ${autoEmailCounts.sent} confirmed sent · ${autoEmailCounts.activation} waiting for activation · ${autoEmailCounts.failed} not confirmed.`,
+                    `স্বয়ংক্রিয় ইমেইলের ফলাফল: ${autoEmailCounts.sent}টি পাঠানো নিশ্চিত · ${autoEmailCounts.activation}টি সক্রিয়করণের অপেক্ষায় · ${autoEmailCounts.failed}টি নিশ্চিত নয়।`,
+                  )}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={
+                    autoEmailAllSending || (includeLocation && locLoading)
+                  }
+                  onClick={() => void autoEmailAll()}
+                  aria-label={tr(
+                    `Auto email all — ${emailContacts.map((c) => c.name).join(', ')}`,
+                    `সবাইকে স্বয়ংক্রিয় ইমেইল করুন — ${emailContacts.map((c) => c.name).join(', ')}`,
+                  )}
+                  className="inline-flex min-h-11 items-center rounded-xl border border-glow-400/50 bg-glow-500/25 px-3.5 text-[13px] font-semibold text-glow-300 hover:bg-glow-500/35 disabled:opacity-50"
+                >
+                  {autoEmailAllSending
+                    ? tr('Sending auto emails…', 'স্বয়ংক্রিয় ইমেইল পাঠানো হচ্ছে…')
+                    : tr(
+                        `Auto email all (${emailContacts.length})`,
+                        `সবাইকে স্বয়ংক্রিয় ইমেইল করুন (${emailContacts.length})`,
+                      )}
+                </button>
+                {failedEmailContacts.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={autoEmailAllSending}
+                    onClick={() => void runAutoEmail(failedEmailContacts)}
+                    aria-label={tr(
+                      `Retry failed auto emails — ${failedEmailContacts.map((c) => c.name).join(', ')}`,
+                      `ব্যর্থ স্বয়ংক্রিয় ইমেইল আবার চেষ্টা করুন — ${failedEmailContacts.map((c) => c.name).join(', ')}`,
+                    )}
+                    className="inline-flex min-h-11 items-center rounded-xl border border-night-700 bg-night-800 px-3.5 text-[13px] font-semibold text-mist-100 hover:bg-night-700 disabled:opacity-50"
+                  >
+                    {tr(
+                      `Retry failed (${failedEmailContacts.length})`,
+                      `ব্যর্থগুলো আবার চেষ্টা করুন (${failedEmailContacts.length})`,
+                    )}
+                  </button>
                 )}
-                className="mt-2 inline-flex min-h-10 items-center rounded-xl border border-glow-400/40 bg-glow-500/20 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/30 disabled:opacity-50"
-              >
-                {autoEmailAllSending
-                  ? tr('Sending auto emails…', 'স্বয়ংক্রিয় ইমেইল পাঠানো হচ্ছে…')
-                  : tr('Auto email all', 'সবাইকে স্বয়ংক্রিয় ইমেইল করুন')}
-              </button>
+              </div>
             </div>
           )}
         </Card>
 
-        {/* 2. One-Tap Situation Templates + Editable Message */}
-        <Card className="mb-4 !p-4">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
-            {tr('Quick message template', 'দ্রুত বার্তার টেমপ্লেট')}
-          </p>
-          <div className="mb-3 flex flex-wrap gap-2">
-            {allTemplates.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                aria-pressed={templateId === tpl.id}
-                onClick={() => {
-                  setTemplateId(tpl.id);
-                  setNote(templateText(tpl));
-                  setNoteCustomized(true);
-                }}
-                className={`min-h-10 rounded-full border px-3 text-xs font-semibold ${
-                  templateId === tpl.id
-                    ? 'border-glow-400 bg-glow-500/20 text-glow-300'
-                    : 'border-night-700 text-mist-500 hover:text-mist-100'
-                }`}
-              >
-                {templateLabel(tpl)}
-              </button>
-            ))}
-          </div>
-
-          <Field
-            label={tr('Message to send', 'পাঠানোর বার্তা')}
-            hint={
-              contacts.some((c) => c.message)
-                ? noteCustomized
-                  ? tr(
-                      'Using your selected message above for everyone.',
-                      'সবার জন্য উপরে বেছে নেওয়া আপনার বার্তাটি ব্যবহার করা হচ্ছে।',
-                    )
-                  : tr(
-                      'People with a saved personal message will get theirs automatically unless you pick/type a message here.',
-                      'যাদের সংরক্ষিত ব্যক্তিগত বার্তা আছে, তারা সেটিই স্বয়ংক্রিয়ভাবে পাবেন — যদি না আপনি এখানে বার্তা বেছে নেন বা লেখেন।',
-                    )
-                : undefined
-            }
-          >
-            <textarea
-              rows={3}
-              maxLength={500}
-              value={note}
-              onChange={(event) => {
-                setNote(event.target.value);
-                setNoteCustomized(true);
-              }}
-              placeholder={tr(
-                'Write what you need right now…',
-                'এখন আপনার যা দরকার তা লিখুন…',
-              )}
-            />
-          </Field>
-
-          <p className="mb-2 text-xs font-medium text-mist-500">
-            {tr(
-              "Add what you're feeling (optional):",
-              'কেমন অনুভব করছেন যোগ করুন (ঐচ্ছিক):',
-            )}
-          </p>
-          <div className="grid gap-1.5 sm:grid-cols-2">
-            {SYMPTOMS.map((symptom) => (
-              <label
-                key={symptom}
-                className="flex cursor-pointer items-center gap-2 rounded-xl px-1 py-1 text-xs text-mist-300"
-              >
-                <input
-                  type="checkbox"
-                  checked={symptoms.includes(symptom)}
-                  onChange={() => toggleSymptom(symptom)}
-                />
-                {tr(symptom, symptomDisplayBn(symptom))}
-              </label>
-            ))}
-          </div>
-        </Card>
-
-        {/* 3. Optional Location Attachment */}
-        <Card className="mb-4 !p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-mist-100">
-              <input
-                type="checkbox"
-                checked={includeLocation}
-                onChange={(e) => {
-                  setIncludeLocation(e.target.checked);
-                  if (e.target.checked && !location) requestLocation();
-                }}
-              />
-              <IconGround className="h-4 w-4 text-glow-300" />
-              {tr(
-                'Attach current GPS location (optional)',
-                'বর্তমান GPS লোকেশন যোগ করুন (ঐচ্ছিক)',
-              )}
-            </label>
-            <button
-              type="button"
-              onClick={requestLocation}
-              className="text-xs font-medium text-glow-300 underline"
-            >
-              {locLoading
-                ? tr('Detecting…', 'শনাক্ত করা হচ্ছে…')
-                : tr('Refresh GPS', 'GPS রিফ্রেশ করুন')}
-            </button>
-          </div>
-          {location && includeLocation && (
-            <p className="mt-1.5 text-xs text-mist-500">
-              {tr(
-                `Ready: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)} (±${Math.round(location.accuracy)} m)`,
-                `প্রস্তুত: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)} (±${Math.round(location.accuracy)} মি.)`,
-              )}
-            </p>
-          )}
-          {locationError && (
-            <p className="mt-1.5 text-xs text-mist-500">
-              {tr(locationError.en, locationError.bn)}
-            </p>
-          )}
-        </Card>
-
         {statusMsg && (
-          <p role="status" className="mb-3 text-sm font-medium text-glow-300">
+          <p
+            role="status"
+            className="mb-3 rounded-xl border border-glow-400/40 bg-glow-500/10 px-3 py-2.5 text-sm font-medium text-mist-100"
+          >
             {tr(statusMsg.en, statusMsg.bn)}
           </p>
         )}
 
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <GhostButton onClick={onClose}>{tr('Close', 'বন্ধ করুন')}</GhostButton>
-          <GhostButton onClick={() => void copyMessage()}>
-            {tr('Copy message', 'বার্তা কপি করুন')}
-          </GhostButton>
+        <p className="mb-2 text-[13px] leading-relaxed text-mist-300">
+          {tr(
+            'Share, Copy and Email app open another app — nothing is sent until you press send there.',
+            'শেয়ার, কপি ও ইমেইল অ্যাপ অন্য অ্যাপ খোলে — সেখানে পাঠানোর বোতাম না টিপলে কিছুই পাঠানো হয় না।',
+          )}
+        </p>
+        <div className="flex flex-col gap-2">
           <PrimaryButton onClick={() => void shareNative()}>
             <span className="inline-flex items-center justify-center gap-2">
               <IconSend className="h-4 w-4" />
               {tr('Share to any app', 'যেকোনো অ্যাপে শেয়ার করুন')}
             </span>
           </PrimaryButton>
+          <div className="grid grid-cols-2 gap-2">
+            <GhostButton onClick={() => void copyMessage()}>
+              {tr('Copy message', 'বার্তা কপি করুন')}
+            </GhostButton>
+            {mailtoAll ? (
+              <a
+                href={mailtoAll}
+                aria-label={tr(
+                  `Email all — ${emailContacts.map((c) => c.name).join(', ')}`,
+                  `সবাইকে ইমেইল করুন — ${emailContacts.map((c) => c.name).join(', ')}`,
+                )}
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-glow-400/35 bg-glow-500/15 px-4 py-2.5 text-center text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
+              >
+                {tr(
+                  'Email all (opens email app)',
+                  'সবাইকে ইমেইল (ইমেইল অ্যাপ খুলবে)',
+                )}
+              </a>
+            ) : (
+              <GhostButton onClick={onClose}>
+                {tr('Close', 'বন্ধ করুন')}
+              </GhostButton>
+            )}
+          </div>
           {mailtoAll && (
-            <a
-              href={mailtoAll}
-              aria-label={tr(
-                `Email all — ${emailContacts.map((c) => c.name).join(', ')}`,
-                `সবাইকে ইমেইল করুন — ${emailContacts.map((c) => c.name).join(', ')}`,
-              )}
-              className="inline-flex w-full items-center justify-center rounded-2xl border border-glow-400/35 bg-glow-500/15 px-4 py-3 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
-            >
-              {tr('Email all', 'সবাইকে ইমেইল করুন')}
-            </a>
+            <GhostButton onClick={onClose}>
+              {tr('Close', 'বন্ধ করুন')}
+            </GhostButton>
           )}
         </div>
       </section>

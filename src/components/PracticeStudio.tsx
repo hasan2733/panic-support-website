@@ -551,7 +551,7 @@ export { SyncedMeditationCard };
 
 
 /** Guided exposure hierarchy: small chosen steps, rated and practised gently. */
-function ExposureHierarchy({ uid }: { uid: string | null }) {
+function ExposureHierarchy({ uid, onSignIn }: { uid: string | null; onSignIn?: () => void }) {
   const { tr } = useLanguage();
   const { items } = useCollection<ExposureStep>(uid, 'exposureSteps');
   const steps = [...items].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
@@ -649,6 +649,26 @@ function ExposureHierarchy({ uid }: { uid: string | null }) {
             })}
           </ol>
         )}
+        {!uid ? (
+          <div className="rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3.5">
+            <p className="text-sm leading-relaxed text-mist-100">
+              {tr(
+                'Saving an exposure ladder needs an account, so it stays private and follows you across devices. Breathing, grounding, techniques and calm games above all work as a guest.',
+                'এক্সপোজার ধাপ সংরক্ষণ করতে অ্যাকাউন্ট লাগবে, যাতে তা ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়। উপরের শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, কৌশল এবং শান্ত করার খেলা অতিথি হিসেবেই কাজ করে।',
+              )}
+            </p>
+            {onSignIn && (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="mt-3 inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-400/15 px-4 text-sm font-semibold text-glow-300 hover:bg-glow-400/25"
+              >
+                {tr('Sign in', 'সাইন ইন করুন')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
         <Field label={tr('New step', 'নতুন ধাপ')} hint={tr('One small, specific step — for example: stand outside the shop for two minutes.', 'একটি ছোট, নির্দিষ্ট ধাপ — যেমন: দোকানের বাইরে দুই মিনিট দাঁড়ান।')}>
           <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('Describe the step', 'ধাপটি বর্ণনা করুন')} />
         </Field>
@@ -657,12 +677,14 @@ function ExposureHierarchy({ uid }: { uid: string | null }) {
         </Field>
         {error && <p role="alert" className="mb-2 text-sm text-rosesoft-300">{error}</p>}
         <PrimaryButton onClick={() => void add()} disabled={!title.trim()}>{tr('Add step', 'ধাপ যোগ করুন')}</PrimaryButton>
+          </>
+        )}
       </Card>
     </div>
   );
 }
 
-export default function PracticeStudio() {
+export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } = {}) {
   const { tr } = useLanguage();
   const { user } = useAuth();
   const uid = user?.uid ?? null;
@@ -782,6 +804,14 @@ export default function PracticeStudio() {
         sub={tr('Synchronized audio & transcripts, step-by-step spoken exercises, and calming games.', 'সিঙ্ক করা অডিও ও ট্রান্সক্রিপ্ট, ধাপে ধাপে বলা অনুশীলন এবং শান্ত করার খেলা।')}
       />
       <LoadErrorNotice message={loadError} />
+      {!uid && (
+        <p className="mb-4 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100">
+          {tr(
+            'Guest mode: breathing, grounding, guided audio and calm games all work without an account. Practice counts and history save only when you sign in.',
+            'অতিথি মোড: শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গাইডেড অডিও এবং শান্ত করার খেলা অ্যাকাউন্ট ছাড়াই কাজ করে। অনুশীলনের সংখ্যা ও ইতিহাস শুধু সাইন ইন করলেই সংরক্ষিত হয়।',
+          )}
+        </p>
+      )}
       {trackingError && (
         <p
           role="alert"
@@ -933,7 +963,7 @@ export default function PracticeStudio() {
         </div>
       )}
 
-      <ExposureHierarchy uid={uid} />
+      <ExposureHierarchy uid={uid} onSignIn={onSignIn} />
 
       <SafetyNote />
     </Screen>

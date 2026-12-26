@@ -76,6 +76,7 @@ export default function TabBar({
   onNavToggle,
   onPanic,
   onEmergency,
+  guest = false,
 }: {
   tab: TabId;
   moreView: MoreView;
@@ -87,9 +88,21 @@ export default function TabBar({
   onNavToggle: () => void;
   onPanic?: () => void;
   onEmergency?: () => void;
+  /** Guest mode: account-only entries are labelled "Sign in". */
+  guest?: boolean;
 }) {
   const { t, tr } = useLanguage();
   const morePanelId = useId();
+  // Screens that save to an account; guests see a sign-in prompt there.
+  const signInOnly = (entry: NavEntry) =>
+    guest &&
+    (('tab' in entry && entry.tab === 'journal') ||
+      ('view' in entry && entry.view === 'episodes'));
+  const signInBadge = (
+    <span className="ml-auto shrink-0 rounded-full border border-glow-400/35 bg-glow-500/15 px-2 py-0.5 text-[10px] font-semibold text-glow-300">
+      {tr('Sign in', 'সাইন ইন')}
+    </span>
+  );
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const moreItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -134,7 +147,11 @@ export default function TabBar({
         key={'tab' in entry ? entry.tab : entry.view}
         onClick={() => 'tab' in entry ? onTab(entry.tab) : onMoreSelect(entry.view)}
         aria-current={active ? 'page' : undefined}
-        title={t(entry.labelKey)}
+        title={
+          signInOnly(entry)
+            ? tr(`${t(entry.labelKey)} — sign in to use`, `${t(entry.labelKey)} — ব্যবহার করতে সাইন ইন করুন`)
+            : t(entry.labelKey)
+        }
         className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold transition-colors ${
           active
             ? 'bg-glow-500/25 text-mist-50 shadow-sm'
@@ -143,6 +160,7 @@ export default function TabBar({
       >
         <entry.Icon className="h-5 w-5 shrink-0" />
         {navExpanded ? <span>{t(entry.labelKey)}</span> : <span className="sr-only">{t(entry.labelKey)}</span>}
+        {navExpanded && signInOnly(entry) && signInBadge}
       </button>
     );
   };
@@ -180,6 +198,7 @@ export default function TabBar({
                     <span className="block font-medium">{t(item.labelKey)}</span>
                     <span className="mt-0.5 block text-xs text-mist-500">{t(item.hintKey)}</span>
                   </span>
+                  {guest && item.view === 'episodes' && signInBadge}
                 </button>
               );
             })}
@@ -276,6 +295,11 @@ export default function TabBar({
               return (
                 <button
                   key={item.id}
+                  aria-label={
+                    guest && item.id === 'journal'
+                      ? tr(`${t(item.labelKey)} — sign in to use`, `${t(item.labelKey)} — ব্যবহার করতে সাইন ইন করুন`)
+                      : undefined
+                  }
                   ref={item.id === 'more' ? moreTrigger : undefined}
                   onClick={() => item.id === 'more' ? (moreOpen ? dismissMore() : onMoreOpen(true)) : onTab(item.id)}
                   aria-current={active && (item.id !== 'more' || moreView !== null) ? 'page' : undefined}

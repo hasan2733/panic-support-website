@@ -62,9 +62,8 @@ describe('EmergencyNotification dialog focus', () => {
     });
     expect(heading).toHaveFocus();
     fireEvent.keyDown(heading, { key: 'Tab', shiftKey: true });
-    expect(
-      screen.getByRole('button', { name: /share to any app/i }),
-    ).toHaveFocus();
+    // Footer order is Share / Copy / Close, so Close is last.
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
     expect(
       screen.getByRole('button', { name: 'Close support outreach' }),
@@ -163,7 +162,9 @@ describe('EmergencyNotification auto email honesty', () => {
     expect(
       await screen.findByText(/Not delivered yet: Mom must open/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/confirmed sent/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Auto email confirmed sent to Mom/),
+    ).not.toBeInTheDocument();
   });
 
   it('failure says not counted as sent and points at fallbacks', async () => {
@@ -195,5 +196,83 @@ describe('EmergencyNotification auto email honesty', () => {
         /first time for each person, FormSubmit emails them an activation link/,
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('EmergencyNotification auto email retry + all', () => {
+  beforeEach(() => {
+    mocks.contacts = [
+      {
+        id: 'c1',
+        name: 'Mom',
+        phone: '+8801000000001',
+        email: 'mom@example.com',
+      },
+      { id: 'c2', name: 'Sara', email: 'sara@example.com' },
+    ];
+    mocks.sendAutoEmail.mockReset();
+  });
+
+  it('failed send offers a per-person retry that can then confirm', async () => {
+    mocks.sendAutoEmail
+      .mockResolvedValueOnce({ status: 'failed', reason: 'network' })
+      .mockResolvedValueOnce({ status: 'sent', provider: 'formsubmit' });
+    render(<EmergencyNotification onClose={() => {}} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Auto email — Mom' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Try auto email again — Mom' }),
+    );
+    expect(
+      await screen.findByText(/Auto email confirmed sent to Mom/),
+    ).toBeInTheDocument();
+    expect(mocks.sendAutoEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it('auto email all reports each recipient and a summary, retrying only failures', async () => {
+    mocks.sendAutoEmail
+      .mockResolvedValueOnce({ status: 'sent', provider: 'formsubmit' })
+      .mockResolvedValueOnce({ status: 'failed', reason: 'rejected' })
+      .mockResolvedValueOnce({ status: 'sent', provider: 'formsubmit' });
+    render(<EmergencyNotification onClose={() => {}} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Auto email all — Mom, Sara' }),
+    );
+    expect(
+      await screen.findByText(
+        /1 confirmed sent · 0 waiting for activation · 1 not confirmed/,
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Retry failed auto emails — Sara' }),
+    );
+    expect(
+      await screen.findByText(
+        /2 confirmed sent · 0 waiting for activation · 0 not confirmed/,
+      ),
+    ).toBeInTheDocument();
+    // Mom was not emailed again on the retry.
+    const recipients = mocks.sendAutoEmail.mock.calls.map(
+      (call: unknown[]) => (call[0] as { toEmail: string }).toEmail,
+    );
+    expect(recipients).toEqual([
+      'mom@example.com',
+      'sara@example.com',
+      'sara@example.com',
+    ]);
+  });
+
+  it('message step comes before people, with preview and GPS opt-in wording', async () => {
+    render(<EmergencyNotification onClose={() => {}} />);
+    const messageHeading = await screen.findByText('1 · Your message');
+    const peopleHeading = screen.getByText('2 · Who to reach');
+    expect(
+      messageHeading.compareDocumentPosition(peopleHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText('Preview the exact message')).toBeInTheDocument();
+    expect(screen.getByText(/Off unless you tick it/)).toBeInTheDocument();
+    expect(screen.getByText('How Auto email works')).toBeInTheDocument();
   });
 });

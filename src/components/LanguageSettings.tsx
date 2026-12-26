@@ -18,7 +18,7 @@ export default function LanguageSettings() {
       <h3 className="mb-1 font-display text-lg text-mist-50">
         Language · ভাষা
       </h3>
-      <p className="mb-4 text-sm leading-relaxed text-mist-500">
+      <p className="mb-4 text-sm leading-relaxed text-mist-400">
         The whole app in English. Your own notes are never changed. · পুরো
         অ্যাপ বাংলায়। আপনার নিজের নোট কখনো বদলানো হয় না।
       </p>
@@ -36,11 +36,11 @@ export default function LanguageSettings() {
             className={`min-h-12 rounded-2xl border px-4 py-3 text-left ${
               language === option.value
                 ? 'border-glow-400 bg-glow-500/20 text-mist-50'
-                : 'border-night-700 text-mist-300 hover:border-glow-400/40'
+                : 'border-night-600 text-mist-300 hover:border-glow-400/40'
             }`}
           >
             <span className="block text-base font-semibold">{option.label}</span>
-            <span className="mt-0.5 block text-xs text-mist-500">
+            <span className="mt-0.5 block text-xs text-mist-400">
               {option.hint}
             </span>
           </button>

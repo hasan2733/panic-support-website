@@ -165,6 +165,43 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     expect(field('email')).toHaveAttribute('enterkeyhint', 'done');
   });
 
+  it('stacks sections in one centred column, in quick-jump order', () => {
+    const { container } = render(<Settings />);
+
+    // Capped narrower than the shared Screen so the form column stays
+    // centred beside the sidebar on wide screens.
+    expect(container.firstElementChild?.className).toContain('!max-w-4xl');
+
+    // Sections follow the quick-jump order in a single stack. The old
+    // two-column split left a blank half-page once the shorter left
+    // column ended, so no section heading may sit in a 2-column grid.
+    const ids = [
+      'settings-look',
+      'settings-comfort',
+      'settings-privacy',
+      'settings-ai',
+      'settings-people',
+      'settings-data',
+    ];
+    const headings = ids.map((id) => container.querySelector(`#${id}`));
+    for (const heading of headings) {
+      expect(heading).not.toBeNull();
+      expect(heading?.parentElement?.className).toContain('space-y-5');
+      expect(heading?.parentElement?.className).not.toContain('grid-cols-2');
+    }
+    const positions = headings.map((h) =>
+      Array.from(container.querySelectorAll('[id^="settings-"]')).indexOf(
+        h as Element,
+      ),
+    );
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+
+    // Washed-out classes that used to ship in Settings: 80%-opacity
+    // rose text/buttons and an undefined mist-200 token.
+    expect(container.innerHTML).not.toContain('rosesoft-300/80');
+    expect(container.innerHTML).not.toContain('mist-200');
+  });
+
   it('adds, edits, and removes trusted contacts with personal messages and strips undefined fields', async () => {
     render(<Settings />);
 

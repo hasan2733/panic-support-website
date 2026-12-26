@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import firebaseJsonRaw from '../../firebase.json?raw';
 import {
   buildMailtoAllLink,
   buildMailtoLink,
@@ -84,12 +85,16 @@ describe('sendAutoEmail via FormSubmit (no EmailJS config)', () => {
       string,
       RequestInit,
     ];
-    expect(url).toBe('https://formsubmit.co/ajax/mom%40example.com');
+    expect(url).toBe('https://formsubmit.co/ajax/mom@example.com');
     const body = JSON.parse(String(init.body)) as Record<string, string>;
     expect(body._subject).toBe(input.subject);
     expect(body.message).toBe(input.message);
     expect(body.name).toBe('Abid');
     expect(body.email).toBeUndefined();
+    expect(body._captcha).toBe('false');
+    expect(body._honey).toBe('');
+    // _url substitutes for a stripped Referer (FormSubmit help).
+    expect(body._url).toMatch(/^https?:\/\//);
   });
 
   it('reports first-send activation instead of sent', async () => {
@@ -265,5 +270,70 @@ describe('fallback links', () => {
     );
     expect(buildSmsLink(undefined, 'hi')).toBe('');
     expect(buildWhatsAppLink('12', 'hi')).toBe('');
+  });
+});
+
+describe('FormSubmit endpoint + response classification', () => {
+  it('keeps + tags literal in the path and honours an explicit pageUrl', async () => {
+    const fetchFn = vi.fn(async () => jsonResponse({ success: 'true' }));
+    await sendAutoEmail(
+      { ...input, toEmail: 'mom+panic@example.com' },
+      { fetchFn, emailJsConfig: null, pageUrl: 'https://example.org/app' },
+    );
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe('https://formsubmit.co/ajax/mom+panic@example.com');
+    expect(JSON.parse(String(init.body))._url).toBe('https://example.org/app');
+  });
+
+  it('classifies bad-recipient and blocked-page refusals (HTTP 200, success:"false")', async () => {
+    const bad = await sendAutoEmail(input, {
+      fetchFn: vi.fn(async () =>
+        jsonResponse({
+          success: 'false',
+          message:
+            'Check email address. Email address is not formatted correctly',
+        }),
+      ),
+      emailJsConfig: null,
+    });
+    expect(bad).toMatchObject({ status: 'failed', reason: 'bad-recipient' });
+
+    const blocked = await sendAutoEmail(input, {
+      fetchFn: vi.fn(async () =>
+        jsonResponse({
+          success: 'false',
+          message:
+            'Unable to submit form. Make sure you open this page through a web server, FormSubmit will not work in pages browsed as HTML files.',
+        }),
+      ),
+      emailJsConfig: null,
+    });
+    expect(blocked).toMatchObject({ status: 'failed', reason: 'blocked-page' });
+  });
+
+  it('parses a JSON body even when served as plain text, and "True" confirms', async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => '{"success":"True","message":"ok"}',
+          json: async () => {
+            throw new Error('wrong content type');
+          },
+        }) as unknown as Response,
+    );
+    await expect(
+      sendAutoEmail(input, { fetchFn, emailJsConfig: null }),
+    ).resolves.toEqual({ status: 'sent', provider: 'formsubmit' });
+  });
+
+  it('hosting CSP allows both auto-email providers (original bug)', () => {
+    const csp = /connect-src ([^;"]*)/.exec(firebaseJsonRaw)?.[1] ?? '';
+    expect(csp).toContain('https://formsubmit.co');
+    expect(csp).toContain('https://api.emailjs.com');
   });
 });

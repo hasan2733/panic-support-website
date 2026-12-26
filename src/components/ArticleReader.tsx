@@ -5,11 +5,17 @@
  * The document text comes only from data the app already holds (see
  * data/learning.ts for the honest content limits); the official /
  * original link is a secondary action. AI summary and translation go
- * through the existing keyless auto-route (chatProvider +
- * keylessAutoRoute, import-only): when every free model is unreachable
- * or the device is offline, the reader says so plainly and falls back
- * to a labelled extract of the text itself — it never presents an
- * offline extract as an AI result.
+ * through lib/learningAi (streamed, fast keyless models first, honest
+ * status while it works): when every free model is unreachable or the
+ * device is offline, the reader says so plainly and falls back to a
+ * labelled extract of the text itself — it never presents an offline
+ * extract as an AI result.
+ *
+ * Colour note: only shades defined for every theme in index.css are
+ * used here. `text-mist-200` is NOT one of them — Tailwind's default
+ * mist-200 is a pale shade that no theme overrides, which made the
+ * contents links and quiz options washed-out light text on light
+ * cards. Use mist-100 for primary text, mist-300 for body text.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -32,13 +38,7 @@ import {
   subscribeLearningProgress,
   type LearningProgress,
 } from '../lib/learningProgress';
-import { getKeylessModelId, resolveKeylessModel } from '../lib/chatProvider';
-import {
-  KEYLESS_ATTEMPT_TIMEOUT_MS,
-  buildKeylessFallbackChain,
-  runKeylessAutoRoute,
-} from '../lib/keylessAutoRoute';
-import { buildKeylessChatRequest } from '../lib/chatRequest';
+import { runLearningAi, type LearningAiKind } from '../lib/learningAi';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   Card,
@@ -47,11 +47,9 @@ import {
   SafetyNote,
   SectionTitle,
 } from './ui';
-import { IconCheck } from './icons';
+import { IconCheck, IconClose, IconSpark } from './icons';
 
-const AI_INPUT_CHAR_CAP = 6000;
-
-type AiKind = 'summary' | 'translate';
+type AiKind = LearningAiKind;
 
 export default function ArticleReader({
   doc,
@@ -91,8 +89,15 @@ export default function ArticleReader({
   const paragraphRefs = useRef(new Map<string, HTMLElement>());
 
   const [aiBusy, setAiBusy] = useState<AiKind | null>(null);
+  const [aiStatus, setAiStatus] = useState('');
+  const [aiPartial, setAiPartial] = useState('');
+  const [lastAiKind, setLastAiKind] = useState<AiKind | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
   const [aiResult, setAiResult] = useState<{
     title: string;
+    /** Honest provenance chip: a real AI reply, or not AI at all. */
+    badge: string;
+    isAi: boolean;
     text: string;
     note: string;
   } | null>(null);
@@ -113,8 +118,12 @@ export default function ArticleReader({
   // A new document starts clean; its MCQ round continues from past plays.
   useEffect(() => {
     setQuery('');
+    aiAbortRef.current?.abort();
     setAiResult(null);
     setAiError('');
+    setAiStatus('');
+    setAiPartial('');
+    setLastAiKind(null);
     setQuestions(null);
     setFinished(false);
     setMcqRound(loadLearningProgress().docs[doc.id]?.mcq.rounds ?? 0);
@@ -171,16 +180,27 @@ export default function ArticleReader({
     if (aiBusy) return;
     setAiError('');
     setAiResult(null);
+    setAiPartial('');
+    setLastAiKind(kind);
     const targetLang: ReaderLang = readerLang === 'bn' ? 'en' : 'bn';
+    const outputLang: ReaderLang = kind === 'summary' ? readerLang : targetLang;
 
-    const offlineMessage = tr(
-      'AI is unavailable right now (you may be offline, or the free models are busy). Nothing was generated.',
-      'AI এখন পাওয়া যাচ্ছে না (আপনি অফলাইনে থাকতে পারেন, বা ফ্রি মডেলগুলো ব্যস্ত)। কিছু তৈরি করা হয়নি।',
-    );
-    const showOffline = () => {
+    const showOffline = (reason: 'unavailable' | 'deadline') => {
+      const offlineMessage =
+        reason === 'deadline'
+          ? tr(
+              'The free AI models took too long this time, so nothing was generated. You can try again — a different model may answer faster.',
+              'ফ্রি AI মডেলগুলো এবার অনেক সময় নিয়েছে, তাই কিছু তৈরি করা হয়নি। আবার চেষ্টা করতে পারেন — অন্য মডেল হয়তো দ্রুত উত্তর দেবে।',
+            )
+          : tr(
+              'AI is unavailable right now (you may be offline, or the free models have hit their limit). Nothing was generated.',
+              'AI এখন পাওয়া যাচ্ছে না (আপনি অফলাইনে থাকতে পারেন, বা ফ্রি মডেলগুলো সীমায় পৌঁছেছে)। কিছু তৈরি করা হয়নি।',
+            );
       if (kind === 'summary') {
         setAiResult({
-          title: tr('Offline extract (not AI)', 'অফলাইন অংশ (AI নয়)'),
+          title: tr('Opening of the text', 'লেখাটির শুরু'),
+          badge: tr('Offline extract — not AI', 'অফলাইন অংশ — AI নয়'),
+          isAi: false,
           text: offlineExtract(),
           note: `${offlineMessage} ${tr(
             'Showing the opening of the text itself instead.',
@@ -192,14 +212,13 @@ export default function ArticleReader({
         setAiResult({
           title:
             targetLang === 'bn'
-              ? tr(
-                  'Bangla version (curated, not AI)',
-                  'বাংলা সংস্করণ (বাছাই করা, AI নয়)',
-                )
-              : tr(
-                  'English version (original, not AI)',
-                  'ইংরেজি সংস্করণ (মূল, AI নয়)',
-                ),
+              ? tr('Bangla version in the app', 'অ্যাপে থাকা বাংলা সংস্করণ')
+              : tr('English version in the app', 'অ্যাপে থাকা ইংরেজি সংস্করণ'),
+          badge:
+            targetLang === 'bn'
+              ? tr('Curated text — not AI', 'বাছাই করা লেখা — AI নয়')
+              : tr('Original text — not AI', 'মূল লেখা — AI নয়'),
+          isAi: false,
           text: readerPlainText(doc, targetLang),
           note: `${offlineMessage} ${tr(
             'Showing the text already in the app instead; sections without a Bangla version stay in English.',
@@ -217,76 +236,75 @@ export default function ArticleReader({
     };
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      showOffline();
+      showOffline('unavailable');
       return;
     }
 
-    const sourceText = readerPlainText(doc, readerLang).slice(
-      0,
-      AI_INPUT_CHAR_CAP,
-    );
-    const system =
-      kind === 'summary'
-        ? `You summarise a learning text for a person learning about panic and anxiety. Use ONLY the text provided: do not add facts, diagnosis, treatment advice, or anything not in the text. Write a short plain-language summary in ${readerLang === 'bn' ? 'Bangla (Bengali script)' : 'English'} in at most 5 short sentences. Output only the summary.`
-        : `You translate a learning text faithfully into ${targetLang === 'bn' ? 'Bangla (Bengali script)' : 'English'}. Use ONLY the text provided: do not add facts, advice, or commentary. Keep it plain and readable. Output only the translation.`;
-
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
     setAiBusy(kind);
+    setAiStatus(
+      tr(
+        'Asking a free AI model… this can take up to a couple of minutes.',
+        'ফ্রি AI মডেলকে জিজ্ঞেস করা হচ্ছে… এতে দুই মিনিট পর্যন্ত লাগতে পারে।',
+      ),
+    );
     try {
-      const chosen = resolveKeylessModel(getKeylessModelId());
-      const result = await runKeylessAutoRoute({
-        chain: buildKeylessFallbackChain(chosen),
-        offlineModel: resolveKeylessModel('local:cbt-coach'),
-        attempt: async (model) => {
-          const request = buildKeylessChatRequest(
-            model,
-            [
-              { role: 'system', content: system },
-              { role: 'user', content: sourceText },
-            ],
-            600,
-          );
-          const controller = new AbortController();
-          const timeout = window.setTimeout(
-            () => controller.abort(),
-            KEYLESS_ATTEMPT_TIMEOUT_MS,
-          );
-          try {
-            const res = await fetch(request.url, {
-              ...request.init,
-              signal: controller.signal,
-            });
-            if (!res.ok)
-              throw new Error(`${model.label} unavailable (${res.status})`);
-            const data = (await res.json().catch(() => null)) as {
-              choices?: { message?: { content?: unknown } }[];
-            } | null;
-            const content = data?.choices?.[0]?.message?.content;
-            return typeof content === 'string'
-              ? content.trim().slice(0, 8000)
-              : '';
-          } catch (error) {
-            // A timeout must route to the next model, not stop the route:
-            // runKeylessAutoRoute treats AbortError as a deliberate stop.
-            if (
-              typeof error === 'object' &&
-              error !== null &&
-              (error as { name?: unknown }).name === 'AbortError'
-            ) {
-              throw Object.assign(new Error(`${model.label} took too long to reply.`), { cause: error });
-            }
-            throw error;
-          } finally {
-            window.clearTimeout(timeout);
+      const result = await runLearningAi({
+        kind,
+        outputLang,
+        sourceText: readerPlainText(doc, readerLang),
+        signal: controller.signal,
+        onStatus: (status) => {
+          if (status.phase === 'switching') {
+            setAiStatus(
+              tr(
+                `That model did not answer — trying ${status.model.label} instead…`,
+                `সেই মডেল উত্তর দেয়নি — এর বদলে ${status.model.label} দিয়ে চেষ্টা করা হচ্ছে…`,
+              ),
+            );
+          } else if (status.phase === 'writing') {
+            setAiStatus(
+              tr(
+                `${status.model.label} is writing…`,
+                `${status.model.label} লিখছে…`,
+              ),
+            );
+          } else {
+            setAiStatus(
+              tr(
+                `Asking ${status.model.label}…`,
+                `${status.model.label}-কে জিজ্ঞেস করা হচ্ছে…`,
+              ),
+            );
           }
         },
-        // Never fake an AI answer offline: empty reply + usedOffline is
-        // handled below with an honest message / labelled extract.
-        offlineReply: () => '',
+        onPartial: (text) => setAiPartial(text),
       });
-      if (result.usedOffline || !result.reply) {
-        showOffline();
+      if (result.stopped === 'cancelled') {
+        setAiError(
+          tr(
+            'Cancelled — nothing was generated.',
+            'বাতিল করা হয়েছে — কিছু তৈরি করা হয়নি।',
+          ),
+        );
         return;
       }
+      if (result.usedOffline || !result.text) {
+        showOffline(result.stopped === 'deadline' ? 'deadline' : 'unavailable');
+        return;
+      }
+      const truncatedNote = result.truncatedInput
+        ? kind === 'summary'
+          ? tr(
+              ' Only the first part of this long text was summarised.',
+              ' এই লম্বা লেখাটির শুধু প্রথম অংশের সংক্ষেপ করা হয়েছে।',
+            )
+          : tr(
+              ' Only the first part of this long text was translated.',
+              ' এই লম্বা লেখাটির শুধু প্রথম অংশ অনুবাদ করা হয়েছে।',
+            )
+        : '';
       setAiResult({
         title:
           kind === 'summary'
@@ -294,16 +312,25 @@ export default function ArticleReader({
             : targetLang === 'bn'
               ? tr('AI translation to Bangla', 'বাংলায় AI অনুবাদ')
               : tr('AI translation to English', 'ইংরেজিতে AI অনুবাদ'),
-        text: result.reply,
-        note: tr(
-          `Generated by a free AI model (${result.model.label}) from the text above only. It can make mistakes — check it against the original, and do not treat it as medical advice.`,
-          `ওপরের লেখা থেকেই ফ্রি AI মডেল (${result.model.label}) তৈরি করেছে। ভুল থাকতে পারে — মূল লেখার সঙ্গে মিলিয়ে দেখুন, আর এটিকে চিকিৎসা পরামর্শ ভাববেন না।`,
+        badge: tr(
+          `AI · ${result.model.label}`,
+          `AI · ${result.model.label}`,
         ),
+        isAi: true,
+        text: result.text,
+        note:
+          tr(
+            `Generated by a free AI model (${result.model.label}) from the text above only. It can make mistakes — check it against the original, and do not treat it as medical advice.`,
+            `ওপরের লেখা থেকেই ফ্রি AI মডেল (${result.model.label}) তৈরি করেছে। ভুল থাকতে পারে — মূল লেখার সঙ্গে মিলিয়ে দেখুন, আর এটিকে চিকিৎসা পরামর্শ ভাববেন না।`,
+          ) + truncatedNote,
       });
     } catch {
-      showOffline();
+      showOffline('unavailable');
     } finally {
+      if (aiAbortRef.current === controller) aiAbortRef.current = null;
       setAiBusy(null);
+      setAiStatus('');
+      setAiPartial('');
     }
   };
 
@@ -362,16 +389,16 @@ export default function ArticleReader({
           else paragraphRefs.current.delete(key);
         }}
         lang={lang === 'bn' ? 'bn' : undefined}
-        className={`scroll-mt-24 rounded-xl px-2 py-1 -mx-2 text-mist-300 transition-colors ${
+        className={`scroll-mt-24 max-w-[68ch] rounded-xl px-2 py-1 -mx-2 text-mist-100 transition-colors ${
           lang === 'bn' ? 'font-bengali' : ''
-        } ${flashKey === key ? 'bg-glow-500/15' : ''}`}
-        style={{ fontSize: `${15 * progress.fontScale}px`, lineHeight: 1.75 }}
+        } ${flashKey === key ? 'bg-glow-500/25 ring-1 ring-glow-400/60' : ''}`}
+        style={{ fontSize: `${16 * progress.fontScale}px`, lineHeight: 1.8 }}
       >
         {highlightSegments(paragraph, query).map((segment, i) =>
           segment.match ? (
             <mark
               key={i}
-              className="rounded bg-glow-400/40 px-0.5 text-mist-50"
+              className="rounded bg-glow-500/40 px-0.5 font-semibold text-mist-50 underline decoration-glow-400 decoration-2 underline-offset-2"
             >
               {segment.text}
             </mark>
@@ -388,22 +415,22 @@ export default function ArticleReader({
       <button
         type="button"
         onClick={onBack}
-        className="mb-5 min-h-11 text-sm text-glow-300"
+        className="mb-5 min-h-11 text-sm font-semibold text-glow-300 underline decoration-glow-300/40 underline-offset-4"
       >
         {tr('← Back', '← ফিরে যান')}
       </button>
-      <p className="mb-2 text-[11px] uppercase tracking-[0.16em] text-mist-600">
+      <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-mist-500">
         {doc.sourceLabel}
       </p>
       <h1 className="mb-2 font-display text-2xl leading-tight text-mist-50 sm:text-[1.85rem]">
         {doc.title}
       </h1>
       {doc.subtitle && (
-        <p className="mb-4 text-sm italic leading-relaxed text-mist-500">
+        <p className="mb-4 text-[15px] leading-relaxed text-mist-400">
           {doc.subtitle}
         </p>
       )}
-      <p className="mb-6 text-xs leading-relaxed text-mist-600">
+      <p className="mb-6 max-w-[68ch] text-sm leading-relaxed text-mist-500">
         {doc.kind === 'article'
           ? tr(
               'You are reading the abstract inside the app. The full article lives at the original source.',
@@ -431,12 +458,12 @@ export default function ArticleReader({
           <h2 className="font-semibold text-mist-100">
             {tr('Reading progress', 'পড়ার অগ্রগতি')}
           </h2>
-          <span className="text-sm text-glow-300">
+          <span className="text-sm font-semibold text-glow-300">
             {tr(`${percent}% of sections read`, `${percent}% অংশ পড়া হয়েছে`)}
           </span>
         </div>
         <div
-          className="h-1.5 overflow-hidden rounded-full bg-night-600"
+          className="h-2 overflow-hidden rounded-full bg-night-700"
           role="progressbar"
           aria-valuenow={percent}
           aria-valuemin={0}
@@ -449,7 +476,7 @@ export default function ArticleReader({
           />
         </div>
         {docProgress && docProgress.mcq.rounds > 0 && (
-          <p className="mt-2 text-xs text-mist-600">
+          <p className="mt-2 text-xs text-mist-500">
             {tr(
               `Quiz best: ${docProgress.mcq.bestScore}/${docProgress.mcq.bestTotal} · played ${docProgress.mcq.rounds} time(s)`,
               `কুইজে সেরা: ${docProgress.mcq.bestScore}/${docProgress.mcq.bestTotal} · ${docProgress.mcq.rounds} বার খেলা হয়েছে`,
@@ -461,7 +488,7 @@ export default function ArticleReader({
       {/* Controls: search, language, font size */}
       <div className="mb-6 space-y-3">
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-mist-300">
+          <span className="mb-1.5 block text-sm font-semibold text-mist-100">
             {tr('Search in this text', 'এই লেখায় খুঁজুন')}
           </span>
           <input
@@ -474,7 +501,7 @@ export default function ArticleReader({
         </label>
         {query.trim().length >= 2 && (
           <div aria-live="polite">
-            <p className="mb-2 text-sm text-mist-500">
+            <p className="mb-2 text-sm font-medium text-mist-300">
               {matches.length === 0
                 ? tr(
                     'No matches in this text.',
@@ -502,15 +529,15 @@ export default function ArticleReader({
                       match.lang !== readerLang ? 60 : 0,
                     );
                   }}
-                  className="block w-full rounded-2xl border border-night-700/60 px-4 py-3 text-left hover:bg-night-850"
+                  className="block w-full rounded-2xl border border-night-600/60 bg-night-900/40 px-4 py-3 text-left hover:border-glow-400/60 hover:bg-night-850"
                 >
-                  <span className="block text-xs font-medium text-glow-300">
+                  <span className="block text-xs font-semibold text-glow-300">
                     {readerLang === 'bn'
                       ? match.sectionTitleBn
                       : match.sectionTitleEn}
                   </span>
                   <span
-                    className={`mt-1 block text-sm leading-relaxed text-mist-300 ${
+                    className={`mt-1 block text-sm leading-relaxed text-mist-100 ${
                       match.lang === 'bn' ? 'font-bengali' : ''
                     }`}
                   >
@@ -519,7 +546,7 @@ export default function ArticleReader({
                         segment.match ? (
                           <mark
                             key={j}
-                            className="rounded bg-glow-400/40 px-0.5 text-mist-50"
+                            className="rounded bg-glow-500/40 px-0.5 font-semibold text-mist-50 underline decoration-glow-400 decoration-2 underline-offset-2"
                           >
                             {segment.text}
                           </mark>
@@ -537,13 +564,13 @@ export default function ArticleReader({
           <div
             role="group"
             aria-label={tr('Reading language', 'পড়ার ভাষা')}
-            className="flex rounded-full border border-night-700/60 p-0.5 text-xs font-medium"
+            className="flex rounded-full border border-night-600/60 p-0.5 text-[13px] font-medium"
           >
             <button
               type="button"
               aria-pressed={readerLang === 'en'}
               onClick={() => setReaderLang('en')}
-              className={`min-h-9 rounded-full px-3 ${readerLang === 'en' ? 'bg-glow-500/20 text-glow-300' : 'text-mist-400'}`}
+              className={`min-h-9 rounded-full px-3.5 ${readerLang === 'en' ? 'bg-glow-500/30 font-semibold text-glow-300 ring-1 ring-glow-400/50' : 'text-mist-300 hover:text-mist-100'}`}
             >
               English
             </button>
@@ -552,7 +579,7 @@ export default function ArticleReader({
               lang="bn"
               aria-pressed={readerLang === 'bn'}
               onClick={() => setReaderLang('bn')}
-              className={`font-bengali min-h-9 rounded-full px-3 ${readerLang === 'bn' ? 'bg-glow-500/20 text-glow-300' : 'text-mist-400'}`}
+              className={`font-bengali min-h-9 rounded-full px-3.5 ${readerLang === 'bn' ? 'bg-glow-500/30 font-semibold text-glow-300 ring-1 ring-glow-400/50' : 'text-mist-300 hover:text-mist-100'}`}
             >
               বাংলা
             </button>
@@ -560,31 +587,31 @@ export default function ArticleReader({
           <div
             role="group"
             aria-label={tr('Text size', 'লেখার আকার')}
-            className="flex items-center rounded-full border border-night-700/60 p-0.5 text-sm font-medium"
+            className="flex items-center rounded-full border border-night-600/60 p-0.5 text-sm font-medium"
           >
             <button
               type="button"
               aria-label={tr('Smaller text', 'লেখা ছোট করুন')}
               onClick={() => updateProgress((p) => stepFontScale(p, -1))}
-              className="min-h-9 min-w-11 rounded-full text-mist-300"
+              className="min-h-9 min-w-11 rounded-full font-semibold text-mist-100 hover:bg-night-850"
             >
               A−
             </button>
-            <span className="px-1 text-xs text-mist-500" aria-live="polite">
+            <span className="px-1 text-xs font-medium text-mist-300" aria-live="polite">
               {Math.round(progress.fontScale * 100)}%
             </span>
             <button
               type="button"
               aria-label={tr('Larger text', 'লেখা বড় করুন')}
               onClick={() => updateProgress((p) => stepFontScale(p, 1))}
-              className="min-h-9 min-w-11 rounded-full text-mist-300"
+              className="min-h-9 min-w-11 rounded-full font-semibold text-mist-100 hover:bg-night-850"
             >
               A+
             </button>
           </div>
         </div>
         {banglaMissingSomewhere && (
-          <p className="text-xs leading-relaxed text-mist-600">
+          <p className="text-[13px] leading-relaxed text-mist-500">
             {tr(
               'Some sections have no Bangla version yet, so they stay in English. You can try AI translation below.',
               'কিছু অংশের বাংলা সংস্করণ এখনও নেই, তাই সেগুলো ইংরেজিতেই আছে। নিচে AI অনুবাদ চেষ্টা করতে পারেন।',
@@ -594,22 +621,32 @@ export default function ArticleReader({
       </div>
 
       {/* Contents */}
-      <SectionTitle>{tr('Contents', 'সূচিপত্র')}</SectionTitle>
+      <SectionTitle
+        sub={tr(
+          'Tap a section to jump straight to it.',
+          'কোনো অংশে সরাসরি যেতে সেটিতে ট্যাপ করুন।',
+        )}
+      >
+        {tr('Contents', 'সূচিপত্র')}
+      </SectionTitle>
       <Card className="mb-8">
         <ol className="space-y-1">
           {doc.sections.map((section, i) => (
-            <li key={section.id}>
+            <li
+              key={section.id}
+              className="border-b border-night-700/50 last:border-b-0"
+            >
               <button
                 type="button"
                 onClick={() => jumpTo(section.id)}
-                className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-left text-sm text-mist-200 hover:bg-night-850"
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1 text-left text-[15px] font-medium text-mist-100 underline decoration-glow-400/0 decoration-2 underline-offset-4 hover:bg-night-850 hover:text-glow-300 hover:decoration-glow-400/60"
               >
-                <span className="text-mist-600">{i + 1}.</span>
+                <span className="min-w-6 font-semibold text-glow-300">{i + 1}.</span>
                 <span className={readerLang === 'bn' ? 'font-bengali' : ''}>
                   {readerLang === 'bn' ? section.titleBn : section.titleEn}
                 </span>
                 {readIds.has(section.id) && (
-                  <span className="ml-auto inline-flex items-center gap-1 text-xs text-glow-300">
+                  <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-glow-300">
                     <IconCheck className="h-4 w-4" />
                     {tr('Read', 'পড়া হয়েছে')}
                   </span>
@@ -636,7 +673,7 @@ export default function ArticleReader({
             aria-label={readerLang === 'bn' ? section.titleBn : section.titleEn}
           >
             <h2
-              className={`mb-3 font-display text-lg font-medium text-mist-50 ${
+              className={`mb-3 border-t-2 border-glow-400/30 pt-5 font-display text-xl font-semibold leading-snug text-mist-50 ${
                 readerLang === 'bn' ? 'font-bengali' : ''
               }`}
             >
@@ -657,8 +694,8 @@ export default function ArticleReader({
               }
               className={`mt-3 inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium ${
                 isRead
-                  ? 'border-glow-400/50 bg-glow-500/15 text-glow-300'
-                  : 'border-night-700/70 text-mist-300 hover:bg-night-850'
+                  ? 'border-glow-400/60 bg-glow-500/20 text-glow-300'
+                  : 'border-night-600/70 text-mist-100 hover:border-glow-400/60 hover:bg-night-850'
               }`}
             >
               {isRead && <IconCheck className="h-4 w-4" />}
@@ -676,7 +713,7 @@ export default function ArticleReader({
             href={doc.sourceUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
+            className="inline-flex min-h-11 items-center font-semibold text-glow-300 underline decoration-glow-300/50 decoration-2 underline-offset-4 hover:decoration-glow-300"
           >
             {doc.kind === 'article'
               ? tr('Read the original article ↗', 'মূল প্রবন্ধটি পড়ুন ↗')
@@ -688,8 +725,8 @@ export default function ArticleReader({
       {/* AI summary / translate */}
       <SectionTitle
         sub={tr(
-          'Uses the free keyless AI models, from the text above only. The text is sent to that free provider.',
-          'ওপরের লেখা থেকেই ফ্রি কী-ছাড়া AI মডেল ব্যবহার করে। লেখাটি সেই ফ্রি সেবাদাতার কাছে পাঠানো হয়।',
+          'Free AI models (no key needed) summarise or translate the text above — only that text is sent to the free provider. If a model does not answer, the next one is tried; if none answer, you get a clearly labelled extract instead, never a fake AI reply.',
+          'ফ্রি AI মডেল (কোনো কী লাগে না) ওপরের লেখাটির সংক্ষেপ বা অনুবাদ করে — শুধু সেই লেখাটিই ফ্রি সেবাদাতার কাছে পাঠানো হয়। কোনো মডেল উত্তর না দিলে পরেরটি চেষ্টা করা হয়; কেউই উত্তর না দিলে স্পষ্টভাবে চিহ্নিত অংশ পাবেন, কখনোই ভুয়া AI উত্তর নয়।',
         )}
       >
         {tr('AI help', 'AI সাহায্য')}
@@ -700,9 +737,12 @@ export default function ArticleReader({
             disabled={aiBusy !== null}
             onClick={() => void runAi('summary')}
           >
-            {aiBusy === 'summary'
-              ? tr('Summarising…', 'সংক্ষেপ করা হচ্ছে…')
-              : tr('AI summary', 'AI সংক্ষেপ')}
+            <span className="inline-flex items-center justify-center gap-2">
+              <IconSpark className="h-4 w-4" />
+              {aiBusy === 'summary'
+                ? tr('Summarising…', 'সংক্ষেপ করা হচ্ছে…')
+                : tr('AI summary of this text', 'এই লেখার AI সংক্ষেপ')}
+            </span>
           </PrimaryButton>
           <GhostButton
             disabled={aiBusy !== null}
@@ -711,36 +751,98 @@ export default function ArticleReader({
             {aiBusy === 'translate'
               ? tr('Translating…', 'অনুবাদ করা হচ্ছে…')
               : readerLang === 'bn'
-                ? tr('Show in English', 'ইংরেজিতে দেখান')
-                : tr('Translate to Bangla', 'বাংলায় অনুবাদ করুন')}
+                ? tr('AI translate to English', 'AI দিয়ে ইংরেজিতে অনুবাদ')
+                : tr('AI translate to Bangla', 'AI দিয়ে বাংলায় অনুবাদ')}
           </GhostButton>
         </div>
+        {aiBusy && (
+          <div aria-live="polite" className="mt-4">
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-glow-400"
+              />
+              <p className="text-sm font-medium leading-relaxed text-mist-100">
+                {aiStatus}
+              </p>
+              <button
+                type="button"
+                onClick={() => aiAbortRef.current?.abort()}
+                className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-night-600/70 px-3 text-sm font-medium text-mist-100 hover:bg-night-850"
+              >
+                <IconClose className="h-4 w-4" />
+                {tr('Cancel', 'বাতিল')}
+              </button>
+            </div>
+            {aiPartial && (
+              <p className="mt-3 whitespace-pre-line rounded-2xl border border-glow-400/40 bg-glow-500/10 px-4 py-3 text-[15px] leading-relaxed text-mist-100">
+                {aiPartial}
+              </p>
+            )}
+          </div>
+        )}
         {aiError && (
-          <p
+          <div
             role="alert"
-            className="mt-4 text-sm leading-relaxed text-rosesoft-300"
+            className="mt-4 rounded-2xl border border-rosesoft-300/50 bg-rosesoft-300/10 px-4 py-3"
           >
-            {aiError}
-          </p>
+            <p className="text-sm font-medium leading-relaxed text-mist-100">
+              {aiError}
+            </p>
+            {lastAiKind && !aiBusy && (
+              <button
+                type="button"
+                onClick={() => void runAi(lastAiKind)}
+                className="mt-2 inline-flex min-h-11 items-center font-semibold text-glow-300 underline decoration-glow-300/50 decoration-2 underline-offset-4"
+              >
+                {tr('Try again', 'আবার চেষ্টা করুন')}
+              </button>
+            )}
+          </div>
         )}
         {aiResult && (
-          <div className="mt-5" aria-live="polite">
-            <h3 className="mb-2 font-semibold text-mist-100">
-              {aiResult.title}
-            </h3>
+          <div
+            className={`mt-5 rounded-2xl border-l-4 px-4 py-3 ${
+              aiResult.isAi
+                ? 'border-glow-400 bg-glow-500/10'
+                : 'border-night-600 bg-night-900/50'
+            }`}
+            aria-live="polite"
+          >
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <h3 className="font-semibold text-mist-50">{aiResult.title}</h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  aiResult.isAi
+                    ? 'bg-glow-500/25 text-glow-300 ring-1 ring-glow-400/50'
+                    : 'bg-night-700/60 text-mist-300 ring-1 ring-night-600/60'
+                }`}
+              >
+                {aiResult.badge}
+              </span>
+            </div>
             <div className="space-y-3">
               {aiResult.text.split(/\n{2,}/).map((paragraph, i) => (
                 <p
                   key={i}
-                  className="whitespace-pre-line text-sm leading-relaxed text-mist-300"
+                  className="whitespace-pre-line text-[15px] leading-relaxed text-mist-100"
                 >
                   {paragraph}
                 </p>
               ))}
             </div>
-            <p className="mt-3 text-xs leading-relaxed text-mist-600">
+            <p className="mt-3 text-[13px] leading-relaxed text-mist-500">
               {aiResult.note}
             </p>
+            {!aiResult.isAi && lastAiKind && !aiBusy && (
+              <button
+                type="button"
+                onClick={() => void runAi(lastAiKind)}
+                className="mt-1 inline-flex min-h-11 items-center font-semibold text-glow-300 underline decoration-glow-300/50 decoration-2 underline-offset-4"
+              >
+                {tr('Try AI again', 'আবার AI চেষ্টা করুন')}
+              </button>
+            )}
           </div>
         )}
       </Card>
@@ -758,7 +860,7 @@ export default function ArticleReader({
         {!questions && (
           <>
             {docProgress && docProgress.mcq.rounds > 0 && (
-              <p className="mb-3 text-sm text-mist-500">
+              <p className="mb-3 text-sm font-medium text-mist-300">
                 {tr(
                   `Last score ${docProgress.mcq.lastScore}/${docProgress.mcq.lastTotal} · best ${docProgress.mcq.bestScore}/${docProgress.mcq.bestTotal}`,
                   `শেষ স্কোর ${docProgress.mcq.lastScore}/${docProgress.mcq.lastTotal} · সেরা ${docProgress.mcq.bestScore}/${docProgress.mcq.bestTotal}`,
@@ -780,67 +882,127 @@ export default function ArticleReader({
         )}
         {questions && questions.length > 0 && !finished && (
           <div>
-            <p className="mb-2 text-xs text-mist-600">
-              {tr(
-                `Question ${qIndex + 1} of ${questions.length} · score ${score}`,
-                `প্রশ্ন ${qIndex + 1} / ${questions.length} · স্কোর ${score}`,
-              )}
-            </p>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <p className="text-[13px] font-semibold text-mist-300">
+                {tr(
+                  `Question ${qIndex + 1} of ${questions.length}`,
+                  `প্রশ্ন ${qIndex + 1} / ${questions.length}`,
+                )}
+              </p>
+              <p className="text-[13px] font-semibold text-glow-300">
+                {tr(`Score ${score}`, `স্কোর ${score}`)}
+              </p>
+            </div>
+            <div
+              className="mb-4 h-2 overflow-hidden rounded-full bg-night-700"
+              role="progressbar"
+              aria-valuenow={qIndex + 1}
+              aria-valuemin={1}
+              aria-valuemax={questions.length}
+              aria-label={tr('Quiz progress', 'কুইজের অগ্রগতি')}
+            >
+              <div
+                className="h-full rounded-full bg-glow-400"
+                style={{
+                  width: `${((qIndex + 1) / questions.length) * 100}%`,
+                }}
+              />
+            </div>
             {mcqInEnglishNote && (
-              <p className="mb-2 text-xs text-mist-600">
+              <p className="mb-2 text-[13px] text-mist-500">
                 {tr(
                   'The options are lines from the original English text.',
                   'বিকল্পগুলো মূল ইংরেজি লেখা থেকে নেওয়া বাক্য।',
                 )}
               </p>
             )}
-            <p className="mb-4 font-medium leading-relaxed text-mist-100">
+            <p className="mb-4 text-[17px] font-semibold leading-relaxed text-mist-50">
               {questions[qIndex].question}
             </p>
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {questions[qIndex].options.map((option, i) => {
                 const isCorrect = i === questions[qIndex].correctIndex;
                 const isSelected = selected === i;
+                const answered = selected !== null;
                 return (
                   <button
                     key={i}
                     type="button"
-                    disabled={selected !== null}
+                    disabled={answered}
                     aria-pressed={isSelected}
                     onClick={() => answer(i)}
-                    className={`block min-h-11 w-full rounded-2xl border px-4 py-3 text-left text-sm leading-relaxed ${
-                      selected === null
-                        ? 'border-night-700/60 text-mist-200 hover:bg-night-850'
+                    className={`flex min-h-12 w-full items-start gap-3 rounded-2xl border-2 px-4 py-3 text-left text-[15px] leading-relaxed ${
+                      !answered
+                        ? 'border-night-600/70 font-medium text-mist-100 hover:border-glow-400/70 hover:bg-night-850'
                         : isCorrect
-                          ? 'border-glow-400/60 bg-glow-500/15 text-mist-50'
+                          ? 'border-glow-400 bg-glow-500/20 font-semibold text-mist-50'
                           : isSelected
-                            ? 'border-rosesoft-300/50 bg-rosesoft-300/10 text-mist-100'
+                            ? 'border-rosesoft-300 bg-rosesoft-300/15 font-medium text-mist-50'
                             : 'border-night-700/60 text-mist-500'
                     }`}
                   >
-                    {option}
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 inline-grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${
+                        answered && isCorrect
+                          ? 'bg-glow-400 text-on-accent'
+                          : answered && isSelected
+                            ? 'bg-rosesoft-300 text-on-accent'
+                            : 'bg-night-700/70 text-mist-100'
+                      }`}
+                    >
+                      {answered && isCorrect
+                        ? '✓'
+                        : answered && isSelected
+                          ? '✗'
+                          : 'ABCD'[i]}
+                    </span>
+                    <span className="flex-1">
+                      {option}
+                      {answered && isCorrect && (
+                        <span className="mt-1 block text-[13px] font-semibold text-glow-300">
+                          {isSelected
+                            ? tr('✓ Your answer — correct', '✓ আপনার উত্তর — ঠিক')
+                            : tr('✓ Correct answer', '✓ সঠিক উত্তর')}
+                        </span>
+                      )}
+                      {answered && isSelected && !isCorrect && (
+                        <span className="mt-1 block text-[13px] font-semibold text-rosesoft-300">
+                          {tr('✗ Your answer', '✗ আপনার উত্তর')}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 );
               })}
             </div>
             {selected !== null && (
-              <div aria-live="polite" className="mt-4">
-                <p className="text-sm font-medium text-mist-100">
+              <div
+                aria-live="polite"
+                className={`mt-4 rounded-2xl border-l-4 px-4 py-3 ${
+                  selected === questions[qIndex].correctIndex
+                    ? 'border-glow-400 bg-glow-500/10'
+                    : 'border-rosesoft-300 bg-rosesoft-300/10'
+                }`}
+              >
+                <p className="text-[15px] font-semibold text-mist-50">
                   {selected === questions[qIndex].correctIndex
-                    ? tr('Correct. Well done.', 'ঠিক হয়েছে। খুব ভালো।')
+                    ? tr('✓ Correct. Well done.', '✓ ঠিক হয়েছে। খুব ভালো।')
                     : tr(
-                        'Not quite — the highlighted line is from the text.',
-                        'ঠিক হয়নি — চিহ্নিত বাক্যটি লেখা থেকে নেওয়া।',
+                        '✗ Not quite — the ✓ line above is the one from the text.',
+                        '✗ ঠিক হয়নি — ওপরের ✓ চিহ্নিত বাক্যটিই লেখা থেকে নেওয়া।',
                       )}
                 </p>
-                <p className="mt-1 text-sm leading-relaxed text-mist-500">
-                  {tr('From the text: ', 'লেখা থেকে: ')}
+                <p className="mt-1.5 text-sm leading-relaxed text-mist-300">
+                  <span className="font-semibold text-mist-100">
+                    {tr('From the text: ', 'লেখা থেকে: ')}
+                  </span>
                   {questions[qIndex].explanation}
                 </p>
                 <div className="mt-4">
                   <PrimaryButton onClick={nextQuestion}>
                     {qIndex + 1 < questions.length
-                      ? tr('Next question', 'পরের প্রশ্ন')
+                      ? tr('Next question →', 'পরের প্রশ্ন →')
                       : tr('See score', 'স্কোর দেখুন')}
                   </PrimaryButton>
                 </div>
@@ -856,7 +1018,7 @@ export default function ArticleReader({
                 `আপনার স্কোর ${score} / ${questions.length}`,
               )}
             </p>
-            <p className="mb-4 text-sm leading-relaxed text-mist-500">
+            <p className="mb-4 text-[15px] leading-relaxed text-mist-300">
               {score === questions.length
                 ? tr(
                     'Every answer came straight from the text — nicely read.',

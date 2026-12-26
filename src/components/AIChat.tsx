@@ -530,6 +530,14 @@ export default function AIChat({
   } = useCollection<StoredChatMessage>(uid, 'chatMessages');
   const { enabled: syncedSettings, error: settingsError } =
     useSyncedSettings(uid);
+  // Guest chat: keyless + Offline CBT Guide work without an account.
+  // Turns live only in this session's memory (never Firestore, never
+  // localStorage), so nothing sensitive persists on a shared device;
+  // signing in switches to the account history and hides these.
+  const [guestMessages, setGuestMessages] = useState<
+    (StoredChatMessage & { id: string })[]
+  >([]);
+  const visibleMessages = uid ? messages : guestMessages;
 
   const [provider, setProvider] = useState<ChatProvider>(() =>
     getChatProvider(),
@@ -705,7 +713,7 @@ export default function AIChat({
       // Drop blank saved turns (e.g. a reasoning model that returned empty
       // content): they render as an empty bubble and would be sent back to
       // the API as empty history turns.
-      messages
+      visibleMessages
         .filter(
           (m) => typeof m.content === 'string' && m.content.trim().length > 0,
         )
@@ -715,7 +723,7 @@ export default function AIChat({
             a.createdAt - b.createdAt ||
             a.id.localeCompare(b.id),
         ),
-    [messages],
+    [visibleMessages],
   );
 
   // Transcript scrolling: only the container scrolls (never the page —
@@ -953,7 +961,7 @@ export default function AIChat({
     opts?: { skipUserRecord?: boolean; supersede?: boolean },
   ) => {
     const text = (overrideText ?? input).trim();
-    if (!uid || !text || (sending && !opts?.supersede)) return;
+    if (!text || (sending && !opts?.supersede)) return;
     // A retry from the slow-reply notice has already stopped the earlier request, so
     // if it cannot be sent the message goes back to the box instead of vanishing.
     const restoreDraft = () => {
@@ -1362,22 +1370,52 @@ export default function AIChat({
 
       receivedReply = reply;
       setStreamedText((shown) => (shown ? reply : ''));
-      if (!opts?.skipUserRecord) {
-        await addItem(uid, 'chatMessages', {
-          role: 'user',
-          content: text,
-          timestamp: now,
-        });
+      if (!uid) {
+        // Guest: keep the exchange in memory only (see guestMessages).
+        const assistantId = `guest-${now}-assistant`;
+        setGuestMessages((cur) => [
+          ...cur,
+          ...(opts?.skipUserRecord
+            ? []
+            : [
+                {
+                  id: `guest-${now}-user`,
+                  role: 'user' as const,
+                  content: text,
+                  createdAt: now,
+                  timestamp: now,
+                },
+              ]),
+          {
+            id: assistantId,
+            role: 'assistant' as const,
+            content: reply,
+            createdAt: Date.now(),
+            timestamp: Date.now(),
+            source: replySource,
+            ...(replySourceLabel ? { sourceLabel: replySourceLabel } : {}),
+          },
+        ]);
         userRecordSaved = true;
+        if (speakReplies) speak(reply, assistantId);
+      } else {
+        if (!opts?.skipUserRecord) {
+          await addItem(uid, 'chatMessages', {
+            role: 'user',
+            content: text,
+            timestamp: now,
+          });
+          userRecordSaved = true;
+        }
+        const assistantRef = await addItem(uid, 'chatMessages', {
+          role: 'assistant',
+          content: reply,
+          timestamp: Date.now(),
+          source: replySource,
+          ...(replySourceLabel ? { sourceLabel: replySourceLabel } : {}),
+        });
+        if (speakReplies) speak(reply, assistantRef.id);
       }
-      const assistantRef = await addItem(uid, 'chatMessages', {
-        role: 'assistant',
-        content: reply,
-        timestamp: Date.now(),
-        source: replySource,
-        ...(replySourceLabel ? { sourceLabel: replySourceLabel } : {}),
-      });
-      if (speakReplies) speak(reply, assistantRef.id);
     } catch (e) {
       // A retry from the slow-reply notice stopped this request on purpose.
       superseded = supersedeRef.current !== null;
@@ -1494,7 +1532,6 @@ export default function AIChat({
 
   const clearChat = async () => {
     if (
-      !uid ||
       !(await confirmDialog(
         tr('Delete the whole chat history?', 'পুরো চ্যাটের ইতিহাস মুছে ফেলবেন?'),
       ))
@@ -1505,6 +1542,10 @@ export default function AIChat({
     setError('');
     setRouteNotice('');
     setUnsavedReply(null);
+    if (!uid) {
+      setGuestMessages([]);
+      return;
+    }
     try {
       await clearUserCollection(uid, 'chatMessages');
     } catch {
@@ -1549,7 +1590,7 @@ export default function AIChat({
               ? tr('Hide support panel', 'সহায়তা প্যানেল লুকান')
               : tr('Show support panel', 'সহায়তা প্যানেল দেখান')}
           </button>
-          {messages.length > 0 && (
+          {visibleMessages.length > 0 && (
             <button
               type="button"
               onClick={clearChat}
@@ -1585,6 +1626,14 @@ export default function AIChat({
                   )}{' '}
               <span aria-hidden="true">·</span> {t('chat.privacyNote')}
             </p>
+            {!uid && (
+              <p className="mb-1.5 rounded-xl border border-glow-400/25 bg-glow-500/10 px-3 py-2 text-[11px] leading-relaxed text-mist-300">
+                {tr(
+                  'Guest chat: Keyless AI and the Offline CBT Guide work without an account. This conversation stays in this session only and is not saved — sign in to keep chat history across devices.',
+                  'অতিথি চ্যাট: Keyless AI এবং Offline CBT Guide অ্যাকাউন্ট ছাড়াই কাজ করে। এই কথোপকথন শুধু এই সেশনে থাকে, সংরক্ষিত হয় না — সব ডিভাইসে চ্যাটের ইতিহাস রাখতে সাইন ইন করুন।',
+                )}
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
                 className="inline-flex rounded-2xl border border-night-700 bg-night-950/60 p-0.5"

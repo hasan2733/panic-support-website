@@ -398,7 +398,7 @@ const en = {
     'When it passes, logging what happened builds evidence that you got through it.',
   'panic.logEpisode': 'Log this episode',
   'panic.guestNote':
-    'Guest mode shows calming tools only — nothing is saved. Closing this space returns to the sign-in screen.',
+    'Guest mode: calming tools work without an account. Anything you save as a guest stays on this device.',
   'panic.reachOutTitle': 'Need a person right now?',
   'panic.reachOutBody':
     'You do not need an account to reach out. Call 999 for emergency help, or call a trusted person from your phone contacts.',
@@ -874,7 +874,7 @@ const bn: Partial<Record<StringKey, string>> = {
     'কেটে গেলে, কী ঘটেছিল তা লিখে রাখলে প্রমাণ তৈরি হয় যে আপনি এটি পেরিয়ে এসেছেন।',
   'panic.logEpisode': 'এই এপিসোড লগ করুন',
   'panic.guestNote':
-    'অতিথি মোডে শুধু শান্ত করার টুল দেখায় — কিছুই সংরক্ষিত হয় না। এই জায়গা বন্ধ করলে সাইন-ইন স্ক্রিনে ফিরে যাবেন।',
+    'অতিথি মোড: শান্ত করার টুল অ্যাকাউন্ট ছাড়াই কাজ করে। অতিথি হিসেবে যা সংরক্ষণ করবেন তা এই ডিভাইসেই থাকবে।',
   'panic.reachOutTitle': 'এখনই একজন মানুষের সাহায্য দরকার?',
   'panic.reachOutBody':
     'কারো কাছে পৌঁছাতে অ্যাকাউন্ট লাগবে না। জরুরি সাহায্যের জন্য 999 নম্বরে কল করুন, অথবা ফোনের কন্টাক্ট থেকে বিশ্বস্ত কাউকে কল করুন।',

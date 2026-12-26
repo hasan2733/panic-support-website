@@ -63,6 +63,7 @@ function setAuthState(state: Partial<ReturnType<typeof useAuth>> = {}) {
 
 describe("App", () => {
   beforeEach(() => {
+    localStorage.clear();
     setAuthState();
   });
 
@@ -95,6 +96,88 @@ describe("App", () => {
     expect(
       screen.getByRole("button", { name: "Start breathing guide" }),
     ).toBeInTheDocument();
+  });
+
+  it("lets a guest into the full shell without an account", async () => {
+    setAuthState({ loading: false });
+    render(<App />);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Continue as guest — no account needed",
+      }),
+    );
+
+    // Dashboard renders in guest mode with a visible Sign in button,
+    // and the choice persists for the next reload.
+    expect(
+      await screen.findByRole("heading", { name: "Today" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Mood faces save to an account/)).toBeInTheDocument();
+    expect(localStorage.getItem("psw_guest_mode")).toBe("1");
+    // Guest-usable tabs are present; account-only ones are labelled.
+    expect(screen.getAllByRole("button", { name: "Practice" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Learn" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Chat" }).length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("button", { name: /sign in to use/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows guests a sign-in prompt for the journal, with a way back", async () => {
+    localStorage.setItem("psw_guest_mode", "1");
+    setAuthState({ loading: false });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Today" }, { timeout: 5000 });
+
+    fireEvent.click(screen.getByRole("button", { name: /sign in to use/ }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Thought journal needs an account",
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(
+      await screen.findByRole("heading", { name: "Panic Support" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to guest mode" }),
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "Thought journal needs an account",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps guest local data when the guest signs in", async () => {
+    localStorage.setItem("psw_guest_mode", "1");
+    localStorage.setItem("psw_daily_checkins_guest", "guest-checkins");
+    localStorage.setItem("psw_trusted_contacts_enc_guest", "guest-contacts");
+    setAuthState({ loading: false });
+    const { rerender } = render(<App />);
+    await screen.findByRole("heading", { name: "Today" }, { timeout: 5000 });
+
+    setAuthState({
+      user: {
+        uid: "test-user",
+        displayName: "Test User",
+        email: "test@example.com",
+        emailVerified: true,
+        providerData: [{ providerId: "password" }],
+      } as User,
+      loading: false,
+    });
+    rerender(<App />);
+    expect(
+      await screen.findByRole("heading", { name: "Test User" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    // Guest-scope data is untouched; only the guest flag clears so a
+    // later sign-out lands on the sign-in screen.
+    expect(localStorage.getItem("psw_daily_checkins_guest")).toBe("guest-checkins");
+    expect(localStorage.getItem("psw_trusted_contacts_enc_guest")).toBe("guest-contacts");
+    expect(localStorage.getItem("psw_guest_mode")).toBeNull();
   });
 
   it("shows the authenticated user name on the dashboard", async () => {

@@ -124,6 +124,14 @@ export default function SleepLogCard({
       <p className="mb-3 text-xs leading-relaxed text-mist-500">
         {t('sleep.sub')}
       </p>
+      {!uid && (
+        <p className="mb-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-xs leading-relaxed text-mist-100">
+          {tr(
+            'Sleep logs save to an account. As a guest, today’s check-in keeps your sleep and mood on this device — no account needed.',
+            'ঘুমের লগ অ্যাকাউন্টে সংরক্ষিত হয়। অতিথি হিসেবে আজকের চেক-ইন আপনার ঘুম ও মেজাজ এই ডিভাইসেই রাখে — অ্যাকাউন্ট লাগে না।',
+          )}
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-xs text-mist-300">
           {t('sleep.hours')}
@@ -134,6 +142,7 @@ export default function SleepLogCard({
             max="24"
             step="0.5"
             value={hours}
+            disabled={!uid}
             onChange={(e) => setHours(e.target.value)}
             className="mt-1 block min-h-11 w-24 rounded-xl border border-night-700/60 bg-night-900/60 px-3 py-2 text-sm text-mist-50"
           />
@@ -150,6 +159,7 @@ export default function SleepLogCard({
                 key={q.id}
                 type="button"
                 aria-pressed={quality === q.id}
+                disabled={!uid}
                 onClick={() => setQuality(q.id)}
                 className={`min-h-11 rounded-full border px-3.5 text-xs font-medium ${
                   quality === q.id

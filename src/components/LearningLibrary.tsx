@@ -321,8 +321,8 @@ export default function LearningLibrary() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-mist-100">{r.title}</h3>
-                    <p className="text-xs text-mist-600 mt-0.5">{r.source}</p>
-                    <p className="text-sm text-mist-500 mt-1.5 italic">
+                    <p className="text-[13px] font-medium text-mist-500 mt-0.5">{r.source}</p>
+                    <p className="text-sm text-mist-400 mt-1.5 leading-relaxed">
                       {r.tagline}
                     </p>
                   </div>
@@ -336,7 +336,7 @@ export default function LearningLibrary() {
                         style={{ width: `${fav?.progress ?? 0}%` }}
                       />
                     </div>
-                    <p className="text-[11px] text-mist-600 mt-1">
+                    <p className="text-xs text-mist-500 mt-1">
                       {tr(
                         `${fav?.progress}% of the full official material`,
                         `পুরো মূল উপাদানের ${fav?.progress}%`,
@@ -345,7 +345,7 @@ export default function LearningLibrary() {
                   </div>
                 )}
                 {(sectionPercent > 0 || (quiz && quiz.rounds > 0)) && (
-                  <p className="mt-2 text-[11px] text-mist-600">
+                  <p className="mt-2 text-xs font-medium text-mist-500">
                     {[
                       sectionPercent > 0
                         ? tr(`${sectionPercent}% of sections read here`, `এখানে ${sectionPercent}% অংশ পড়া হয়েছে`)
@@ -358,7 +358,7 @@ export default function LearningLibrary() {
                       .join(' · ')}
                   </p>
                 )}
-                <p className="text-sm text-glow-300 mt-3">{tr('Read here →', 'এখানে পড়ুন →')}</p>
+                <p className="text-sm font-semibold text-glow-300 mt-3 underline decoration-glow-300/40 underline-offset-4">{tr('Read here →', 'এখানে পড়ুন →')}</p>
               </Card>
             </button>
           );
@@ -382,7 +382,7 @@ export default function LearningLibrary() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="font-semibold text-mist-100">{b.title}</h3>
-                  <p className="text-xs text-mist-500 mt-0.5">{b.author}</p>
+                  <p className="text-[13px] font-medium text-mist-500 mt-0.5">{b.author}</p>
                   <p className="text-sm text-mist-300 mt-2 leading-relaxed">
                     {b.why}
                   </p>
@@ -440,7 +440,7 @@ export default function LearningLibrary() {
                     {fav?.note ? tr('Edit note', 'নোট সম্পাদনা করুন') : tr('Add a note', 'নোট যোগ করুন')}
                   </button>
                   {quiz && quiz.rounds > 0 && (
-                    <span className="text-[11px] text-mist-600">
+                    <span className="text-xs font-medium text-mist-500">
                       {tr(`Quiz best ${quiz.bestScore}/${quiz.bestTotal}`, `কুইজে সেরা ${quiz.bestScore}/${quiz.bestTotal}`)}
                     </span>
                   )}

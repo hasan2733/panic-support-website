@@ -12,13 +12,20 @@ type Mode = 'signin' | 'signup' | 'reset';
 export default function AuthScreen({
   startupError,
   onGuestHelp,
+  onContinueAsGuest,
+  onBackToGuest,
 }: {
   startupError?: string | null;
   /** Opens guest Panic Mode — calming tools without an account. */
   onGuestHelp?: () => void;
+  /** Enters the full guest shell (practice, games, helplines, hospitals,
+   * learning, chat, contacts, basic settings) without an account. */
+  onContinueAsGuest?: () => void;
+  /** Shown when a guest opened sign-in from inside the app. */
+  onBackToGuest?: () => void;
 }) {
   const { signIn, signUp, resetPassword, signInWithGoogle } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -228,6 +235,37 @@ export default function AuthScreen({
             className="mt-5 w-full rounded-2xl border border-glow-400/30 bg-glow-400/10 px-4 py-3.5 text-sm font-medium text-glow-300 transition hover:bg-glow-400/20"
           >
             {t('auth.guestHelp')}
+          </button>
+        )}
+
+        {onContinueAsGuest && (
+          <>
+            <button
+              type="button"
+              onClick={onContinueAsGuest}
+              className="mt-3 w-full rounded-2xl border border-night-700/70 bg-night-900/60 px-4 py-3.5 text-sm font-medium text-mist-100 transition hover:bg-night-850"
+            >
+              {tr(
+                'Continue as guest — no account needed',
+                'অতিথি হিসেবে চালিয়ে যান — অ্যাকাউন্ট লাগবে না',
+              )}
+            </button>
+            <p className="mt-2 text-center text-xs leading-relaxed text-mist-500">
+              {tr(
+                'As a guest you can use Panic Mode, breathing and grounding, calm games, helplines and hospitals, learning, chat, check-ins, your own contacts and basic settings. Anything you save stays on this device.',
+                'অতিথি হিসেবে Panic Mode, শ্বাস-প্রশ্বাস ও গ্রাউন্ডিং, শান্ত করার খেলা, হেল্পলাইন ও হাসপাতাল, শেখা, চ্যাট, চেক-ইন, নিজের কন্টাক্ট এবং সাধারণ সেটিংস ব্যবহার করতে পারবেন। যা সংরক্ষণ করবেন তা এই ডিভাইসেই থাকবে।',
+              )}
+            </p>
+          </>
+        )}
+
+        {onBackToGuest && (
+          <button
+            type="button"
+            onClick={onBackToGuest}
+            className="mt-3 w-full rounded-2xl px-4 py-2 text-sm font-medium text-mist-500 transition hover:text-mist-100"
+          >
+            {tr('Back to guest mode', 'অতিথি মোডে ফিরুন')}
           </button>
         )}
 

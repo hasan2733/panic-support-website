@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../i18n/LanguageContext';
 import { useCollection } from '../hooks/useCollection';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { AdminNoteCards } from './AdminNoteCards';
@@ -105,8 +106,9 @@ function QuranCard({
   );
 }
 
-export default function FaithCorner() {
+export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}) {
   const { user } = useAuth();
+  const { tr } = useLanguage();
   // Islamic content is hidden unless the user explicitly opts in (#125).
   const { optedIn: islamicOptedIn, setOptedIn: setIslamicOptedIn } =
     useIslamicComfort();
@@ -549,6 +551,25 @@ export default function FaithCorner() {
       {/* Gratitude + notes journal */}
       <SectionTitle sub="Saved privately, only for you.">Reflection notes</SectionTitle>
       <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+        {!uid ? (
+          <Card className="h-fit border-glow-400/25 bg-glow-500/10">
+            <p className="text-sm leading-relaxed text-mist-100">
+              {tr(
+                'Reading here works as a guest. Saving gratitude and reflection notes needs an account, so they stay private and follow you across devices.',
+                'এখানে পড়া অতিথি হিসেবেই করা যায়। কৃতজ্ঞতা ও ভাবনার নোট সংরক্ষণ করতে অ্যাকাউন্ট লাগবে, যাতে তা ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়।',
+              )}
+            </p>
+            {onSignIn && (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="mt-3 inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-400/15 px-4 text-sm font-semibold text-glow-300 hover:bg-glow-400/25"
+              >
+                {tr('Sign in', 'সাইন ইন করুন')}
+              </button>
+            )}
+          </Card>
+        ) : (
         <Card className="h-fit">
           <div className="mb-3 flex gap-2">
             {(
@@ -594,6 +615,7 @@ export default function FaithCorner() {
             </p>
           )}
         </Card>
+        )}
 
         <div>
           {items.length === 0 ? (

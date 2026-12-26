@@ -47,7 +47,15 @@ export function useMotivationPreferences(uid: string | null) {
   const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
-    if (!uid) { setLoading(false); return; }
+    if (!uid) {
+      // Guest preferences stay on this device, in the guest scope.
+      try {
+        const raw = localStorage.getItem('psw_motivational_notes_guest');
+        if (raw) setPrefs(sanitize(JSON.parse(raw) as Partial<Preferences>));
+      } catch { /* defaults stand */ }
+      setLoading(false);
+      return;
+    }
     let active = true;
     void (async () => {
       try {
@@ -68,7 +76,15 @@ export function useMotivationPreferences(uid: string | null) {
     setSaveError('');
     const previous = prefsRef.current;
     setPrefs((cur) => ({ ...cur, ...patch }));
-    if (!uid) return;
+    if (!uid) {
+      try {
+        localStorage.setItem(
+          'psw_motivational_notes_guest',
+          JSON.stringify({ ...prefsRef.current, ...patch }),
+        );
+      } catch { /* session-only preference */ }
+      return;
+    }
     try {
       await setUserDoc(uid, 'settings', 'motivational-notes', patch);
     } catch {

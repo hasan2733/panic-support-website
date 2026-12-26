@@ -76,6 +76,8 @@ import {
   formatPlanLines,
   formatPlanSteps,
   isSafetyPlanEmpty,
+  loadGuestSafetyPlan,
+  saveGuestSafetyPlan,
   parsePlanLines,
   parsePlanSteps,
   type SafetyPlanFields,
@@ -128,7 +130,7 @@ function SettingsSectionHeading({
       <h2 className="font-display text-xl font-medium leading-snug text-mist-50">
         {title}
       </h2>
-      <p className="mt-1 text-sm leading-relaxed text-mist-500">{sub}</p>
+      <p className="mt-1 text-sm leading-relaxed text-mist-400">{sub}</p>
     </div>
   );
 }
@@ -179,9 +181,9 @@ export default function Settings() {
   const [msgError, setMsgError] = useState('');
 
   // Safety plan
-  const [steps, setSteps] = useState('');
-  const [contacts, setContacts] = useState('');
-  const [emergency, setEmergency] = useState('');
+  const [steps, setSteps] = useState(() => (uid ? '' : loadGuestSafetyPlan().steps));
+  const [contacts, setContacts] = useState(() => (uid ? '' : loadGuestSafetyPlan().contacts));
+  const [emergency, setEmergency] = useState(() => (uid ? '' : loadGuestSafetyPlan().emergency));
   const [newStepText, setNewStepText] = useState('');
   const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
   const [editingStepText, setEditingStepText] = useState('');
@@ -822,6 +824,7 @@ export default function Settings() {
     setPlanError('');
     setPlanMsg('');
     if (!forUid) {
+      saveGuestSafetyPlan(nextPlan);
       setPlanMsg(successText);
       window.setTimeout(() => setPlanMsg(''), 3000);
       return;
@@ -955,7 +958,7 @@ export default function Settings() {
   };
 
   const savePlan = async () => {
-    if (!uid || planBusy || planEditingPaused) return;
+    if (planBusy || planEditingPaused) return;
     await persistPlan({ steps, contacts, emergency }, tr('Safety plan saved.', 'নিরাপত্তা পরিকল্পনা সংরক্ষিত হয়েছে।'));
   };
 
@@ -1337,7 +1340,10 @@ export default function Settings() {
   };
 
   return (
-    <Screen>
+    // Settings is a form column, not a dashboard: cap it narrower than
+    // the shared max-w-7xl Screen so it stays centred beside the
+    // sidebar instead of stretching edge to edge on wide screens.
+    <Screen className="!max-w-4xl">
       <PageHeader
         kicker={tr('Account', 'অ্যাকাউন্ট')}
         title={tr('Settings', 'সেটিংস')}
@@ -1365,14 +1371,19 @@ export default function Settings() {
           <a
             key={id}
             href={`#${id}`}
-            className="inline-flex min-h-11 items-center rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:border-glow-400/40 hover:text-mist-50"
+            className="card-surface inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-mist-100 hover:border-glow-400/50 hover:text-mist-50"
           >
             {label}
           </a>
         ))}
       </nav>
 
-      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+      {/* One stacked column in quick-jump order. A two-column split
+          (Look/AI/Profile left, People/Data right) left a blank
+          half-page once the shorter column ended, because the
+          People/Data forms are far taller and grow with the user's
+          contacts and safety plan. */}
+      <div className="space-y-5">
         <div className="space-y-5">
           <SettingsSectionHeading
             id="settings-look"
@@ -1387,7 +1398,7 @@ export default function Settings() {
             <h3 className="mb-1 font-display text-lg text-mist-50">
               {tr('Appearance & reading', 'থিম ও পড়া')}
             </h3>
-            <p className="mb-4 text-sm leading-relaxed text-mist-500">
+            <p className="mb-4 text-sm leading-relaxed text-mist-400">
               {tr(
                 'These preferences apply throughout the app and stay saved on this device.',
                 'এই পছন্দগুলো পুরো অ্যাপে প্রযোজ্য এবং এই ডিভাইসে সংরক্ষিত থাকে।',
@@ -1408,12 +1419,12 @@ export default function Settings() {
                       className={`flex min-h-14 items-center gap-3 rounded-2xl p-3 text-left transition-colors ${
                         selected
                           ? 'border-2 border-glow-400 bg-glow-500/12'
-                          : 'border border-night-700/70 bg-night-950/50 hover:border-glow-400/40 hover:bg-night-900/70'
+                          : 'border border-night-600/70 bg-night-950/50 hover:border-glow-400/40 hover:bg-night-900/70'
                       }`}
                     >
                       <span
                         aria-hidden="true"
-                        className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-night-700/60"
+                        className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-night-600/60"
                         style={{ background: swatch.bg }}
                       >
                         <span
@@ -1432,13 +1443,13 @@ export default function Settings() {
             </fieldset>
             <fieldset>
               <legend className="text-sm font-medium text-mist-300">{tr('Text size', 'লেখার আকার')}</legend>
-              <p className="mb-1.5 mt-1 text-xs leading-relaxed text-mist-500">
+              <p className="mb-1.5 mt-1 text-xs leading-relaxed text-mist-400">
                 {tr(
                   'Choose a comfortable size. Larger sizes also increase spacing.',
                   'আরামদায়ক আকার বেছে নিন। বড় আকারে ফাঁকও বাড়ে।',
                 )}
               </p>
-              <div className="flex flex-col gap-2">
+              <div className="grid gap-2 sm:grid-cols-3">
                 {(['normal', 'large', 'larger'] as const).map((f) => (
                   <button
                     key={f}
@@ -1448,10 +1459,10 @@ export default function Settings() {
                     className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
                       fontSize === f
                         ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
-                        : 'border border-night-700/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
+                        : 'border border-night-600/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
                     }`}
                   >
-                    <span className="w-16 text-xs text-mist-500">
+                    <span className="shrink-0 text-xs font-medium text-mist-400">
                       {f === 'normal' ? tr('Normal', 'সাধারণ') : f === 'large' ? tr('Large', 'বড়') : 'XL'}
                     </span>
                     <span className="flex-1 text-sm font-medium text-mist-100">
@@ -1487,7 +1498,7 @@ export default function Settings() {
             <h3 className="mb-1 font-display text-lg text-mist-50">
               {tr('Daily check-in reminder', 'দৈনিক চেক-ইন রিমাইন্ডার')}
             </h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
                 'Optional and local to this device. When this tab is open in the background at your chosen time, a gentle notification invites a check-in. Nothing is sent to a server.',
                 'ঐচ্ছিক এবং শুধু এই ডিভাইসের জন্য। আপনার বেছে নেওয়া সময়ে এই ট্যাব পেছনে খোলা থাকলে একটি মৃদু নোটিফিকেশন চেক-ইনের জন্য ডাকবে। সার্ভারে কিছুই পাঠানো হয় না।',
@@ -1512,7 +1523,7 @@ export default function Settings() {
               />
             </div>
             {reminderMsg && (
-              <p role="status" className="mt-2 text-xs leading-relaxed text-mist-500">
+              <p role="status" className="mt-2 text-xs leading-relaxed text-mist-400">
                 {reminderMsg}
               </p>
             )}
@@ -1540,7 +1551,7 @@ export default function Settings() {
           {/* AI Chat Settings */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('AI chat provider', 'AI চ্যাট প্রোভাইডার')}</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
                 'Keyless AI works immediately with multiple free models (LLM7, Pollinations, and Offline CBT Guide). You can also add your own OpenRouter key below.',
                 'Keyless AI একাধিক ফ্রি মডেল নিয়ে সঙ্গে সঙ্গেই কাজ করে (LLM7, Pollinations ও Offline CBT Guide)। নিচে নিজের OpenRouter কী-ও যোগ করতে পারেন।',
@@ -1569,13 +1580,13 @@ export default function Settings() {
                   className={`rounded-2xl border p-3 text-left ${
                     chatProvider === option.id
                       ? 'border-glow-400/50 bg-glow-500/15'
-                      : 'border-night-700/60 hover:bg-night-850'
+                      : 'border-night-600/60 hover:bg-night-850'
                   }`}
                 >
                   <span className="block text-sm font-semibold text-mist-50">
                     {option.label}
                   </span>
-                  <span className="mt-1 block text-xs leading-relaxed text-mist-500">
+                  <span className="mt-1 block text-xs leading-relaxed text-mist-400">
                     {option.hint}
                   </span>
                 </button>
@@ -1585,7 +1596,7 @@ export default function Settings() {
             <h4 className="mb-1 text-sm font-semibold text-mist-100">
               {tr('OpenRouter API key', 'OpenRouter API কী')}
             </h4>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
                 'Stored on this device by default (or synced privately under your account if enabled). Never sent to keyless providers.',
                 'সাধারণত এই ডিভাইসেই সংরক্ষিত থাকে (চালু করলে আপনার অ্যাকাউন্টে ব্যক্তিগতভাবে সিঙ্ক হয়)। কী-ছাড়া প্রোভাইডারদের কাছে কখনো পাঠানো হয় না।',
@@ -1596,7 +1607,7 @@ export default function Settings() {
                 <span className="text-sm text-glow-300">{tr('●●●●●●●● saved ✓', '●●●●●●●● সংরক্ষিত ✓')}</span>
                 <button
                   onClick={clearKey}
-                  className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80"
+                  className="inline-flex min-h-11 items-center px-2 text-xs font-medium text-rosesoft-300"
                 >
                   {tr('Remove key', 'কী সরান')}
                 </button>
@@ -1636,7 +1647,7 @@ export default function Settings() {
                     className={`inline-flex min-h-11 items-center rounded-full border px-3 py-1 text-xs font-medium ${
                       model === preset.id
                         ? 'border-glow-400 bg-glow-500/20 text-glow-300'
-                        : 'border-night-700 text-mist-500 hover:text-mist-100'
+                        : 'border-night-600 text-mist-400 hover:text-mist-100'
                     }`}
                   >
                     {tr(preset.label, preset.labelBn)}
@@ -1658,7 +1669,7 @@ export default function Settings() {
                 <button
                   type="button"
                   onClick={() => void saveModel()}
-                  className="shrink-0 rounded-2xl border border-night-700/60 px-4 text-sm text-mist-300 hover:bg-night-850"
+                  className="shrink-0 rounded-2xl border border-night-600/60 px-4 text-sm text-mist-300 hover:bg-night-850"
                 >
                   {tr('Save', 'সংরক্ষণ করুন')}
                 </button>
@@ -1670,11 +1681,11 @@ export default function Settings() {
               )}
             </Field>
 
-            <div className="mt-4 rounded-2xl border border-night-700/50 p-3.5">
+            <div className="mt-4 rounded-2xl border border-night-600/50 p-3.5">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-mist-100">{tr('Sync key across devices', 'সব ডিভাইসে কী সিঙ্ক করুন')}</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-mist-600">
+                  <p className="mt-0.5 text-xs leading-relaxed text-mist-400">
                     {tr(
                       'Stores your OpenRouter key + model under your signed-in account.',
                       'আপনার OpenRouter কী + মডেল সাইন-ইন করা অ্যাকাউন্টে সংরক্ষণ করে।',
@@ -1689,7 +1700,7 @@ export default function Settings() {
                 />
               </div>
               {!uid && (
-                <p className="mt-2 text-xs leading-relaxed text-mist-500">
+                <p className="mt-2 text-xs leading-relaxed text-mist-400">
                   {tr(
                     'Sign in to sync your key across devices. On this device it already works without sync.',
                     'সব ডিভাইসে কী সিঙ্ক করতে সাইন ইন করুন। এই ডিভাইসে সিঙ্ক ছাড়াই এটি কাজ করে।',
@@ -1707,7 +1718,7 @@ export default function Settings() {
           {/* Profile */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Profile', 'প্রোফাইল')}</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
                 'This is the name shown on your dashboard.',
                 'এই নামটিই আপনার ড্যাশবোর্ডে দেখানো হয়।',
@@ -1735,7 +1746,7 @@ export default function Settings() {
               </p>
             )}
             {!uid && (
-              <p className="mb-2 text-xs leading-relaxed text-mist-500">
+              <p className="mb-2 text-xs leading-relaxed text-mist-400">
                 {tr(
                   'Sign in to save a dashboard name.',
                   'ড্যাশবোর্ডের নাম সংরক্ষণ করতে সাইন ইন করুন।',
@@ -1766,7 +1777,7 @@ export default function Settings() {
             <h3 className="mb-1 font-display text-lg text-mist-50">
               {tr('Trusted relatives & friends', 'বিশ্বস্ত আত্মীয় ও বন্ধু')}
             </h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-500">
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
                 'Add family or friends to your Trusted Circle so you can call, WhatsApp, SMS, Share, or Email them in 1 tap from “Reach someone”.',
                 'পরিবার বা বন্ধুদের আপনার বিশ্বস্ত বৃত্তে যোগ করুন, যাতে “কারো সঙ্গে যোগাযোগ করুন” থেকে ১ ট্যাপে কল, WhatsApp, SMS, শেয়ার বা ইমেইল করতে পারেন।',
@@ -1775,30 +1786,30 @@ export default function Settings() {
 
             {/* Saved contacts list */}
             {trustedList.length === 0 ? (
-              <p className="mb-4 rounded-2xl border border-dashed border-night-700/80 px-3 py-3 text-xs text-mist-500">
+              <p className="mb-4 rounded-2xl border border-dashed border-night-600/80 px-3 py-3 text-xs text-mist-400">
                 {tr(
                   'No trusted people added yet. Use the form below to add someone (for example, Mom, brother, or a close friend).',
                   'এখনো কোনো বিশ্বস্ত ব্যক্তি যোগ করা হয়নি। নিচের ফর্ম দিয়ে কাউকে যোগ করুন (যেমন মা, ভাই বা কাছের বন্ধু)।',
                 )}
               </p>
             ) : (
-              <div className="mb-4 space-y-2.5">
+              <div className="mb-4 grid gap-2.5 lg:grid-cols-2">
                 {trustedList.map((c) => (
                   <div
                     key={c.id}
-                    className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3"
+                    className="rounded-2xl border border-night-600/80 bg-night-950/50 p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-mist-100">
                           {c.name}
                           {c.relation && (
-                            <span className="ml-2 rounded-full border border-night-700 px-2 py-0.5 text-[11px] font-normal text-mist-500">
+                            <span className="ml-2 rounded-full border border-night-600 px-2 py-0.5 text-xs font-normal text-mist-400">
                               {c.relation}
                             </span>
                           )}
                         </p>
-                        <p className="mt-0.5 break-all text-xs text-mist-500">
+                        <p className="mt-0.5 break-all text-xs text-mist-400">
                           {[c.phone, c.email].filter(Boolean).join(' · ')}
                         </p>
                       </div>
@@ -1822,8 +1833,8 @@ export default function Settings() {
                       </div>
                     </div>
                     {c.message && (
-                      <p className="mt-2 rounded-xl border border-night-700/70 bg-night-900/60 px-2.5 py-2 text-xs leading-relaxed text-mist-300">
-                        <span className="font-semibold text-mist-500">{tr('Personal message: ', 'ব্যক্তিগত বার্তা: ')}</span>
+                      <p className="mt-2 rounded-xl border border-night-600/70 bg-night-900/60 px-2.5 py-2 text-xs leading-relaxed text-mist-300">
+                        <span className="font-semibold text-mist-400">{tr('Personal message: ', 'ব্যক্তিগত বার্তা: ')}</span>
                         {c.message}
                       </p>
                     )}
@@ -1833,7 +1844,7 @@ export default function Settings() {
             )}
 
             {/* Add / Edit Contact Form */}
-            <div className="rounded-2xl border border-night-700/80 bg-night-950/35 p-3.5">
+            <div className="rounded-2xl border border-night-600/80 bg-night-950/35 p-3.5">
               <div className="mb-2.5 flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-glow-300">
                   {editingContactId ? tr('Edit trusted person', 'বিশ্বস্ত ব্যক্তি সম্পাদনা করুন') : tr('Add a trusted person', 'বিশ্বস্ত ব্যক্তি যোগ করুন')}
@@ -1842,7 +1853,7 @@ export default function Settings() {
                   <button
                     type="button"
                     onClick={resetContactForm}
-                    className="text-xs text-mist-500 underline hover:text-mist-200"
+                    className="text-xs text-mist-400 underline hover:text-mist-100"
                   >
                     {tr('Cancel edit', 'সম্পাদনা বাতিল করুন')}
                   </button>
@@ -1851,7 +1862,7 @@ export default function Settings() {
 
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-500">{tr('Name *', 'নাম *')}</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Name *', 'নাম *')}</span>
                   <input
                     value={contactName}
                     onChange={(e) => setContactName(e.target.value)}
@@ -1861,7 +1872,7 @@ export default function Settings() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-500">{tr('Relation (optional)', 'সম্পর্ক (ঐচ্ছিক)')}</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Relation (optional)', 'সম্পর্ক (ঐচ্ছিক)')}</span>
                   <input
                     value={contactRelation}
                     onChange={(e) => setContactRelation(e.target.value)}
@@ -1871,7 +1882,7 @@ export default function Settings() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-500">{tr('Phone / WhatsApp', 'ফোন / WhatsApp')}</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Phone / WhatsApp', 'ফোন / WhatsApp')}</span>
                   <input
                     type="tel"
                     value={contactPhone}
@@ -1883,7 +1894,7 @@ export default function Settings() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-500">{tr('Email (optional)', 'ইমেইল (ঐচ্ছিক)')}</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Email (optional)', 'ইমেইল (ঐচ্ছিক)')}</span>
                   <input
                     type="email"
                     value={contactEmail}
@@ -1898,14 +1909,14 @@ export default function Settings() {
 
               <div className="mt-2.5">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="contact-custom-msg" className="text-xs text-mist-500">
+                  <label htmlFor="contact-custom-msg" className="text-xs text-mist-400">
                     {tr('Message for this person (optional)', 'এই ব্যক্তির জন্য বার্তা (ঐচ্ছিক)')}
                   </label>
                   {contactMessage.trim() && (
                     <button
                       type="button"
                       onClick={() => setContactMessage('')}
-                      className="text-[11px] text-rosesoft-300 underline"
+                      className="text-xs text-rosesoft-300 underline"
                     >
                       {tr('Clear message', 'বার্তা মুছুন')}
                     </button>
@@ -1917,7 +1928,7 @@ export default function Settings() {
                       key={tpl.id}
                       type="button"
                       onClick={() => setContactMessage(supportMessageText(tpl, language))}
-                      className="rounded-full border border-night-700 px-2.5 py-0.5 text-[11px] text-mist-400 hover:border-glow-400/50 hover:text-mist-100"
+                      className="rounded-full border border-night-600 px-2.5 py-0.5 text-xs font-medium text-mist-300 hover:border-glow-400/50 hover:text-mist-100"
                     >
                       + {supportMessageLabel(tpl, language)}
                     </button>
@@ -1963,11 +1974,11 @@ export default function Settings() {
             )}
 
             {/* Reusable messages for trusted circle */}
-            <div className="mt-4 border-t border-night-700/70 pt-4">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-mist-500">
+            <div className="mt-4 border-t border-night-600/70 pt-4">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-mist-400">
                 {tr('Saved messages for trusted person', 'বিশ্বস্ত ব্যক্তির জন্য সংরক্ষিত বার্তা')}
               </p>
-              <p className="mb-3 text-xs leading-relaxed text-mist-500">
+              <p className="mb-3 text-xs leading-relaxed text-mist-400">
                 {tr(
                   'Add or remove custom one-tap messages used in “Reach someone”. Built-in starters are always available too.',
                   '“কারো সঙ্গে যোগাযোগ করুন”-এ ব্যবহৃত নিজের এক-ট্যাপ বার্তা যোগ বা সরান। তৈরি বার্তাগুলোও সবসময় থাকবে।',
@@ -1975,11 +1986,11 @@ export default function Settings() {
               </p>
 
               {customMessages.length > 0 && (
-                <div className="mb-3 space-y-2">
+                <div className="mb-3 grid gap-2 lg:grid-cols-2">
                   {customMessages.map((item, itemIdx) => (
                     <div
                       key={item.id}
-                      className="flex items-start justify-between gap-2 rounded-2xl border border-night-700/80 bg-night-950/45 px-3 py-2.5"
+                      className="flex items-start justify-between gap-2 rounded-2xl border border-night-600/80 bg-night-950/45 px-3 py-2.5"
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-glow-300">{supportMessageLabel(item, language, itemIdx)}</p>
@@ -1998,7 +2009,7 @@ export default function Settings() {
                 </div>
               )}
 
-              <div className="rounded-2xl border border-night-700/70 bg-night-950/30 p-3">
+              <div className="rounded-2xl border border-night-600/70 bg-night-950/30 p-3">
                 <div className="grid gap-2">
                   <input
                     value={msgLabel}
@@ -2040,7 +2051,7 @@ export default function Settings() {
           {/* Safety plan */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Safety plan', 'নিরাপত্তা পরিকল্পনা')}</h3>
-            <p className="mb-4 text-xs leading-relaxed text-mist-500">
+            <p className="mb-4 text-xs leading-relaxed text-mist-400">
               {tr(
                 'Write this when calm. Add clear coping steps and emergency notes — each item is shown in full and can be edited or removed anytime.',
                 'শান্ত থাকা অবস্থায় এটি লিখুন। পরিষ্কার সামলে ওঠার ধাপ ও জরুরি নোট যোগ করুন — প্রতিটি আইটেম পুরোপুরি দেখানো হয় এবং যেকোনো সময় সম্পাদনা বা সরানো যায়।',
@@ -2072,7 +2083,7 @@ export default function Settings() {
 
             {/* 1. Coping steps list (Add / Edit / Remove) */}
             <div className="mb-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-400">
                 {tr(
                   `My coping steps (${stepItems.length})`,
                   `আমার সামলে ওঠার ধাপ (${stepItems.length})`,
@@ -2080,18 +2091,18 @@ export default function Settings() {
               </p>
 
               {stepItems.length === 0 ? (
-                <p className="mb-3 rounded-2xl border border-dashed border-night-700/80 px-3 py-3 text-xs text-mist-500">
+                <p className="mb-3 rounded-2xl border border-dashed border-night-600/80 px-3 py-3 text-xs text-mist-400">
                   {tr(
                     'No coping steps saved yet. Add your first step below or tap a quick suggestion.',
                     'এখনো কোনো সামলে ওঠার ধাপ সংরক্ষিত নেই। নিচে প্রথম ধাপটি যোগ করুন বা দ্রুত পরামর্শে ট্যাপ করুন।',
                   )}
                 </p>
               ) : (
-                <ol className="mb-3 space-y-2">
+                <ol className="mb-3 grid gap-2 lg:grid-cols-2">
                   {stepItems.map((step, idx) => (
                     <li
                       key={`${idx}-${step.slice(0, 24)}`}
-                      className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3"
+                      className="rounded-2xl border border-night-600/80 bg-night-950/50 p-3"
                     >
                       {editingStepIdx === idx ? (
                         <div className="space-y-2">
@@ -2153,7 +2164,7 @@ export default function Settings() {
               )}
 
               {/* Add coping step form */}
-              <div className="rounded-2xl border border-night-700/70 bg-night-950/35 p-3">
+              <div className="rounded-2xl border border-night-600/70 bg-night-950/35 p-3">
                 <label
                   htmlFor="new-safety-step"
                   className="mb-1.5 block text-xs font-medium text-mist-400"
@@ -2183,7 +2194,7 @@ export default function Settings() {
                     ),
                 ) && (
                   <div className="mt-3">
-                    <p className="mb-1.5 text-[11px] text-mist-500">{tr('Quick suggestions:', 'দ্রুত পরামর্শ:')}</p>
+                    <p className="mb-1.5 text-xs text-mist-400">{tr('Quick suggestions:', 'দ্রুত পরামর্শ:')}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {SUGGESTED_COPING_STEP_ITEMS.filter(
                         (suggestion) =>
@@ -2201,7 +2212,7 @@ export default function Settings() {
                         onClick={() =>
                           void addPlanStep(tr(suggestion.en, suggestion.bn))
                         }
-                          className="rounded-full border border-night-700 px-2.5 py-1 text-left text-[11px] text-mist-400 hover:border-glow-400/50 hover:text-mist-100"
+                          className="rounded-full border border-night-600 px-2.5 py-1 text-left text-xs font-medium text-mist-300 hover:border-glow-400/50 hover:text-mist-100"
                         >
                           + {tr(suggestion.en, suggestion.bn)}
                         </button>
@@ -2213,9 +2224,9 @@ export default function Settings() {
             </div>
 
             {/* 2. Trusted circle summary (no duplicate phone box!) + optional backup notes */}
-            <div className="mb-4 rounded-2xl border border-night-700/70 bg-night-950/35 p-3">
+            <div className="mb-4 rounded-2xl border border-night-600/70 bg-night-950/35 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-mist-500">
+                <p className="text-xs font-semibold uppercase tracking-wider text-mist-400">
                   {tr('Trusted people on your plan', 'আপনার পরিকল্পনায় বিশ্বস্ত ব্যক্তি')}
                 </p>
                 {!showBackupNotes && (
@@ -2242,7 +2253,7 @@ export default function Settings() {
                   </span>
                 </p>
               ) : (
-                <p className="mt-1.5 text-xs text-mist-500">
+                <p className="mt-1.5 text-xs text-mist-400">
                   {tr(
                     'Add people in “Trusted relatives & friends” above so they appear for 1-tap calls & messages.',
                     'উপরে “বিশ্বস্ত আত্মীয় ও বন্ধু”-তে ব্যক্তি যোগ করুন, যাতে ১-ট্যাপ কল ও বার্তার জন্য তারা দেখা যায়।',
@@ -2251,7 +2262,7 @@ export default function Settings() {
               )}
 
               {showBackupNotes && (
-                <div className="mt-3 border-t border-night-700/60 pt-2.5">
+                <div className="mt-3 border-t border-night-600/60 pt-2.5">
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <label htmlFor="safety-backup-contacts" className="text-xs text-mist-400">
                       {tr(
@@ -2284,7 +2295,7 @@ export default function Settings() {
 
             {/* 3. Emergency notes list (Add / Remove) */}
             <div className="mb-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-400">
                 {tr(
                   `Emergency & doctor notes (${emergencyItems.length})`,
                   `জরুরি ও ডাক্তারের নোট (${emergencyItems.length})`,
@@ -2292,11 +2303,11 @@ export default function Settings() {
               </p>
 
               {emergencyItems.length > 0 && (
-                <ul className="mb-2.5 space-y-2">
+                <ul className="mb-2.5 grid gap-2 lg:grid-cols-2">
                   {emergencyItems.map((note, idx) => (
                     <li
                       key={`${idx}-${note.slice(0, 24)}`}
-                      className="rounded-2xl border border-night-700/80 bg-night-950/50 px-3 py-2.5"
+                      className="rounded-2xl border border-night-600/80 bg-night-950/50 px-3 py-2.5"
                     >
                       {editingEmergencyIdx === idx ? (
                         <div className="space-y-2">
@@ -2411,7 +2422,7 @@ export default function Settings() {
               </div>
             )}
 
-            <p className="mt-2 text-xs leading-relaxed text-mist-600">
+            <p className="mt-2 text-xs leading-relaxed text-mist-400">
               {tr(
                 'Print and copy include your coping steps, backup contact notes, and emergency notes on this device. Your private trusted circle contacts are managed above.',
                 'ছাপা ও কপিতে এই ডিভাইসের সামলে ওঠার ধাপ, ব্যাকআপ যোগাযোগের নোট ও জরুরি নোট থাকে। আপনার ব্যক্তিগত বিশ্বস্ত বৃত্তের যোগাযোগ উপরে পরিচালিত হয়।',
@@ -2440,14 +2451,14 @@ export default function Settings() {
           {/* Data controls */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Your data', 'আপনার ডেটা')}</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
                 'Everything is stored under your account only. Export a copy anytime; deletion is permanent.',
                 'সবকিছু শুধু আপনার অ্যাকাউন্টেই সংরক্ষিত। যেকোনো সময় একটি কপি রপ্তানি করুন; মোছা স্থায়ী।',
               )}
             </p>
             {!uid && (
-              <p className="mb-3 text-xs leading-relaxed text-mist-500">
+              <p className="mb-3 text-xs leading-relaxed text-mist-400">
                 {tr(
                   'Sign in to export, restore or delete account data.',
                   'অ্যাকাউন্টের ডেটা রপ্তানি, ফিরিয়ে আনা বা মুছতে সাইন ইন করুন।',
@@ -2455,12 +2466,14 @@ export default function Settings() {
               </p>
             )}
             <div className="space-y-2">
-              <GhostButton onClick={doExport} disabled={!uid || exportBusy}>
-                {exportBusy ? tr('Preparing export…', 'রপ্তানি তৈরি হচ্ছে…') : tr('Export all data (JSON)', 'সব ডেটা রপ্তানি করুন (JSON)')}
-              </GhostButton>
-              <GhostButton onClick={doExportCsv} disabled={!uid || exportBusy}>
-                {tr('Export episodes & mood logs (CSV)', 'এপিসোড ও মেজাজের লগ রপ্তানি করুন (CSV)')}
-              </GhostButton>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <GhostButton onClick={doExport} disabled={!uid || exportBusy}>
+                  {exportBusy ? tr('Preparing export…', 'রপ্তানি তৈরি হচ্ছে…') : tr('Export all data (JSON)', 'সব ডেটা রপ্তানি করুন (JSON)')}
+                </GhostButton>
+                <GhostButton onClick={doExportCsv} disabled={!uid || exportBusy}>
+                  {tr('Export episodes & mood logs (CSV)', 'এপিসোড ও মেজাজের লগ রপ্তানি করুন (CSV)')}
+                </GhostButton>
+              </div>
               <label className="block text-sm text-mist-300">
                 {tr('Restore from a JSON backup', 'JSON ব্যাকআপ থেকে ফিরিয়ে আনুন')}
                 <input
@@ -2556,7 +2569,7 @@ export default function Settings() {
                       'এটি প্রতিটি জার্নাল এন্ট্রি, এপিসোড, নোট ও বার্তা স্থায়ীভাবে মুছে ফেলে। এটি ফেরানো যাবে না।',
                     )}
                   </p>
-                  <p className="mb-1.5 text-xs text-mist-500">
+                  <p className="mb-1.5 text-xs text-mist-400">
                     {tr('Type', 'নিশ্চিত করতে')}{' '}
                     <span className="font-semibold text-mist-100">DELETE</span>{' '}
                     {tr('to confirm.', 'লিখুন।')}
@@ -2585,7 +2598,7 @@ export default function Settings() {
                     <button
                       onClick={doWipe}
                       disabled={wipeWord !== 'DELETE' || wipeBusy}
-                      className="w-full rounded-2xl bg-rosesoft-300/80 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-rosesoft-300 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="w-full rounded-2xl bg-rosesoft-300 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-rosesoft-300/85 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {wipeBusy ? tr('Deleting…', 'মোছা হচ্ছে…') : tr('Yes, delete everything', 'হ্যাঁ, সবকিছু মুছুন')}
                     </button>
@@ -2614,7 +2627,7 @@ export default function Settings() {
           <Card>
             {user ? (
               <>
-                <p className="mb-1 text-sm text-mist-500">{tr('Signed in as', 'সাইন ইন করা আছে')}</p>
+                <p className="mb-1 text-sm text-mist-400">{tr('Signed in as', 'সাইন ইন করা আছে')}</p>
                 <p className="mb-4 break-all text-sm font-medium text-mist-100">{user.email}</p>
                 <GhostButton onClick={() => void logOut()}>{tr('Sign out', 'সাইন আউট করুন')}</GhostButton>
               </>
@@ -2629,7 +2642,7 @@ export default function Settings() {
             {user && (
             <div className="mt-5 rounded-2xl border border-rosesoft-300/30 p-3.5">
               <h4 className="mb-1 text-sm font-semibold text-rosesoft-300">{tr('Delete my account', 'আমার অ্যাকাউন্ট মুছুন')}</h4>
-              <p className="mb-3 text-xs leading-relaxed text-mist-500">
+              <p className="mb-3 text-xs leading-relaxed text-mist-400">
                 {tr(
                   'First we verify it is you — your password, or a sign-in prompt for Google/GitHub. Only after that succeeds are your stored data and then the account itself deleted. If verification fails, nothing is deleted. This cannot be undone.',
                   'প্রথমে আমরা যাচাই করি আপনি-ই কিনা — আপনার পাসওয়ার্ড, বা Google/GitHub-এর সাইন-ইন প্রম্পট দিয়ে। তা সফল হলেই আপনার সংরক্ষিত ডেটা ও তারপর অ্যাকাউন্টটি মোছা হয়। যাচাই ব্যর্থ হলে কিছুই মোছা হয় না। এটি ফেরানো যাবে না।',
@@ -2660,7 +2673,7 @@ export default function Settings() {
                 type="button"
                 onClick={() => void doDeleteAccount()}
                 disabled={deleteWord !== 'DELETE' || deleteBusy}
-                className="w-full rounded-2xl bg-rosesoft-300/80 px-4 py-2.5 text-sm font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-40"
+                className="w-full rounded-2xl bg-rosesoft-300 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-rosesoft-300/85 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {deleteBusy ? tr('Deleting…', 'মোছা হচ্ছে…') : tr('Delete my account permanently', 'আমার অ্যাকাউন্ট স্থায়ীভাবে মুছুন')}
               </button>
