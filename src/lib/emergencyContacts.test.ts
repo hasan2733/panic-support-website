@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import { PREDEFINED_HELPLINES, SAFETY_RULES } from '../data/helplines';
 import {
   EMERGENCY_CONTACTS_CHANGED_EVENT,
   addEmergencyContact,
+  clearEmergencyContactsCache,
   deleteEmergencyContact,
   emergencyContactsStorageKey,
   exportEmergencyContacts,
+  flushEmergencyContactsWrites,
   hiddenPredefinedHelplines,
   hidePredefinedHelpline,
   importEmergencyContacts,
@@ -13,6 +16,7 @@ import {
   parseEmergencyContactsImport,
   parseEmergencyContactsState,
   readEmergencyContactsState,
+  readEmergencyContactsStateAsync,
   restoreAllPredefinedHelplines,
   restorePredefinedHelpline,
   subscribeEmergencyContacts,
@@ -124,11 +128,16 @@ describe('validation', () => {
 });
 
 describe('emergency contacts store', () => {
+  beforeAll(() => {
+    installFakeIndexedDb();
+  });
   beforeEach(() => {
     localStorage.clear();
+    clearEmergencyContactsCache(null);
+    clearEmergencyContactsCache('user-1');
   });
 
-  it('adds, edits and deletes own contacts in one scoped record', () => {
+  it('adds, edits and deletes own contacts in one scoped record', async () => {
     const added = addEmergencyContact(
       { name: 'Mother', phone: '01712-345678', note: 'call any time' },
       null,
@@ -137,11 +146,25 @@ describe('emergency contacts store', () => {
     if (!added.ok || !added.contact) throw new Error('add failed');
     const id = added.contact.id;
 
-    const stored = JSON.parse(
-      localStorage.getItem(emergencyContactsStorageKey(null)) ?? '{}',
-    ) as { version: number; contacts: unknown[] };
-    expect(stored.version).toBe(1);
-    expect(stored.contacts).toHaveLength(1);
+    // Encrypted at rest: no name/phone/note in the stored value.
+    await flushEmergencyContactsWrites(null);
+    const raw = localStorage.getItem(emergencyContactsStorageKey(null)) ?? '';
+    expect(raw).not.toContain('Mother');
+    expect(raw).not.toContain('01712');
+    expect(raw).not.toContain('call any time');
+    const envelope = JSON.parse(raw) as {
+      v?: number;
+      iv?: string;
+      data?: string;
+    };
+    expect(envelope.v).toBe(1);
+    expect(envelope.iv).toBeTruthy();
+    expect(envelope.data).toBeTruthy();
+    // A cold cache decrypts the same contacts back.
+    clearEmergencyContactsCache(null);
+    await expect(readEmergencyContactsStateAsync(null)).resolves.toMatchObject({
+      contacts: [{ id, name: 'Mother', phone: '01712-345678' }],
+    });
     // Guest and account scopes never share a record.
     expect(readEmergencyContactsState('user-1').contacts).toHaveLength(0);
 
@@ -279,6 +302,43 @@ describe('emergency contacts store', () => {
     ]);
     expect(state.hiddenPredefinedIds).toEqual(['bd-999']);
     expect(state.updatedAt).toBe(0);
+  });
+
+  it('migrates a pre-encryption plain record to encrypted storage', async () => {
+    localStorage.setItem(
+      emergencyContactsStorageKey(null),
+      JSON.stringify({
+        version: 1,
+        contacts: [{ id: 'c1', name: 'Maa', phone: '01712345678' }],
+        hiddenPredefinedIds: ['bd-999'],
+        updatedAt: 5,
+      }),
+    );
+    // Served immediately from the plain record (crisis screens wait
+    // for nothing), then re-saved encrypted under the same key.
+    expect(readEmergencyContactsState(null).contacts[0].name).toBe('Maa');
+    await flushEmergencyContactsWrites(null);
+    const raw = localStorage.getItem(emergencyContactsStorageKey(null)) ?? '';
+    expect(raw).not.toContain('Maa');
+    expect(raw).not.toContain('01712345678');
+    clearEmergencyContactsCache(null);
+    await expect(readEmergencyContactsStateAsync(null)).resolves.toMatchObject({
+      contacts: [{ id: 'c1', name: 'Maa' }],
+      hiddenPredefinedIds: ['bd-999'],
+    });
+  });
+
+  it('undecryptable stored value behaves as empty, never throws', async () => {
+    localStorage.setItem(
+      emergencyContactsStorageKey(null),
+      JSON.stringify({ v: 1, iv: 'AAAA', data: 'AAAA' }),
+    );
+    await expect(readEmergencyContactsStateAsync(null)).resolves.toEqual({
+      version: 1,
+      contacts: [],
+      hiddenPredefinedIds: [],
+      updatedAt: 0,
+    });
   });
 
   it('exports and re-imports the same shape; rejects foreign payloads', () => {

@@ -134,6 +134,7 @@ export type FirestoreCollection = (typeof FIRESTORE_COLLECTIONS)[number];
 export type LocalStoreKind =
   | 'encrypted-checkins'
   | 'encrypted-contacts'
+  | 'encrypted-emergency-contacts'
   | 'encrypted-support-messages'
   | 'pending-sync'
   | 'json'
@@ -249,12 +250,13 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
-    // Parallel store (lib/emergencyContacts.ts): plain-JSON record
-    // {version, contacts, hiddenPredefinedIds, updatedAt}. Registered
+    // Parallel store (lib/emergencyContacts.ts): AES-GCM encrypted
+    // record {version, contacts, hiddenPredefinedIds, updatedAt}
+    // (pre-encryption plain-JSON values migrate on read). Registered
     // here so export/import/delete-all/logout cover it; the legacy
     // psw_emergency_contacts_<scope> plaintext key is separate (below).
     id: 'emergencyContacts',
-    kind: 'json',
+    kind: 'encrypted-emergency-contacts',
     key: always('psw_emergency_contacts_v1'),
     exportable: true,
     clearOnWipe: true,
@@ -489,6 +491,9 @@ export async function clearMemoryCaches(scope: DataScope): Promise<void> {
     import('./trustedContacts').then((m) => m.clearTrustedContactsCache(scope)),
     import('./supportMessages').then((m) => m.clearSupportMessagesCache(scope)),
     import('./checkinStorage').then((m) => m.clearCheckInCache(scope)),
+    import('./emergencyContacts').then((m) =>
+      m.clearEmergencyContactsCache(scope),
+    ),
     ...[...registeredCacheClearers.values()].map(async (clear) => {
       await clear(scope);
     }),
@@ -1026,6 +1031,31 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       }
       return;
     }
+    case 'encrypted-emergency-contacts': {
+      if (!isPlainObject(value)) bad();
+      const v = value as Record<string, unknown>;
+      if (v.contacts !== undefined && !Array.isArray(v.contacts)) bad();
+      if (
+        Array.isArray(v.contacts) &&
+        v.contacts.some(
+          (c) =>
+            !isPlainObject(c) ||
+            typeof c.id !== 'string' ||
+            typeof c.name !== 'string' ||
+            typeof c.phone !== 'string',
+        )
+      ) {
+        bad();
+      }
+      if (
+        v.hiddenPredefinedIds !== undefined &&
+        (!Array.isArray(v.hiddenPredefinedIds) ||
+          v.hiddenPredefinedIds.some((x) => typeof x !== 'string'))
+      ) {
+        bad();
+      }
+      return;
+    }
     case 'json': {
       if (store.id === 'toolbox' || store.id === 'dramaRecent') {
         if (
@@ -1045,32 +1075,9 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
         return;
       }
       // Object-shaped JSON stores: journalDraft, checkinReminder,
-      // emergencyContacts, learningProgress (and future json stores
-      // default to this; array-shaped ones must be listed above).
+      // learningProgress (and future json stores default to this;
+      // array-shaped ones must be listed above).
       if (!isPlainObject(value)) bad();
-      if (store.id === 'emergencyContacts') {
-        const v = value as Record<string, unknown>;
-        if (v.contacts !== undefined && !Array.isArray(v.contacts)) bad();
-        if (
-          Array.isArray(v.contacts) &&
-          v.contacts.some(
-            (c) =>
-              !isPlainObject(c) ||
-              typeof c.id !== 'string' ||
-              typeof c.name !== 'string' ||
-              typeof c.phone !== 'string',
-          )
-        ) {
-          bad();
-        }
-        if (
-          v.hiddenPredefinedIds !== undefined &&
-          (!Array.isArray(v.hiddenPredefinedIds) ||
-            v.hiddenPredefinedIds.some((x) => typeof x !== 'string'))
-        ) {
-          bad();
-        }
-      }
       if (store.id === 'learningProgress') {
         const v = value as Record<string, unknown>;
         if (v.docs !== undefined && !isPlainObject(v.docs)) bad();
@@ -1236,6 +1243,15 @@ export async function exportLocalData(
           if (contacts.length) out[store.id] = contacts;
           break;
         }
+        case 'encrypted-emergency-contacts': {
+          const { readEmergencyContactsStateAsync } =
+            await import('./emergencyContacts');
+          const state = await readEmergencyContactsStateAsync(scope);
+          if (state.contacts.length || state.hiddenPredefinedIds.length) {
+            out[store.id] = state;
+          }
+          break;
+        }
         case 'encrypted-support-messages': {
           const { readLocalCustomSupportMessages } =
             await import('./supportMessages');
@@ -1384,46 +1400,42 @@ export async function importLocalData(
         applied.push(id);
         break;
       }
+      case 'encrypted-emergency-contacts': {
+        if (!isRecord(value))
+          fail('Emergency contacts in the backup are malformed.');
+        // Merge own-contacts by id (imported copy wins per contact),
+        // union hidden predefined ids; never drop existing contacts.
+        // Written back through the encrypted store, never raw JSON.
+        const {
+          readEmergencyContactsStateAsync,
+          writeEmergencyContactsState,
+          flushEmergencyContactsWrites,
+          parseEmergencyContactsState,
+        } = await import('./emergencyContacts');
+        const existing = await readEmergencyContactsStateAsync(scope);
+        const imported = parseEmergencyContactsState(value);
+        const byContactId = new Map(existing.contacts.map((c) => [c.id, c]));
+        for (const c of imported.contacts) byContactId.set(c.id, c);
+        writeEmergencyContactsState(
+          {
+            version: 1,
+            contacts: [...byContactId.values()],
+            hiddenPredefinedIds: [
+              ...new Set([
+                ...existing.hiddenPredefinedIds,
+                ...imported.hiddenPredefinedIds,
+              ]),
+            ],
+            updatedAt: Date.now(),
+          },
+          scope,
+        );
+        await flushEmergencyContactsWrites(scope);
+        applied.push(id);
+        break;
+      }
       case 'json': {
-        if (id === 'emergencyContacts' && isRecord(value)) {
-          // Merge own-contacts by id (imported copy wins per contact),
-          // union hidden predefined ids; never drop existing contacts.
-          const raw = readRaw(store.key(scope));
-          let existing: Record<string, unknown> = {};
-          try {
-            const parsed: unknown = raw ? JSON.parse(raw) : {};
-            if (isRecord(parsed)) existing = parsed;
-          } catch {
-            /* start fresh */
-          }
-          const byContactId = new Map<string, unknown>();
-          for (const c of [
-            ...(Array.isArray(existing.contacts) ? existing.contacts : []),
-            ...(Array.isArray(value.contacts) ? value.contacts : []),
-          ]) {
-            if (isRecord(c) && typeof c.id === 'string') {
-              byContactId.set(c.id, c);
-            }
-          }
-          const hidden = new Set<string>([
-            ...(Array.isArray(existing.hiddenPredefinedIds)
-              ? (existing.hiddenPredefinedIds as string[])
-              : []),
-            ...(Array.isArray(value.hiddenPredefinedIds)
-              ? (value.hiddenPredefinedIds as string[])
-              : []),
-          ]);
-          writeRaw(
-            store.key(scope),
-            JSON.stringify({
-              ...existing,
-              ...value,
-              contacts: [...byContactId.values()],
-              hiddenPredefinedIds: [...hidden],
-              updatedAt: Date.now(),
-            }),
-          );
-        } else if (id === 'learningProgress' && isRecord(value)) {
+        if (id === 'learningProgress' && isRecord(value)) {
           // Merge per-document progress; newer updatedAt wins per doc.
           const raw = readRaw(store.key(scope));
           let existing: Record<string, unknown> = {};

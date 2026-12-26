@@ -68,7 +68,10 @@ import { toReportCheckins } from '../report/adapter';
 import { downloadAllCsv } from '../report/csv';
 import { buildAllData, hasAnyData } from '../report/allData';
 import { loadLearningProgress } from '../lib/learningProgress';
-import { readEmergencyContactsState } from '../lib/emergencyContacts';
+import {
+  readEmergencyContactsState,
+  subscribeEmergencyContacts,
+} from '../lib/emergencyContacts';
 import { loadReflections } from '../lib/dramaTriangle';
 import type {
   ChatMessage,
@@ -165,6 +168,7 @@ function DailyCheckInScope() {
     error: chatError,
   } = useCollection<ChatMessage>(uid, 'chatMessages');
   const [dramaTick, setDramaTick] = useState(0);
+  const [emergencyTick, setEmergencyTick] = useState(0);
   // Local check-ins are encrypted at rest, so loading is async. Until it
   // finishes, save/delete re-read the stored entries first so a fast save
   // can never overwrite entries that have not loaded yet.
@@ -249,6 +253,12 @@ function DailyCheckInScope() {
   useEffect(() => {
     setDramaTick((x) => x + 1);
   }, [uid, tab]);
+  // Emergency contacts decrypt async into their cache; recompute the
+  // report data when the real contacts land (or change elsewhere).
+  useEffect(
+    () => subscribeEmergencyContacts(() => setEmergencyTick((x) => x + 1)),
+    [],
+  );
 
   const checkins = useMemo(() => {
     const byDate = new Map<string, CheckIn>();
@@ -305,6 +315,7 @@ function DailyCheckInScope() {
       chatMessages,
       uid,
       dramaTick,
+      emergencyTick,
     ],
   );
   const hasReportData = checkins.length > 0 || hasAnyData(extraData);

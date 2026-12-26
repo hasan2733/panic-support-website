@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import EmergencyContacts from './EmergencyContacts';
 import {
   addEmergencyContact,
+  clearEmergencyContactsCache,
   readEmergencyContactsState,
 } from '../lib/emergencyContacts';
 
 describe('EmergencyContacts', () => {
   beforeEach(() => {
     localStorage.clear();
+    clearEmergencyContactsCache(null);
   });
 
   it('shows predefined helplines grouped apart from my contacts, tap-to-call', () => {

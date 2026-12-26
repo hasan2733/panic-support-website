@@ -24,6 +24,10 @@ import { getChatProvider, setChatProvider } from './chatProvider';
 import { writeLocalCheckIns, readLocalCheckIns } from './checkinStorage';
 import { blankCheckIn } from './canonicalData';
 import { installFakeIndexedDb } from '../test/fakeIndexedDb';
+import {
+  clearEmergencyContactsCache,
+  readEmergencyContactsStateAsync,
+} from './emergencyContacts';
 
 describe('account scoping', () => {
   beforeAll(() => installFakeIndexedDb());
@@ -250,6 +254,7 @@ describe('parallel stores + robustness (area 7 audit)', () => {
   beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     localStorage.clear();
+    clearEmergencyContactsCache('user-a');
     __resetActiveDataScopeForTests();
   });
 
@@ -258,8 +263,8 @@ describe('parallel stores + robustness (area 7 audit)', () => {
       'psw_emergency_contacts_v1_user-a',
       JSON.stringify({
         version: 1,
-        contacts: [{ id: 'c1', name: 'Maa', phone: '01' }],
-        hiddenPredefinedIds: ['x'],
+        contacts: [{ id: 'c1', name: 'Maa', phone: '01712345678' }],
+        hiddenPredefinedIds: ['bd-999'],
         updatedAt: 1,
       }),
     );
@@ -283,8 +288,8 @@ describe('parallel stores + robustness (area 7 audit)', () => {
     await importLocalData('user-a', {
       emergencyContacts: {
         version: 1,
-        contacts: [{ id: 'c2', name: 'Bhai', phone: '02' }],
-        hiddenPredefinedIds: ['y'],
+        contacts: [{ id: 'c2', name: 'Bhai', phone: '01812345678' }],
+        hiddenPredefinedIds: ['nimh-dhaka'],
         updatedAt: 2,
       },
       learningProgress: {
@@ -296,11 +301,15 @@ describe('parallel stores + robustness (area 7 audit)', () => {
         },
       },
     });
-    const emerg = JSON.parse(
-      localStorage.getItem('psw_emergency_contacts_v1_user-a') ?? '{}',
-    ) as { contacts: { id: string }[]; hiddenPredefinedIds: string[] };
+    // Stored encrypted (legacy plain seed migrated on export read);
+    // decrypted view has both contacts and the hidden union.
+    const rawEmerg =
+      localStorage.getItem('psw_emergency_contacts_v1_user-a') ?? '';
+    expect(rawEmerg).not.toContain('Maa');
+    expect(rawEmerg).not.toContain('01712345678');
+    const emerg = await readEmergencyContactsStateAsync('user-a');
     expect(emerg.contacts.map((c) => c.id).sort()).toEqual(['c1', 'c2']);
-    expect(emerg.hiddenPredefinedIds.sort()).toEqual(['x', 'y']);
+    expect(emerg.hiddenPredefinedIds.sort()).toEqual(['bd-999', 'nimh-dhaka']);
     const learn = JSON.parse(
       localStorage.getItem('psw_learning_progress_v1_user-a') ?? '{}',
     ) as { docs: Record<string, { updatedAt: number }> };
@@ -310,6 +319,10 @@ describe('parallel stores + robustness (area 7 audit)', () => {
     await clearLocalData('user-a', { reason: 'logout' });
     expect(localStorage.getItem('psw_emergency_contacts_v1_user-a')).toBeNull();
     expect(localStorage.getItem('psw_learning_progress_v1_user-a')).toBeNull();
+    // In-memory copy cleared too: no resurrection on next read.
+    await expect(
+      readEmergencyContactsStateAsync('user-a'),
+    ).resolves.toMatchObject({ contacts: [] });
   });
 
   it('wipe removes legacy scoped Drama and unscoped plaintext contacts', async () => {

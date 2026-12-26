@@ -12,15 +12,20 @@
  * events and account-scope switches, so Settings, Panic Mode and
  * Reach can all render from this one store and stay in sync.
  *
- * PRIVACY NOTE for the coordinator: unlike trustedContacts.ts (which
- * AES-GCM-encrypts its local cache), this record is plain JSON, as
- * specified for this area. It contains names + phone numbers the
- * user typed. Before shipping, decide deliberately: register this
- * key in dataStores.ts (export / import / delete-all / logout), and
- * either accept plain storage, encrypt like trustedContacts, or
- * merge "my contacts" into trustedContacts so personal contacts
- * have exactly one canonical home. Do not ship it unregistered —
- * delete-all would leave it behind.
+ * The record holds names + phone numbers the user typed, so it is
+ * AES-GCM encrypted at rest with a non-extractable WebCrypto key in
+ * IndexedDB — the same pattern as trustedContacts.ts/checkinStorage.ts
+ * (CodeQL #9). The storage key is unchanged; only the value becomes
+ * an encrypted envelope. Pre-encryption plain-JSON records are read
+ * once and re-saved encrypted, so existing users lose nothing. The
+ * key is registered in dataStores.ts (export / import / delete-all /
+ * logout). If WebCrypto/IndexedDB is unavailable, contacts are kept
+ * in memory for the session only — never written in clear text.
+ *
+ * Reads/writes stay synchronous for crisis screens: they serve an
+ * in-memory cache while decryption/encryption happens behind it,
+ * dispatching EMERGENCY_CONTACTS_CHANGED_EVENT when the decrypted
+ * state lands so mounted screens re-render with the real contacts.
  */
 import { PREDEFINED_HELPLINES, type Helpline } from '../data/helplines';
 import {
@@ -246,21 +251,334 @@ export function parseEmergencyContactsImport(
 }
 
 /* ------------------------------------------------------------------ */
-/* Storage                                                             */
+/* Storage (AES-GCM encrypted at rest, synchronous cache API)          */
 /* ------------------------------------------------------------------ */
+
+const KEY_DB_NAME = 'psw-secure-storage';
+const KEY_STORE_NAME = 'keys';
+const KEY_ID = 'emergency-contacts-aes-gcm';
+
+interface CacheEntry {
+  state: EmergencyContactsState;
+  /** The exact stored value this entry was derived from / last saw.
+   *  A different stored value means another tab (or a wipe) changed
+   *  it and the cache must re-derive instead of serving stale data. */
+  rawSnapshot: string | null;
+  /** True once `state` reached encrypted storage. Memory-only entries
+   *  (encryption unavailable) must survive reads while storage still
+   *  holds the snapshot they were written over. */
+  persisted: boolean;
+  /** An encrypted write of this state is queued/in flight. */
+  pending?: boolean;
+}
+
+const memoryCache = new Map<string, CacheEntry>();
+const hydrationInFlight = new Map<
+  string,
+  { raw: string; job: Promise<void> }
+>();
+const persistChains = new Map<string, Promise<void>>();
+/** Bumped on cache clear so an encrypt/decrypt already in flight when
+ *  a wipe/logout happens cannot resurrect deleted contacts. */
+const generations = new Map<string, number>();
+
+const cacheKeyOf = (scope: DataScope): string => scope ?? 'guest';
+const generationOf = (cacheKey: string): number =>
+  generations.get(cacheKey) ?? 0;
+
+/** Forget the in-memory copy so wiped contacts cannot resurrect. */
+export function clearEmergencyContactsCache(scope: DataScope): void {
+  const cacheKey = cacheKeyOf(scope);
+  memoryCache.delete(cacheKey);
+  hydrationInFlight.delete(cacheKey);
+  generations.set(cacheKey, generationOf(cacheKey) + 1);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return btoa(binary);
+}
+
+function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function openKeyDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(KEY_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(KEY_STORE_NAME)) {
+        request.result.createObjectStore(KEY_STORE_NAME);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+let keyPromise: Promise<CryptoKey> | null = null;
+
+function getEncryptionKey(): Promise<CryptoKey> {
+  if (!keyPromise) {
+    keyPromise = (async () => {
+      const db = await openKeyDb();
+      try {
+        const existing = await idbRequest<CryptoKey | undefined>(
+          db
+            .transaction(KEY_STORE_NAME, 'readonly')
+            .objectStore(KEY_STORE_NAME)
+            .get(KEY_ID),
+        );
+        if (existing) return existing;
+        const key = await crypto.subtle.generateKey(
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt'],
+        );
+        await idbRequest(
+          db
+            .transaction(KEY_STORE_NAME, 'readwrite')
+            .objectStore(KEY_STORE_NAME)
+            .put(key, KEY_ID),
+        );
+        return key;
+      } finally {
+        db.close();
+      }
+    })();
+    // Allow a later retry if IndexedDB/WebCrypto was temporarily unavailable.
+    keyPromise.catch(() => {
+      keyPromise = null;
+    });
+  }
+  return keyPromise;
+}
+
+async function encryptState(state: EmergencyContactsState): Promise<string> {
+  const key = await getEncryptionKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(JSON.stringify(state)),
+  );
+  return JSON.stringify({
+    v: 1,
+    iv: bytesToBase64(iv),
+    data: bytesToBase64(new Uint8Array(ciphertext)),
+  });
+}
+
+async function decryptState(raw: string): Promise<EmergencyContactsState> {
+  const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
+  if (parsed.v !== 1 || !parsed.iv || !parsed.data) {
+    throw new Error('unrecognised emergency-contacts cache format');
+  }
+  const key = await getEncryptionKey();
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: base64ToBytes(parsed.iv) },
+    key,
+    base64ToBytes(parsed.data),
+  );
+  return parseEmergencyContactsState(
+    JSON.parse(new TextDecoder().decode(plaintext)) as unknown,
+  );
+}
+
+function isEncryptedEnvelope(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return (
+    record.v === 1 &&
+    typeof record.iv === 'string' &&
+    typeof record.data === 'string'
+  );
+}
+
+function dispatchChanged(scope: DataScope): void {
+  try {
+    window.dispatchEvent(
+      new CustomEvent(EMERGENCY_CONTACTS_CHANGED_EVENT, {
+        detail: { scope },
+      }),
+    );
+  } catch {
+    /* non-DOM environment */
+  }
+}
+
+function readRaw(scope: DataScope): string | null {
+  try {
+    return localStorage.getItem(emergencyContactsStorageKey(scope));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Encrypt `state` into storage, serialized per scope so a slow write
+ * can never overwrite a newer one. Aborts if the cache was cleared
+ * (wipe/logout) while encryption was in flight. On failure the state
+ * stays memory-only — never a clear-text fallback.
+ */
+function schedulePersist(
+  scope: DataScope,
+  state: EmergencyContactsState,
+): Promise<void> {
+  const cacheKey = cacheKeyOf(scope);
+  const generation = generationOf(cacheKey);
+  const queued = memoryCache.get(cacheKey);
+  if (queued && queued.state === state) queued.pending = true;
+  const job = async (): Promise<void> => {
+    try {
+      const encrypted = await encryptState(state);
+      if (generationOf(cacheKey) !== generation) return;
+      localStorage.setItem(emergencyContactsStorageKey(scope), encrypted);
+      const entry = memoryCache.get(cacheKey);
+      if (entry && entry.state === state) {
+        entry.rawSnapshot = encrypted;
+        entry.persisted = true;
+      }
+    } catch {
+      /* memory-only for this session; stored bytes left untouched */
+    } finally {
+      const entry = memoryCache.get(cacheKey);
+      if (entry && entry.state === state) entry.pending = false;
+    }
+  };
+  const chain = (persistChains.get(cacheKey) ?? Promise.resolve()).then(job);
+  persistChains.set(cacheKey, chain);
+  return chain;
+}
+
+/** Wait until queued encrypted writes for a scope have landed. */
+export async function flushEmergencyContactsWrites(
+  scope: DataScope = getActiveDataScope(),
+): Promise<void> {
+  await persistChains.get(cacheKeyOf(scope));
+}
+
+/**
+ * Decrypt the stored envelope into the cache, then notify so mounted
+ * screens re-render. A corrupt/undecryptable value behaves as empty
+ * (never a crash mid-crisis) and is left in place, not wiped.
+ */
+function scheduleHydration(scope: DataScope, raw: string): Promise<void> {
+  const cacheKey = cacheKeyOf(scope);
+  const existing = hydrationInFlight.get(cacheKey);
+  if (existing && existing.raw === raw) return existing.job;
+  if (existing) {
+    // A different stored value arrived mid-decrypt: decrypt that next.
+    return existing.job.then(() => scheduleHydration(scope, raw));
+  }
+  const generation = generationOf(cacheKey);
+  const job = (async (): Promise<void> => {
+    let state = emptyEmergencyContactsState();
+    try {
+      state = await decryptState(raw);
+    } catch {
+      /* corrupt/undecryptable: empty, stored bytes left untouched */
+    }
+    if (generationOf(cacheKey) !== generation) return;
+    // Only adopt if storage still holds the value we decrypted; a
+    // newer write (this tab or another) wins and re-derives on read.
+    if (readRaw(scope) !== raw) return;
+    const entry = memoryCache.get(cacheKey);
+    if (entry && entry.rawSnapshot === raw && entry.persisted) return;
+    // A newer local write is still encrypting; its state wins over
+    // the envelope we just decrypted.
+    if (entry?.pending) return;
+    memoryCache.set(cacheKey, { state, rawSnapshot: raw, persisted: true });
+    dispatchChanged(scope);
+  })();
+  hydrationInFlight.set(cacheKey, { raw, job });
+  void job.finally(() => {
+    if (hydrationInFlight.get(cacheKey)?.job === job) {
+      hydrationInFlight.delete(cacheKey);
+    }
+  });
+  return job;
+}
 
 export function readEmergencyContactsState(
   scope: DataScope = getActiveDataScope(),
 ): EmergencyContactsState {
-  try {
-    const raw = localStorage.getItem(emergencyContactsStorageKey(scope));
-    if (!raw) return emptyEmergencyContactsState();
-    return parseEmergencyContactsState(JSON.parse(raw) as unknown);
-  } catch {
-    // Corrupt JSON or storage unavailable: behave as empty rather
-    // than crashing a screen someone may open mid-crisis.
+  const cacheKey = cacheKeyOf(scope);
+  const raw = readRaw(scope);
+  const entry = memoryCache.get(cacheKey);
+  if (entry && entry.rawSnapshot === raw) return entry.state;
+  if (raw === null) {
+    // Deleted (wipe/logout/another tab) or never written. A
+    // memory-only entry written over this same empty slot was
+    // already returned above via the snapshot match.
+    memoryCache.delete(cacheKey);
     return emptyEmergencyContactsState();
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    // Corrupt JSON: behave as empty rather than crashing a screen
+    // someone may open mid-crisis. Stored bytes are left in place.
+    const empty = emptyEmergencyContactsState();
+    memoryCache.set(cacheKey, {
+      state: empty,
+      rawSnapshot: raw,
+      persisted: true,
+    });
+    return empty;
+  }
+  if (isEncryptedEnvelope(parsed)) {
+    // Serve the last known state (or empty on first load) while
+    // decryption runs; the changed event re-renders with the real
+    // contacts a moment later.
+    void scheduleHydration(scope, raw);
+    return entry?.state ?? emptyEmergencyContactsState();
+  }
+  // Pre-encryption plain-JSON record: serve it immediately (crisis
+  // screens must not wait), then re-save it encrypted in place.
+  const state = parseEmergencyContactsState(parsed);
+  memoryCache.set(cacheKey, { state, rawSnapshot: raw, persisted: false });
+  void schedulePersist(scope, state);
+  return state;
+}
+
+/**
+ * Async read that waits for decryption/migration — for export/import
+ * and other non-crisis paths that must see the real contacts.
+ */
+export async function readEmergencyContactsStateAsync(
+  scope: DataScope = getActiveDataScope(),
+): Promise<EmergencyContactsState> {
+  const state = readEmergencyContactsState(scope);
+  const raw = readRaw(scope);
+  if (raw !== null) {
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      /* corrupt: sync read already returned empty */
+    }
+    if (isEncryptedEnvelope(parsed)) {
+      await scheduleHydration(scope, raw);
+      return readEmergencyContactsState(scope);
+    }
+  }
+  await flushEmergencyContactsWrites(scope);
+  return state;
 }
 
 export function writeEmergencyContactsState(
@@ -271,23 +589,13 @@ export function writeEmergencyContactsState(
     ...parseEmergencyContactsState(state),
     updatedAt: Date.now(),
   };
-  try {
-    localStorage.setItem(
-      emergencyContactsStorageKey(scope),
-      JSON.stringify(clean),
-    );
-  } catch {
-    /* storage full/blocked: still notify so UI reflects the attempt */
-  }
-  try {
-    window.dispatchEvent(
-      new CustomEvent(EMERGENCY_CONTACTS_CHANGED_EVENT, {
-        detail: { scope },
-      }),
-    );
-  } catch {
-    /* non-DOM environment */
-  }
+  memoryCache.set(cacheKeyOf(scope), {
+    state: clean,
+    rawSnapshot: readRaw(scope),
+    persisted: false,
+  });
+  void schedulePersist(scope, clean);
+  dispatchChanged(scope);
   return clean;
 }
 

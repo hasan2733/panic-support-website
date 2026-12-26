@@ -45,8 +45,9 @@ function json(body: unknown): Promise<Response> {
 
 function setupFetch(osrmWorks: boolean) {
   const fetchMock = vi.fn((url: string) => {
-    if (url.includes('nominatim.openstreetmap.org')) return json(PLACES);
-    if (url.includes('/table/v1/driving/')) {
+    const parsed = new URL(url);
+    if (parsed.hostname === 'nominatim.openstreetmap.org') return json(PLACES);
+    if (parsed.pathname.startsWith('/table/v1/driving/')) {
       if (!osrmWorks) return Promise.reject(new Error('offline'));
       // Durations in straight-line order: Square is fastest by road.
       return json({
@@ -55,7 +56,7 @@ function setupFetch(osrmWorks: boolean) {
         distances: [[0, 1000, 2000, 3000, 4000, 5000, 6000]],
       });
     }
-    if (url.includes('/route/v1/driving/')) {
+    if (parsed.pathname.startsWith('/route/v1/driving/')) {
       if (!osrmWorks) return Promise.reject(new Error('offline'));
       return json({
         code: 'Ok',
@@ -139,7 +140,7 @@ describe('EmergencyMap hospital ranking', () => {
 
     // One batch OSRM table request, and the animated road route is drawn.
     const tableCalls = fetchMock.mock.calls.filter(([url]) =>
-      String(url).includes('/table/v1/driving/'),
+      new URL(String(url)).pathname.startsWith('/table/v1/driving/'),
     );
     expect(tableCalls).toHaveLength(1);
     const route = await screen.findByTestId('hospital-route');
