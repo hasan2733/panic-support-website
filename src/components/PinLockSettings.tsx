@@ -131,8 +131,8 @@ export default function PinLockSettings() {
       </h3>
       <p className="mb-4 text-sm leading-relaxed text-mist-400">
         {tr(
-          'Optional privacy screen for a shared device. It is off unless you set a PIN, the PIN is never stored or synced (only a salted hash stays on this device), and calm tools remain reachable from the lock screen without it. If you forget the PIN, signing out and back in with your account password removes it.',
-          'ভাগ করে ব্যবহার করা ডিভাইসের জন্য ঐচ্ছিক গোপনীয়তার পর্দা। PIN না দিলে এটি বন্ধ থাকে, PIN কখনো সংরক্ষিত বা সিঙ্ক হয় না (শুধু একটি সল্টেড হ্যাশ এই ডিভাইসে থাকে), এবং PIN ছাড়াই লক স্ক্রিন থেকে মন শান্ত করার টুলগুলো পাওয়া যায়। PIN ভুলে গেলে সাইন আউট করে অ্যাকাউন্টের পাসওয়ার্ড দিয়ে আবার সাইন ইন করলে তা সরে যাবে।',
+          'Off unless you set a PIN. The PIN is never stored or synced — only a salted hash stays on this device. Calm tools stay reachable from the lock screen. Forgot it? Sign out and back in to remove it.',
+          'PIN না দিলে বন্ধ থাকে। PIN কখনো সংরক্ষিত বা সিঙ্ক হয় না — শুধু সল্টেড হ্যাশ এই ডিভাইসে থাকে। লক স্ক্রিন থেকেও মন শান্ত করার টুল পাওয়া যায়। ভুলে গেলে সাইন আউট করে আবার সাইন ইন করলেই সরে যাবে।',
         )}
       </p>
 

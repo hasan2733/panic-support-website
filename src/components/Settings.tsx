@@ -88,7 +88,6 @@ import {
   GhostButton,
   PageHeader,
   PrimaryButton,
-  SafetyNote,
   Screen,
   Switch,
 } from './ui';
@@ -116,21 +115,12 @@ interface ImportPreviewState {
   localStores: string[];
 }
 
-function SettingsSectionHeading({
-  id,
-  title,
-  sub,
-}: {
-  id: string;
-  title: string;
-  sub: string;
-}) {
+function SettingsSectionHeading({ id, title }: { id: string; title: string }) {
   return (
     <div id={id} className="scroll-mt-24 px-1 pt-2 first:pt-0">
       <h2 className="font-display text-xl font-medium leading-snug text-mist-50">
         {title}
       </h2>
-      <p className="mt-1 text-sm leading-relaxed text-mist-400">{sub}</p>
     </div>
   );
 }
@@ -1347,10 +1337,6 @@ export default function Settings() {
       <PageHeader
         kicker={tr('Account', 'অ্যাকাউন্ট')}
         title={tr('Settings', 'সেটিংস')}
-        sub={tr(
-          'Appearance, AI chat options, trusted relatives/friends, safety plan, and private data controls.',
-          'থিম, AI চ্যাটের বিকল্প, বিশ্বস্ত আত্মীয়/বন্ধু, নিরাপত্তা পরিকল্পনা ও ব্যক্তিগত ডেটার নিয়ন্ত্রণ।',
-        )}
       />
 
       {/* Quick jump: one tap to each group, no long scroll-hunting. */}
@@ -1388,22 +1374,12 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-look"
             title={tr('Look & language', 'রূপ ও ভাষা')}
-            sub={tr(
-              'Theme, text size and language — applied everywhere at once.',
-              'থিম, লেখার আকার ও ভাষা — একসঙ্গে পুরো অ্যাপে প্রযোজ্য।',
-            )}
           />
           {/* Appearance */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">
+            <h3 className="mb-4 font-display text-lg text-mist-50">
               {tr('Appearance & reading', 'থিম ও পড়া')}
             </h3>
-            <p className="mb-4 text-sm leading-relaxed text-mist-400">
-              {tr(
-                'These preferences apply throughout the app and stay saved on this device.',
-                'এই পছন্দগুলো পুরো অ্যাপে প্রযোজ্য এবং এই ডিভাইসে সংরক্ষিত থাকে।',
-              )}
-            </p>
             <fieldset className="mb-5">
               <legend className="mb-2 text-sm font-medium text-mist-300">{t('theme.legend')}</legend>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1442,13 +1418,7 @@ export default function Settings() {
               </div>
             </fieldset>
             <fieldset>
-              <legend className="text-sm font-medium text-mist-300">{tr('Text size', 'লেখার আকার')}</legend>
-              <p className="mb-1.5 mt-1 text-xs leading-relaxed text-mist-400">
-                {tr(
-                  'Choose a comfortable size. Larger sizes also increase spacing.',
-                  'আরামদায়ক আকার বেছে নিন। বড় আকারে ফাঁকও বাড়ে।',
-                )}
-              </p>
+              <legend className="mb-2 text-sm font-medium text-mist-300">{tr('Text size', 'লেখার আকার')}</legend>
               <div className="grid gap-2 sm:grid-cols-3">
                 {(['normal', 'large', 'larger'] as const).map((f) => (
                   <button
@@ -1485,10 +1455,6 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-comfort"
             title={tr('Comfort & reminders', 'সান্ত্বনা ও রিমাইন্ডার')}
-            sub={tr(
-              'Optional content and a gentle daily nudge. Both stay on this device.',
-              'ঐচ্ছিক বিষয়বস্তু ও মৃদু দৈনিক মনে করিয়ে দেওয়া। দুটোই এই ডিভাইসে থাকে।',
-            )}
           />
           {/* Islamic comfort opt-in (#125): device-local, off by default */}
           <IslamicComfortSettings />
@@ -1500,8 +1466,8 @@ export default function Settings() {
             </h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Optional and local to this device. When this tab is open in the background at your chosen time, a gentle notification invites a check-in. Nothing is sent to a server.',
-                'ঐচ্ছিক এবং শুধু এই ডিভাইসের জন্য। আপনার বেছে নেওয়া সময়ে এই ট্যাব পেছনে খোলা থাকলে একটি মৃদু নোটিফিকেশন চেক-ইনের জন্য ডাকবে। সার্ভারে কিছুই পাঠানো হয় না।',
+                'Works only while this tab is open in the background. Nothing is sent to a server.',
+                'শুধু এই ট্যাব পেছনে খোলা থাকলেই কাজ করে। সার্ভারে কিছুই পাঠানো হয় না।',
               )}
             </p>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1532,10 +1498,6 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-privacy"
             title={tr('Privacy', 'গোপনীয়তা')}
-            sub={tr(
-              'Lock this device’s copy of the app with a PIN.',
-              'PIN দিয়ে এই ডিভাইসের অ্যাপটি লক করুন।',
-            )}
           />
           {/* PIN lock (#80): optional, device-local, off by default */}
           <PinLockSettings />
@@ -1543,20 +1505,10 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-ai"
             title={tr('AI chat', 'AI চ্যাট')}
-            sub={tr(
-              'Provider, your own key and model, and optional account sync.',
-              'প্রোভাইডার, নিজের কী ও মডেল, এবং ঐচ্ছিক অ্যাকাউন্ট সিঙ্ক।',
-            )}
           />
           {/* AI Chat Settings */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">{tr('AI chat provider', 'AI চ্যাট প্রোভাইডার')}</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-400">
-              {tr(
-                'Keyless AI works immediately with multiple free models (LLM7, Pollinations, and Offline CBT Guide). You can also add your own OpenRouter key below.',
-                'Keyless AI একাধিক ফ্রি মডেল নিয়ে সঙ্গে সঙ্গেই কাজ করে (LLM7, Pollinations ও Offline CBT Guide)। নিচে নিজের OpenRouter কী-ও যোগ করতে পারেন।',
-              )}
-            </p>
+            <h3 className="mb-3 font-display text-lg text-mist-50">{tr('AI chat provider', 'AI চ্যাট প্রোভাইডার')}</h3>
             <div
               className="mb-4 grid gap-2 sm:grid-cols-2"
               role="group"
@@ -1636,7 +1588,7 @@ export default function Settings() {
               </div>
             )}
 
-            <Field label={tr('OpenRouter model', 'OpenRouter মডেল')} hint={tr('Tap a free preset or enter any OpenRouter model ID.', 'ফ্রি প্রিসেটে ট্যাপ করুন বা যেকোনো OpenRouter মডেল ID লিখুন।')}>
+            <Field label={tr('OpenRouter model', 'OpenRouter মডেল')}>
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {OPENROUTER_FREE_PRESETS.map((preset) => (
                   <button
@@ -1702,8 +1654,8 @@ export default function Settings() {
               {!uid && (
                 <p className="mt-2 text-xs leading-relaxed text-mist-400">
                   {tr(
-                    'Sign in to sync your key across devices. On this device it already works without sync.',
-                    'সব ডিভাইসে কী সিঙ্ক করতে সাইন ইন করুন। এই ডিভাইসে সিঙ্ক ছাড়াই এটি কাজ করে।',
+                    'Sign in to sync your key across devices.',
+                    'সব ডিভাইসে কী সিঙ্ক করতে সাইন ইন করুন।',
                   )}
                 </p>
               )}
@@ -1717,13 +1669,7 @@ export default function Settings() {
 
           {/* Profile */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Profile', 'প্রোফাইল')}</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-400">
-              {tr(
-                'This is the name shown on your dashboard.',
-                'এই নামটিই আপনার ড্যাশবোর্ডে দেখানো হয়।',
-              )}
-            </p>
+            <h3 className="mb-3 font-display text-lg text-mist-50">{tr('Profile', 'প্রোফাইল')}</h3>
             <Field label={tr('Dashboard name', 'ড্যাশবোর্ডের নাম')}>
               <input
                 type="text"
@@ -1766,10 +1712,6 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-people"
             title={tr('People & safety', 'ব্যক্তি ও নিরাপত্তা')}
-            sub={tr(
-              'Who to reach in a hard moment, and your written safety plan.',
-              'কঠিন মুহূর্তে কার কাছে পৌঁছাবেন, এবং আপনার লেখা নিরাপত্তা পরিকল্পনা।',
-            )}
           />
           <EmergencyContacts />
           {/* Trusted Relatives & Friends */}
@@ -1779,8 +1721,8 @@ export default function Settings() {
             </h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Add family or friends to your Trusted Circle so you can call, WhatsApp, SMS, Share, or Email them in 1 tap from “Reach someone”.',
-                'পরিবার বা বন্ধুদের আপনার বিশ্বস্ত বৃত্তে যোগ করুন, যাতে “কারো সঙ্গে যোগাযোগ করুন” থেকে ১ ট্যাপে কল, WhatsApp, SMS, শেয়ার বা ইমেইল করতে পারেন।',
+                'People you can call or message in 1 tap from “Reach someone”.',
+                '“কারো সঙ্গে যোগাযোগ করুন” থেকে ১ ট্যাপে কল বা বার্তা পাঠানোর মানুষ।',
               )}
             </p>
 
@@ -1788,8 +1730,8 @@ export default function Settings() {
             {trustedList.length === 0 ? (
               <p className="mb-4 rounded-2xl border border-dashed border-night-600/80 px-3 py-3 text-xs text-mist-400">
                 {tr(
-                  'No trusted people added yet. Use the form below to add someone (for example, Mom, brother, or a close friend).',
-                  'এখনো কোনো বিশ্বস্ত ব্যক্তি যোগ করা হয়নি। নিচের ফর্ম দিয়ে কাউকে যোগ করুন (যেমন মা, ভাই বা কাছের বন্ধু)।',
+                  'No trusted people yet. Add someone below.',
+                  'এখনো কোনো বিশ্বস্ত ব্যক্তি নেই। নিচে কাউকে যোগ করুন।',
                 )}
               </p>
             ) : (
@@ -1980,8 +1922,8 @@ export default function Settings() {
               </p>
               <p className="mb-3 text-xs leading-relaxed text-mist-400">
                 {tr(
-                  'Add or remove custom one-tap messages used in “Reach someone”. Built-in starters are always available too.',
-                  '“কারো সঙ্গে যোগাযোগ করুন”-এ ব্যবহৃত নিজের এক-ট্যাপ বার্তা যোগ বা সরান। তৈরি বার্তাগুলোও সবসময় থাকবে।',
+                  'Custom one-tap messages for “Reach someone”.',
+                  '“কারো সঙ্গে যোগাযোগ করুন”-এর জন্য নিজের এক-ট্যাপ বার্তা।',
                 )}
               </p>
 
@@ -2053,8 +1995,8 @@ export default function Settings() {
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Safety plan', 'নিরাপত্তা পরিকল্পনা')}</h3>
             <p className="mb-4 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Write this when calm. Add clear coping steps and emergency notes — each item is shown in full and can be edited or removed anytime.',
-                'শান্ত থাকা অবস্থায় এটি লিখুন। পরিষ্কার সামলে ওঠার ধাপ ও জরুরি নোট যোগ করুন — প্রতিটি আইটেম পুরোপুরি দেখানো হয় এবং যেকোনো সময় সম্পাদনা বা সরানো যায়।',
+                'Write this while calm.',
+                'শান্ত থাকা অবস্থায় এটি লিখুন।',
               )}
             </p>
             {planEditingPaused && (
@@ -2093,8 +2035,8 @@ export default function Settings() {
               {stepItems.length === 0 ? (
                 <p className="mb-3 rounded-2xl border border-dashed border-night-600/80 px-3 py-3 text-xs text-mist-400">
                   {tr(
-                    'No coping steps saved yet. Add your first step below or tap a quick suggestion.',
-                    'এখনো কোনো সামলে ওঠার ধাপ সংরক্ষিত নেই। নিচে প্রথম ধাপটি যোগ করুন বা দ্রুত পরামর্শে ট্যাপ করুন।',
+                    'No coping steps yet. Add one below.',
+                    'এখনো কোনো সামলে ওঠার ধাপ নেই। নিচে একটি যোগ করুন।',
                   )}
                 </p>
               ) : (
@@ -2255,8 +2197,8 @@ export default function Settings() {
               ) : (
                 <p className="mt-1.5 text-xs text-mist-400">
                   {tr(
-                    'Add people in “Trusted relatives & friends” above so they appear for 1-tap calls & messages.',
-                    'উপরে “বিশ্বস্ত আত্মীয় ও বন্ধু”-তে ব্যক্তি যোগ করুন, যাতে ১-ট্যাপ কল ও বার্তার জন্য তারা দেখা যায়।',
+                    'Add people above for 1-tap calls and messages.',
+                    '১-ট্যাপ কল ও বার্তার জন্য উপরে ব্যক্তি যোগ করুন।',
                   )}
                 </p>
               )}
@@ -2424,8 +2366,8 @@ export default function Settings() {
 
             <p className="mt-2 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Print and copy include your coping steps, backup contact notes, and emergency notes on this device. Your private trusted circle contacts are managed above.',
-                'ছাপা ও কপিতে এই ডিভাইসের সামলে ওঠার ধাপ, ব্যাকআপ যোগাযোগের নোট ও জরুরি নোট থাকে। আপনার ব্যক্তিগত বিশ্বস্ত বৃত্তের যোগাযোগ উপরে পরিচালিত হয়।',
+                'Print and copy include the steps and notes on this device.',
+                'ছাপা ও কপিতে এই ডিভাইসের ধাপ ও নোট থাকে।',
               )}
             </p>
             {planError && (
@@ -2443,18 +2385,14 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-data"
             title={tr('Data & account', 'ডেটা ও অ্যাকাউন্ট')}
-            sub={tr(
-              'Export, restore, delete, and sign out.',
-              'রপ্তানি, ফিরিয়ে আনা, মোছা ও সাইন আউট।',
-            )}
           />
           {/* Data controls */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Your data', 'আপনার ডেটা')}</h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Everything is stored under your account only. Export a copy anytime; deletion is permanent.',
-                'সবকিছু শুধু আপনার অ্যাকাউন্টেই সংরক্ষিত। যেকোনো সময় একটি কপি রপ্তানি করুন; মোছা স্থায়ী।',
+                'Stored under your account only. Deletion is permanent.',
+                'শুধু আপনার অ্যাকাউন্টেই সংরক্ষিত। মোছা স্থায়ী।',
               )}
             </p>
             {!uid && (
@@ -2684,7 +2622,6 @@ export default function Settings() {
         </div>
       </div>
 
-      <SafetyNote />
     </Screen>
   );
 }

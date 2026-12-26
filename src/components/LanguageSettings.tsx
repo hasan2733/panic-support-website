@@ -5,9 +5,9 @@
 import { useLanguage, type Language } from '../i18n/LanguageContext';
 import { Card } from './ui';
 
-const OPTIONS: { value: Language; label: string; hint: string }[] = [
-  { value: 'en', label: 'English', hint: 'The whole app in English' },
-  { value: 'bn', label: 'বাংলা', hint: 'পুরো অ্যাপ বাংলায়' },
+const OPTIONS: { value: Language; label: string }[] = [
+  { value: 'en', label: 'English' },
+  { value: 'bn', label: 'বাংলা' },
 ];
 
 export default function LanguageSettings() {
@@ -19,8 +19,8 @@ export default function LanguageSettings() {
         Language · ভাষা
       </h3>
       <p className="mb-4 text-sm leading-relaxed text-mist-400">
-        The whole app in English. Your own notes are never changed. · পুরো
-        অ্যাপ বাংলায়। আপনার নিজের নোট কখনো বদলানো হয় না।
+        Your own notes are never changed. · আপনার নিজের নোট কখনো বদলানো হয়
+        না।
       </p>
       <div
         className="grid gap-2 sm:grid-cols-2"
@@ -40,9 +40,6 @@ export default function LanguageSettings() {
             }`}
           >
             <span className="block text-base font-semibold">{option.label}</span>
-            <span className="mt-0.5 block text-xs text-mist-400">
-              {option.hint}
-            </span>
           </button>
         ))}
       </div>

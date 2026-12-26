@@ -396,8 +396,8 @@ export default function EmergencyContacts({
                   'এখনও ব্যক্তিগত যোগাযোগ সংরক্ষিত নেই। শান্ত থাকা অবস্থায় সেটিংস থেকে যোগ করুন।',
                 )
               : tr(
-                  'No personal contacts yet. Add 2–3 people you trust — a family member, friend, neighbour, or your doctor.',
-                  'এখনও ব্যক্তিগত যোগাযোগ নেই। বিশ্বস্ত ২–৩ জন যোগ করুন — পরিবারের সদস্য, বন্ধু, প্রতিবেশী বা আপনার ডাক্তার।',
+                  'No personal contacts yet.',
+                  'এখনও ব্যক্তিগত যোগাযোগ নেই।',
                 )}
           </p>
         ) : (
