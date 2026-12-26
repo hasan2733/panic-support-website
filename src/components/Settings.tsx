@@ -1345,6 +1345,7 @@ export default function Settings() {
                   autoCorrect="off"
                   spellCheck={false}
                   aria-label="OpenRouter API key"
+                  enterKeyHint="done"
                 />
                 <button
                   onClick={saveKey}
@@ -1378,6 +1379,7 @@ export default function Settings() {
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   placeholder="openai/gpt-oss-20b:free"
+                  enterKeyHint="done"
                   autoComplete="off"
                 />
                 <button
@@ -1430,6 +1432,7 @@ export default function Settings() {
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
                 placeholder="Your name"
+                enterKeyHint="done"
                 className={nicknameSaving ? 'opacity-50' : ''}
               />
             </Field>
@@ -1543,6 +1546,7 @@ export default function Settings() {
                     onChange={(e) => setContactName(e.target.value)}
                     placeholder="e.g. Mom, Ali"
                     aria-label="Trusted contact name"
+                    enterKeyHint="done"
                   />
                 </label>
                 <label className="block">
@@ -1552,6 +1556,7 @@ export default function Settings() {
                     onChange={(e) => setContactRelation(e.target.value)}
                     placeholder="e.g. Mother, Friend"
                     aria-label="Trusted contact relation"
+                    enterKeyHint="done"
                   />
                 </label>
                 <label className="block">
@@ -1562,6 +1567,7 @@ export default function Settings() {
                     onChange={(e) => setContactPhone(e.target.value)}
                     placeholder="e.g. +8801..."
                     aria-label="Trusted contact phone"
+                    enterKeyHint="done"
                   />
                 </label>
                 <label className="block">
@@ -1572,6 +1578,7 @@ export default function Settings() {
                     onChange={(e) => setContactEmail(e.target.value)}
                     placeholder="name@example.com"
                     aria-label="Trusted contact email"
+                    enterKeyHint="done"
                   />
                 </label>
               </div>
@@ -1682,6 +1689,7 @@ export default function Settings() {
                     onChange={(e) => setMsgLabel(e.target.value)}
                     placeholder="Short label (e.g. Need a calm call)"
                     aria-label="Custom message label"
+                    enterKeyHint="done"
                   />
                   <textarea
                     rows={2}
@@ -1945,6 +1953,7 @@ export default function Settings() {
                           <input
                             value={editingEmergencyText}
                             onChange={(e) => setEditingEmergencyText(e.target.value)}
+                            enterKeyHint="done"
                             disabled={planEditingPaused}
                             aria-label={`Edit emergency note ${idx + 1}`}
                           />
@@ -2002,6 +2011,7 @@ export default function Settings() {
                   placeholder="e.g. National emergency: 999 or nearest hospital"
                   disabled={planEditingPaused}
                   aria-label="Add emergency note"
+                  enterKeyHint="done"
                 />
                 <GhostButton
                   disabled={planEditingPaused}
@@ -2163,6 +2173,7 @@ export default function Settings() {
                     value={wipeWord}
                     onChange={(event) => setWipeWord(event.target.value)}
                     placeholder="DELETE"
+                    enterKeyHint="done"
                     autoComplete="off"
                     spellCheck={false}
                     className="mb-3 w-full"
@@ -2224,6 +2235,7 @@ export default function Settings() {
                 placeholder="Your password (email sign-in only)"
                 autoComplete="current-password"
                 aria-label="Your password"
+                enterKeyHint="done"
                 className="mb-2 w-full"
               />
               <input
@@ -2234,6 +2246,7 @@ export default function Settings() {
                 autoComplete="off"
                 spellCheck={false}
                 aria-label="Type DELETE to confirm account deletion"
+                enterKeyHint="done"
                 className="mb-3 w-full"
               />
               <button

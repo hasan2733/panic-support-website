@@ -26,3 +26,16 @@ describe('AuthScreen password visibility', () => {
     expect(screen.getByLabelText(/password/i, { selector: 'input' })).toHaveAttribute('type', 'password');
   });
 });
+
+describe('AuthScreen mobile keyboard hints', () => {
+  const hint = (label: RegExp) =>
+    screen.getByLabelText(label, { selector: 'input' }).getAttribute('enterkeyhint');
+
+  it('leads from email to password, and sends when only the email is asked for', () => {
+    render(<AuthScreen />);
+    expect(hint(/email/i)).toBe('next');
+    expect(hint(/password/i)).toBe('done');
+    fireEvent.click(screen.getByRole('button', { name: /forgot your password/i }));
+    expect(hint(/email/i)).toBe('send');
+  });
+});

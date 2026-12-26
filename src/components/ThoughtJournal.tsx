@@ -485,6 +485,7 @@ function ThoughtJournalScope() {
                         value={form.situation}
                         onChange={(e) => setField('situation', e.target.value)}
                         placeholder="e.g. Crowded bus, waking up heavy, before a call…"
+                        enterKeyHint="done"
                       />
                     </Field>
                     <Field label="Anything else on your mind? (optional)">
@@ -558,6 +559,7 @@ function ThoughtJournalScope() {
                       value={form.nextAction}
                       onChange={(e) => setField('nextAction', e.target.value)}
                       placeholder="Or type your own tiny step…"
+                      enterKeyHint="done"
                       aria-label="Next tiny step"
                     />
                   </div>
@@ -651,6 +653,7 @@ function ThoughtJournalScope() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search feelings, thoughts, behaviors…"
+                  enterKeyHint="search"
                 />
               </Field>
               <div

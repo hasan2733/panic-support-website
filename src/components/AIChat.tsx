@@ -1510,6 +1510,7 @@ export default function AIChat({
                   }
                 }}
                 placeholder="Write what's on your mind…"
+                enterKeyHint="send"
                 // Not disabled while sending: disabling the focused
                 // textarea closes the mobile keyboard and the layout
                 // jump looks like the chat scrolling up. Sending itself
