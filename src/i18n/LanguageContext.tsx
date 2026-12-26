@@ -522,13 +522,13 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.checkinHint': 'সময়, ভেতরের কণ্ঠ, প্যাটার্ন — ২ মিনিট',
   'dash.cardCheckinTitle': 'দৈনিক চেক-ইন',
   'dash.cardCheckinBody': 'সময় কোথায় গেছে, পাঁচটি ভেতরের কণ্ঠ, আপনার প্যাটার্ন — প্রতি সন্ধ্যায় ২ মিনিট।',
-  'nav.faith': 'বিশ্বাসের কোণ',
+  'nav.faith': 'বিশ্বাস ও উক্তি',
   'nav.hospitals': 'কাছের হাসপাতাল',
   'nav.settings': 'সেটিংস',
   'nav.episodesHint': 'যা পেরিয়ে গেছে তার শান্ত রেকর্ড',
   'nav.faithHint': 'ভাবনার জন্য ঐচ্ছিক জায়গা',
   'nav.hospitalsHint': 'আপনার কাছের হাসপাতাল খুঁজুন',
-  'nav.settingsHint': 'চেহারা, প্রোফাইল ও নিরাপত্তা',
+  'nav.settingsHint': 'থিম, প্রোফাইল ও নিরাপত্তা',
   'nav.navigation': 'নেভিগেশন',
   'nav.skipToMain': 'মূল বিষয়বস্তুতে যান',
   'nav.collapse': 'নেভিগেশন ছোট করুন',
@@ -536,14 +536,14 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.calmSpace': 'শান্ত জায়গা',
   'title.panic': 'প্যানিক মোড',
   'title.about': 'সম্পর্কে',
-  'nav.reachSomeone': 'কারো কাছে পৌঁছান',
-  'nav.reachRelative': 'আত্মীয় বা বন্ধুর কাছে পৌঁছান',
+  'nav.reachSomeone': 'কারো সঙ্গে যোগাযোগ করুন',
+  'nav.reachRelative': 'আত্মীয় বা বন্ধুর সঙ্গে যোগাযোগ করুন',
   'nav.reachHint': 'কল, WhatsApp, SMS বা ইমেইলে সহায়তা',
-  'app.reachOut': 'সহায়তা চান',
+  'app.reachOut': 'সাহায্য চান',
 
-  'auth.tagline': 'ব্যক্তিগত · শান্ত · আপনার',
+  'auth.tagline': 'একান্ত · শান্ত · শুধু আপনার',
   'auth.subtitle':
-    'শান্ত অনুশীলন, প্যানিক বোঝা এবং আত্মবিশ্বাস বাড়ানোর একটি নিরিবিলি জায়গা — একবারে একটি ছোট পদক্ষেপ।',
+    'শান্ত থাকার অনুশীলন, প্যানিক বোঝা আর আত্মবিশ্বাস বাড়ানোর নিরিবিলি জায়গা — একটা করে ছোট ধাপে।',
   'auth.welcomeBack': 'আবার স্বাগতম',
   'auth.createSpace': 'আপনার জায়গা তৈরি করুন',
   'auth.resetTitle': 'পাসওয়ার্ড রিসেট করুন',
@@ -560,11 +560,11 @@ const bn: Partial<Record<StringKey, string>> = {
   'auth.signIn': 'সাইন ইন করুন',
   'auth.createAccount': 'অ্যাকাউন্ট তৈরি করুন',
   'auth.sendReset': 'রিসেট ইমেইল পাঠান',
-  'auth.newHere': 'নতুন এখানে? অ্যাকাউন্ট তৈরি করুন',
+  'auth.newHere': 'এখানে নতুন? অ্যাকাউন্ট খুলুন',
   'auth.forgot': 'পাসওয়ার্ড ভুলে গেছেন?',
-  'auth.backToSignIn': 'সাইন ইনে ফিরে যান',
+  'auth.backToSignIn': 'সাইন-ইনে ফিরুন',
   'auth.guestHelp':
-    'আমার এখনই সাহায্য দরকার — অ্যাকাউন্ট ছাড়াই শান্ত জায়গা খুলুন',
+    'আমার এখনই সাহায্য দরকার — অ্যাকাউন্ট ছাড়াই মন শান্ত করার জায়গায় যান',
   'auth.google': 'Google দিয়ে চালিয়ে যান',
   'auth.reload': 'অ্যাপ আবার লোড করুন',
   'auth.nameRequired': 'অ্যাকাউন্ট তৈরি করতে আপনার নাম লিখুন।',
@@ -572,8 +572,8 @@ const bn: Partial<Record<StringKey, string>> = {
   'auth.somethingWrong': 'কিছু একটা ভুল হয়েছে।',
   'about.link': 'এই অ্যাপ সম্পর্কে, আমাদের গল্প',
   'chat.conversation': 'কথোপকথন',
-  'chat.quickPrompts': 'দ্রুত প্রম্পট',
-  'chat.supportPanel': 'দ্রুত সহায়তা ও কথোপকথন শুরুর প্রম্পট',
+  'chat.quickPrompts': 'তৈরি বাক্য',
+  'chat.supportPanel': 'সহায়তা ও শুরু করার তৈরি বাক্য',
   'chat.privacyNote':
     'গোপনীয়তা: ক্লাউড AI চ্যাট উত্তর তৈরির জন্য আপনার বার্তা বাইরের AI প্রোভাইডারের কাছে পাঠায় (Keyless AI বা OpenRouter)। Offline CBT Guide সম্পূর্ণ এই ডিভাইসেই থাকে, কিছুই পাঠায় না।',
   'chat.autoRouteSwitching':
@@ -594,30 +594,30 @@ const bn: Partial<Record<StringKey, string>> = {
   'auth.verifyDelete': 'বরং এই অ্যাকাউন্ট মুছে ফেলুন',
 
   'dash.goodMorning': 'শুভ সকাল',
-  'dash.goodAfternoon': 'শুভ অপরাহ্ণ',
+  'dash.goodAfternoon': 'শুভ বিকেল',
   'dash.goodEvening': 'শুভ সন্ধ্যা',
   'dash.sub':
-    'প্যানিকের ঢেউ, উদ্বেগ বা ভারী কম-শক্তির দিনের জন্য যা যা দরকার, সব এখানেই আছে।',
-  'dash.cardNotesTitle': 'নোট: অনুভব, ভাবনা, আচরণ',
-  'dash.cardNotesBody': '30-সেকেন্ডের চেকবক্স ও প্রম্পট অথবা পূর্ণ CBT রেকর্ড।',
+    'প্যানিকের ঢেউ, উদ্বেগ, কিংবা মন ভারী আর শক্তি কম থাকা দিনে যা দরকার, সব এখানেই আছে।',
+  'dash.cardNotesTitle': 'নোট: অনুভূতি, চিন্তা, আচরণ',
+  'dash.cardNotesBody': '30 সেকেন্ডের ছোট চেকবক্স ও প্রশ্ন, অথবা পুরো CBT রেকর্ড।',
   'dash.cardPracticeTitle': 'অনুশীলন ও সিঙ্ক করা অডিও',
-  'dash.cardPracticeBody': 'ট্রান্সক্রিপ্ট ও বলা ধাপের সঙ্গে সিঙ্ক করা গাইডেড অডিও।',
+  'dash.cardPracticeBody': 'গাইডেড অডিও — অডিওর সঙ্গে মিলিয়ে লেখা ও ধাপে ধাপে বলা নির্দেশনা।',
   'dash.cardChatTitle': 'AI সঙ্গীর সঙ্গে কথা বলুন',
-  'dash.cardChatBody': 'ফ্রি কী-ছাড়া AI মডেল + অফলাইন CBT গাইড।',
-  'dash.cardReachTitle': 'আত্মীয় বা বন্ধুর কাছে পৌঁছান',
+  'dash.cardChatBody': 'ফ্রি AI মডেল (API কী লাগে না) + অফলাইন CBT গাইড।',
+  'dash.cardReachTitle': 'কারো সঙ্গে যোগাযোগ করুন',
   'dash.cardReachBody': '1-ট্যাপে কল, WhatsApp, SMS, শেয়ার বা ইমেইল।',
-  'dash.cardFaithTitle': 'উক্তি ও বিশ্বাসের কোণ',
+  'dash.cardFaithTitle': 'উক্তি ও বিশ্বাস',
   'dash.cardFaithBodyOn': 'প্রতি ঘণ্টায় অনুপ্রেরণামূলক ও যাচাইকৃত ইসলামিক ভাবনা।',
   'dash.cardFaithBodyOff':
     'প্রতি ঘণ্টায় অনুপ্রেরণামূলক নোট, সঙ্গে ঐচ্ছিক বিশ্বাসের ভাবনা যা আপনি চালু করতে পারেন।',
   'dash.cardEpisodesTitle': 'এপিসোড ট্র্যাকার',
-  'dash.cardEpisodesBody': 'ধাঁচ লক্ষ করুন এবং আক্রমণের পর আত্মবিশ্বাস গড়ুন।',
+  'dash.cardEpisodesBody': 'ধরন বুঝুন, প্যানিক অ্যাটাকের পর আত্মবিশ্বাস বাড়ান।',
   'dash.cardHospitalsTitle': 'কাছের হাসপাতাল',
   'dash.cardHospitalsBody': 'আপনার অবস্থানের কাছের জরুরি ক্লিনিক খুঁজুন।',
   'dash.cardLearnTitle': 'শেখার লাইব্রেরি',
-  'dash.cardLearnBody': 'সর্বশেষ প্যানিক/উদ্বেগ গবেষণা ও পরিষ্কার CBT গাইড।',
+  'dash.cardLearnBody': 'প্যানিক/উদ্বেগ নিয়ে নতুন গবেষণা আর সহজ ভাষায় CBT গাইড।',
   'dash.cardSettingsTitle': 'সেটিংস ও নিরাপত্তা পরিকল্পনা',
-  'dash.cardSettingsBody': 'থিম, বিশ্বস্ত যোগাযোগ, API কী এবং ডেটা রপ্তানি।',
+  'dash.cardSettingsBody': 'থিম, বিশ্বস্ত মানুষের নম্বর, API কী ও ডেটা এক্সপোর্ট।',
   'dash.toolbox': 'আমার টুলবক্স',
   'dash.toolboxEdit': 'সম্পাদনা',
   'dash.toolboxDone': 'হয়েছে',
@@ -627,7 +627,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'empty.episodesTitle': 'এখনও কোনো এপিসোড লেখা হয়নি',
   'empty.episodesBody': 'এখানে এখনও কিছু নেই — প্রস্তুত মনে হলে একটি এপিসোড লিখে রাখুন। প্রতিটি রেকর্ড সময়ের সাথে ধরন বুঝতে সাহায্য করে।',
   'empty.episodesCta': 'প্রথম এপিসোড লিখুন',
-  'episodes.panicLogged': 'টি প্যানিক এপিসোড লেখা আছে',
+  'episodes.panicLogged': 'প্যানিক এপিসোড লেখা আছে',
   'episodes.notCounted': '{n}টি “প্যানিক নয় / নিশ্চিত নই” হিসেবে চিহ্নিত — প্যানিক হিসেবে গণনা হয় না।',
   'episodes.fromCheckin': 'দৈনিক চেক-ইন থেকে',
   'episodes.linkedCheckin': 'দৈনিক চেক-ইনের সঙ্গে যুক্ত',
@@ -636,8 +636,8 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.toolboxEmpty': 'যে টুলগুলো সবচেয়ে বেশি ব্যবহার করেন সেগুলো পিন করুন, এক ট্যাপেই পাবেন।',
   'dash.toolboxPin': 'পিন',
   'dash.toolboxUnpin': 'আনপিন',
-  'dash.toolboxUp': 'আগে সরান',
-  'dash.toolboxDown': 'পরে সরান',
+  'dash.toolboxUp': 'উপরে সরান',
+  'dash.toolboxDown': 'নিচে সরান',
   'dash.toolboxAdd': 'টুলবক্সে একটি টুল যোগ করুন',
   'dash.toolboxFull': 'টুলবক্স ভর্তি (৬টি)। নতুন যোগ করতে একটি আনপিন করুন।',
   'dash.hiddenNotes': 'অনুপ্রেরণামূলক নোট লুকানো আছে।',
@@ -648,18 +648,18 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.moodCalm': 'শান্ত',
   'dash.moodOkay': 'ঠিক আছে',
   'dash.moodAnxious': 'উদ্বিগ্ন',
-  'dash.moodTense': 'টানটান',
-  'dash.moodLow': 'মন খারাপ',
+  'dash.moodTense': 'টেনশনে',
+  'dash.moodLow': 'মন ভালো নেই',
   'dash.moodNoted':
     'লিখে রাখা হলো। এখন যা অনুভব করছেন, তা এখানে থাকতে পারে।',
   'dash.moodPrivate':
     'ব্যক্তিগত চেক-ইন, শুধু আপনার অ্যাকাউন্টে সংরক্ষিত। কিছুই শেয়ার করা হয় না।',
   'dash.progress': 'আপনার অগ্রগতি',
-  'dash.progressSub': 'আপনি যে কাজ করছেন তার মৃদু ইঙ্গিত।',
+  'dash.progressSub': 'আপনার চেষ্টার ছোট ছোট চিহ্ন।',
   'dash.metricPractices': 'অনুশীলন',
   'dash.metricNotes': 'নোট',
   'dash.metricLogged': 'লগ করা',
-  'dash.metricStreak': 'দিনের ধারা',
+  'dash.metricStreak': 'টানা দিন',
   'dash.smallStep': 'আজকের জন্য একটি ছোট পদক্ষেপ',
   'dash.doneToday': 'আজ হয়ে গেছে',
   'dash.saving': 'সংরক্ষণ হচ্ছে…',
@@ -668,7 +668,7 @@ const bn: Partial<Record<StringKey, string>> = {
     'উদ্বেগ থাকলেও একটি অর্থপূর্ণ কাজ করাই আত্মবিশ্বাস বাড়ার উপায়।',
 
   'dash.calmNowBody':
-    'শ্বাস-প্রশ্বাস, গ্রাউন্ডিং ও শান্ত খেলা — এক ট্যাপ, কিছু ভাবতে হবে না।',
+    'শ্বাসের ব্যায়াম, গ্রাউন্ডিং আর মন শান্ত করার খেলা — এক ট্যাপেই, কিছু বাছতে হবে না।',
   'dash.progressEmptyTitle': 'আপনার অগ্রগতি এখানেই বাড়বে',
   'dash.progressEmptyBody':
     'আপনার জায়গাটি ব্যবহারের সঙ্গে সঙ্গে অনুশীলন, নোট ও মৃদু ধারাবাহিকতা এখানে দেখা যাবে। পিছিয়ে থাকার কিছু নেই — একটি ছোট, সদয় পদক্ষেপ দিয়ে শুরু করুন।',
@@ -755,10 +755,10 @@ const bn: Partial<Record<StringKey, string>> = {
   'sleep.noteMore': ' লিখতে থাকুন; বেশি দিনের লেখা থাকলে ধাঁচ বোঝা সহজ হয়।',
 
   'panic.youAreHere': 'আপনি এখানে আছেন',
-  'panic.youAreSafe': 'এক মুহূর্ত করে এগিয়ে যান।',
+  'panic.youAreSafe': 'শুধু এই মুহূর্তটা পার করুন।',
   'panic.feelingPass':
-    'এই অনুভূতিটা অস্বস্তিকর, আর প্যানিকের ঢেউ সাধারণত কেটে যায়। লক্ষণে চিকিৎসা দরকার কি না, এই অ্যাপ তা বলতে পারে না — বুকে ব্যথা, শ্বাসকষ্ট, অজ্ঞান ভাব হলে বা অনিরাপদ বোধ করলে 999 নম্বরে কল করুন বা জরুরি চিকিৎসা নিন।',
-  'panic.reachSomeone': 'কারো কাছে পৌঁছান',
+    'এই অনুভূতিটা অস্বস্তিকর, তবে প্যানিকের ঢেউ সাধারণত কেটে যায়। লক্ষণ দেখে চিকিৎসা লাগবে কি না, এই অ্যাপ তা বলতে পারে না — বুকে ব্যথা, শ্বাস নিতে কষ্ট, মাথা ঘুরে অজ্ঞান হওয়ার মতো লাগলে, বা নিজেকে নিরাপদ মনে না হলে 999-এ কল করুন বা জরুরি চিকিৎসা নিন।',
+  'panic.reachSomeone': 'কারো সঙ্গে যোগাযোগ করুন',
   'panic.close': 'প্যানিক মোড বন্ধ করুন',
   'worry.tab': 'দুশ্চিন্তার বেলুন',
   'worry.intro':
@@ -767,9 +767,9 @@ const bn: Partial<Record<StringKey, string>> = {
     'এটি শুধু আপনার স্ক্রিনেই থাকে। কিছুই সংরক্ষিত বা পাঠানো হয় না।',
   'worry.inputLabel': 'আপনার দুশ্চিন্তা',
   'worry.placeholder': 'এখানে একটি দুশ্চিন্তা লিখুন…',
-  'worry.presetsLabel': 'দ্রুত বাক্য',
-  'worry.preset1': 'আমার হৃদস্পন্দন দ্রুত হচ্ছে',
-  'worry.preset2': 'আমি নিয়ন্ত্রণ হারাচ্ছি মনে হচ্ছে',
+  'worry.presetsLabel': 'তৈরি বাক্য',
+  'worry.preset1': 'বুক ধড়ফড় করছে',
+  'worry.preset2': 'মনে হচ্ছে আমি নিয়ন্ত্রণ হারিয়ে ফেলছি',
   'worry.preset3': 'যদি কিছু খারাপ হয়ে যায়?',
   'worry.preset4': 'আমি ভাবনা থামাতে পারছি না',
   'worry.float': 'ভেসে যেতে দিন',
@@ -817,9 +817,9 @@ const bn: Partial<Record<StringKey, string>> = {
   'reset.exit': 'বেরিয়ে যান',
   'reset.restart': 'আবার করুন',
   'reset.tab': 'এক মিনিটের রিসেট',
-  'games.calmNow': 'আমার এখনই শান্ত হওয়া দরকার',
+  'games.calmNow': 'এখনই মন শান্ত করা দরকার',
   'games.calmNowHint': 'এক ট্যাপে: ধাপে ধাপে ছোট গাইডেড রিসেট।',
-  'panic.tabAll': 'সব শান্ত টুল',
+  'panic.tabAll': 'মন শান্ত করার সব টুল',
   'panic.tabBreathing': 'শ্বাস-প্রশ্বাস',
   'panic.tabGames': 'ইন্টারঅ্যাক্টিভ খেলা',
   'panic.tabGrounding': '5-4-3-2-1 গ্রাউন্ডিং',
@@ -860,12 +860,12 @@ const bn: Partial<Record<StringKey, string>> = {
   'panic.back': 'পেছনে',
   'panic.next': 'পরেরটি',
   'panic.finish': 'শেষ করুন',
-  'panic.gamesTitle': 'ইন্টারঅ্যাক্টিভ শান্ত খেলা',
-  'panic.copingCard': 'আমার মোকাবিলার কার্ড',
+  'panic.gamesTitle': 'ইন্টারঅ্যাক্টিভ মন শান্ত করার খেলা',
+  'panic.copingCard': 'আমার সামলে ওঠার কার্ড',
   'panic.edit': 'সম্পাদনা',
   'panic.cancel': 'বাতিল',
   'panic.writeCalm': 'শান্ত থাকলে এটি লিখুন, দরকার হলে পড়ুন।',
-  'panic.saveCoping': 'মোকাবিলার কার্ড সংরক্ষণ করুন',
+  'panic.saveCoping': 'সামলে ওঠার কার্ড সেভ করুন',
   'panic.saving': 'সংরক্ষণ হচ্ছে…',
   'panic.letItBe': 'এটিকে থাকতে দিন',
   'panic.letItBeBody':
@@ -890,10 +890,10 @@ const bn: Partial<Record<StringKey, string>> = {
     'কাঁধ নামিয়ে দিন, চোয়ালের টান ছেড়ে দিন। ৪ সেকেন্ড ধরে আলতো করে শ্বাস নিন, তারপর ৬ সেকেন্ডে শ্বাস ছেড়ে দিন। চারপাশে দেখতে পাওয়া ৩টি স্থির জিনিসের নাম বলুন। অনিরাপদ বোধ করলে বা শারীরিক লক্ষণ নিয়ে দুশ্চিন্তা হলে 999 নম্বরে কল করুন।',
   'error.call999': '999 নম্বরে কল করুন (জরুরি)',
   'offline.body':
-    'আপনি এখন অফলাইন আছেন। শান্ত জায়গা — শ্বাস-প্রশ্বাস, গ্রাউন্ডিং ও শান্ত খেলা — এখনো কাজ করে। নোট, নিরাপত্তা পরিকল্পনা ও সিঙ্কের জন্য সংযোগ দরকার, তাই অনলাইনে ফিরে না আসা পর্যন্ত লেখা কিছু সংরক্ষিত নাও হতে পারে।',
+    'আপনি এখন অফলাইন আছেন। শান্ত জায়গা — শ্বাসের ব্যায়াম, গ্রাউন্ডিং ও মন শান্ত করার খেলা — এখনো কাজ করে। নোট, নিরাপত্তা পরিকল্পনা ও সিঙ্কের জন্য সংযোগ দরকার, তাই অনলাইনে ফিরে না আসা পর্যন্ত লেখা কিছু সংরক্ষিত নাও হতে পারে।',
   'offline.dismiss': 'অফলাইন বার্তা বন্ধ করুন',
   'footer.navLabel': 'ফুটার',
-  'footer.builtWith': 'ভালোবাসা দিয়ে তৈরি করেছেন',
+  'footer.builtWith': '❤️ দিয়ে বানানো —',
   'chat.unsavedTitle': 'এই উত্তরটি সংরক্ষণ করা যায়নি',
   'chat.unsavedBody':
     'হারিয়ে না যায় বলে এটি এখানেই দেখানো হচ্ছে। সংযোগ দেখে আবার সংরক্ষণের চেষ্টা করুন — বার্তাটি আবার পাঠাতে হবে না।',
@@ -1008,6 +1008,8 @@ interface LanguageValue {
   language: Language;
   setLanguage: (language: Language) => void;
   t: (key: StringKey, vars?: Record<string, string | number>) => string;
+  /** Inline pair for strings outside the core dictionary: tr('Save', 'সংরক্ষণ করুন'). */
+  tr: (en: string, bn: string) => string;
 }
 
 const LanguageContext = createContext<LanguageValue | null>(null);
@@ -1088,8 +1090,13 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     [language],
   );
 
+  const tr = useCallback(
+    (enText: string, bnText: string) => (language === 'bn' ? bnText : enText),
+    [language],
+  );
+
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t }}>
+    <LanguageContext.Provider value={{ language, setLanguage, t, tr }}>
       {children}
     </LanguageContext.Provider>
   );
@@ -1105,5 +1112,6 @@ export function useLanguage(): LanguageValue {
     language,
     setLanguage: storeLanguage,
     t: (key, vars) => translate(language, key, vars),
+    tr: (enText, bnText) => (language === 'bn' ? bnText : enText),
   };
 }

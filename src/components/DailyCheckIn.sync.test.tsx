@@ -42,6 +42,7 @@ vi.mock('../i18n/LanguageContext', () => ({
     language: 'en',
     setLanguage: () => {},
     t: (k: string) => k,
+    tr: (en: string) => en,
   }),
 }));
 

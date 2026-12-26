@@ -84,32 +84,55 @@ function formatDateTime(ts: number): string {
   });
 }
 
+// [English, Bangla] pairs: the chip shows the active language and tapping
+// it inserts that same text into the composer.
 const STARTER_GROUPS: {
-  group: string;
-  items: string[];
+  group: [string, string];
+  items: [string, string][];
 }[] = [
   {
-    group: 'Panic wave',
+    group: ['Panic wave', 'প্যানিকের ঢেউ'],
     items: [
-      'I feel panicky right now',
-      'My heart is racing and I am scared',
-      'Walk me through a 1-minute reset',
+      ['I feel panicky right now', 'এখন আমার প্যানিকের মতো লাগছে'],
+      [
+        'My heart is racing and I am scared',
+        'আমার বুক ধড়ফড় করছে আর আমি ভয় পাচ্ছি',
+      ],
+      [
+        'Walk me through a 1-minute reset',
+        '1 মিনিটের একটি রিসেট ধাপে ধাপে করান',
+      ],
     ],
   },
   {
-    group: 'Anxiety & overthinking',
+    group: ['Anxiety & overthinking', 'উদ্বেগ ও অতিরিক্ত ভাবনা'],
     items: [
-      'Help me challenge an anxious what-if thought',
-      'I avoided something today because of fear',
-      'My chest feels tight and I feel on edge',
+      [
+        'Help me challenge an anxious what-if thought',
+        'একটি উদ্বেগের “যদি এমন হয়” ভাবনাকে যাচাই করতে সাহায্য করুন',
+      ],
+      [
+        'I avoided something today because of fear',
+        'আজ ভয়ের কারণে আমি একটি কাজ এড়িয়ে গেছি',
+      ],
+      [
+        'My chest feels tight and I feel on edge',
+        'আমার বুক চেপে আসছে আর আমি অস্থির বোধ করছি',
+      ],
     ],
   },
   {
-    group: 'Low mood & exhaustion',
+    group: ['Low mood & exhaustion', 'মন খারাপ ও ক্লান্তি'],
     items: [
-      'Everything feels heavy and exhausting today',
-      'I have zero energy to start anything',
-      'Help me pick one tiny gentle step today',
+      [
+        'Everything feels heavy and exhausting today',
+        'আজ সবকিছু ভারী আর ক্লান্তিকর লাগছে',
+      ],
+      ['I have zero energy to start anything', 'কিছু শুরু করার একদম শক্তি নেই'],
+      [
+        'Help me pick one tiny gentle step today',
+        'আজকের জন্য একটি ছোট্ট সহজ পদক্ষেপ বেছে নিতে সাহায্য করুন',
+      ],
     ],
   },
 ];
@@ -127,10 +150,11 @@ const SYSTEM_PROMPT = `You are a supportive CBT (cognitive behavioral therapy) r
 
 /** Three breathing dots; static (no animation) under prefers-reduced-motion. */
 export function TypingIndicator() {
+  const { tr } = useLanguage();
   return (
     <span
       role="status"
-      aria-label="Thinking… (চিন্তা করছি…)"
+      aria-label={tr('Thinking… (চিন্তা করছি…)', 'চিন্তা করছি…')}
       className="inline-flex items-center gap-1.5"
     >
       {[0, 1, 2].map((i) => (
@@ -161,6 +185,7 @@ export function SlowReplyNotice({
   retryLabel?: string;
   onOffline?: () => void;
 }) {
+  const { tr } = useLanguage();
   return (
     <div
       role="status"
@@ -169,8 +194,14 @@ export function SlowReplyNotice({
     >
       <p className="leading-relaxed">
         {writing
-          ? 'Still writing… this free model is slow right now. (এখনও লিখছি… মডেলটি ধীর।)'
-          : 'Still thinking… this free model is slow right now. (এখনও ভাবছি… মডেলটি ধীর।)'}
+          ? tr(
+              'Still writing… this free model is slow right now. (এখনও লিখছি… মডেলটি ধীর।)',
+              'এখনও লিখছি… এই ফ্রি মডেলটি এখন ধীর।',
+            )
+          : tr(
+              'Still thinking… this free model is slow right now. (এখনও ভাবছি… মডেলটি ধীর।)',
+              'এখনও ভাবছি… এই ফ্রি মডেলটি এখন ধীর।',
+            )}
       </p>
       {(onRetry || onOffline) && (
         <div className="mt-2 flex flex-wrap gap-2">
@@ -180,7 +211,7 @@ export function SlowReplyNotice({
               onClick={onRetry}
               className="rounded-xl border border-glow-400/40 bg-glow-500/15 px-3 py-1.5 font-semibold text-glow-300"
             >
-              {retryLabel ?? 'Try another model'}
+              {retryLabel ?? tr('Try another model', 'অন্য মডেল দিয়ে চেষ্টা করুন')}
             </button>
           )}
           {onOffline && (
@@ -189,7 +220,7 @@ export function SlowReplyNotice({
               onClick={onOffline}
               className="rounded-xl border border-night-600 bg-night-900 px-3 py-1.5 font-semibold text-mist-100"
             >
-              Use Offline CBT Guide now
+              {tr('Use Offline CBT Guide now', 'এখন Offline CBT Guide ব্যবহার করুন')}
             </button>
           )}
         </div>
@@ -245,7 +276,7 @@ export default function AIChat({
   onEmergency?: () => void;
 }) {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const uid = user?.uid ?? null;
   const {
     items: messages,
@@ -575,10 +606,18 @@ export default function AIChat({
       setListening(false);
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
         setError(
-          'Microphone access was blocked. Allow microphone permission in your browser settings, or keep typing.',
+          tr(
+            'Microphone access was blocked. Allow microphone permission in your browser settings, or keep typing.',
+            'মাইক্রোফোন ব্যবহার বন্ধ আছে। ব্রাউজারের সেটিংসে মাইক্রোফোনের অনুমতি দিন, অথবা টাইপ করে যান।',
+          ),
         );
       } else if (event.error !== 'aborted') {
-        setError('Voice input stopped. Please try again, or keep typing.');
+        setError(
+          tr(
+            'Voice input stopped. Please try again, or keep typing.',
+            'ভয়েস ইনপুট থেমে গেছে। আবার চেষ্টা করুন, অথবা টাইপ করে যান।',
+          ),
+        );
       }
     };
     recognition.onend = () => setListening(false);
@@ -588,7 +627,12 @@ export default function AIChat({
       setListening(true);
     } catch {
       setListening(false);
-      setError('Voice input could not start. Please try again, or keep typing.');
+      setError(
+        tr(
+          'Voice input could not start. Please try again, or keep typing.',
+          'ভয়েস ইনপুট শুরু করা যায়নি। আবার চেষ্টা করুন, অথবা টাইপ করে যান।',
+        ),
+      );
     }
   };
 
@@ -614,12 +658,22 @@ export default function AIChat({
     const key = getStoredKey();
 
     if (provider === 'own-key' && !key) {
-      setError('Add your OpenRouter API key in Settings first, or switch to Keyless AI.');
+      setError(
+        tr(
+          'Add your OpenRouter API key in Settings first, or switch to Keyless AI.',
+          'আগে সেটিংসে আপনার OpenRouter API কী যোগ করুন, অথবা Keyless AI-তে যান।',
+        ),
+      );
       restoreDraft();
       return;
     }
     if (provider === 'keyless' && chosenOption.backend !== 'local' && text.length > 8000) {
-      setError('That message is too long for free Keyless AI. Shorten it, use Offline CBT Guide, or switch to your own API key.');
+      setError(
+        tr(
+          'That message is too long for free Keyless AI. Shorten it, use Offline CBT Guide, or switch to your own API key.',
+          'এই বার্তাটি ফ্রি Keyless AI-এর জন্য অনেক লম্বা। ছোট করুন, Offline CBT Guide ব্যবহার করুন, অথবা নিজের API কীতে যান।',
+        ),
+      );
       restoreDraft();
       return;
     }
@@ -634,7 +688,10 @@ export default function AIChat({
       } catch (e) {
         if (e instanceof RateLimitError) {
           setError(
-            `${e.message} The Offline CBT Guide below replies instantly with no limit.`,
+            tr(
+              `${e.message} The Offline CBT Guide below replies instantly with no limit.`,
+              `একটু ধীরে করুন। প্রায় ${e.retryAfterSeconds} সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন। নিচের Offline CBT Guide সঙ্গে সঙ্গে উত্তর দেয়, কোনো সীমা ছাড়াই।`,
+            ),
           );
           restoreDraft();
           return;
@@ -735,7 +792,10 @@ export default function AIChat({
           } catch (e) {
             if (timedOut) {
               const timeoutError = new Error(
-                'The model took too long to reply.',
+                tr(
+                  'The model took too long to reply.',
+                  'মডেলটি উত্তর দিতে অনেক সময় নিয়েছে।',
+                ),
               ) as Error & { cause?: unknown };
               timeoutError.cause = e;
               throw timeoutError;
@@ -778,7 +838,10 @@ export default function AIChat({
               );
               if (!res.ok) {
                 throw new Error(
-                  `${model.label} is temporarily unavailable (${res.status}).`,
+                  tr(
+                    `${model.label} is temporarily unavailable (${res.status}).`,
+                    `${model.label} এখন পাওয়া যাচ্ছে না (${res.status})।`,
+                  ),
                 );
               }
               // Empty text counts as a failure inside runKeylessAutoRoute,
@@ -820,18 +883,34 @@ export default function AIChat({
           if (!res.ok) {
             if (res.status === 401 || res.status === 403) {
               throw new Error(
-                'OpenRouter rejected your API key. Please check it in Settings.',
+                tr(
+                  'OpenRouter rejected your API key. Please check it in Settings.',
+                  'OpenRouter আপনার API কী গ্রহণ করেনি। সেটিংসে যাচাই করুন।',
+                ),
               );
             }
             if (res.status === 429) {
               throw new Error(
-                'Rate limit reached on OpenRouter. Wait a moment or switch to Keyless AI.',
+                tr(
+                  'Rate limit reached on OpenRouter. Wait a moment or switch to Keyless AI.',
+                  'OpenRouter-এ সীমা শেষ হয়ে গেছে। একটু অপেক্ষা করুন অথবা Keyless AI-তে যান।',
+                ),
               );
             }
-            throw new Error(`OpenRouter returned an error (${res.status}).`);
+            throw new Error(
+              tr(
+                `OpenRouter returned an error (${res.status}).`,
+                `OpenRouter একটি ত্রুটি দিয়েছে (${res.status})।`,
+              ),
+            );
           }
 
-          reply = res.text || 'I could not generate a reply just now. Please try again.';
+          reply =
+            res.text ||
+            tr(
+              'I could not generate a reply just now. Please try again.',
+              'এখন উত্তর তৈরি করতে পারলাম না। আবার চেষ্টা করুন।',
+            );
         }
       }
 
@@ -872,7 +951,10 @@ export default function AIChat({
         setError(
           e instanceof Error
             ? e.message
-            : 'Could not reach the AI service right now. Please try again.',
+            : tr(
+                'Could not reach the AI service right now. Please try again.',
+                'এখন AI সেবায় পৌঁছানো যাচ্ছে না। আবার চেষ্টা করুন।',
+              ),
         );
       }
     } finally {
@@ -942,7 +1024,13 @@ export default function AIChat({
   };
 
   const clearChat = async () => {
-    if (!uid || !(await confirmDialog('Delete the whole chat history?'))) return;
+    if (
+      !uid ||
+      !(await confirmDialog(
+        tr('Delete the whole chat history?', 'পুরো চ্যাটের ইতিহাস মুছে ফেলবেন?'),
+      ))
+    )
+      return;
     stopSpeaking();
     recognitionRef.current?.abort();
     setError('');
@@ -952,7 +1040,10 @@ export default function AIChat({
       await clearUserCollection(uid, 'chatMessages');
     } catch {
       setError(
-        'Some chat history could not be deleted. Please check your connection and try again.',
+        tr(
+          'Some chat history could not be deleted. Please check your connection and try again.',
+          'চ্যাটের কিছু ইতিহাস মুছে ফেলা যায়নি। সংযোগ যাচাই করে আবার চেষ্টা করুন।',
+        ),
       );
     }
   };
@@ -972,10 +1063,10 @@ export default function AIChat({
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-baseline gap-2.5">
           <span className="hidden text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400 sm:inline">
-            Companion
+            {tr('Companion', 'সঙ্গী')}
           </span>
           <h1 className="font-display text-xl leading-tight font-medium text-mist-50 sm:text-2xl">
-            Reflection chat
+            {tr('Reflection chat', 'ভাবনার চ্যাট')}
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -986,7 +1077,7 @@ export default function AIChat({
               className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-medium text-glow-300 hover:bg-glow-500/25 lg:hidden"
             >
               <IconHelp className="h-3.5 w-3.5" />
-              Calm space
+              {tr('Calm space', 'শান্ত জায়গা')}
             </button>
           )}
           {onEmergency && (
@@ -996,7 +1087,7 @@ export default function AIChat({
               className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/35 bg-rosesoft-300/10 px-3 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/20 lg:hidden"
             >
               <IconHeart className="h-3.5 w-3.5" />
-              Reach someone
+              {tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')}
             </button>
           )}
           <button
@@ -1005,7 +1096,9 @@ export default function AIChat({
             aria-pressed={showRail}
             className="hidden min-h-11 items-center rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-500 hover:text-mist-100 lg:inline-flex"
           >
-            {showRail ? 'Hide support panel' : 'Show support panel'}
+            {showRail
+              ? tr('Hide support panel', 'সহায়তা প্যানেল লুকান')
+              : tr('Show support panel', 'সহায়তা প্যানেল দেখান')}
           </button>
           {messages.length > 0 && (
             <button
@@ -1013,7 +1106,7 @@ export default function AIChat({
               onClick={clearChat}
               className="inline-flex min-h-11 items-center rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-500 hover:text-mist-100"
             >
-              Clear
+              {tr('Clear', 'মুছে ফেলুন')}
             </button>
           )}
         </div>
@@ -1031,15 +1124,21 @@ export default function AIChat({
           <div className="border-b border-night-700/70 px-3 py-2 sm:px-4">
             <p className="mb-1.5 text-[11px] leading-snug text-mist-500">
               {provider === 'keyless'
-                ? 'Keyless AI: free, no key needed — can be slow or rate-limited at busy times.'
-                : 'My API key: uses your saved OpenRouter key from Settings.'}{' '}
+                ? tr(
+                    'Keyless AI: free, no key needed — can be slow or rate-limited at busy times.',
+                    'Keyless AI: ফ্রি, কোনো কী লাগে না — ব্যস্ত সময়ে ধীর হতে পারে বা সীমা শেষ হতে পারে।',
+                  )
+                : tr(
+                    'My API key: uses your saved OpenRouter key from Settings.',
+                    'আমার API কী: সেটিংসে সংরক্ষিত আপনার OpenRouter কী ব্যবহার করে।',
+                  )}{' '}
               <span aria-hidden="true">·</span> {t('chat.privacyNote')}
             </p>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
                 className="inline-flex rounded-2xl border border-night-700 bg-night-950/60 p-0.5"
                 role="group"
-                aria-label="Choose AI provider"
+                aria-label={tr('Choose AI provider', 'AI প্রোভাইডার বেছে নিন')}
               >
                 <button
                   type="button"
@@ -1063,7 +1162,7 @@ export default function AIChat({
                       : 'text-mist-500 hover:text-mist-100'
                   }`}
                 >
-                  My API key
+                  {tr('My API key', 'আমার API কী')}
                 </button>
               </div>
 
@@ -1077,7 +1176,7 @@ export default function AIChat({
                     aria-expanded={showModelInfo}
                     className="inline-flex min-h-11 items-center rounded-xl border border-night-700 px-3 text-xs font-medium text-mist-500 hover:text-mist-100"
                   >
-                    Info
+                    {tr('Info', 'তথ্য')}
                   </button>
                 </div>
               ) : (
@@ -1090,7 +1189,7 @@ export default function AIChat({
                     onClick={onSettings}
                     className="min-h-9 rounded-xl border border-night-700 px-2.5 font-medium text-mist-300 hover:text-mist-50"
                   >
-                    Settings
+                    {tr('Settings', 'সেটিংস')}
                   </button>
                 </div>
               )}
@@ -1102,7 +1201,7 @@ export default function AIChat({
               <div
                 className="mt-1.5 flex gap-1.5 overflow-x-auto pb-0.5"
                 role="group"
-                aria-label="Choose keyless AI model"
+                aria-label={tr('Choose keyless AI model', 'Keyless AI মডেল বেছে নিন')}
               >
                 {allKeylessModels.map((m) => {
                   const selected = m.id === activeKeyless.id;
@@ -1128,11 +1227,10 @@ export default function AIChat({
 
             {showModelInfo && provider === 'keyless' && (
               <p className="mt-2 rounded-xl border border-night-700/60 bg-night-950/60 px-3 py-2 text-[11px] leading-relaxed text-mist-500">
-                Active: <strong className="text-mist-100">{activeKeyless.label}</strong> —{' '}
-                {activeKeyless.note}. If a free model is busy, the chat automatically
-                tries the other keyless models, then the{' '}
-                <strong className="text-mist-100">Offline CBT Guide</strong> — no need
-                to resend.
+                {tr(
+                  `Active: ${activeKeyless.label} (${activeKeyless.badge}) — ${activeKeyless.note}. If a free model is busy, the chat automatically tries the other keyless models, then the Offline CBT Guide — no need to resend.`,
+                  `সক্রিয়: ${activeKeyless.label} (${activeKeyless.badgeBn ?? activeKeyless.badge}) — ${activeKeyless.noteBn ?? activeKeyless.note}। কোনো ফ্রি মডেল ব্যস্ত থাকলে চ্যাট নিজে থেকেই অন্য Keyless মডেলগুলো, তারপর Offline CBT Guide চেষ্টা করবে — আবার পাঠাতে হবে না।`,
+                )}
               </p>
             )}
           </div>
@@ -1145,10 +1243,16 @@ export default function AIChat({
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-mist-50">
-                  Add an OpenRouter key in Settings to use your own key
+                  {tr(
+                    'Add an OpenRouter key in Settings to use your own key',
+                    'নিজের কী ব্যবহার করতে সেটিংসে OpenRouter কী যোগ করুন',
+                  )}
                 </p>
                 <p className="text-[11px] text-mist-500">
-                  Or tap Keyless AI above to chat immediately without a key.
+                  {tr(
+                    'Or tap Keyless AI above to chat immediately without a key.',
+                    'অথবা কী ছাড়াই সঙ্গে সঙ্গে চ্যাট করতে উপরে Keyless AI চাপুন।',
+                  )}
                 </p>
               </div>
               <button
@@ -1156,7 +1260,7 @@ export default function AIChat({
                 onClick={onSettings}
                 className="shrink-0 rounded-xl bg-glow-400 px-3 py-2 text-xs font-semibold text-on-accent hover:bg-glow-300"
               >
-                Settings
+                {tr('Settings', 'সেটিংস')}
               </button>
             </div>
           )}
@@ -1164,8 +1268,14 @@ export default function AIChat({
           {(messagesError || settingsError) && (
             <p className="mx-3 mt-3 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 px-3.5 py-2 text-xs text-rosesoft-300 sm:mx-4">
               {messagesError
-                ? `Could not load your chat history: ${messagesError}`
-                : `Could not sync chat settings: ${settingsError}`}
+                ? tr(
+                    `Could not load your chat history: ${messagesError}`,
+                    `আপনার চ্যাটের ইতিহাস লোড করা যায়নি: ${messagesError}`,
+                  )
+                : tr(
+                    `Could not sync chat settings: ${settingsError}`,
+                    `চ্যাটের সেটিংস সিঙ্ক করা যায়নি: ${settingsError}`,
+                  )}
             </p>
           )}
 
@@ -1187,25 +1297,28 @@ export default function AIChat({
               <div className="py-2 text-center">
                 <EmptyState
                   icon={<IconChat className="h-5 w-5" />}
-                  title="How are you feeling right now?"
-                  body="Whether it's a panic wave, anxious thoughts, or a heavy low-energy day, take one slow step here."
+                  title={tr('How are you feeling right now?', 'এখন আপনি কেমন অনুভব করছেন?')}
+                  body={tr(
+                    "Whether it's a panic wave, anxious thoughts, or a heavy low-energy day, take one slow step here.",
+                    'প্যানিকের ঢেউ, উদ্বেগের ভাবনা, বা ভারী কম-শক্তির দিন — যাই হোক, এখানে একটি ধীর পদক্ষেপ নিন।',
+                  )}
                 />
                 {canSend && (
                   <div className="mx-auto mt-2 max-w-lg space-y-3 text-left">
                     {STARTER_GROUPS.map((grp) => (
-                      <div key={grp.group}>
+                      <div key={grp.group[0]}>
                         <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-mist-600">
-                          {grp.group}
+                          {tr(grp.group[0], grp.group[1])}
                         </p>
                         <div className="flex flex-wrap gap-1.5">
                           {grp.items.map((s) => (
                             <button
-                              key={s}
+                              key={s[0]}
                               type="button"
-                              onClick={() => applyStarter(s)}
+                              onClick={() => applyStarter(tr(s[0], s[1]))}
                               className="min-h-11 rounded-full border border-glow-400/25 bg-glow-500/10 px-3.5 text-xs font-medium text-glow-300 hover:bg-glow-500/20"
                             >
-                              {s}
+                              {tr(s[0], s[1])}
                             </button>
                           ))}
                         </div>
@@ -1217,7 +1330,7 @@ export default function AIChat({
             )}
 
             {loading && sortedMessages.length === 0 && (
-              <div role="status" aria-label="Loading your conversation" className="space-y-3 py-4">
+              <div role="status" aria-label={tr('Loading your conversation', 'আপনার কথোপকথন লোড হচ্ছে')} className="space-y-3 py-4">
                 <SkeletonCard lines={2} />
                 <SkeletonCard lines={3} />
               </div>
@@ -1244,7 +1357,9 @@ export default function AIChat({
                     }`}
                   >
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
-                      {m.role === 'user' ? 'You' : 'Reflection companion'}
+                      {m.role === 'user'
+                        ? tr('You', 'আপনি')
+                        : tr('Reflection companion', 'ভাবনার সঙ্গী')}
                     </p>
                     {/* Trim so leading blank lines from a model reply do
                         not leave an empty gap at the top of the bubble. */}
@@ -1260,11 +1375,13 @@ export default function AIChat({
                               }
                               className="inline-flex items-center gap-1 text-xs font-medium text-glow-300 hover:text-glow-400"
                               aria-label={
-                                isSpeakingThis ? 'Stop spoken reply' : 'Listen to this reply'
+                                isSpeakingThis
+                                  ? tr('Stop spoken reply', 'বলা উত্তর থামান')
+                                  : tr('Listen to this reply', 'এই উত্তরটি শুনুন')
                               }
                             >
                               <IconSpeaker className="h-3.5 w-3.5" />
-                              {isSpeakingThis ? 'Stop' : 'Listen'}
+                              {isSpeakingThis ? tr('Stop', 'থামান') : tr('Listen', 'শুনুন')}
                             </button>
                           )}
                           <button
@@ -1272,7 +1389,7 @@ export default function AIChat({
                             onClick={() => copyMessage(m.id, m.content)}
                             className="text-xs font-medium text-mist-500 hover:text-mist-100"
                           >
-                            {copiedId === m.id ? 'Copied' : 'Copy'}
+                            {copiedId === m.id ? tr('Copied', 'কপি হয়েছে') : tr('Copy', 'কপি করুন')}
                           </button>
                           {isLastAssistant && lastUserText && (
                             <button
@@ -1285,7 +1402,7 @@ export default function AIChat({
                               }
                               className="text-xs font-medium text-mist-500 hover:text-mist-100 disabled:opacity-50"
                             >
-                              Regenerate
+                              {tr('Regenerate', 'আবার তৈরি করুন')}
                             </button>
                           )}
                         </div>
@@ -1318,7 +1435,7 @@ export default function AIChat({
               <div className="flex justify-start" data-testid="streaming-reply">
                 <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
                   <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
-                    Reflection companion
+                    {tr('Reflection companion', 'ভাবনার সঙ্গী')}
                   </p>
                   {streamedText.trim()}
                 </div>
@@ -1330,7 +1447,10 @@ export default function AIChat({
                 <div className="rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm text-mist-500">
                   <TypingIndicator />
                   <span className="sr-only">
-                    Thinking with {provider === 'keyless' ? activeKeyless.label : ownModel}…
+                    {tr(
+                      `Thinking with ${provider === 'keyless' ? activeKeyless.label : ownModel}…`,
+                      `${provider === 'keyless' ? activeKeyless.label : ownModel} দিয়ে ভাবছি…`,
+                    )}
                   </span>
                 </div>
               </div>
@@ -1348,7 +1468,7 @@ export default function AIChat({
                 <div className="flex justify-start" data-testid="unsaved-reply">
                   <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
-                      Reflection companion
+                      {tr('Reflection companion', 'ভাবনার সঙ্গী')}
                     </p>
                     {unsavedReply.reply.trim()}
                   </div>
@@ -1382,7 +1502,10 @@ export default function AIChat({
                             nextFallbackModel.backend !== 'local'
                               ? () => retrySlowReply(nextFallbackModel.id)
                               : undefined,
-                          retryLabel: `Retry with ${nextFallbackModel.label}`,
+                          retryLabel: tr(
+                            `Retry with ${nextFallbackModel.label}`,
+                            `${nextFallbackModel.label} দিয়ে আবার চেষ্টা করুন`,
+                          ),
                           onOffline: () => retrySlowReply('local:cbt-coach'),
                         }
                       : {})}
@@ -1401,7 +1524,7 @@ export default function AIChat({
               data-testid="new-message-pill"
               className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-glow-400/50 bg-night-900/95 px-4 py-2 text-xs font-semibold text-glow-300 shadow-lg hover:bg-night-800"
             >
-              New message ↓
+              {tr('New message ↓', 'নতুন বার্তা ↓')}
             </button>
           )}
           </div>
@@ -1418,7 +1541,7 @@ export default function AIChat({
                   onClick={() => setShowPrompts(false)}
                   className="text-xs text-glow-300"
                 >
-                  Close
+                  {tr('Close', 'বন্ধ করুন')}
                 </button>
               </div>
               <div
@@ -1429,12 +1552,12 @@ export default function AIChat({
               >
                 {STARTER_GROUPS.flatMap((g) => g.items).map((s) => (
                   <button
-                    key={s}
+                    key={s[0]}
                     type="button"
-                    onClick={() => applyStarter(s)}
+                    onClick={() => applyStarter(tr(s[0], s[1]))}
                     className="min-h-11 rounded-full border border-glow-400/25 bg-glow-500/10 px-3.5 text-xs text-glow-300"
                   >
-                    {s}
+                    {tr(s[0], s[1])}
                   </button>
                 ))}
               </div>
@@ -1467,7 +1590,7 @@ export default function AIChat({
                     onClick={() => void sendWithOverride(failedDraft)}
                     className="rounded-xl border border-glow-400/40 bg-glow-500/15 px-3 py-1.5 font-semibold text-glow-300"
                   >
-                    Retry
+                    {tr('Retry', 'আবার চেষ্টা করুন')}
                   </button>
                 </div>
               )}
@@ -1482,13 +1605,20 @@ export default function AIChat({
                 onClick={toggleListening}
                 disabled={sending || !canSend || !voiceSupported}
                 aria-pressed={listening}
-                aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                aria-label={
+                  listening
+                    ? tr('Stop voice input', 'ভয়েস ইনপুট থামান')
+                    : tr('Start voice input', 'ভয়েস ইনপুট শুরু করুন')
+                }
                 title={
                   voiceSupported
                     ? listening
-                      ? 'Stop voice input'
-                      : 'Speak instead of typing'
-                    : 'Voice input is not available in this browser'
+                      ? tr('Stop voice input', 'ভয়েস ইনপুট থামান')
+                      : tr('Speak instead of typing', 'টাইপের বদলে বলুন')
+                    : tr(
+                        'Voice input is not available in this browser',
+                        'এই ব্রাউজারে ভয়েস ইনপুট পাওয়া যাচ্ছে না',
+                      )
                 }
                 className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl border disabled:opacity-45 ${
                   listening
@@ -1509,21 +1639,21 @@ export default function AIChat({
                     void sendWithOverride();
                   }
                 }}
-                placeholder="Write what's on your mind…"
+                placeholder={tr("Write what's on your mind…", 'মনে যা আছে লিখুন…')}
                 enterKeyHint="send"
                 // Not disabled while sending: disabling the focused
                 // textarea closes the mobile keyboard and the layout
                 // jump looks like the chat scrolling up. Sending itself
                 // is guarded in sendWithOverride.
                 disabled={!canSend}
-                aria-label="Chat message"
+                aria-label={tr('Chat message', 'চ্যাট বার্তা')}
                 className="!w-auto min-w-0 flex-1 resize-none overflow-y-auto !rounded-2xl !py-2.5 max-h-32 text-sm"
               />
               <button
                 type="button"
                 onClick={() => void sendWithOverride()}
                 disabled={sending || !canSend || !input.trim()}
-                aria-label={sending ? 'Sending' : 'Send'}
+                aria-label={sending ? tr('Sending', 'পাঠানো হচ্ছে') : tr('Send', 'পাঠান')}
                 aria-busy={sending}
                 className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-glow-400 text-on-accent hover:bg-glow-300 disabled:opacity-45"
               >
@@ -1552,7 +1682,9 @@ export default function AIChat({
                     }`}
                   >
                     <IconSpeaker className="h-3 w-3" />
-                    Voice replies {speakReplies ? 'on' : 'off'}
+                    {speakReplies
+                      ? tr('Voice replies on', 'ভয়েস উত্তর চালু')
+                      : tr('Voice replies off', 'ভয়েস উত্তর বন্ধ')}
                   </button>
                 )}
                 <button
@@ -1560,7 +1692,7 @@ export default function AIChat({
                   onClick={() => setShowPrompts((v) => !v)}
                   className="inline-flex min-h-11 items-center rounded-full border border-night-700 px-3 text-xs font-medium text-mist-500 hover:text-mist-100 lg:hidden"
                 >
-                  Prompts
+                  {tr('Prompts', 'প্রম্পট')}
                 </button>
                 {speakingId && (
                   <button
@@ -1568,16 +1700,16 @@ export default function AIChat({
                     onClick={stopSpeaking}
                     className="min-h-11 rounded-full border border-rosesoft-300/40 px-3 text-xs font-medium text-rosesoft-300"
                   >
-                    Stop audio
+                    {tr('Stop audio', 'অডিও থামান')}
                   </button>
                 )}
               </div>
               <span className="truncate">
                 {listening
-                  ? 'Listening… tap mic to stop'
+                  ? tr('Listening… tap mic to stop', 'শুনছি… থামাতে মাইকে চাপ দিন')
                   : provider === 'keyless'
                     ? `${activeKeyless.label}`
-                    : 'OpenRouter key'}
+                    : tr('OpenRouter key', 'OpenRouter কী')}
               </span>
             </div>
           </div>
@@ -1595,9 +1727,14 @@ export default function AIChat({
           className="hidden min-h-0 min-w-0 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pr-1 lg:flex"
         >
           <Card className="shrink-0 !p-4">
-            <h2 className="mb-1.5 font-display text-base text-mist-50">Quick support</h2>
+            <h2 className="mb-1.5 font-display text-base text-mist-50">
+              {tr('Quick support', 'দ্রুত সহায়তা')}
+            </h2>
             <p className="mb-3 text-xs leading-relaxed text-mist-500">
-              If reading or typing feels hard right now, switch straight to calming actions.
+              {tr(
+                'If reading or typing feels hard right now, switch straight to calming actions.',
+                'এখন পড়া বা টাইপ করা কঠিন লাগলে সরাসরি শান্ত করার কাজে যান।',
+              )}
             </p>
             <div className="space-y-2">
               {onPanic && (
@@ -1607,7 +1744,7 @@ export default function AIChat({
                   className="flex w-full items-center gap-2.5 rounded-2xl border border-glow-400/30 bg-glow-500/15 px-3 py-2.5 text-left text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
                 >
                   <IconGround className="h-4 w-4 shrink-0" />
-                  Open Calm Space &amp; Games
+                  {tr('Open Calm Space & Games', 'শান্ত জায়গা ও গেম খুলুন')}
                 </button>
               )}
               {onEmergency && (
@@ -1617,29 +1754,31 @@ export default function AIChat({
                   className="flex w-full items-center gap-2.5 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3 py-2.5 text-left text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/20"
                 >
                   <IconHeart className="h-4 w-4 shrink-0" />
-                  Message Relative / Friend
+                  {tr('Message Relative / Friend', 'আত্মীয় / বন্ধুকে বার্তা পাঠান')}
                 </button>
               )}
             </div>
           </Card>
 
           <Card className="shrink-0 !p-4">
-            <h2 className="mb-2 font-display text-base text-mist-50">Starter prompts</h2>
+            <h2 className="mb-2 font-display text-base text-mist-50">
+              {tr('Starter prompts', 'শুরুর প্রম্পট')}
+            </h2>
             <div className="space-y-3">
               {STARTER_GROUPS.map((grp) => (
-                <div key={grp.group}>
+                <div key={grp.group[0]}>
                   <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-mist-600">
-                    {grp.group}
+                    {tr(grp.group[0], grp.group[1])}
                   </p>
                   <div className="flex flex-col gap-1.5">
                     {grp.items.map((s) => (
                       <button
-                        key={s}
+                        key={s[0]}
                         type="button"
-                        onClick={() => applyStarter(s)}
+                        onClick={() => applyStarter(tr(s[0], s[1]))}
                         className="min-h-11 rounded-xl border border-night-700/70 bg-night-950/40 px-3 py-2 text-left text-xs leading-relaxed text-mist-300 hover:border-glow-400/40 hover:text-mist-50"
                       >
-                        {s}
+                        {tr(s[0], s[1])}
                       </button>
                     ))}
                   </div>

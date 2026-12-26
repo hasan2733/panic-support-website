@@ -5,7 +5,7 @@
 import { useLanguage } from '../i18n/LanguageContext';
 
 export default function AppFooter({ className = '' }: { className?: string }) {
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const linkClass =
     'text-mist-500 hover:text-glow-300 text-center text-[13px] font-medium leading-snug underline-offset-4 transition hover:underline sm:text-sm';
   return (
@@ -30,7 +30,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           rel="noreferrer"
           className={linkClass}
         >
-          Portfolio
+          {tr('Portfolio', 'পোর্টফোলিও')}
         </a>
       </nav>
       <p className="text-mist-500 mt-4 px-1 text-sm leading-relaxed">

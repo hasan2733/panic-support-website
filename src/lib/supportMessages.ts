@@ -9,23 +9,66 @@ import type { SupportMessageTemplate } from '../types';
 // sign-in/guest first screen (#123). Local encrypted messages work
 // without it.
 
-export const DEFAULT_SUPPORT_MESSAGES: SupportMessageTemplate[] = [
+/**
+ * A support-message template with optional Bangla display fields.
+ * `label`/`text` are the stored English values and never change;
+ * `labelBn`/`textBn` are display-only (built-in defaults; custom
+ * messages are user data and shown as written unless they carry them).
+ */
+export interface SupportMessageTemplateBn extends SupportMessageTemplate {
+  labelBn?: string;
+  textBn?: string;
+}
+
+export const DEFAULT_SUPPORT_MESSAGES: SupportMessageTemplateBn[] = [
   {
     id: 'panic',
     label: 'Panic wave',
+    labelBn: 'প্যানিকের ঢেউ',
     text: "I'm having a panic wave right now. I'm physically safe, but could you call or stay on text with me for a few minutes?",
+    textBn: 'আমার এখন প্যানিকের ঢেউ চলছে। শারীরিকভাবে আমি নিরাপদ আছি, তবে আপনি কি কল করতে বা কয়েক মিনিট মেসেজে আমার সঙ্গে থাকতে পারবেন?',
   },
   {
     id: 'anxiety',
     label: 'Heavy anxiety',
+    labelBn: 'ভারী উদ্বেগ',
     text: 'My anxiety is really loud right now and I could use a calm voice. Are you free to talk briefly?',
+    textBn: 'আমার উদ্বেগ এখন খুব জোরে অনুভূত হচ্ছে, একটি শান্ত কণ্ঠ পেলে ভালো হতো। অল্প সময় কথা বলতে পারবেন?',
   },
   {
     id: 'low',
     label: 'Low / depressed day',
+    labelBn: 'মন খারাপ / বিষণ্ণ দিন',
     text: "I'm having a really heavy, low-energy day and don't want to isolate. Just wanted to check in with you.",
+    textBn: 'আজ আমার দিনটা খুব ভারী ও শক্তিহীন লাগছে, একা হয়ে যেতে চাই না। শুধু আপনার সঙ্গে যোগাযোগ করতে চেয়েছিলাম।',
   },
 ];
+
+/**
+ * Display label for a template. A stored auto-fallback label
+ * ("Message N") shows as "বার্তা N" in Bangla; stored values are
+ * never rewritten.
+ */
+export function supportMessageLabel(
+  tpl: SupportMessageTemplateBn,
+  lang: 'en' | 'bn',
+  index?: number,
+): string {
+  if (lang !== 'bn') return tpl.label;
+  if (tpl.labelBn?.trim()) return tpl.labelBn;
+  const auto = tpl.label.match(/^Message (\d+)$/);
+  if (auto) return `বার্তা ${auto[1]}`;
+  if (!tpl.label.trim() && index != null) return `বার্তা ${index + 1}`;
+  return tpl.label;
+}
+
+/** Display text for a template (Bangla only when a textBn exists). */
+export function supportMessageText(
+  tpl: SupportMessageTemplateBn,
+  lang: 'en' | 'bn',
+): string {
+  return lang === 'bn' && tpl.textBn?.trim() ? tpl.textBn : tpl.text;
+}
 
 const MESSAGES_STORAGE_PREFIX = 'psw_support_messages_enc_';
 const KEY_DB_NAME = 'psw-secure-storage';
@@ -55,11 +98,18 @@ export function sanitizeSupportMessages(
 ): SupportMessageTemplate[] {
   return items
     .filter((item) => Boolean(item && item.text?.trim()))
-    .map((item, idx) => ({
-      id: item.id || `msg-${Date.now()}-${idx}`,
-      label: item.label?.trim() || `Message ${idx + 1}`,
-      text: item.text.trim(),
-    }));
+    .map((item, idx) => {
+      const clean: SupportMessageTemplateBn = {
+        id: item.id || `msg-${Date.now()}-${idx}`,
+        label: item.label?.trim() || `Message ${idx + 1}`,
+        text: item.text.trim(),
+      };
+      const labelBn = (item as SupportMessageTemplateBn).labelBn?.trim();
+      const textBn = (item as SupportMessageTemplateBn).textBn?.trim();
+      if (labelBn) clean.labelBn = labelBn;
+      if (textBn) clean.textBn = textBn;
+      return clean;
+    });
 }
 
 function isMessageArray(value: unknown): value is SupportMessageTemplate[] {

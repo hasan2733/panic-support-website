@@ -75,7 +75,11 @@ function Triangle({ position, lang }: { position: Position; lang: 'en' | 'bn' })
       role="img"
       aria-label={
         lang === 'bn'
-          ? `ড্রামা ট্রায়াঙ্গল, এখন অবস্থান: ${position}`
+          ? `ড্রামা ট্রায়াঙ্গল, এখন অবস্থান: ${
+              position === 'adult'
+                ? 'অ্যাডাল্ট (বেরিয়ে আসা)'
+                : ROLES[position].name.bn.split(' (')[0]
+            }`
           : `Drama Triangle, current position: ${position}`
       }
     >
@@ -356,7 +360,15 @@ export default function DramaTriangleGame() {
           <Triangle position={position} lang={lang} />
           <p className="mt-1 text-center text-xs text-mist-500" aria-live="polite">
             {path.length
-              ? `${L('Your path', 'তোমার পথ')}: ${path.join(' → ')}`
+              ? `${L('Your path', 'তোমার পথ')}: ${path
+                  .map((p) =>
+                    lang === 'bn'
+                      ? p === 'adult'
+                        ? 'অ্যাডাল্ট'
+                        : ROLES[p].name.bn.split(' (')[0]
+                      : p,
+                  )
+                  .join(' → ')}`
               : L('The white dot shows where you are on the triangle.', 'সাদা বিন্দুটা দেখায় তুমি ত্রিভুজের কোথায় আছো।')}
           </p>
 

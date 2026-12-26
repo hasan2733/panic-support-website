@@ -26,55 +26,74 @@ import {
 } from './ui';
 import { IconJournal } from './icons';
 
-const FEELING_OPTIONS = [
-  'Panic / sudden surge',
-  'Racing heart / chest tight',
-  'Dizzy / short of breath',
-  'Anxious / on edge',
-  'Overwhelmed / restless',
-  'Sad / heavy / tearful',
-  'Exhausted / low energy',
-  'Numb / disconnected',
-  'Calm / hopeful',
+// [English, Bangla] pairs: English is the stored value, Bangla the label
+// shown in Bangla mode (also for entries saved earlier in English).
+const FEELING_OPTIONS: [string, string][] = [
+  ['Panic / sudden surge', 'প্যানিক / হঠাৎ ঢেউ'],
+  ['Racing heart / chest tight', 'বুক ধড়ফড় / বুক চেপে আসা'],
+  ['Dizzy / short of breath', 'মাথা ঘোরা / শ্বাসকষ্ট'],
+  ['Anxious / on edge', 'উদ্বিগ্ন / অস্থির'],
+  ['Overwhelmed / restless', 'অভিভূত / ছটফটে'],
+  ['Sad / heavy / tearful', 'মন খারাপ / ভারী / কান্না পাচ্ছে'],
+  ['Exhausted / low energy', 'ক্লান্ত / কম শক্তি'],
+  ['Numb / disconnected', 'অসাড় / বিচ্ছিন্ন লাগছে'],
+  ['Calm / hopeful', 'শান্ত / আশাবাদী'],
 ];
 
-const THOUGHT_PROMPTS = [
-  'Something bad is about to happen',
-  'I might faint or lose control',
-  'This feeling will never end',
-  'I cannot handle today',
-  'Nothing I do makes a difference',
-  'People will judge me if I panic',
-  'I feel like a burden',
+const THOUGHT_PROMPTS: [string, string][] = [
+  ['Something bad is about to happen', 'খারাপ কিছু ঘটতে যাচ্ছে'],
+  [
+    'I might faint or lose control',
+    'আমি অজ্ঞান হয়ে যেতে পারি বা নিয়ন্ত্রণ হারাতে পারি',
+  ],
+  ['This feeling will never end', 'এই অনুভূতি কখনো শেষ হবে না'],
+  ['I cannot handle today', 'আজ আমি সামলাতে পারব না'],
+  ['Nothing I do makes a difference', 'আমি যা-ই করি, কোনো লাভ হয় না'],
+  ['People will judge me if I panic', 'প্যানিক হলে মানুষ আমাকে বিচার করবে'],
+  ['I feel like a burden', 'নিজেকে বোঝা মনে হচ্ছে'],
 ];
 
-const BEHAVIOR_OPTIONS = [
-  'Avoided a place or task',
-  'Checked pulse or symptoms',
-  'Stayed in bed / isolated',
-  'Used slow 4–6 breathing',
-  'Used 5-4-3-2-1 grounding',
-  'Played a calm game',
-  'Messaged a relative or friend',
-  'Drank water / stepped outside',
+const BEHAVIOR_OPTIONS: [string, string][] = [
+  ['Avoided a place or task', 'কোনো জায়গা বা কাজ এড়িয়ে গেছি'],
+  ['Checked pulse or symptoms', 'নাড়ি বা উপসর্গ যাচাই করেছি'],
+  ['Stayed in bed / isolated', 'বিছানায় ছিলাম / একা হয়ে গেছি'],
+  ['Used slow 4–6 breathing', 'ধীর 4–6 শ্বাস ব্যবহার করেছি'],
+  ['Used 5-4-3-2-1 grounding', '5-4-3-2-1 গ্রাউন্ডিং ব্যবহার করেছি'],
+  ['Played a calm game', 'শান্ত একটি গেম খেলেছি'],
+  ['Messaged a relative or friend', 'আত্মীয় বা বন্ধুকে বার্তা পাঠিয়েছি'],
+  ['Drank water / stepped outside', 'পানি খেয়েছি / বাইরে গেছি'],
 ];
 
-const NEXT_STEP_CHIPS = [
-  '2 minutes of 4–6 breathing',
-  'Drink a full glass of water',
-  'Send a short text to someone I trust',
-  'Rest for 15 minutes without guilt',
-  'Step outside or open a window',
+const NEXT_STEP_CHIPS: [string, string][] = [
+  ['2 minutes of 4–6 breathing', '2 মিনিট 4–6 শ্বাস'],
+  ['Drink a full glass of water', 'এক গ্লাস পানি খান'],
+  ['Send a short text to someone I trust', 'বিশ্বস্ত কাউকে ছোট একটি বার্তা পাঠান'],
+  ['Rest for 15 minutes without guilt', 'অপরাধবোধ ছাড়া 15 মিনিট বিশ্রাম নিন'],
+  ['Step outside or open a window', 'বাইরে যান বা জানালা খুলুন'],
 ];
 
-const CBT_PROMPT_HELPERS: Partial<Record<keyof typeof EMPTY_TEXT, string[]>> = {
+const CBT_PROMPT_HELPERS: Partial<
+  Record<keyof typeof EMPTY_TEXT, [string, string][]>
+> = {
   evidenceAgainst: [
-    'I have felt this wave before and survived it.',
-    'Anxious feelings are not proof of danger.',
+    [
+      'I have felt this wave before and survived it.',
+      'আগেও এমন ঢেউ অনুভব করেছি এবং তা পেরিয়ে এসেছি।',
+    ],
+    [
+      'Anxious feelings are not proof of danger.',
+      'উদ্বেগের অনুভূতি বিপদের প্রমাণ নয়।',
+    ],
   ],
   balancedResponse: [
-    'This feels intensely uncomfortable right now, not fatal — and it will pass.',
-    'Low energy means I need a smaller step, not that I failed.',
+    [
+      'This feels intensely uncomfortable right now, not fatal — and it will pass.',
+      'এখন এটি খুব অস্বস্তিকর লাগছে, প্রাণঘাতী নয় — এবং এটি কেটে যাবে।',
+    ],
+    [
+      'Low energy means I need a smaller step, not that I failed.',
+      'কম শক্তি মানে আমার ছোট পদক্ষেপ দরকার, আমি ব্যর্থ হয়েছি তা নয়।',
+    ],
   ],
 };
 
@@ -90,43 +109,64 @@ const EMPTY_TEXT = {
 
 const CBT_FIELDS: {
   key: keyof typeof EMPTY_TEXT;
-  label: string;
-  hint: string;
+  label: [string, string];
+  hint: [string, string];
 }[] = [
   {
     key: 'situation',
-    label: 'Situation',
-    hint: 'What was happening when the feeling or fear began?',
+    label: ['Situation', 'পরিস্থিতি'],
+    hint: [
+      'What was happening when the feeling or fear began?',
+      'অনুভূতি বা ভয় শুরু হওয়ার সময় কী ঘটছিল?',
+    ],
   },
   {
     key: 'automaticThought',
-    label: 'Automatic thought',
-    hint: 'What did your mind predict or tell you?',
+    label: ['Automatic thought', 'স্বয়ংক্রিয় ভাবনা'],
+    hint: [
+      'What did your mind predict or tell you?',
+      'আপনার মন কী বলছিল বা অনুমান করছিল?',
+    ],
   },
   {
     key: 'evidenceFor',
-    label: 'Evidence for this thought',
-    hint: 'What seems to support this interpretation?',
+    label: ['Evidence for this thought', 'এই ভাবনার পক্ষে প্রমাণ'],
+    hint: [
+      'What seems to support this interpretation?',
+      'কী এই ব্যাখ্যাকে সমর্থন করে বলে মনে হচ্ছে?',
+    ],
   },
   {
     key: 'evidenceAgainst',
-    label: 'Evidence against this thought',
-    hint: 'What argues against it? Past experiences? Facts?',
+    label: ['Evidence against this thought', 'এই ভাবনার বিপক্ষে প্রমাণ'],
+    hint: [
+      'What argues against it? Past experiences? Facts?',
+      'কী এর বিপক্ষে যায়? আগের অভিজ্ঞতা? তথ্য?',
+    ],
   },
   {
     key: 'alternativeThought',
-    label: 'Alternative interpretation',
-    hint: 'What else could explain what you are feeling?',
+    label: ['Alternative interpretation', 'বিকল্প ব্যাখ্যা'],
+    hint: [
+      'What else could explain what you are feeling?',
+      'আপনি যা অনুভব করছেন তার আর কী ব্যাখ্যা হতে পারে?',
+    ],
   },
   {
     key: 'balancedResponse',
-    label: 'Balanced response',
-    hint: 'A realistic, compassionate summary — not forced positivity.',
+    label: ['Balanced response', 'ভারসাম্যপূর্ণ সাড়া'],
+    hint: [
+      'A realistic, compassionate summary — not forced positivity.',
+      'বাস্তবসম্মত, সহানুভূতিশীল সারাংশ — জোর করে ইতিবাচক নয়।',
+    ],
   },
   {
     key: 'nextAction',
-    label: 'Next action',
-    hint: 'One small gentle step you can take next.',
+    label: ['Next action', 'পরবর্তী পদক্ষেপ'],
+    hint: [
+      'One small gentle step you can take next.',
+      'এরপর নিতে পারেন এমন একটি ছোট্ট সহজ পদক্ষেপ।',
+    ],
   },
 ];
 
@@ -148,7 +188,12 @@ export default function ThoughtJournal() {
 
 function ThoughtJournalScope() {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
+  // Display label for a stored English option value (history chips).
+  const storedLabel = (options: [string, string][], value: string) => {
+    const pair = options.find(([en]) => en === value);
+    return pair ? tr(pair[0], pair[1]) : value;
+  };
   const uid = user?.uid ?? null;
   const {
     items,
@@ -249,7 +294,10 @@ function ThoughtJournalScope() {
     if (mode === 'cbt') {
       if (!form.situation.trim() || !form.automaticThought.trim()) {
         setError(
-          'Please fill in both Situation and Automatic thought before saving a CBT record (or switch to Quick Check-in).',
+          tr(
+            'Please fill in both Situation and Automatic thought before saving a CBT record (or switch to Quick Check-in).',
+            'CBT রেকর্ড সংরক্ষণের আগে পরিস্থিতি ও স্বয়ংক্রিয় ভাবনা দুটোই লিখুন (অথবা দ্রুত চেক-ইনে যান)।',
+          ),
         );
         return;
       }
@@ -263,7 +311,10 @@ function ThoughtJournalScope() {
         form.nextAction.trim().length > 0;
       if (!hasAnyQuickContent) {
         setError(
-          'Check at least one feeling, thought, behavior, or type a quick line before saving.',
+          tr(
+            'Check at least one feeling, thought, behavior, or type a quick line before saving.',
+            'সংরক্ষণের আগে অন্তত একটি অনুভূতি, ভাবনা বা আচরণ টিক দিন, অথবা ছোট একটি লাইন লিখুন।',
+          ),
         );
         return;
       }
@@ -276,10 +327,18 @@ function ThoughtJournalScope() {
         situation: form.situation.trim(),
         automaticThought:
           form.automaticThought.trim() ||
-          thoughtTags[0] ||
+          (thoughtTags[0]
+            ? storedLabel(THOUGHT_PROMPTS, thoughtTags[0])
+            : '') ||
           (feelings.length
-            ? `Feeling: ${feelings.slice(0, 2).join(', ')}`
-            : 'Quick check-in'),
+            ? tr(
+                `Feeling: ${feelings.slice(0, 2).join(', ')}`,
+                `অনুভূতি: ${feelings
+                  .slice(0, 2)
+                  .map((f) => storedLabel(FEELING_OPTIONS, f))
+                  .join(', ')}`,
+              )
+            : tr('Quick check-in', 'দ্রুত চেক-ইন')),
         entryMode: mode,
         feelings,
         thoughtTags,
@@ -288,16 +347,19 @@ function ThoughtJournalScope() {
       };
       if (editingId) {
         await updateItem(uid, 'thoughtRecords', editingId, payload);
-        setSavedNotice('Note updated.');
+        setSavedNotice(tr('Note updated.', 'নোট হালনাগাদ হয়েছে।'));
       } else {
         await addItem(uid, 'thoughtRecords', payload);
-        setSavedNotice('Note saved.');
+        setSavedNotice(tr('Note saved.', 'নোট সংরক্ষিত হয়েছে।'));
       }
       reset();
       window.setTimeout(() => setSavedNotice(''), 3000);
     } catch {
       setError(
-        "Couldn't save this note. Your entries are still here — please try again.",
+        tr(
+          "Couldn't save this note. Your entries are still here — please try again.",
+          'এই নোটটি সংরক্ষণ করা যায়নি। আপনার লেখা এখানেই আছে — আবার চেষ্টা করুন।',
+        ),
       );
     } finally {
       setBusy(false);
@@ -326,21 +388,33 @@ function ThoughtJournalScope() {
   };
 
   const remove = async (id: string) => {
-    if (!uid || !(await confirmDialog('Delete this note?'))) return;
+    if (
+      !uid ||
+      !(await confirmDialog(tr('Delete this note?', 'এই নোটটি মুছে ফেলবেন?')))
+    )
+      return;
     setError(null);
     try {
       await deleteItem(uid, 'thoughtRecords', id);
     } catch {
-      setError("Couldn't delete this note. Please try again.");
+      setError(
+        tr(
+          "Couldn't delete this note. Please try again.",
+          'এই নোটটি মুছে ফেলা যায়নি। আবার চেষ্টা করুন।',
+        ),
+      );
     }
   };
 
   return (
     <Screen>
       <PageHeader
-        kicker="Feel · Think · Behave"
-        title="Notes"
-        sub="Capture what you feel, think, and do in 30 seconds with checkboxes & prompts — or work through a full CBT record."
+        kicker={tr('Feel · Think · Behave', 'অনুভব · ভাবনা · আচরণ')}
+        title={tr('Notes', 'নোট')}
+        sub={tr(
+          'Capture what you feel, think, and do in 30 seconds with checkboxes & prompts — or work through a full CBT record.',
+          'চেকবক্স ও প্রম্পট দিয়ে 30 সেকেন্ডে আপনার অনুভূতি, ভাবনা ও আচরণ লিখুন — অথবা পূর্ণ CBT রেকর্ড করুন।',
+        )}
       />
 
       <LoadErrorNotice message={loadError} />
@@ -350,18 +424,20 @@ function ThoughtJournalScope() {
         <section ref={composerRef}>
           {!showForm ? (
             <PrimaryButton onClick={() => setShowForm(true)} className="mb-4">
-              New note / check-in
+              {tr('New note / check-in', 'নতুন নোট / চেক-ইন')}
             </PrimaryButton>
           ) : (
             <Card className="mb-4">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg text-mist-50">
-                  {editingId ? 'Edit note' : 'New note'}
+                  {editingId
+                    ? tr('Edit note', 'নোট সম্পাদনা করুন')
+                    : tr('New note', 'নতুন নোট')}
                 </h2>
                 <div
                   className="inline-flex rounded-2xl border border-night-700 bg-night-950/60 p-0.5"
                   role="group"
-                  aria-label="Choose note mode"
+                  aria-label={tr('Choose note mode', 'নোটের ধরন বেছে নিন')}
                 >
                   <button
                     type="button"
@@ -376,7 +452,7 @@ function ThoughtJournalScope() {
                         : 'text-mist-500 hover:text-mist-100'
                     }`}
                   >
-                    Quick check-in
+                    {tr('Quick check-in', 'দ্রুত চেক-ইন')}
                   </button>
                   <button
                     type="button"
@@ -391,7 +467,7 @@ function ThoughtJournalScope() {
                         : 'text-mist-500 hover:text-mist-100'
                     }`}
                   >
-                    Full CBT
+                    {tr('Full CBT', 'পূর্ণ CBT')}
                   </button>
                 </div>
               </div>
@@ -399,13 +475,16 @@ function ThoughtJournalScope() {
               {/* 1. FEELINGS CHECKBOXES (available in both modes, first in Quick mode) */}
               <div className="mb-5">
                 <p className="mb-2 text-sm font-medium text-mist-100">
-                  1. What do you feel right now?{' '}
+                  {tr(
+                    '1. What do you feel right now?',
+                    '1. এখন আপনি কী অনুভব করছেন?',
+                  )}{' '}
                   <span className="text-xs font-normal text-mist-500">
-                    (tick all that fit)
+                    {tr('(tick all that fit)', '(যা যা মেলে সব টিক দিন)')}
                   </span>
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                  {FEELING_OPTIONS.map((item) => (
+                  {FEELING_OPTIONS.map(([item, itemBn]) => (
                     <label
                       key={item}
                       className={`flex cursor-pointer items-center gap-2.5 rounded-2xl border px-3 py-2 text-xs font-medium transition-colors ${
@@ -422,20 +501,20 @@ function ThoughtJournalScope() {
                           setFeelings((prev) => toggleList(prev, item));
                         }}
                       />
-                      <span>{item}</span>
+                      <span>{tr(item, itemBn)}</span>
                     </label>
                   ))}
                 </div>
                 <div className="mt-3">
                   <div className="mb-1 flex items-center justify-between text-xs text-mist-500">
-                    <span>Overall intensity</span>
+                    <span>{tr('Overall intensity', 'সার্বিক তীব্রতা')}</span>
                     <span className="font-semibold text-glow-300">
                       {intensity}/10
                     </span>
                   </div>
                   <input
                     type="range"
-                    aria-label="Feeling intensity"
+                    aria-label={tr('Feeling intensity', 'অনুভূতির তীব্রতা')}
                     min={1}
                     max={10}
                     value={intensity}
@@ -447,13 +526,16 @@ function ThoughtJournalScope() {
               {/* 2. THOUGHT PROMPT CHIPS */}
               <div className="mb-5">
                 <p className="mb-2 text-sm font-medium text-mist-100">
-                  2. What is your mind saying?{' '}
+                  {tr('2. What is your mind saying?', '2. আপনার মন কী বলছে?')}{' '}
                   <span className="text-xs font-normal text-mist-500">
-                    (tap common thoughts or write below)
+                    {tr(
+                      '(tap common thoughts or write below)',
+                      '(সাধারণ ভাবনায় চাপ দিন বা নিচে লিখুন)',
+                    )}
                   </span>
                 </p>
                 <div className="mb-3 flex flex-wrap gap-1.5">
-                  {THOUGHT_PROMPTS.map((prompt) => {
+                  {THOUGHT_PROMPTS.map(([prompt, promptBn]) => {
                     const active = thoughtTags.includes(prompt);
                     return (
                       <button
@@ -471,7 +553,7 @@ function ThoughtJournalScope() {
                         }`}
                       >
                         {active ? '✓ ' : '+ '}
-                        {prompt}
+                        {tr(prompt, promptBn)}
                       </button>
                     );
                   })}
@@ -479,23 +561,39 @@ function ThoughtJournalScope() {
 
                 {mode === 'quick' && (
                   <div className="space-y-3">
-                    <Field label="What triggered this or what's happening? (optional)">
+                    <Field
+                      label={tr(
+                        "What triggered this or what's happening? (optional)",
+                        'কী থেকে এটি শুরু হলো বা কী ঘটছে? (ঐচ্ছিক)',
+                      )}
+                    >
                       <input
                         type="text"
                         value={form.situation}
                         onChange={(e) => setField('situation', e.target.value)}
-                        placeholder="e.g. Crowded bus, waking up heavy, before a call…"
+                        placeholder={tr(
+                          'e.g. Crowded bus, waking up heavy, before a call…',
+                          'যেমন ভিড়ের বাস, ঘুম থেকে উঠে ভারী লাগা, কলের আগে…',
+                        )}
                         enterKeyHint="done"
                       />
                     </Field>
-                    <Field label="Anything else on your mind? (optional)">
+                    <Field
+                      label={tr(
+                        'Anything else on your mind? (optional)',
+                        'মনে আর কিছু আছে? (ঐচ্ছিক)',
+                      )}
+                    >
                       <textarea
                         rows={2}
                         value={form.automaticThought}
                         onChange={(e) =>
                           setField('automaticThought', e.target.value)
                         }
-                        placeholder="Write one honest sentence if you want…"
+                        placeholder={tr(
+                          'Write one honest sentence if you want…',
+                          'চাইলে একটি সত্যি বাক্য লিখুন…',
+                        )}
                       />
                     </Field>
                   </div>
@@ -505,13 +603,16 @@ function ThoughtJournalScope() {
               {/* 3. BEHAVIORS CHECKBOXES & NEXT TINY STEP */}
               <div className="mb-5">
                 <p className="mb-2 text-sm font-medium text-mist-100">
-                  3. How did you react or cope?{' '}
+                  {tr(
+                    '3. How did you react or cope?',
+                    '3. আপনি কীভাবে সাড়া দিলেন বা সামলালেন?',
+                  )}{' '}
                   <span className="text-xs font-normal text-mist-500">
-                    (behaviors)
+                    {tr('(behaviors)', '(আচরণ)')}
                   </span>
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                  {BEHAVIOR_OPTIONS.map((item) => (
+                  {BEHAVIOR_OPTIONS.map(([item, itemBn]) => (
                     <label
                       key={item}
                       className={`flex cursor-pointer items-center gap-2.5 rounded-2xl border px-3 py-2 text-xs font-medium transition-colors ${
@@ -528,7 +629,7 @@ function ThoughtJournalScope() {
                           setBehaviors((prev) => toggleList(prev, item));
                         }}
                       />
-                      <span>{item}</span>
+                      <span>{tr(item, itemBn)}</span>
                     </label>
                   ))}
                 </div>
@@ -536,21 +637,26 @@ function ThoughtJournalScope() {
                 {mode === 'quick' && (
                   <div className="mt-3">
                     <p className="mb-1.5 text-xs font-medium text-mist-500">
-                      Pick one gentle next step (optional):
+                      {tr(
+                        'Pick one gentle next step (optional):',
+                        'একটি সহজ পরবর্তী পদক্ষেপ বেছে নিন (ঐচ্ছিক):',
+                      )}
                     </p>
                     <div className="mb-2 flex flex-wrap gap-1.5">
-                      {NEXT_STEP_CHIPS.map((step) => (
+                      {NEXT_STEP_CHIPS.map(([step, stepBn]) => (
                         <button
                           key={step}
                           type="button"
-                          onClick={() => setField('nextAction', step)}
+                          onClick={() =>
+                            setField('nextAction', tr(step, stepBn))
+                          }
                           className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-                            form.nextAction === step
+                            form.nextAction === tr(step, stepBn)
                               ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                               : 'border-night-700 text-mist-500 hover:text-mist-100'
                           }`}
                         >
-                          {step}
+                          {tr(step, stepBn)}
                         </button>
                       ))}
                     </div>
@@ -558,9 +664,12 @@ function ThoughtJournalScope() {
                       type="text"
                       value={form.nextAction}
                       onChange={(e) => setField('nextAction', e.target.value)}
-                      placeholder="Or type your own tiny step…"
+                      placeholder={tr(
+                        'Or type your own tiny step…',
+                        'অথবা নিজের ছোট পদক্ষেপটি লিখুন…',
+                      )}
                       enterKeyHint="done"
-                      aria-label="Next tiny step"
+                      aria-label={tr('Next tiny step', 'পরবর্তী ছোট পদক্ষেপ')}
                     />
                   </div>
                 )}
@@ -573,7 +682,10 @@ function ThoughtJournalScope() {
                     const helpers = CBT_PROMPT_HELPERS[f.key];
                     return (
                       <div key={f.key} className="mb-3">
-                        <Field label={f.label} hint={f.hint}>
+                        <Field
+                          label={tr(f.label[0], f.label[1])}
+                          hint={tr(f.hint[0], f.hint[1])}
+                        >
                           <textarea
                             rows={
                               f.key === 'situation' ||
@@ -587,14 +699,17 @@ function ThoughtJournalScope() {
                         </Field>
                         {helpers && (
                           <div className="-mt-2 mb-2 flex flex-wrap gap-1.5">
-                            {helpers.map((h) => (
+                            {helpers.map(([h, hBn]) => (
                               <button
                                 key={h}
                                 type="button"
-                                onClick={() => setField(f.key, h)}
+                                onClick={() => setField(f.key, tr(h, hBn))}
                                 className="rounded-full border border-night-700 bg-night-950/40 px-2.5 py-1 text-[11px] text-mist-500 hover:border-glow-400/40 hover:text-glow-300"
                               >
-                                Use prompt: “{h}”
+                                {tr(
+                                  `Use prompt: “${h}”`,
+                                  `প্রম্পট ব্যবহার করুন: “${hBn}”`,
+                                )}
                               </button>
                             ))}
                           </div>
@@ -624,16 +739,18 @@ function ThoughtJournalScope() {
 
               <div className="flex gap-2">
                 {editingId && (
-                  <GhostButton onClick={reset}>Cancel edit</GhostButton>
+                  <GhostButton onClick={reset}>
+                    {tr('Cancel edit', 'সম্পাদনা বাতিল করুন')}
+                  </GhostButton>
                 )}
                 <PrimaryButton onClick={save} disabled={busy}>
                   {busy
-                    ? 'Saving…'
+                    ? tr('Saving…', 'সংরক্ষণ হচ্ছে…')
                     : editingId
-                      ? 'Save changes'
+                      ? tr('Save changes', 'পরিবর্তন সংরক্ষণ করুন')
                       : mode === 'quick'
-                        ? 'Save quick check-in'
-                        : 'Save CBT record'}
+                        ? tr('Save quick check-in', 'দ্রুত চেক-ইন সংরক্ষণ করুন')
+                        : tr('Save CBT record', 'CBT রেকর্ড সংরক্ষণ করুন')}
                 </PrimaryButton>
               </div>
             </Card>
@@ -642,30 +759,38 @@ function ThoughtJournalScope() {
 
         {/* Right column: Filterable & Searchable History */}
         <section>
-          <SectionTitle sub="Spot patterns in your feelings, thoughts, and behaviors.">
-            Previous entries
+          <SectionTitle
+            sub={tr(
+              'Spot patterns in your feelings, thoughts, and behaviors.',
+              'আপনার অনুভূতি, ভাবনা ও আচরণের ধাঁচ লক্ষ করুন।',
+            )}
+          >
+            {tr('Previous entries', 'আগের লেখা')}
           </SectionTitle>
           {items.length > 0 && (
             <div className="mb-4 space-y-3">
-              <Field label="Search notes" className="!mb-0">
+              <Field label={tr('Search notes', 'নোট খুঁজুন')} className="!mb-0">
                 <input
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search feelings, thoughts, behaviors…"
+                  placeholder={tr(
+                    'Search feelings, thoughts, behaviors…',
+                    'অনুভূতি, ভাবনা, আচরণ খুঁজুন…',
+                  )}
                   enterKeyHint="search"
                 />
               </Field>
               <div
                 className="flex flex-wrap gap-2"
                 role="group"
-                aria-label="Filter notes by type"
+                aria-label={tr('Filter notes by type', 'ধরন অনুযায়ী নোট ছাঁকুন')}
               >
                 {(
                   [
-                    { id: 'all', label: 'All' },
-                    { id: 'quick', label: 'Quick check-ins' },
-                    { id: 'cbt', label: 'Full CBT' },
+                    { id: 'all', label: ['All', 'সব'] },
+                    { id: 'quick', label: ['Quick check-ins', 'দ্রুত চেক-ইন'] },
+                    { id: 'cbt', label: ['Full CBT', 'পূর্ণ CBT'] },
                   ] as const
                 ).map((f) => (
                   <button
@@ -679,7 +804,7 @@ function ThoughtJournalScope() {
                         : 'border-night-700 text-mist-500 hover:text-mist-100'
                     }`}
                   >
-                    {f.label}
+                    {tr(f.label[0], f.label[1])}
                   </button>
                 ))}
               </div>
@@ -687,7 +812,9 @@ function ThoughtJournalScope() {
           )}
 
           {loading ? (
-            <p className="text-sm text-mist-600">Loading…</p>
+            <p className="text-sm text-mist-600">
+              {tr('Loading…', 'লোড হচ্ছে…')}
+            </p>
           ) : items.length === 0 && !loadError ? (
             <Card>
               <EmptyState
@@ -713,8 +840,11 @@ function ThoughtJournalScope() {
             <Card>
               <EmptyState
                 icon={<IconJournal className="h-5 w-5" />}
-                title="No matching notes"
-                body="Try another word or clear the filter."
+                title={tr('No matching notes', 'মিলে যাওয়া নোট নেই')}
+                body={tr(
+                  'Try another word or clear the filter.',
+                  'অন্য শব্দ চেষ্টা করুন বা ছাঁকনি মুছে ফেলুন।',
+                )}
                 action={
                   <GhostButton
                     onClick={() => {
@@ -722,7 +852,7 @@ function ThoughtJournalScope() {
                       setTypeFilter('all');
                     }}
                   >
-                    Reset search &amp; filter
+                    {tr('Reset search & filter', 'খোঁজ ও ছাঁকনি রিসেট করুন')}
                   </GhostButton>
                 }
               />
@@ -743,8 +873,8 @@ function ThoughtJournalScope() {
                       )}
                       <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] font-medium text-glow-300">
                         {(r.entryMode ?? 'cbt') === 'quick'
-                          ? 'Quick check-in'
-                          : 'Full CBT'}
+                          ? tr('Quick check-in', 'দ্রুত চেক-ইন')
+                          : tr('Full CBT', 'পূর্ণ CBT')}
                       </span>
                     </div>
                   </div>
@@ -756,7 +886,7 @@ function ThoughtJournalScope() {
                           key={f}
                           className="rounded-full border border-warm-300/30 bg-warm-300/10 px-2.5 py-0.5 text-[11px] text-warm-300"
                         >
-                          {f}
+                          {storedLabel(FEELING_OPTIONS, f)}
                         </span>
                       ))}
                     </div>
@@ -764,14 +894,18 @@ function ThoughtJournalScope() {
 
                   {r.situation && (
                     <p className="mb-1 text-sm wrap-anywhere">
-                      <span className="text-mist-500">Situation: </span>
+                      <span className="text-mist-500">
+                        {tr('Situation', 'পরিস্থিতি')}:{' '}
+                      </span>
                       <span className="text-mist-100">{r.situation}</span>
                     </p>
                   )}
 
                   {r.automaticThought && (
                     <p className="mb-1 text-sm wrap-anywhere">
-                      <span className="text-mist-500">Thought: </span>
+                      <span className="text-mist-500">
+                        {tr('Thought', 'ভাবনা')}:{' '}
+                      </span>
                       <span className="italic text-mist-100">
                         “{r.automaticThought}”
                       </span>
@@ -780,12 +914,12 @@ function ThoughtJournalScope() {
 
                   {r.thoughtTags && r.thoughtTags.length > 0 && (
                     <div className="my-1.5 flex flex-wrap gap-1">
-                      {r.thoughtTags.map((t) => (
+                      {r.thoughtTags.map((tag) => (
                         <span
-                          key={t}
+                          key={tag}
                           className="rounded-full border border-night-700 bg-night-950/45 px-2.5 py-0.5 text-[11px] text-mist-300"
                         >
-                          {t}
+                          {storedLabel(THOUGHT_PROMPTS, tag)}
                         </span>
                       ))}
                     </div>
@@ -798,7 +932,7 @@ function ThoughtJournalScope() {
                           key={b}
                           className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] text-glow-300"
                         >
-                          {b}
+                          {storedLabel(BEHAVIOR_OPTIONS, b)}
                         </span>
                       ))}
                     </div>
@@ -812,7 +946,7 @@ function ThoughtJournalScope() {
 
                   {r.nextAction && (
                     <p className="mt-2 text-sm text-mist-300 wrap-anywhere">
-                      Next: {r.nextAction}
+                      {tr('Next', 'পরবর্তী')}: {r.nextAction}
                     </p>
                   )}
 
@@ -821,13 +955,13 @@ function ThoughtJournalScope() {
                       onClick={() => startEdit(r)}
                       className="inline-flex min-h-11 items-center px-2 text-xs text-glow-300"
                     >
-                      Edit
+                      {tr('Edit', 'সম্পাদনা করুন')}
                     </button>
                     <button
                       onClick={() => remove(r.id)}
                       className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80"
                     >
-                      Delete
+                      {tr('Delete', 'মুছে ফেলুন')}
                     </button>
                   </div>
                 </Card>

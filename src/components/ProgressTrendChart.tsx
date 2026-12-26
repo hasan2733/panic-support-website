@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Episode, MoodLog } from '../types';
 import { Card } from './ui';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const TREND_DAYS = 30;
 const TREND_WIDTH = 600;
@@ -38,6 +39,7 @@ export default function ProgressTrendChart({
   episodes: Episode[];
   loading: boolean;
 }) {
+  const { tr } = useLanguage();
   const [hoveredDay, setHoveredDay] = useState<{
     index: number;
     left: number;
@@ -92,7 +94,7 @@ export default function ProgressTrendChart({
   if (loading) {
     return (
       <Card className="mb-4">
-        <p className="text-sm text-mist-500">Loading your 30-day trend…</p>
+        <p className="text-sm text-mist-500">{tr('Loading your 30-day trend…', 'আপনার 30 দিনের ধারা লোড হচ্ছে…')}</p>
       </Card>
     );
   }
@@ -150,7 +152,10 @@ export default function ProgressTrendChart({
     ? recentMoodAverage - firstMoodAverage
     : null;
   const progressValue = recentMoodAverage ?? 1;
-  const progressLabel = 'Average self-reported mood indicator, from low to calm';
+  const progressLabel = tr(
+    'Average self-reported mood indicator, from low to calm',
+    'নিজে জানানো মেজাজের গড় নির্দেশক, মন খারাপ থেকে শান্ত পর্যন্ত',
+  );
   const progressColor =
     moodChange === null || moodChange >= 0 ? 'bg-glow-400' : 'bg-rosesoft-300';
   const episodeProgressColor =
@@ -196,45 +201,62 @@ export default function ProgressTrendChart({
   const episodeTrendMessage =
     !episodeComparisonReady
       ? previousFifteenEpisodeCount === 0 && latestFifteenEpisodeCount === 0
-        ? 'Your episode logs have stayed at zero recently.'
-        : 'Keep logging episodes to build a clearer picture over time.'
+        ? tr('Your episode logs have stayed at zero recently.', 'সম্প্রতি আপনার এপিসোডের লগ শূন্যই আছে।')
+        : tr('Keep logging episodes to build a clearer picture over time.', 'সময়ের সঙ্গে পরিষ্কার ছবি পেতে এপিসোড লিখতে থাকুন।')
       : episodeChange === 0
-        ? 'Your episode logs have stayed about the same recently.'
-        : `Episode logs are ${episodeChange < 0 ? 'down' : 'up'} ${Math.abs(episodePercentChange ?? 0)}% recently.`;
+        ? tr('Your episode logs have stayed about the same recently.', 'সম্প্রতি আপনার এপিসোডের লগ প্রায় একই আছে।')
+        : tr(
+            `Episode logs are ${episodeChange < 0 ? 'down' : 'up'} ${Math.abs(episodePercentChange ?? 0)}% recently.`,
+            `সম্প্রতি এপিসোডের লগ ${Math.abs(episodePercentChange ?? 0)}% ${episodeChange < 0 ? 'কমেছে' : 'বেড়েছে'}।`,
+          );
   const moodTrendMessage = !moodComparisonReady
-    ? 'Keep checking in to build a clearer picture of your mood patterns over time.'
+    ? tr('Keep checking in to build a clearer picture of your mood patterns over time.', 'সময়ের সঙ্গে আপনার মেজাজের ধাঁচের পরিষ্কার ছবি পেতে চেক-ইন করতে থাকুন।')
     : moodChange === 0
-      ? 'Your mood check-ins have stayed about the same recently.'
-      : `Your recent mood check-ins are trending ${
-          moodChange! > 0 ? 'calmer' : 'lower'
-        }.`;
-  const moodPeriodSummary =
-    `Previous 15 days: ${firstMoodCount} mood check-ins. Latest 15 days: ${recentMoodCount} mood check-ins. ${moodTrendMessage}`;
-  const episodePeriodSummary =
-    `Previous 15 days: ${previousFifteenEpisodeCount} episode logs. Latest 15 days: ${latestFifteenEpisodeCount} episode logs. ${episodeTrendMessage}`;
+      ? tr('Your mood check-ins have stayed about the same recently.', 'সম্প্রতি আপনার মেজাজ চেক-ইন প্রায় একই আছে।')
+      : tr(
+          `Your recent mood check-ins are trending ${moodChange! > 0 ? 'calmer' : 'lower'}.`,
+          `আপনার সাম্প্রতিক মেজাজ চেক-ইন ${moodChange! > 0 ? 'আরও শান্তের' : 'আরও নিচের'} দিকে যাচ্ছে।`,
+        );
+  const moodPeriodSummary = tr(
+    `Previous 15 days: ${firstMoodCount} mood check-ins. Latest 15 days: ${recentMoodCount} mood check-ins. ${moodTrendMessage}`,
+    `আগের 15 দিন: ${firstMoodCount}টি মেজাজ চেক-ইন। সর্বশেষ 15 দিন: ${recentMoodCount}টি মেজাজ চেক-ইন। ${moodTrendMessage}`,
+  );
+  const episodePeriodSummary = tr(
+    `Previous 15 days: ${previousFifteenEpisodeCount} episode logs. Latest 15 days: ${latestFifteenEpisodeCount} episode logs. ${episodeTrendMessage}`,
+    `আগের 15 দিন: ${previousFifteenEpisodeCount}টি এপিসোড লগ। সর্বশেষ 15 দিন: ${latestFifteenEpisodeCount}টি এপিসোড লগ। ${episodeTrendMessage}`,
+  );
   const summary =
     view === 'moods'
-      ? `In the last 30 days, you recorded ${moodTotal} mood check-in${moodTotal === 1 ? '' : 's'}. ${moodPeriodSummary}`
+      ? tr(
+          `In the last 30 days, you recorded ${moodTotal} mood check-in${moodTotal === 1 ? '' : 's'}. ${moodPeriodSummary}`,
+          `গত 30 দিনে আপনি ${moodTotal}টি মেজাজ চেক-ইন লিখেছেন। ${moodPeriodSummary}`,
+        )
       : view === 'episodes'
-        ? `In the last 30 days, you recorded ${episodeTotal} episode${episodeTotal === 1 ? '' : 's'}. ${episodePeriodSummary}`
+        ? tr(
+            `In the last 30 days, you recorded ${episodeTotal} episode${episodeTotal === 1 ? '' : 's'}. ${episodePeriodSummary}`,
+            `গত 30 দিনে আপনি ${episodeTotal}টি এপিসোড লিখেছেন। ${episodePeriodSummary}`,
+          )
         : recordedTotal === 0
-          ? 'No mood check-ins or episodes are recorded in the last 30 days.'
-          : `In the last 30 days, you recorded ${moodTotal} mood check-in${moodTotal === 1 ? '' : 's'} and ${episodeTotal} episode${episodeTotal === 1 ? '' : 's'}. ${moodPeriodSummary} ${episodePeriodSummary}`;
+          ? tr('No mood check-ins or episodes are recorded in the last 30 days.', 'গত 30 দিনে কোনো মেজাজ চেক-ইন বা এপিসোড লেখা নেই।')
+          : tr(
+              `In the last 30 days, you recorded ${moodTotal} mood check-in${moodTotal === 1 ? '' : 's'} and ${episodeTotal} episode${episodeTotal === 1 ? '' : 's'}. ${moodPeriodSummary} ${episodePeriodSummary}`,
+              `গত 30 দিনে আপনি ${moodTotal}টি মেজাজ চেক-ইন ও ${episodeTotal}টি এপিসোড লিখেছেন। ${moodPeriodSummary} ${episodePeriodSummary}`,
+            );
   const activeBucket = hoveredDay ? buckets[hoveredDay.index] : null;
 
   return (
     <Card className="mb-4 border-glow-400/20">
       <div className="mb-3 flex items-end justify-between gap-3">
         <div>
-          <h3 className="font-display text-lg text-mist-50">30-day trend</h3>
-          <p className="mt-1 text-xs text-mist-500">Daily mood check-ins and episodes</p>
+          <h3 className="font-display text-lg text-mist-50">{tr('30-day trend', '30 দিনের ধারা')}</h3>
+          <p className="mt-1 text-xs text-mist-500">{tr('Daily mood check-ins and episodes', 'প্রতিদিনের মেজাজ চেক-ইন ও এপিসোড')}</p>
         </div>
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div
           role="group"
-          aria-label="Choose which progress trends to show"
+          aria-label={tr('Choose which progress trends to show', 'কোন অগ্রগতির ধারা দেখাবেন বেছে নিন')}
           className="inline-flex flex-wrap gap-1 rounded-full border border-night-700 bg-night-900/40 p-1"
         >
         {([
@@ -246,7 +268,14 @@ export default function ProgressTrendChart({
             key={id}
             type="button"
             aria-pressed={view === id}
-            aria-label={`Show ${label.toLowerCase()} on the chart`}
+            aria-label={tr(
+              `Show ${label.toLowerCase()} on the chart`,
+              {
+                both: 'চার্টে সব কার্যকলাপ দেখান',
+                moods: 'চার্টে মেজাজ চেক-ইন দেখান',
+                episodes: 'চার্টে এপিসোড দেখান',
+              }[id],
+            )}
             onClick={() => {
               setView(id);
               setHoveredDay(null);
@@ -263,7 +292,7 @@ export default function ProgressTrendChart({
             {id === 'episodes' && (
               <span className="mr-1.5 inline-block h-2.5 w-2.5 align-middle rounded-sm bg-softblue-300" />
             )}
-            {label}
+            {tr(label, { both: 'সব কার্যকলাপ', moods: 'মেজাজ চেক-ইন', episodes: 'এপিসোড' }[id])}
           </button>
         ))}
         </div>
@@ -272,26 +301,26 @@ export default function ProgressTrendChart({
       {visibleTotal === 0 ? (
         <p className="mb-3 text-sm leading-relaxed text-mist-300">
           {view === 'moods'
-            ? 'Your check-in trend will appear here as mood check-ins accumulate.'
+            ? tr('Your check-in trend will appear here as mood check-ins accumulate.', 'মেজাজ চেক-ইন জমতে থাকলে আপনার চেক-ইনের ধারা এখানে দেখা যাবে।')
             : view === 'episodes'
-              ? 'Your episode trend will appear here as you log episodes.'
-              : 'Your 30-day trend will appear here as mood check-ins and episodes accumulate.'}
+              ? tr('Your episode trend will appear here as you log episodes.', 'এপিসোড লিখতে থাকলে আপনার এপিসোডের ধারা এখানে দেখা যাবে।')
+              : tr('Your 30-day trend will appear here as mood check-ins and episodes accumulate.', 'মেজাজ চেক-ইন ও এপিসোড জমতে থাকলে আপনার 30 দিনের ধারা এখানে দেখা যাবে।')}
         </p>
       ) : visibleTotal < 3 ? (
         <p className="mb-3 text-sm leading-relaxed text-mist-300">
           {view === 'episodes'
-            ? 'A few episodes are here. Trends will become clearer as you continue logging.'
-            : 'A few records are here. Gentle trends will become clearer as you keep checking in.'}
+            ? tr('A few episodes are here. Trends will become clearer as you continue logging.', 'এখানে কয়েকটি এপিসোড আছে। লিখতে থাকলে ধারা আরও পরিষ্কার হবে।')
+            : tr('A few records are here. Gentle trends will become clearer as you keep checking in.', 'এখানে কয়েকটি রেকর্ড আছে। চেক-ইন করতে থাকলে মৃদু ধারা আরও পরিষ্কার হবে।')}
         </p>
       ) : null}
 
       {view !== 'both' && (
         <section
-          aria-label={view === 'episodes' ? '30-day episode trend report' : '30-day mood progress report'}
+          aria-label={view === 'episodes' ? tr('30-day episode trend report', '30 দিনের এপিসোড ধারার প্রতিবেদন') : tr('30-day mood progress report', '30 দিনের মেজাজ অগ্রগতির প্রতিবেদন')}
           className="mb-4 rounded-2xl border border-night-700/70 bg-night-900/40 p-4"
         >
           <h4 className="mb-3 text-sm font-medium text-mist-100">
-            {view === 'episodes' ? 'Episode progress' : 'Mood check-in progress'}
+            {view === 'episodes' ? tr('Episode progress', 'এপিসোডের অগ্রগতি') : tr('Mood check-in progress', 'মেজাজ চেক-ইনের অগ্রগতি')}
           </h4>
           {view === 'moods' ? (
             <>
@@ -300,10 +329,10 @@ export default function ProgressTrendChart({
               </p>
               <div className="mb-2 flex justify-between gap-3 text-xs text-mist-500">
                 <span>
-                  Previous 15 days: {moodComparisonReady ? firstMoodAverage.toFixed(1) : '—'} / 5
+                  {tr(`Previous 15 days: ${moodComparisonReady ? firstMoodAverage.toFixed(1) : '—'} / 5`, `আগের 15 দিন: ${moodComparisonReady ? firstMoodAverage.toFixed(1) : '—'} / 5`)}
                 </span>
                 <span>
-                  Latest 15 days: {moodComparisonReady ? recentMoodAverage.toFixed(1) : '—'} / 5
+                  {tr(`Latest 15 days: ${moodComparisonReady ? recentMoodAverage.toFixed(1) : '—'} / 5`, `সর্বশেষ 15 দিন: ${moodComparisonReady ? recentMoodAverage.toFixed(1) : '—'} / 5`)}
                 </span>
               </div>
               {moodComparisonReady && (
@@ -322,7 +351,7 @@ export default function ProgressTrendChart({
                 </div>
               )}
               <p className="mt-2 text-[11px] leading-relaxed text-mist-500">
-                Uses all five mood types: low (1), tense (2), anxious (3), okay (4), calm (5). This is a simple summary of your entries, not a clinical measure.
+                {tr('Uses all five mood types: low (1), tense (2), anxious (3), okay (4), calm (5). This is a simple summary of your entries, not a clinical measure.', 'পাঁচটি মেজাজের ধরনই ব্যবহার হয়: মন খারাপ (1), টানটান (2), উদ্বিগ্ন (3), ঠিক আছে (4), শান্ত (5)। এটি আপনার লেখার সহজ সংক্ষেপ, চিকিৎসাগত পরিমাপ নয়।')}
               </p>
             </>
           ) : (
@@ -332,20 +361,20 @@ export default function ProgressTrendChart({
               </p>
               <div className="mb-2 flex justify-between gap-3 text-xs text-mist-500">
                 <span>
-                  Previous: {previousFifteenEpisodeCount} logs
+                  {tr(`Previous: ${previousFifteenEpisodeCount} logs`, `আগের: ${previousFifteenEpisodeCount}টি লগ`)}
                 </span>
                 <span>
-                  Latest: {latestFifteenEpisodeCount} logs
+                  {tr(`Latest: ${latestFifteenEpisodeCount} logs`, `সর্বশেষ: ${latestFifteenEpisodeCount}টি লগ`)}
                 </span>
               </div>
               {episodeProgressValue !== null && (
                 <div
                   role="progressbar"
-                  aria-label="Lower average self-reported episode intensity"
+                  aria-label={tr('Lower average self-reported episode intensity', 'নিজে জানানো এপিসোডের গড় তীব্রতা কম')}
                   aria-valuemin={1}
                   aria-valuemax={10}
                   aria-valuenow={latestFifteenAverageIntensity ?? undefined}
-                  aria-valuetext={`Average intensity ${latestFifteenAverageIntensity?.toFixed(1)} out of 10; lower means less intense`}
+                  aria-valuetext={tr(`Average intensity ${latestFifteenAverageIntensity?.toFixed(1)} out of 10; lower means less intense`, `গড় তীব্রতা 10-এর মধ্যে ${latestFifteenAverageIntensity?.toFixed(1)}; কম মানে কম তীব্র`)}
                   className="h-2 overflow-hidden rounded-full bg-night-700"
                 >
                   <div
@@ -355,7 +384,7 @@ export default function ProgressTrendChart({
                 </div>
               )}
               <p className="mt-2 text-[11px] leading-relaxed text-mist-500">
-                The bar reflects average self-reported intensity (1–10); lower intensity fills more of the bar. Based on your entries, not a clinical measure.
+                {tr('The bar reflects average self-reported intensity (1–10); lower intensity fills more of the bar. Based on your entries, not a clinical measure.', 'বারটি নিজে জানানো গড় তীব্রতা (1–10) দেখায়; তীব্রতা কম হলে বার বেশি ভরে। আপনার লেখার উপর ভিত্তি করে, চিকিৎসাগত পরিমাপ নয়।')}
               </p>
             </>
           )}
@@ -367,7 +396,7 @@ export default function ProgressTrendChart({
           viewBox={`0 0 ${TREND_WIDTH} ${TREND_HEIGHT}`}
           className="h-auto w-full"
           role="img"
-          aria-label="30-day trend chart"
+          aria-label={tr('30-day trend chart', '30 দিনের ধারার চার্ট')}
           aria-describedby="trend-summary"
           onPointerMove={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
@@ -482,8 +511,8 @@ export default function ProgressTrendChart({
                 year: 'numeric',
               })}
             </p>
-            {showMoods && <p>{activeBucket.moods} mood check-ins</p>}
-            {showEpisodes && <p>{activeBucket.episodes} episodes</p>}
+            {showMoods && <p>{tr(`${activeBucket.moods} mood check-ins`, `${activeBucket.moods}টি মেজাজ চেক-ইন`)}</p>}
+            {showEpisodes && <p>{tr(`${activeBucket.episodes} episodes`, `${activeBucket.episodes}টি এপিসোড`)}</p>}
           </div>
         )}
       </div>
@@ -493,24 +522,24 @@ export default function ProgressTrendChart({
       {view !== 'both' && (
         <details className="mt-3 border-t border-night-700/70 pt-3">
           <summary className="w-fit cursor-pointer rounded text-xs font-medium text-mist-300 underline decoration-mist-500/50 underline-offset-4 hover:text-mist-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400">
-            View daily data for the last 30 days
+            {tr('View daily data for the last 30 days', 'গত 30 দিনের প্রতিদিনের তথ্য দেখুন')}
           </summary>
           <div className="mt-3 max-h-72 overflow-auto rounded-xl border border-night-700/70">
             <table className="w-full border-collapse text-left text-xs">
               <caption className="sr-only">
-                Daily mood check-in and episode counts for the last 30 days
+                {tr('Daily mood check-in and episode counts for the last 30 days', 'গত 30 দিনের প্রতিদিনের মেজাজ চেক-ইন ও এপিসোডের সংখ্যা')}
               </caption>
               <thead className="sticky top-0 bg-night-900 text-mist-300">
                 <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">Date</th>
+                  <th scope="col" className="px-3 py-2 font-medium">{tr('Date', 'তারিখ')}</th>
                   {showMoods && (
                     <th scope="col" className="px-3 py-2 text-right font-medium">
-                      Mood check-ins
+                      {tr('Mood check-ins', 'মেজাজ চেক-ইন')}
                     </th>
                   )}
                   {showEpisodes && (
                     <th scope="col" className="px-3 py-2 text-right font-medium">
-                      Episodes
+                      {tr('Episodes', 'এপিসোড')}
                     </th>
                   )}
                 </tr>

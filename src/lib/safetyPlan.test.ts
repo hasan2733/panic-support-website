@@ -16,6 +16,23 @@ describe('safety plan helpers', () => {
     expect(isSafetyPlanEmpty({ steps: ' ', contacts: '', emergency: '' })).toBe(true);
     expect(isSafetyPlanEmpty(plan)).toBe(false);
   });
+  it('builds Bangla chrome for copy and print when lang is bn', () => {
+    const text = buildSafetyPlanText(plan, 'bn');
+    expect(text).toContain('আমার নিরাপত্তা পরিকল্পনা');
+    expect(text).toContain('আমার সামলানোর ধাপ');
+    expect(text).toContain('বিশ্বস্ত যোগাযোগের নোট');
+    expect(text).toContain('জরুরি নোট');
+    expect(text).toContain('(নেই)');
+    expect(text).toContain('Breathe slowly');
+    const html = buildSafetyPlanPrintHtml(plan, '২৬ ডিসেম্বর', 'bn');
+    expect(html).toContain('<html lang="bn">');
+    expect(html).toContain('আমার নিরাপত্তা পরিকল্পনা');
+    expect(html).toContain('ছাপা হয়েছে');
+    // English default unchanged
+    expect(buildSafetyPlanText(plan)).toContain('My safety plan');
+    expect(buildSafetyPlanPrintHtml(plan, 'x')).toContain('<html lang="en">');
+  });
+
   it('escapes user text in print HTML', () => {
     const html = buildSafetyPlanPrintHtml(
       { ...plan, steps: '<script>alert("x")</script>' }, '12 Dec <b>');

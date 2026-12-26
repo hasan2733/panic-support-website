@@ -28,6 +28,11 @@ const DEFAULT_CARD: CopingCard = {
   updatedAt: 0,
 };
 
+// Bangla rendering of the built-in default card above. A saved personal
+// card is user data and is always shown exactly as written.
+const DEFAULT_CARD_STEPS_BN =
+  '1. এটি খুব তীব্র লাগছে। প্যানিকের ঢেউ সাধারণত কেটে যায়; শারীরিক লক্ষণ নিয়ে দুশ্চিন্তা হলে বা অনিরাপদ বোধ করলে আমি 999 নম্বরে কল করব বা জরুরি চিকিৎসা নেব।\n2. শ্বাস ধীর করি: 4 গুনে শ্বাস নিই, 6 গুনে ছাড়ি — সহজভাবে, জোর ছাড়া।\n3. চারপাশে যা দেখতে, শুনতে ও অনুভব করতে পারি তার নাম বলি।\n4. অনুভূতিগুলোর সঙ্গে লড়াই না করে সেগুলোকে থাকতে দিই।\n5. একটি ছোট, নিরাপদ পরের ধাপ বেছে নিই।';
+
 const GROUNDING_STEPS: { count: number; sense: string; promptKey: StringKey }[] = [
   { count: 5, sense: 'see', promptKey: 'panic.promptSee' },
   { count: 4, sense: 'feel', promptKey: 'panic.promptFeel' },
@@ -306,11 +311,11 @@ export default function PanicMode({
   allowPersonalCard?: boolean;
 }) {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [card, setCard] = useState<CopingCard>(DEFAULT_CARD);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [cardError, setCardError] = useState('');
+  const [cardError, setCardError] = useState<{ en: string; bn: string } | null>(null);
   const [cardLoadFailed, setCardLoadFailed] = useState(false);
   const [savingCard, setSavingCard] = useState(false);
   const [focusTool, setFocusTool] = useState<'all' | 'breathe' | 'games' | 'ground'>('all');
@@ -329,7 +334,7 @@ export default function PanicMode({
     setCard(DEFAULT_CARD);
     setEditing(false);
     setDraft('');
-    setCardError('');
+    setCardError(null);
     setCardLoadFailed(false);
     if (!canUsePersonalCard || !user) return;
     let cancelled = false;
@@ -340,9 +345,10 @@ export default function PanicMode({
       .catch(() => {
         if (cancelled) return;
         setCardLoadFailed(true);
-        setCardError(
-          'Your saved coping card could not be loaded. Editing is paused so it is not overwritten — please reopen this space when your connection is back.',
-        );
+        setCardError({
+          en: 'Your saved coping card could not be loaded. Editing is paused so it is not overwritten — please reopen this space when your connection is back.',
+          bn: 'আপনার সংরক্ষিত সামলে ওঠার কার্ড লোড করা যায়নি। যাতে তা মুছে না যায়, সম্পাদনা বন্ধ রাখা হয়েছে — সংযোগ ফিরে এলে এই জায়গাটি আবার খুলুন।',
+        });
       });
     return () => {
       cancelled = true;
@@ -352,6 +358,12 @@ export default function PanicMode({
   // Rendered card is derived, not just state: even if state somehow held a
   // personal card, a guest / non-opted-in rendering shows only the default.
   const visibleCard = canUsePersonalCard ? card : DEFAULT_CARD;
+  // Only the built-in default steps are translated; anything the user
+  // saved themselves is shown exactly as written.
+  const visibleSteps =
+    visibleCard.steps === DEFAULT_CARD.steps
+      ? tr(DEFAULT_CARD.steps, DEFAULT_CARD_STEPS_BN)
+      : visibleCard.steps;
 
   const saveCard = async () => {
     if (!canUsePersonalCard || !user || savingCard) return;
@@ -361,15 +373,16 @@ export default function PanicMode({
       updatedAt: Date.now(),
     };
     setSavingCard(true);
-    setCardError('');
+    setCardError(null);
     try {
       await setUserDoc(user.uid, 'copingCards', 'default', next);
       setCard(next);
       setEditing(false);
     } catch {
-      setCardError(
-        'Your coping card could not be saved. Your draft is still here — please check your connection and try again.',
-      );
+      setCardError({
+        en: 'Your coping card could not be saved. Your draft is still here — please check your connection and try again.',
+        bn: 'আপনার সামলে ওঠার কার্ড সংরক্ষণ করা যায়নি। আপনার লেখাটি এখানেই আছে — সংযোগ দেখে আবার চেষ্টা করুন।',
+      });
     } finally {
       setSavingCard(false);
     }
@@ -495,7 +508,7 @@ export default function PanicMode({
                 <IconGround className="h-4 w-4 text-glow-300" />
                 {t('panic.groundingTitle')}
               </h2>
-              <div className="mb-4 flex gap-2" role="group" aria-label="Grounding style">
+              <div className="mb-4 flex gap-2" role="group" aria-label={tr('Grounding style', 'গ্রাউন্ডিংয়ের ধরন')}>
                 {(
                   [
                     ['pace', t('panic.atYourPace')],
@@ -547,7 +560,7 @@ export default function PanicMode({
                     <button
                       className="text-xs text-glow-300"
                       onClick={() => {
-                        setDraft(visibleCard.steps);
+                        setDraft(visibleSteps);
                         setEditing(!editing);
                       }}
                     >
@@ -560,7 +573,7 @@ export default function PanicMode({
                     role="alert"
                     className="mb-3 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 px-3.5 py-2.5 text-sm text-rosesoft-300"
                   >
-                    {cardError}
+                    {tr(cardError.en, cardError.bn)}
                   </p>
                 )}
                 {editing && canUsePersonalCard ? (
@@ -578,7 +591,7 @@ export default function PanicMode({
                   </>
                 ) : (
                   <p className="whitespace-pre-line text-sm leading-relaxed text-mist-300">
-                    {visibleCard.steps}
+                    {visibleSteps}
                   </p>
                 )}
               </Card>

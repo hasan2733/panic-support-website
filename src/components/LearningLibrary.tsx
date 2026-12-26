@@ -31,8 +31,10 @@ import { IconBook, IconStar } from './icons';
 import { AdminNoteCards } from './AdminNoteCards';
 import { useSiteContent } from '../hooks/useSiteContent';
 import LatestArticles from './LatestArticles';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function LearningLibrary() {
+  const { tr } = useLanguage();
   const { user } = useAuth();
   const uid = user?.uid ?? null;
   const { items: favorites, error: favoritesError } = useCollection<Favorite>(uid, 'favorites');
@@ -79,7 +81,7 @@ export default function LearningLibrary() {
       await action();
       return true;
     } catch {
-      setWriteError("That could not be saved. Please check your connection and try again.");
+      setWriteError(tr('That could not be saved. Please check your connection and try again.', 'সংরক্ষণ করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।'));
       return false;
     } finally {
       setPending((prev) => {
@@ -140,17 +142,17 @@ export default function LearningLibrary() {
           onClick={() => setOpenId(null)}
           className="text-sm text-glow-300 mb-5"
         >
-          ← Back to library
+          {tr('← Back to library', '← লাইব্রেরিতে ফিরে যান')}
         </button>
         <p className="text-[11px] uppercase tracking-[0.16em] text-mist-600 mb-2">{current.source}</p>
         <h1 className="font-display text-2xl sm:text-[1.85rem] leading-tight text-mist-50 mb-2">{current.title}</h1>
         <p className="text-mist-500 text-sm mb-6 italic leading-relaxed">{current.tagline}</p>
 
         <div className="flex items-center justify-between gap-3">
-          <SectionTitle>Summary</SectionTitle>
+          <SectionTitle>{tr('Summary', 'সংক্ষেপ')}</SectionTitle>
           <div
             role="group"
-            aria-label="Summary language"
+            aria-label={tr('Summary language', 'সংক্ষেপের ভাষা')}
             className="mb-3 flex rounded-full border border-night-700/60 p-0.5 text-xs font-medium"
           >
             <button
@@ -187,15 +189,15 @@ export default function LearningLibrary() {
         </div>
 
         <Card className="mb-6">
-          <h3 className="font-semibold text-mist-100 mb-1.5">A moment to reflect</h3>
+          <h3 className="font-semibold text-mist-100 mb-1.5">{tr('A moment to reflect', 'এক মুহূর্ত ভাবুন')}</h3>
           <p className="text-sm text-mist-300 leading-relaxed">{current.reflectionPrompt}</p>
           <p className="mt-3 text-xs text-mist-600">
-            Source link last checked {current.sourceChecked}.{' '}
-            <a href={current.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-glow-300 underline">Official source</a>
+            {tr(`Source link last checked ${current.sourceChecked}. `, `উৎসের লিংক শেষবার যাচাই করা হয়েছে ${current.sourceChecked}। `)}
+            <a href={current.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-glow-300 underline">{tr('Official source', 'মূল উৎস')}</a>
           </p>
         </Card>
 
-        <SectionTitle>Key takeaways</SectionTitle>
+        <SectionTitle>{tr('Key takeaways', 'মূল বিষয়গুলো')}</SectionTitle>
         <Card className="mb-6">
           <ul className="space-y-2.5">
             {current.keyPoints.map((k, i) => (
@@ -209,12 +211,12 @@ export default function LearningLibrary() {
 
         <Card className="mb-6">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="font-semibold text-mist-100">Reading progress</h3>
+            <h3 className="font-semibold text-mist-100">{tr('Reading progress', 'পড়ার অগ্রগতি')}</h3>
             <span className="text-sm text-glow-300">{progressDraft ?? fav?.progress ?? 0}%</span>
           </div>
           <input
             type="range"
-            aria-label="Reading progress"
+            aria-label={tr('Reading progress', 'পড়ার অগ্রগতি')}
             aria-valuetext={`${progressDraft ?? fav?.progress ?? 0}%`}
             min={0}
             max={100}
@@ -235,7 +237,7 @@ export default function LearningLibrary() {
                   : 'border-night-700/60 text-mist-300 hover:bg-night-850'
               }`}
             >
-              {fav ? '★ Saved' : '☆ Save to favorites'}
+              {fav ? tr('★ Saved', '★ সংরক্ষিত') : tr('☆ Save to favorites', '☆ পছন্দে সংরক্ষণ করুন')}
             </button>
             <a
               href={current.sourceUrl}
@@ -243,36 +245,36 @@ export default function LearningLibrary() {
               rel="noopener noreferrer"
               className="flex-1 rounded-2xl bg-night-700/80 text-mist-100 text-sm font-medium py-2.5 text-center hover:bg-night-600"
             >
-              Official source ↗
+              {tr('Official source ↗', 'মূল উৎস ↗')}
             </a>
           </div>
         </Card>
 
         <Card>
-          <h3 className="font-semibold text-mist-100 mb-2">My notes</h3>
+          <h3 className="font-semibold text-mist-100 mb-2">{tr('My notes', 'আমার নোট')}</h3>
           {fav?.note ? (
             <p className="text-sm text-mist-300 whitespace-pre-line wrap-anywhere mb-3 leading-relaxed">
               {fav.note}
             </p>
           ) : (
             <p className="text-sm text-mist-600 mb-3">
-              No notes yet. What stood out to you?
+              {tr('No notes yet. What stood out to you?', 'এখনও কোনো নোট নেই। কোন বিষয়টি আপনার মনে ধরেছে?')}
             </p>
           )}
           {noteFor === current.id ? (
             <>
-              <Field label="Add or replace your note">
+              <Field label={tr('Add or replace your note', 'নোট যোগ করুন বা বদলান')}>
                 <textarea
                   rows={3}
                   value={noteDraft}
                   onChange={(e) => setNoteDraft(e.target.value)}
-                  placeholder="What will you try from this?"
+                  placeholder={tr('What will you try from this?', 'এখান থেকে কী চেষ্টা করবেন?')}
                 />
               </Field>
               <div className="flex gap-2">
-                <GhostButton onClick={() => setNoteFor(null)}>Cancel</GhostButton>
+                <GhostButton onClick={() => setNoteFor(null)}>{tr('Cancel', 'বাতিল')}</GhostButton>
                 <PrimaryButton disabled={pending.has(`note:resource:${current.id}`)} onClick={() => saveNote('resource', current.id)}>
-                  Save note
+                  {tr('Save note', 'নোট সংরক্ষণ করুন')}
                 </PrimaryButton>
               </div>
             </>
@@ -284,7 +286,7 @@ export default function LearningLibrary() {
                 setNoteDraft(fav?.note ?? '');
               }}
             >
-              {fav?.note ? 'Edit note' : 'Write a note'}
+              {fav?.note ? tr('Edit note', 'নোট সম্পাদনা করুন') : tr('Write a note', 'নোট লিখুন')}
             </button>
           )}
         </Card>
@@ -315,35 +317,35 @@ export default function LearningLibrary() {
   return (
     <Screen>
       <PageHeader
-        kicker="Learn"
-        title="Library"
-        sub="Structured summaries that open right here. Full material lives at the official source."
+        kicker={tr('Learn', 'শিখুন')}
+        title={tr('Library', 'লাইব্রেরি')}
+        sub={tr('Structured summaries that open right here. Full material lives at the official source.', 'সাজানো সংক্ষেপ, এখানেই খোলে। পুরো উপাদান মূল উৎসে আছে।')}
       />
 
       <LoadErrorNotice message={favoritesError} />
       {writeError && <p role="alert" className="mb-5 text-sm text-rosesoft-300">{writeError}</p>}
-      <Field label="Search the library">
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search resources and books…" enterKeyHint="search" />
+      <Field label={tr('Search the library', 'লাইব্রেরিতে খুঁজুন')}>
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('Search resources and books…', 'রিসোর্স ও বই খুঁজুন…')} enterKeyHint="search" />
       </Field>
-      <SectionTitle sub="New panic and anxiety research, summarised with links to the original articles.">
-        Latest articles
+      <SectionTitle sub={tr('New panic and anxiety research, summarised with links to the original articles.', 'প্যানিক ও উদ্বেগ নিয়ে নতুন গবেষণা, মূল প্রবন্ধের লিংকসহ সংক্ষেপে।')}>
+        {tr('Latest articles', 'সর্বশেষ প্রবন্ধ')}
       </SectionTitle>
       <LatestArticles />
 
       {visibleAdminNotes.length > 0 && (
         <div className="mb-10">
-          <SectionTitle sub="New learning summaries and guidance notes added for readers.">
-            Updated learning notes
+          <SectionTitle sub={tr('New learning summaries and guidance notes added for readers.', 'পাঠকদের জন্য যোগ করা নতুন শেখার সংক্ষেপ ও নির্দেশনা নোট।')}>
+            {tr('Updated learning notes', 'হালনাগাদ শেখার নোট')}
           </SectionTitle>
-          <AdminNoteCards items={visibleAdminNotes} badgeLabel="Learning note" />
+          <AdminNoteCards items={visibleAdminNotes} badgeLabel={tr('Learning note', 'শেখার নোট')} />
         </div>
       )}
 
-      <SectionTitle sub="Trusted resources with summaries that open right here.">
-        Curated library
+      <SectionTitle sub={tr('Trusted resources with summaries that open right here.', 'বিশ্বস্ত রিসোর্স, সংক্ষেপ এখানেই খোলে।')}>
+        {tr('Curated library', 'বাছাই করা লাইব্রেরি')}
       </SectionTitle>
       <div className="space-y-3 mb-10">
-        {visibleResources.length === 0 && (<Card><EmptyState icon={<IconBook className="w-5 h-5" />} title="No matching resources" body="Try a different word, or clear the search to browse the full library." action={<GhostButton onClick={() => setSearch('')}>Clear search</GhostButton>} /></Card>)}
+        {visibleResources.length === 0 && (<Card><EmptyState icon={<IconBook className="w-5 h-5" />} title={tr('No matching resources', 'মিলে এমন রিসোর্স নেই')} body={tr('Try a different word, or clear the search to browse the full library.', 'অন্য শব্দ দিয়ে চেষ্টা করুন, বা পুরো লাইব্রেরি দেখতে খোঁজা মুছে ফেলুন।')} action={<GhostButton onClick={() => setSearch('')}>{tr('Clear search', 'খোঁজা মুছুন')}</GhostButton>} /></Card>)}
         {visibleResources.map((r) => {
           const fav = resourceFav(r.id);
           return (
@@ -372,24 +374,24 @@ export default function LearningLibrary() {
                       />
                     </div>
                     <p className="text-[11px] text-mist-600 mt-1">
-                      {fav?.progress}% read
+                      {tr(`${fav?.progress}% read`, `${fav?.progress}% পড়া হয়েছে`)}
                     </p>
                   </div>
                 )}
-                <p className="text-sm text-glow-300 mt-3">Read here →</p>
+                <p className="text-sm text-glow-300 mt-3">{tr('Read here →', 'এখানে পড়ুন →')}</p>
               </Card>
             </button>
           );
         })}
       </div>
 
-      <SectionTitle sub="Borrow from a library or buy second-hand — look for authorized editions.">
-        Recommended books
+      <SectionTitle sub={tr('Borrow from a library or buy second-hand — look for authorized editions.', 'লাইব্রেরি থেকে ধার নিন বা পুরনো কিনুন — অনুমোদিত সংস্করণ খুঁজুন।')}>
+        {tr('Recommended books', 'সুপারিশ করা বই')}
       </SectionTitle>
       <div className="space-y-3">
         {visibleBooks.length === 0 && (
           <Card>
-            <EmptyState icon={<IconBook className="w-5 h-5" />} title={query ? 'No matching books' : 'No books yet'} body={query ? 'Try a different word, or clear the search to see every recommendation.' : 'Book recommendations will appear here when they are available.'} action={query ? <GhostButton onClick={() => setSearch('')}>Clear search</GhostButton> : undefined} />
+            <EmptyState icon={<IconBook className="w-5 h-5" />} title={query ? tr('No matching books', 'মিলে এমন বই নেই') : tr('No books yet', 'এখনও কোনো বই নেই')} body={query ? tr('Try a different word, or clear the search to see every recommendation.', 'অন্য শব্দ দিয়ে চেষ্টা করুন, বা সব সুপারিশ দেখতে খোঁজা মুছে ফেলুন।') : tr('Book recommendations will appear here when they are available.', 'বইয়ের সুপারিশ পাওয়া গেলে এখানে দেখা যাবে।')} action={query ? <GhostButton onClick={() => setSearch('')}>{tr('Clear search', 'খোঁজা মুছুন')}</GhostButton> : undefined} />
           </Card>
         )}
         {visibleBooks.map((b) => {
@@ -407,7 +409,7 @@ export default function LearningLibrary() {
                 <button
                   disabled={pending.has(`favorite:book:${b.id}`)}
                   onClick={() => toggleFavorite('book', b.id)}
-                  aria-label={fav ? 'Remove from favorites' : 'Save to favorites'}
+                  aria-label={fav ? tr('Remove from favorites', 'পছন্দ থেকে সরান') : tr('Save to favorites', 'পছন্দে সংরক্ষণ করুন')}
                   aria-pressed={Boolean(fav)}
                   className={`inline-grid min-h-11 min-w-11 shrink-0 place-items-center ${
                     fav ? 'text-glow-300' : 'text-mist-600 hover:text-mist-300'
@@ -423,7 +425,7 @@ export default function LearningLibrary() {
               )}
               {noteFor === b.id ? (
                 <div className="mt-3">
-                  <Field label="Your note">
+                  <Field label={tr('Your note', 'আপনার নোট')}>
                     <textarea
                       rows={2}
                       value={noteDraft}
@@ -432,10 +434,10 @@ export default function LearningLibrary() {
                   </Field>
                   <div className="flex gap-2">
                     <GhostButton onClick={() => setNoteFor(null)}>
-                      Cancel
+                      {tr('Cancel', 'বাতিল')}
                     </GhostButton>
                     <PrimaryButton disabled={pending.has(`note:book:${b.id}`)} onClick={() => saveNote('book', b.id)}>
-                      Save note
+                      {tr('Save note', 'নোট সংরক্ষণ করুন')}
                     </PrimaryButton>
                   </div>
                 </div>
@@ -447,7 +449,7 @@ export default function LearningLibrary() {
                     setNoteDraft(fav?.note ?? '');
                   }}
                 >
-                  {fav?.note ? 'Edit note' : 'Add a note'}
+                  {fav?.note ? tr('Edit note', 'নোট সম্পাদনা করুন') : tr('Add a note', 'নোট যোগ করুন')}
                 </button>
               )}
             </Card>
@@ -455,8 +457,8 @@ export default function LearningLibrary() {
         })}
       </div>
 
-      <SectionTitle sub="Plain-language meanings for words used in these summaries.">
-        Glossary
+      <SectionTitle sub={tr('Plain-language meanings for words used in these summaries.', 'এই সংক্ষেপগুলোতে ব্যবহৃত শব্দের সহজ ভাষায় অর্থ।')}>
+        {tr('Glossary', 'শব্দকোষ')}
       </SectionTitle>
       <Card className="mb-6">
         <dl className="space-y-3">
@@ -469,7 +471,7 @@ export default function LearningLibrary() {
                   const r = LEARNING_RESOURCES.find((x) => x.id === g.resourceId);
                   if (r) openResource(r);
                 }}>
-                  Read more
+                  {tr('Read more', 'আরও পড়ুন')}
                 </button>
               </dd>
             </div>

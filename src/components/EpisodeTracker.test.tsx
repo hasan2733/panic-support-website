@@ -37,6 +37,7 @@ vi.mock('../i18n/LanguageContext', async (importOriginal) => {
         k: Parameters<typeof actual.translate>[1],
         vars?: Record<string, string | number>,
       ) => actual.translate('en', k, vars),
+      tr: (en: string) => en,
     }),
   };
 });

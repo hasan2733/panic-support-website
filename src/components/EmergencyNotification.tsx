@@ -17,9 +17,12 @@ import {
 import {
   DEFAULT_SUPPORT_MESSAGES,
   loadCustomSupportMessages,
+  supportMessageLabel,
+  supportMessageText,
 } from '../lib/supportMessages';
-import { PANIC_SYMPTOMS } from '../data/symptoms';
+import { PANIC_SYMPTOMS, symptomBn } from '../data/symptoms';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
+import { useLanguage } from '../i18n/LanguageContext';
 import { IconClose, IconGround, IconHeart, IconSend } from './icons';
 
 const SYMPTOMS: string[] = [
@@ -27,6 +30,21 @@ const SYMPTOMS: string[] = [
   'Feeling detached or unreal',
   'Heavy sadness / exhaustion',
 ];
+
+// Bangla for the two per-screen extra symptoms above. The shared
+// symptoms carry their Bangla display wording in src/data/symptoms,
+// and built-in templates carry labelBn/textBn in lib/supportMessages.
+// Selection state keeps the English key; display and the outgoing
+// message use the chosen language.
+const EXTRA_SYMPTOM_BN: Record<string, string> = {
+  'Feeling detached or unreal': 'নিজেকে বিচ্ছিন্ন বা অবাস্তব মনে হওয়া',
+  'Heavy sadness / exhaustion': 'গভীর দুঃখ / ক্লান্তি',
+};
+
+const symptomDisplayBn = (en: string): string =>
+  EXTRA_SYMPTOM_BN[en] ?? symptomBn(en);
+
+type Bilingual = { en: string; bn: string };
 
 export function EmergencyNotification({
   onClose,
@@ -36,6 +54,7 @@ export function EmergencyNotification({
   onOpenSettings?: () => void;
 }) {
   const { user } = useAuth();
+  const { tr, language } = useLanguage();
   const dialogRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   useModalDialog(dialogRef, onClose, titleRef);
@@ -46,7 +65,9 @@ export function EmergencyNotification({
   const [customTemplates, setCustomTemplates] = useState<SupportMessageTemplate[]>([]);
   const [templateId, setTemplateId] = useState<string>(DEFAULT_SUPPORT_MESSAGES[0].id);
   const [symptoms, setSymptoms] = useState<string[]>([]);
-  const [note, setNote] = useState<string>(DEFAULT_SUPPORT_MESSAGES[0].text);
+  const [note, setNote] = useState<string>(() =>
+    supportMessageText(DEFAULT_SUPPORT_MESSAGES[0], language),
+  );
   const [noteCustomized, setNoteCustomized] = useState(false);
   const [includeLocation, setIncludeLocation] = useState(false);
   const [location, setLocation] = useState<{
@@ -54,9 +75,9 @@ export function EmergencyNotification({
     longitude: number;
     accuracy: number;
   } | null>(null);
-  const [locationError, setLocationError] = useState('');
+  const [locationError, setLocationError] = useState<Bilingual | null>(null);
   const [locLoading, setLocLoading] = useState(false);
-  const [statusMsg, setStatusMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState<Bilingual | null>(null);
 
   // Inline quick-add contact form
   const [addingContact, setAddingContact] = useState(false);
@@ -65,7 +86,7 @@ export function EmergencyNotification({
   const [newPhone, setNewPhone] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newMessage, setNewMessage] = useState('');
-  const [addError, setAddError] = useState('');
+  const [addError, setAddError] = useState<Bilingual | null>(null);
   const [savingContact, setSavingContact] = useState(false);
 
   useEffect(() => {
@@ -92,11 +113,14 @@ export function EmergencyNotification({
 
   const requestLocation = () => {
     if (!navigator.geolocation) {
-      setLocationError('Location is not supported in this browser — you can still reach out normally.');
+      setLocationError({
+        en: 'Location is not supported in this browser — you can still reach out normally.',
+        bn: 'এই ব্রাউজারে লোকেশন সমর্থিত নয় — আপনি স্বাভাবিকভাবেই যোগাযোগ করতে পারবেন।',
+      });
       return;
     }
     setLocLoading(true);
-    setLocationError('');
+    setLocationError(null);
     navigator.geolocation.getCurrentPosition(
       (position) => {
         setLocation({
@@ -109,8 +133,14 @@ export function EmergencyNotification({
       (error) => {
         setLocationError(
           error.code === error.PERMISSION_DENIED
-            ? 'Location permission was skipped. You can still call or message normally.'
-            : 'Could not detect GPS right now. You can still call or message normally.',
+            ? {
+                en: 'Location permission was skipped. You can still call or message normally.',
+                bn: 'লোকেশনের অনুমতি দেওয়া হয়নি। আপনি স্বাভাবিকভাবেই কল বা মেসেজ করতে পারবেন।',
+              }
+            : {
+                en: 'Could not detect GPS right now. You can still call or message normally.',
+                bn: 'এখন GPS শনাক্ত করা যায়নি। আপনি স্বাভাবিকভাবেই কল বা মেসেজ করতে পারবেন।',
+              },
         );
         setLocLoading(false);
       },
@@ -126,29 +156,44 @@ export function EmergencyNotification({
   const activeTemplate =
     allTemplates.find((t) => t.id === templateId) ?? DEFAULT_SUPPORT_MESSAGES[0];
 
+  const templateLabel = (tpl: SupportMessageTemplate): string =>
+    supportMessageLabel(
+      tpl,
+      language,
+      customTemplates.indexOf(tpl) >= 0
+        ? customTemplates.indexOf(tpl)
+        : undefined,
+    );
+  const templateText = (tpl: SupportMessageTemplate): string =>
+    supportMessageText(tpl, language);
+  const localizedSymptoms = symptoms.map((s) => tr(s, symptomDisplayBn(s)));
+
   const senderName =
-    user?.displayName || user?.email?.split('@')[0] || 'Your loved one';
+    user?.displayName || user?.email?.split('@')[0] || tr('Your loved one', 'আপনার প্রিয়জন');
 
   const preparedMessage = useMemo(
     () =>
       buildSupportMessage({
         senderName,
-        templateLabel: activeTemplate.label,
-        symptoms,
+        templateLabel: templateLabel(activeTemplate),
+        symptoms: localizedSymptoms,
         note,
         location: includeLocation ? location : null,
+        lang: language,
       }),
-    [activeTemplate.label, includeLocation, location, note, senderName, symptoms],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeTemplate, includeLocation, language, location, note, senderName, symptoms],
   );
 
   const messageForContact = (contact: TrustedContact): string => {
     if (!noteCustomized && contact.message?.trim()) {
       return buildSupportMessage({
         senderName,
-        templateLabel: `Personal check-in for ${contact.name}`,
-        symptoms,
+        templateLabel: tr(`Personal check-in for ${contact.name}`, `${contact.name}-এর জন্য ব্যক্তিগত খোঁজ`),
+        symptoms: localizedSymptoms,
         note: contact.message,
         location: includeLocation ? location : null,
+        lang: language,
       });
     }
     return preparedMessage;
@@ -158,9 +203,10 @@ export function EmergencyNotification({
   const mailtoAll = useMemo(() => {
     if (emailContacts.length === 0) return '';
     return `mailto:${emailContacts.map((c) => c.email).join(',')}?subject=${encodeURIComponent(
-      `Support check-in: ${activeTemplate.label}`,
+      tr(`Support check-in: ${templateLabel(activeTemplate)}`, `সহায়তার খোঁজ: ${templateLabel(activeTemplate)}`),
     )}&body=${encodeURIComponent(preparedMessage)}`;
-  }, [activeTemplate.label, emailContacts, preparedMessage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTemplate, emailContacts, language, preparedMessage]);
 
   const toggleSymptom = (symptom: string) => {
     setSymptoms((current) =>
@@ -171,17 +217,17 @@ export function EmergencyNotification({
   };
 
   const quickAdd = async () => {
-    setAddError('');
+    setAddError(null);
     if (!newName.trim()) {
-      setAddError('Enter a name (for example: Mom or Best Friend).');
+      setAddError({ en: 'Enter a name (for example: Mom or Best Friend).', bn: 'একটি নাম লিখুন (যেমন: মা বা সবচেয়ে ভালো বন্ধু)।' });
       return;
     }
     if (!newPhone.trim() && !newEmail.trim()) {
-      setAddError('Add a phone/WhatsApp number or an email address.');
+      setAddError({ en: 'Add a phone/WhatsApp number or an email address.', bn: 'একটি ফোন/WhatsApp নম্বর বা ইমেইল ঠিকানা যোগ করুন।' });
       return;
     }
     if (newEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) {
-      setAddError('That email address does not look valid.');
+      setAddError({ en: 'That email address does not look valid.', bn: 'ইমেইল ঠিকানাটি সঠিক মনে হচ্ছে না।' });
       return;
     }
     const created: TrustedContact = {
@@ -204,7 +250,7 @@ export function EmergencyNotification({
       setNewMessage('');
       setAddingContact(false);
     } catch {
-      setAddError('Could not save contact right now. Try again.');
+      setAddError({ en: 'Could not save contact right now. Try again.', bn: 'এখন কন্টাক্ট সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।' });
     } finally {
       setSavingContact(false);
     }
@@ -213,9 +259,9 @@ export function EmergencyNotification({
   const copyMessage = async () => {
     try {
       await navigator.clipboard.writeText(preparedMessage);
-      setStatusMsg('Message copied — paste it into any app.');
+      setStatusMsg({ en: 'Message copied — paste it into any app.', bn: 'বার্তা কপি হয়েছে — যেকোনো অ্যাপে বসিয়ে দিন।' });
     } catch {
-      setStatusMsg('Could not copy automatically. You can select and copy the text.');
+      setStatusMsg({ en: 'Could not copy automatically. You can select and copy the text.', bn: 'স্বয়ংক্রিয়ভাবে কপি করা যায়নি। লেখাটি বেছে নিয়ে কপি করতে পারেন।' });
     }
   };
 
@@ -223,10 +269,10 @@ export function EmergencyNotification({
     if (typeof navigator !== 'undefined' && 'share' in navigator) {
       try {
         await navigator.share({
-          title: `Support check-in (${activeTemplate.label})`,
+          title: tr(`Support check-in (${templateLabel(activeTemplate)})`, `সহায়তার খোঁজ (${templateLabel(activeTemplate)})`),
           text: preparedMessage,
         });
-        setStatusMsg('Share sheet opened.');
+        setStatusMsg({ en: 'Share sheet opened.', bn: 'শেয়ার শিট খুলেছে।' });
         return;
       } catch {
         /* user cancelled or share unavailable */
@@ -252,19 +298,19 @@ export function EmergencyNotification({
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-rosesoft-300">
-              Trusted circle
+              {tr('Trusted circle', 'বিশ্বস্ত মানুষ')}
             </p>
             <h2 ref={titleRef} id="emergency-title" tabIndex={-1} className="font-display text-2xl text-mist-50 outline-none">
-              Reach a relative or friend
+              {tr('Reach a relative or friend', 'আত্মীয় বা বন্ধুর সঙ্গে যোগাযোগ করুন')}
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-mist-500">
-              One tap to call, WhatsApp, SMS, share, or email someone you trust — works even without GPS.
+              {tr('One tap to call, WhatsApp, SMS, share, or email someone you trust — works even without GPS.', 'এক ট্যাপে বিশ্বস্ত কারো কাছে কল, WhatsApp, SMS, শেয়ার বা ইমেইল করুন — GPS ছাড়াও কাজ করে।')}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close support outreach"
+            aria-label={tr('Close support outreach', 'সহায়তার জন্য যোগাযোগ বন্ধ করুন')}
             className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-night-700 text-mist-300 hover:bg-night-850 hover:text-mist-100"
           >
             <IconClose className="h-5 w-5" />
@@ -276,7 +322,7 @@ export function EmergencyNotification({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 font-medium text-mist-100">
               <IconHeart className="h-4 w-4 text-rosesoft-300" />
-              Your trusted people
+              {tr('Your trusted people', 'আপনার বিশ্বস্ত মানুষজন')}
             </h3>
             <div className="flex items-center gap-2">
               <button
@@ -284,7 +330,7 @@ export function EmergencyNotification({
                 onClick={() => setAddingContact((v) => !v)}
                 className="rounded-full border border-glow-400/35 bg-glow-500/15 px-3 py-1 text-xs font-semibold text-glow-300"
               >
-                {addingContact ? 'Cancel' : '+ Quick add'}
+                {addingContact ? tr('Cancel', 'বাতিল') : tr('+ Quick add', '+ দ্রুত যোগ করুন')}
               </button>
               {onOpenSettings && (
                 <button
@@ -292,7 +338,7 @@ export function EmergencyNotification({
                   onClick={onOpenSettings}
                   className="text-xs font-medium text-mist-500 underline"
                 >
-                  Manage in Settings
+                  {tr('Manage in Settings', 'সেটিংসে পরিচালনা করুন')}
                 </button>
               )}
             </div>
@@ -304,55 +350,57 @@ export function EmergencyNotification({
                 <input
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Name (e.g. Mom, Sara)"
-                  aria-label="Contact name"
+                  placeholder={tr('Name (e.g. Mom, Sara)', 'নাম (যেমন: মা, সারা)')}
+                  aria-label={tr('Contact name', 'কন্টাক্টের নাম')}
                 />
                 <input
                   value={newRelation}
                   onChange={(e) => setNewRelation(e.target.value)}
-                  placeholder="Relation (e.g. Sister, Friend)"
-                  aria-label="Relation"
+                  placeholder={tr('Relation (e.g. Sister, Friend)', 'সম্পর্ক (যেমন: বোন, বন্ধু)')}
+                  aria-label={tr('Relation', 'সম্পর্ক')}
                 />
                 <input
                   type="tel"
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="Phone / WhatsApp (+8801...)"
-                  aria-label="Phone or WhatsApp number"
+                  placeholder={tr('Phone / WhatsApp (+8801...)', 'ফোন / WhatsApp (+8801...)')}
+                  aria-label={tr('Phone or WhatsApp number', 'ফোন বা WhatsApp নম্বর')}
                 />
                 <input
                   type="email"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="Email (optional)"
-                  aria-label="Email address"
+                  placeholder={tr('Email (optional)', 'ইমেইল (ঐচ্ছিক)')}
+                  aria-label={tr('Email address', 'ইমেইল ঠিকানা')}
                 />
                 <textarea
                   rows={2}
                   maxLength={500}
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
-                  placeholder="Personal message for this person (optional)"
-                  aria-label="Personal message for this contact"
+                  placeholder={tr('Personal message for this person (optional)', 'এই ব্যক্তির জন্য ব্যক্তিগত বার্তা (ঐচ্ছিক)')}
+                  aria-label={tr('Personal message for this contact', 'এই কন্টাক্টের জন্য ব্যক্তিগত বার্তা')}
                   className="sm:col-span-2"
                 />
               </div>
-              {addError && <p className="mt-2 text-xs text-rosesoft-300">{addError}</p>}
+              {addError && <p className="mt-2 text-xs text-rosesoft-300">{tr(addError.en, addError.bn)}</p>}
               <PrimaryButton
                 onClick={() => void quickAdd()}
                 disabled={savingContact}
                 className="mt-3 !py-2.5 text-sm"
               >
-                {savingContact ? 'Saving…' : 'Save trusted contact'}
+                {savingContact ? tr('Saving…', 'সংরক্ষণ হচ্ছে…') : tr('Save trusted contact', 'বিশ্বস্ত কন্টাক্ট সংরক্ষণ করুন')}
               </PrimaryButton>
             </div>
           )}
 
           {contactsLoading ? (
-            <p className="text-xs text-mist-500">Loading contacts…</p>
+            <p className="text-xs text-mist-500">{tr('Loading contacts…', 'কন্টাক্ট লোড হচ্ছে…')}</p>
           ) : contacts.length === 0 ? (
             <p className="text-sm text-mist-300">
-              No contacts saved yet. Tap <strong className="text-glow-300">+ Quick add</strong> above to save a relative or friend&apos;s phone/WhatsApp/email, or use Share / Copy below for any app.
+              {tr('No contacts saved yet. Tap ', 'এখনো কোনো কন্টাক্ট সংরক্ষিত নেই। আত্মীয় বা বন্ধুর ফোন/WhatsApp/ইমেইল সংরক্ষণ করতে উপরে ')}
+              <strong className="text-glow-300">{tr('+ Quick add', '+ দ্রুত যোগ করুন')}</strong>
+              {tr(" above to save a relative or friend's phone/WhatsApp/email, or use Share / Copy below for any app.", ' ট্যাপ করুন, অথবা যেকোনো অ্যাপের জন্য নিচের শেয়ার / কপি ব্যবহার করুন।')}
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -382,7 +430,7 @@ export function EmergencyNotification({
                       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-night-700/60 bg-night-900/60 px-2.5 py-1.5 text-xs text-mist-300">
                         <span className="min-w-0 flex-1">
                           <span className="font-semibold text-glow-300">
-                            {!noteCustomized ? 'Auto-sending personal message: ' : 'Saved message: '}
+                            {!noteCustomized ? tr('Auto-sending personal message: ', 'ব্যক্তিগত বার্তা স্বয়ংক্রিয়ভাবে পাঠানো হচ্ছে: ') : tr('Saved message: ', 'সংরক্ষিত বার্তা: ')}
                           </span>
                           {c.message}
                         </span>
@@ -392,10 +440,10 @@ export function EmergencyNotification({
                             setNote(c.message ?? '');
                             setNoteCustomized(true);
                           }}
-                          aria-label={`Edit before sending — ${c.name}`}
+                          aria-label={tr(`Edit before sending — ${c.name}`, `পাঠানোর আগে সম্পাদনা করুন — ${c.name}`)}
                           className="shrink-0 text-[11px] font-semibold text-glow-300 underline"
                         >
-                          Edit before sending
+                          {tr('Edit before sending', 'পাঠানোর আগে সম্পাদনা করুন')}
                         </button>
                       </div>
                     )}
@@ -403,10 +451,10 @@ export function EmergencyNotification({
                       {tel && (
                         <a
                           href={`tel:${tel}`}
-                          aria-label={`Call now — ${c.name}`}
+                          aria-label={tr(`Call now — ${c.name}`, `এখনই কল করুন — ${c.name}`)}
                           className="inline-flex min-h-10 items-center rounded-xl border border-glow-400/40 bg-glow-500/20 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/30"
                         >
-                          Call now
+                          {tr('Call now', 'এখনই কল করুন')}
                         </a>
                       )}
                       {wa && (
@@ -432,12 +480,12 @@ export function EmergencyNotification({
                       {c.email && (
                         <a
                           href={`mailto:${c.email}?subject=${encodeURIComponent(
-                            `Support check-in: ${activeTemplate.label}`,
+                            tr(`Support check-in: ${templateLabel(activeTemplate)}`, `সহায়তার খোঁজ: ${templateLabel(activeTemplate)}`),
                           )}&body=${encodedText}`}
-                          aria-label={`Email — ${c.name}`}
+                          aria-label={tr(`Email — ${c.name}`, `ইমেইল — ${c.name}`)}
                           className="inline-flex min-h-10 items-center rounded-xl border border-night-700 bg-night-800 px-3 text-xs font-semibold text-mist-100 hover:bg-night-700"
                         >
-                          Email
+                          {tr('Email', 'ইমেইল')}
                         </a>
                       )}
                     </div>
@@ -451,7 +499,7 @@ export function EmergencyNotification({
         {/* 2. One-Tap Situation Templates + Editable Message */}
         <Card className="mb-4 !p-4">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
-            Quick message template
+            {tr('Quick message template', 'দ্রুত বার্তার টেমপ্লেট')}
           </p>
           <div className="mb-3 flex flex-wrap gap-2">
             {allTemplates.map((tpl) => (
@@ -461,7 +509,7 @@ export function EmergencyNotification({
                 aria-pressed={templateId === tpl.id}
                 onClick={() => {
                   setTemplateId(tpl.id);
-                  setNote(tpl.text);
+                  setNote(templateText(tpl));
                   setNoteCustomized(true);
                 }}
                 className={`min-h-10 rounded-full border px-3 text-xs font-semibold ${
@@ -470,18 +518,18 @@ export function EmergencyNotification({
                     : 'border-night-700 text-mist-500 hover:text-mist-100'
                 }`}
               >
-                {tpl.label}
+                {templateLabel(tpl)}
               </button>
             ))}
           </div>
 
           <Field
-            label="Message to send"
+            label={tr('Message to send', 'পাঠানোর বার্তা')}
             hint={
               contacts.some((c) => c.message)
                 ? noteCustomized
-                  ? 'Using your selected message above for everyone.'
-                  : 'People with a saved personal message will get theirs automatically unless you pick/type a message here.'
+                  ? tr('Using your selected message above for everyone.', 'সবার জন্য উপরে বেছে নেওয়া আপনার বার্তাটি ব্যবহার করা হচ্ছে।')
+                  : tr('People with a saved personal message will get theirs automatically unless you pick/type a message here.', 'যাদের সংরক্ষিত ব্যক্তিগত বার্তা আছে, তারা সেটিই স্বয়ংক্রিয়ভাবে পাবেন — যদি না আপনি এখানে বার্তা বেছে নেন বা লেখেন।')
                 : undefined
             }
           >
@@ -493,12 +541,12 @@ export function EmergencyNotification({
                 setNote(event.target.value);
                 setNoteCustomized(true);
               }}
-              placeholder="Write what you need right now…"
+              placeholder={tr('Write what you need right now…', 'এখন আপনার যা দরকার তা লিখুন…')}
             />
           </Field>
 
           <p className="mb-2 text-xs font-medium text-mist-500">
-            Add what you&apos;re feeling (optional):
+            {tr("Add what you're feeling (optional):", 'কেমন অনুভব করছেন যোগ করুন (ঐচ্ছিক):')}
           </p>
           <div className="grid gap-1.5 sm:grid-cols-2">
             {SYMPTOMS.map((symptom) => (
@@ -511,7 +559,7 @@ export function EmergencyNotification({
                   checked={symptoms.includes(symptom)}
                   onChange={() => toggleSymptom(symptom)}
                 />
-                {symptom}
+                {tr(symptom, symptomDisplayBn(symptom))}
               </label>
             ))}
           </div>
@@ -530,49 +578,51 @@ export function EmergencyNotification({
                 }}
               />
               <IconGround className="h-4 w-4 text-glow-300" />
-              Attach current GPS location (optional)
+              {tr('Attach current GPS location (optional)', 'বর্তমান GPS লোকেশন যোগ করুন (ঐচ্ছিক)')}
             </label>
             <button
               type="button"
               onClick={requestLocation}
               className="text-xs font-medium text-glow-300 underline"
             >
-              {locLoading ? 'Detecting…' : 'Refresh GPS'}
+              {locLoading ? tr('Detecting…', 'শনাক্ত করা হচ্ছে…') : tr('Refresh GPS', 'GPS রিফ্রেশ করুন')}
             </button>
           </div>
           {location && includeLocation && (
             <p className="mt-1.5 text-xs text-mist-500">
-              Ready: {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)} (±
-              {Math.round(location.accuracy)} m)
+              {tr(
+                `Ready: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)} (±${Math.round(location.accuracy)} m)`,
+                `প্রস্তুত: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)} (±${Math.round(location.accuracy)} মি.)`,
+              )}
             </p>
           )}
           {locationError && (
-            <p className="mt-1.5 text-xs text-mist-500">{locationError}</p>
+            <p className="mt-1.5 text-xs text-mist-500">{tr(locationError.en, locationError.bn)}</p>
           )}
         </Card>
 
         {statusMsg && (
           <p role="status" className="mb-3 text-sm font-medium text-glow-300">
-            {statusMsg}
+            {tr(statusMsg.en, statusMsg.bn)}
           </p>
         )}
 
         <div className="flex flex-col gap-2 sm:flex-row">
-          <GhostButton onClick={onClose}>Close</GhostButton>
-          <GhostButton onClick={() => void copyMessage()}>Copy message</GhostButton>
+          <GhostButton onClick={onClose}>{tr('Close', 'বন্ধ করুন')}</GhostButton>
+          <GhostButton onClick={() => void copyMessage()}>{tr('Copy message', 'বার্তা কপি করুন')}</GhostButton>
           <PrimaryButton onClick={() => void shareNative()}>
             <span className="inline-flex items-center justify-center gap-2">
               <IconSend className="h-4 w-4" />
-              Share to any app
+              {tr('Share to any app', 'যেকোনো অ্যাপে শেয়ার করুন')}
             </span>
           </PrimaryButton>
           {mailtoAll && (
             <a
               href={mailtoAll}
-              aria-label={`Email all — ${emailContacts.map((c) => c.name).join(', ')}`}
+              aria-label={tr(`Email all — ${emailContacts.map((c) => c.name).join(', ')}`, `সবাইকে ইমেইল করুন — ${emailContacts.map((c) => c.name).join(', ')}`)}
               className="inline-flex w-full items-center justify-center rounded-2xl border border-glow-400/35 bg-glow-500/15 px-4 py-3 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
             >
-              Email all
+              {tr('Email all', 'সবাইকে ইমেইল করুন')}
             </a>
           )}
         </div>

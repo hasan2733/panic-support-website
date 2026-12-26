@@ -11,7 +11,12 @@ vi.mock('../hooks/useCollection', () => ({
   useCollection: () => ({ items: [], loading: false, error: '' }),
 }));
 vi.mock('../i18n/LanguageContext', () => ({
-  useLanguage: () => ({ language: 'en', setLanguage: () => {}, t: (k: string) => k }),
+  useLanguage: () => ({
+    language: 'en',
+    setLanguage: () => {},
+    t: (k: string) => k,
+    tr: (en: string) => en,
+  }),
 }));
 
 describe('DailyCheckIn', () => {

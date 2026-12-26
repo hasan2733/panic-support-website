@@ -1,3 +1,5 @@
+// CSV headers and enum values stay English on purpose: the export is
+// machine-readable data, not display text, so it is not localized.
 import { TIME_MODES, type DailyCheckin, type ReportPeriod } from './types';
 import { filterAllData, type AllReportData } from './allData';
 import { reportWindow } from './window';

@@ -21,6 +21,7 @@ import { AdminNoteCards } from './AdminNoteCards';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { Card, Chip, EmptyState, Field, GhostButton, LoadErrorNotice, PageHeader, PrimaryButton, SafetyNote, Screen, SectionTitle, confirmDialog } from './ui';
 import { IconLeaf, IconHeadphones, IconSearch } from './icons';
+import { useLanguage } from '../i18n/LanguageContext';
 
 function dayKey(date: Date) {
   const year = date.getFullYear();
@@ -64,6 +65,7 @@ function SyncedMeditationCard({
   history: [string, number][];
   onSavePractice: () => void;
 }) {
+  const { tr } = useLanguage();
   const audioRef = useRef<HTMLAudioElement>(null);
   const transcriptListRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLButtonElement>(null);
@@ -110,17 +112,17 @@ function SyncedMeditationCard({
         <div>
           <h3 className="font-semibold text-mist-100">{m.title}</h3>
           <p className="text-xs text-mist-600">
-            {m.minutes} min · {fmtClock(currentTime)} / {fmtClock(duration)}
+            {tr(`${m.minutes} min`, `${m.minutes} মিনিট`)} · {fmtClock(currentTime)} / {fmtClock(duration)}
           </p>
         </div>
         <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] font-medium text-glow-300">
-          {playing ? 'Playing synced' : 'Audio + transcript'}
+          {playing ? tr('Playing synced', 'সিঙ্ক করে চলছে') : tr('Audio + transcript', 'অডিও + ট্রান্সক্রিপ্ট')}
         </span>
       </div>
 
       <div className="mb-2 flex items-center justify-between gap-3 text-xs text-mist-500">
-        <span>Practiced today: {todayCount}</span>
-        <span>Total: {totalCount}</span>
+        <span>{tr(`Practiced today: ${todayCount}`, `আজ অনুশীলন: ${todayCount}`)}</span>
+        <span>{tr(`Total: ${totalCount}`, `মোট: ${totalCount}`)}</span>
       </div>
 
       <p className="mb-3 text-sm leading-relaxed text-mist-500">{m.description}</p>
@@ -157,7 +159,7 @@ function SyncedMeditationCard({
           aria-live="polite"
         >
           <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-glow-300">
-            Now speaking · Part {activeIdx + 1} of {m.transcript.length}
+            {tr(`Now speaking · Part ${activeIdx + 1} of ${m.transcript.length}`, `এখন বলা হচ্ছে · ${m.transcript.length} অংশের ${activeIdx + 1} নম্বর অংশ`)}
           </span>
           {m.transcript[activeIdx]}
         </div>
@@ -170,7 +172,7 @@ function SyncedMeditationCard({
           aria-expanded={showTranscript}
           className="text-xs font-semibold text-glow-300"
         >
-          {showTranscript ? 'Hide transcript' : 'Show transcript'}
+          {showTranscript ? tr('Hide transcript', 'ট্রান্সক্রিপ্ট লুকান') : tr('Show transcript', 'ট্রান্সক্রিপ্ট দেখান')}
         </button>
         {showTranscript && (
           <button
@@ -183,7 +185,7 @@ function SyncedMeditationCard({
                 : 'border-night-700 text-mist-500'
             }`}
           >
-            Auto-scroll {autoFollow ? 'on' : 'off'}
+            {autoFollow ? tr('Auto-scroll on', 'অটো-স্ক্রল চালু') : tr('Auto-scroll off', 'অটো-স্ক্রল বন্ধ')}
           </button>
         )}
       </div>
@@ -223,7 +225,7 @@ function SyncedMeditationCard({
           onClick={onSavePractice}
           className="rounded-full border border-glow-400/30 bg-glow-500/10 px-3.5 py-2 text-xs font-medium text-glow-300 hover:bg-glow-500/15"
         >
-          Record practice session
+          {tr('Record practice session', 'অনুশীলনের সেশন লিখে রাখুন')}
         </button>
         {history.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -236,7 +238,7 @@ function SyncedMeditationCard({
                   month: 'short',
                   day: 'numeric',
                 })}
-                : {count} {count === 1 ? 'time' : 'times'}
+                : {tr(`${count} ${count === 1 ? 'time' : 'times'}`, `${count} বার`)}
               </span>
             ))}
           </div>
@@ -256,6 +258,7 @@ export function Timer({
   minutes: number;
   onComplete: () => void;
 }) {
+  const { tr } = useLanguage();
   const total = minutes * 60;
   const [left, setLeft] = useState(total);
   const [running, setRunning] = useState(false);
@@ -324,7 +327,7 @@ export function Timer({
         <span className="font-mono text-2xl text-glow-300">
           {mm}:{ss}
         </span>
-        <span className="text-xs text-mist-600">{minutes} min timer</span>
+        <span className="text-xs text-mist-600">{tr(`${minutes} min timer`, `${minutes} মিনিটের টাইমার`)}</span>
       </div>
       <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-night-600">
         <div
@@ -339,21 +342,21 @@ export function Timer({
             disabled={done && left === 0}
             className="flex-1 rounded-xl border border-glow-400/30 bg-glow-500/15 py-2 text-sm font-medium text-glow-300 disabled:opacity-40"
           >
-            {done ? 'Done ✓' : left < total ? 'Resume' : 'Start'}
+            {done ? tr('Done ✓', 'হয়ে গেছে ✓') : left < total ? tr('Resume', 'আবার শুরু করুন') : tr('Start', 'শুরু করুন')}
           </button>
         ) : (
           <button
             onClick={pause}
             className="flex-1 rounded-xl border border-night-700/60 py-2 text-sm font-medium text-mist-300"
           >
-            Pause
+            {tr('Pause', 'বিরতি দিন')}
           </button>
         )}
         <button
           onClick={reset}
           className="rounded-xl border border-night-700/60 px-4 py-2 text-sm text-mist-500"
         >
-          Reset
+          {tr('Reset', 'রিসেট করুন')}
         </button>
       </div>
     </div>
@@ -376,6 +379,7 @@ function TechniqueCard({
   history: [string, number][];
   onSavePractice: () => void;
 }) {
+  const { tr } = useLanguage();
   const [stepsOpen, setStepsOpen] = useState(false);
   const [activeStep, setActiveStep] = useState<number | null>(null);
   const [playingAudio, setPlayingAudio] = useState(false);
@@ -452,14 +456,14 @@ function TechniqueCard({
           <p className="mt-1 text-sm leading-relaxed text-mist-500">{t.short}</p>
         </div>
         <span className="whitespace-nowrap rounded-full border border-night-700/50 bg-night-900/80 px-2.5 py-1 text-[11px] text-mist-500">
-          {t.category}
+          {tr(t.category, { breathing: 'শ্বাস-প্রশ্বাস', grounding: 'গ্রাউন্ডিং', muscle: 'পেশি', mindfulness: 'মননশীলতা', cbt: 'CBT' }[t.category])}
         </span>
       </div>
 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-mist-500">
-        <span>Practiced today: {todayCount}</span>
-        <span>Total: {totalCount}</span>
-        {lastDate && <span>Last: {lastDate}</span>}
+        <span>{tr(`Practiced today: ${todayCount}`, `আজ অনুশীলন: ${todayCount}`)}</span>
+        <span>{tr(`Total: ${totalCount}`, `মোট: ${totalCount}`)}</span>
+        {lastDate && <span>{tr(`Last: ${lastDate}`, `শেষ: ${lastDate}`)}</span>}
       </div>
 
       <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -470,7 +474,7 @@ function TechniqueCard({
           className="inline-flex items-center gap-2 rounded-full border border-glow-400/30 bg-glow-500/10 px-3.5 py-2 text-xs font-medium text-glow-300 hover:bg-glow-500/15 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <IconHeadphones className="h-4 w-4" />
-          {playingAudio ? 'Stop synced audio' : 'Play synced audio'}
+          {playingAudio ? tr('Stop synced audio', 'সিঙ্ক করা অডিও বন্ধ করুন') : tr('Play synced audio', 'সিঙ্ক করা অডিও চালান')}
         </button>
         <button
           type="button"
@@ -478,13 +482,13 @@ function TechniqueCard({
           onClick={() => setStepsOpen((v) => !v)}
           aria-expanded={stepsOpen}
         >
-          {stepsOpen ? 'Hide steps' : 'Show steps'}
+          {stepsOpen ? tr('Hide steps', 'ধাপ লুকান') : tr('Show steps', 'ধাপ দেখান')}
         </button>
       </div>
 
       {!available && (
         <span className="mt-1 text-xs text-mist-600">
-          Spoken guidance is not supported in this browser.
+          {tr('Spoken guidance is not supported in this browser.', 'এই ব্রাউজারে বলা নির্দেশনা সমর্থিত নয়।')}
         </span>
       )}
 
@@ -517,7 +521,7 @@ function TechniqueCard({
       {history.length > 0 && (
         <div className="mt-3 rounded-2xl border border-night-700/50 bg-night-950/40 p-3">
           <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-mist-500">
-            Recent practice days
+            {tr('Recent practice days', 'সাম্প্রতিক অনুশীলনের দিন')}
           </p>
           <ul className="flex flex-wrap gap-1.5">
             {history.map(([date, count]) => (
@@ -529,7 +533,7 @@ function TechniqueCard({
                   month: 'short',
                   day: 'numeric',
                 })}
-                : {count} {count === 1 ? 'time' : 'times'}
+                : {tr(`${count} ${count === 1 ? 'time' : 'times'}`, `${count} বার`)}
               </li>
             ))}
           </ul>
@@ -548,6 +552,7 @@ export { SyncedMeditationCard };
 
 /** Guided exposure hierarchy: small chosen steps, rated and practised gently. */
 function ExposureHierarchy({ uid }: { uid: string | null }) {
+  const { tr } = useLanguage();
   const { items } = useCollection<ExposureStep>(uid, 'exposureSteps');
   const steps = [...items].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
   const [title, setTitle] = useState('');
@@ -562,7 +567,7 @@ function ExposureHierarchy({ uid }: { uid: string | null }) {
         title: title.trim(), fear, order: steps.length, attempts: [],
       });
       setTitle('');
-    } catch { setError('Could not save that step. Please try again.'); }
+    } catch { setError(tr('Could not save that step. Please try again.', 'সেই ধাপটি সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।')); }
   };
   const move = async (index: number, dir: -1 | 1) => {
     if (!uid) return;
@@ -571,7 +576,7 @@ function ExposureHierarchy({ uid }: { uid: string | null }) {
     try {
       await updateItem(uid, 'exposureSteps', steps[index].id, { order: other.order });
       await updateItem(uid, 'exposureSteps', other.id, { order: steps[index].order });
-    } catch { setError('Could not reorder steps. Please try again.'); }
+    } catch { setError(tr('Could not reorder steps. Please try again.', 'ধাপগুলোর ক্রম বদলানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।')); }
   };
   const logAttempt = async (step: (typeof steps)[number]) => {
     if (!uid) return;
@@ -580,25 +585,26 @@ function ExposureHierarchy({ uid }: { uid: string | null }) {
       await updateItem(uid, 'exposureSteps', step.id, {
         attempts: [...(step.attempts ?? []), { before: r.before, after: r.after, at: Date.now() }],
       });
-    } catch { setError('Could not log that attempt. Please try again.'); }
+    } catch { setError(tr('Could not log that attempt. Please try again.', 'সেই চেষ্টাটি লেখা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।')); }
   };
   const remove = async (step: (typeof steps)[number]) => {
-    if (!uid || !(await confirmDialog(`Delete the step "${step.title}"?`))) return;
+    if (!uid || !(await confirmDialog(tr(`Delete the step "${step.title}"?`, `"${step.title}" ধাপটি মুছে ফেলবেন?`)))) return;
     try { await deleteItem(uid, 'exposureSteps', step.id); }
-    catch { setError('Could not delete that step. Please try again.'); }
+    catch { setError(tr('Could not delete that step. Please try again.', 'সেই ধাপটি মুছে ফেলা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।')); }
   };
 
   return (
     <div className="mt-10">
-      <SectionTitle sub="Build a ladder of small, chosen steps toward a feared situation. Start with the easiest. For intense steps, consider guidance from a professional — never force yourself.">
-        Exposure hierarchy
+      <SectionTitle sub={tr('Build a ladder of small, chosen steps toward a feared situation. Start with the easiest. For intense steps, consider guidance from a professional — never force yourself.', 'ভয়ের পরিস্থিতির দিকে ছোট, নিজের বেছে নেওয়া ধাপের সিঁড়ি বানান। সবচেয়ে সহজটি দিয়ে শুরু করুন। কঠিন ধাপের জন্য পেশাদারের নির্দেশনা ভাবুন — নিজেকে কখনো জোর করবেন না।')}>
+        {tr('Exposure hierarchy', 'এক্সপোজার হায়ারার্কি')}
       </SectionTitle>
       <Card className="mb-4">
         {steps.length === 0 ? (
           <p className="mb-4 text-sm leading-relaxed text-mist-500">
-            No steps yet. An exposure hierarchy breaks a feared situation into small steps,
-            each rated by expected fear (0–10), so you can practise the easiest first and
-            notice fear easing over time.
+            {tr(
+              'No steps yet. An exposure hierarchy breaks a feared situation into small steps, each rated by expected fear (0–10), so you can practise the easiest first and notice fear easing over time.',
+              'এখনও কোনো ধাপ নেই। এক্সপোজার হায়ারার্কি ভয়ের পরিস্থিতিকে ছোট ছোট ধাপে ভাগ করে, প্রতিটি ধাপে প্রত্যাশিত ভয় (0–10) মাপা হয়, যাতে সবচেয়ে সহজটি আগে অনুশীলন করে সময়ের সঙ্গে ভয় কমতে দেখতে পারেন।',
+            )}
           </p>
         ) : (
           <ol className="mb-4 space-y-3">
@@ -609,51 +615,55 @@ function ExposureHierarchy({ uid }: { uid: string | null }) {
                 <li key={step.id} className="rounded-2xl border border-night-700/50 bg-night-900/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-medium text-mist-100">
-                      {i + 1}. {step.title} <span className="text-mist-500">· expected fear {step.fear}/10</span>
+                      {i + 1}. {step.title} <span className="text-mist-500">{tr(`· expected fear ${step.fear}/10`, `· প্রত্যাশিত ভয় ${step.fear}/10`)}</span>
                     </p>
                     <div className="flex gap-1">
-                      <button type="button" aria-label={`Move ${step.title} up`} disabled={i === 0} onClick={() => void move(i, -1)} className="min-h-9 rounded-full border border-night-700/60 px-2.5 text-xs text-mist-300 disabled:opacity-40">↑</button>
-                      <button type="button" aria-label={`Move ${step.title} down`} disabled={i === steps.length - 1} onClick={() => void move(i, 1)} className="min-h-9 rounded-full border border-night-700/60 px-2.5 text-xs text-mist-300 disabled:opacity-40">↓</button>
-                      <button type="button" onClick={() => void remove(step)} className="min-h-9 rounded-full border border-night-700/60 px-2.5 text-xs text-rosesoft-300">Delete</button>
+                      <button type="button" aria-label={tr(`Move ${step.title} up`, `${step.title} উপরে সরান`)} disabled={i === 0} onClick={() => void move(i, -1)} className="min-h-9 rounded-full border border-night-700/60 px-2.5 text-xs text-mist-300 disabled:opacity-40">↑</button>
+                      <button type="button" aria-label={tr(`Move ${step.title} down`, `${step.title} নিচে সরান`)} disabled={i === steps.length - 1} onClick={() => void move(i, 1)} className="min-h-9 rounded-full border border-night-700/60 px-2.5 text-xs text-mist-300 disabled:opacity-40">↓</button>
+                      <button type="button" onClick={() => void remove(step)} className="min-h-9 rounded-full border border-night-700/60 px-2.5 text-xs text-rosesoft-300">{tr('Delete', 'মুছে ফেলুন')}</button>
                     </div>
                   </div>
                   {last && (
                     <p className="mt-1 text-xs text-mist-500">
-                      Practised {step.attempts.length} time{step.attempts.length === 1 ? '' : 's'} · last time fear {last.before} → {last.after}
+                      {tr(
+                        `Practised ${step.attempts.length} time${step.attempts.length === 1 ? '' : 's'} · last time fear ${last.before} → ${last.after}`,
+                        `${step.attempts.length} বার অনুশীলন · শেষবার ভয় ${last.before} → ${last.after}`,
+                      )}
                     </p>
                   )}
                   <div className="mt-2 flex flex-wrap items-end gap-2">
                     <label className="text-xs text-mist-500">
-                      Fear before (0–10)
+                      {tr('Fear before (0–10)', 'আগের ভয় (0–10)')}
                       <input type="number" min={0} max={10} value={r.before} className="!w-20 ml-1"
                         onChange={(e) => setRatings((cur) => ({ ...cur, [step.id]: { ...r, before: Number(e.target.value) } }))} />
                     </label>
                     <label className="text-xs text-mist-500">
-                      Fear after (0–10)
+                      {tr('Fear after (0–10)', 'পরের ভয় (0–10)')}
                       <input type="number" min={0} max={10} value={r.after} className="!w-20 ml-1"
                         onChange={(e) => setRatings((cur) => ({ ...cur, [step.id]: { ...r, after: Number(e.target.value) } }))} />
                     </label>
-                    <GhostButton onClick={() => void logAttempt(step)}>Log practice attempt</GhostButton>
+                    <GhostButton onClick={() => void logAttempt(step)}>{tr('Log practice attempt', 'অনুশীলনের চেষ্টা লিখুন')}</GhostButton>
                   </div>
                 </li>
               );
             })}
           </ol>
         )}
-        <Field label="New step" hint="One small, specific step — for example: stand outside the shop for two minutes.">
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Describe the step" />
+        <Field label={tr('New step', 'নতুন ধাপ')} hint={tr('One small, specific step — for example: stand outside the shop for two minutes.', 'একটি ছোট, নির্দিষ্ট ধাপ — যেমন: দোকানের বাইরে দুই মিনিট দাঁড়ান।')}>
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('Describe the step', 'ধাপটি বর্ণনা করুন')} />
         </Field>
-        <Field label={`Expected fear: ${fear}/10`}>
+        <Field label={tr(`Expected fear: ${fear}/10`, `প্রত্যাশিত ভয়: ${fear}/10`)}>
           <input type="range" min={0} max={10} value={fear} onChange={(e) => setFear(Number(e.target.value))} />
         </Field>
         {error && <p role="alert" className="mb-2 text-sm text-rosesoft-300">{error}</p>}
-        <PrimaryButton onClick={() => void add()} disabled={!title.trim()}>Add step</PrimaryButton>
+        <PrimaryButton onClick={() => void add()} disabled={!title.trim()}>{tr('Add step', 'ধাপ যোগ করুন')}</PrimaryButton>
       </Card>
     </div>
   );
 }
 
 export default function PracticeStudio() {
+  const { tr } = useLanguage();
   const { user } = useAuth();
   const uid = user?.uid ?? null;
   const { items: sessions, error: loadError } = useCollection<PracticeSession>(
@@ -736,8 +746,8 @@ export default function PracticeStudio() {
     } catch (error) {
       setTrackingError(
         error instanceof Error
-          ? `Could not save this practice: ${error.message}`
-          : 'Could not save this practice. Please check your connection and try again.',
+          ? tr(`Could not save this practice: ${error.message}`, `এই অনুশীলনটি সংরক্ষণ করা যায়নি: ${error.message}`)
+          : tr('Could not save this practice. Please check your connection and try again.', 'এই অনুশীলনটি সংরক্ষণ করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।'),
       );
     }
   };
@@ -767,9 +777,9 @@ export default function PracticeStudio() {
   return (
     <Screen>
       <PageHeader
-        kicker="Skills"
-        title="Practice studio"
-        sub="Synchronized audio & transcripts, step-by-step spoken exercises, and calming games."
+        kicker={tr('Skills', 'দক্ষতা')}
+        title={tr('Practice studio', 'অনুশীলনের স্টুডিও')}
+        sub={tr('Synchronized audio & transcripts, step-by-step spoken exercises, and calming games.', 'সিঙ্ক করা অডিও ও ট্রান্সক্রিপ্ট, ধাপে ধাপে বলা অনুশীলন এবং শান্ত করার খেলা।')}
       />
       <LoadErrorNotice message={loadError} />
       {trackingError && (
@@ -782,13 +792,13 @@ export default function PracticeStudio() {
       )}
 
       {/* Practice Studio Section Switcher */}
-      <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Filter practice studio sections">
+      <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label={tr('Filter practice studio sections', 'অনুশীলনের স্টুডিওর অংশ বাছাই করুন')}>
         {(
           [
-            { id: 'all', label: 'All' },
-            { id: 'meditations', label: 'Guided audio' },
-            { id: 'techniques', label: 'Calming techniques' },
-            { id: 'games', label: 'Calm games' },
+            { id: 'all', label: 'All', bn: 'সব' },
+            { id: 'meditations', label: 'Guided audio', bn: 'গাইডেড অডিও' },
+            { id: 'techniques', label: 'Calming techniques', bn: 'শান্ত করার কৌশল' },
+            { id: 'games', label: 'Calm games', bn: 'মন শান্ত করার খেলা' },
           ] as const
         ).map((tab) => (
           <button
@@ -802,7 +812,7 @@ export default function PracticeStudio() {
                 : 'border-night-700 text-mist-500 hover:text-mist-100'
             }`}
           >
-            {tab.label}
+            {tr(tab.label, tab.bn)}
           </button>
         ))}
       </div>
@@ -816,12 +826,12 @@ export default function PracticeStudio() {
 
       {(section === 'all' || section === 'meditations' || section === 'techniques') && (
         <label className="relative mb-4 block">
-          <span className="sr-only">Search techniques and meditations</span>
+          <span className="sr-only">{tr('Search techniques and meditations', 'কৌশল ও মেডিটেশন খুঁজুন')}</span>
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search techniques and meditations…"
+            placeholder={tr('Search techniques and meditations…', 'কৌশল ও মেডিটেশন খুঁজুন…')}
             className="w-full rounded-2xl border border-night-700/60 bg-night-900/70 !py-3 pl-10 pr-4 text-sm text-mist-100 placeholder:text-mist-600 focus:border-glow-400/40"
           />
           <IconSearch className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-mist-500" />
@@ -831,7 +841,7 @@ export default function PracticeStudio() {
       {(section === 'all' || section === 'techniques') && (
         <>
           <p id="practice-technique-categories" className="mb-2 text-sm text-mist-500">
-            Technique categories
+            {tr('Technique categories', 'কৌশলের ধরন')}
           </p>
           <div
             role="group"
@@ -844,7 +854,7 @@ export default function PracticeStudio() {
                 active={filter === c.id}
                 onClick={() => setFilter(c.id)}
               >
-                {c.label}
+                {tr(c.label, { all: 'সব', breathing: 'শ্বাস-প্রশ্বাস', grounding: 'গ্রাউন্ডিং', muscle: 'পেশি শিথিলকরণ', mindfulness: 'মননশীলতা', cbt: 'CBT দক্ষতা' }[c.id])}
               </Chip>
             ))}
           </div>
@@ -861,11 +871,11 @@ export default function PracticeStudio() {
             <Card className="mb-6">
               <EmptyState
                 icon={<IconLeaf className="h-5 w-5" />}
-                title="Nothing matches"
+                title={tr('Nothing matches', 'মিলে এমন কিছু নেই')}
                 body={
                   query
-                    ? `No techniques or meditations match “${query}”. Try a different word, clear the search, or change the technique category.`
-                    : 'Try another technique category.'
+                    ? tr(`No techniques or meditations match “${query}”. Try a different word, clear the search, or change the technique category.`, `“${query}”-এর সঙ্গে মিলে এমন কৌশল বা মেডিটেশন নেই। অন্য শব্দ দিয়ে চেষ্টা করুন, খোঁজা মুছুন, বা কৌশলের ধরন বদলান।`)
+                    : tr('Try another technique category.', 'কৌশলের অন্য ধরন চেষ্টা করুন।')
                 }
               />
             </Card>
@@ -875,8 +885,8 @@ export default function PracticeStudio() {
 
       {(section === 'all' || section === 'meditations') && filteredMeditations.length > 0 && (
         <>
-          <SectionTitle sub="Transcript opens automatically as you play — click any line while playing to jump to that part.">
-            Guided meditations (Audio + Transcript Sync)
+          <SectionTitle sub={tr('Transcript opens automatically as you play — click any line while playing to jump to that part.', 'চালালেই ট্রান্সক্রিপ্ট নিজে থেকে খোলে — চলার সময় যেকোনো লাইনে ক্লিক করে সেই অংশে যান।')}>
+            {tr('Guided meditations (Audio + Transcript Sync)', 'গাইডেড মেডিটেশন (অডিও + ট্রান্সক্রিপ্ট সিঙ্ক)')}
           </SectionTitle>
           <div className="mb-10 grid gap-4 lg:grid-cols-2">
             {filteredMeditations.map((m) => (
@@ -895,8 +905,8 @@ export default function PracticeStudio() {
 
       {(section === 'all' || section === 'techniques') && filteredTechniques.length > 0 && (
         <>
-          <SectionTitle sub="Play synced spoken steps (each step highlights as it speaks) or run the countdown timer.">
-            Calming techniques
+          <SectionTitle sub={tr('Play synced spoken steps (each step highlights as it speaks) or run the countdown timer.', 'সিঙ্ক করা বলা ধাপ চালান (বলার সময় প্রতিটি ধাপ আলাদা করে দেখায়) বা কাউন্টডাউন টাইমার চালান।')}>
+            {tr('Calming techniques', 'শান্ত করার কৌশল')}
           </SectionTitle>
           <div className="grid gap-4 lg:grid-cols-2">
             {filteredTechniques.map((t) => (
@@ -916,10 +926,10 @@ export default function PracticeStudio() {
 
       {(section === 'all' || section === 'techniques') && visibleAdminNotes.length > 0 && (
         <div className="mt-10">
-          <SectionTitle sub="Fresh guidance and practice notes published by the site maintainer.">
-            Updated practice notes
+          <SectionTitle sub={tr('Fresh guidance and practice notes published by the site maintainer.', 'সাইট পরিচালকের প্রকাশ করা নতুন নির্দেশনা ও অনুশীলনের নোট।')}>
+            {tr('Updated practice notes', 'হালনাগাদ অনুশীলনের নোট')}
           </SectionTitle>
-          <AdminNoteCards items={visibleAdminNotes} badgeLabel="Practice update" />
+          <AdminNoteCards items={visibleAdminNotes} badgeLabel={tr('Practice update', 'অনুশীলনের হালনাগাদ')} />
         </div>
       )}
 

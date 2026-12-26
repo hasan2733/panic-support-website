@@ -2,17 +2,20 @@
  * Reusable display cards for Admin-published updates in Practice, Learning,
  * Faith, and General sections. Sanitizes links before rendering.
  */
+import { useLanguage } from '../i18n/LanguageContext';
 import { sanitizeHttpUrl } from '../lib/admin';
 import type { SiteContentItem } from '../types';
 import { Card, fmtDate } from './ui';
 
 export function AdminNoteCards({
   items,
-  badgeLabel = 'Updated note',
+  badgeLabel,
 }: {
   items: SiteContentItem[];
   badgeLabel?: string;
 }) {
+  const { tr } = useLanguage();
+  const badge = badgeLabel ?? tr('Updated note', 'হালনাগাদ নোট');
   if (items.length === 0) return null;
 
   return (
@@ -23,7 +26,7 @@ export function AdminNoteCards({
           <Card key={item.id} className="border-glow-400/20">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-glow-300">
-                {badgeLabel}
+                {badge}
               </span>
               {item.updatedAt > 0 && (
                 <span className="text-[11px] text-mist-500">
@@ -50,7 +53,7 @@ export function AdminNoteCards({
                     rel="noopener noreferrer"
                     className="font-medium text-glow-300 underline"
                   >
-                    Source ↗
+                    {tr('Source ↗', 'সূত্র ↗')}
                   </a>
                 )}
               </div>

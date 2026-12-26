@@ -88,7 +88,7 @@ export default function TabBar({
   onPanic?: () => void;
   onEmergency?: () => void;
 }) {
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const morePanelId = useId();
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const moreItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -156,7 +156,7 @@ export default function TabBar({
         >
           <nav
             id={morePanelId}
-            aria-label="More navigation"
+            aria-label={tr('More navigation', 'আরও নেভিগেশন')}
             className="absolute bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-3 right-3 card-surface rounded-3xl p-2"
             onClick={(event) => event.stopPropagation()}
           >
@@ -205,7 +205,7 @@ export default function TabBar({
         </div>
 
       <aside
-        aria-label="Main navigation"
+        aria-label={tr('Main navigation', 'প্রধান নেভিগেশন')}
         className={`fixed left-4 top-4 bottom-4 z-40 hidden flex-col card-surface rounded-[1.7rem] p-2 transition-[width] lg:flex ${
           navExpanded ? 'w-60' : 'w-[4.5rem]'
         }`}
@@ -263,7 +263,7 @@ export default function TabBar({
       </aside>
 
       <nav
-        aria-label="Mobile navigation"
+        aria-label={tr('Mobile navigation', 'মোবাইল নেভিগেশন')}
         className="fixed bottom-3 left-3 right-3 z-40 lg:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >

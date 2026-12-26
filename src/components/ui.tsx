@@ -2,6 +2,7 @@
  * Shared presentational pieces. Quiet cards, soft type, large touch targets.
  */
 import { Children, cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
+import { readStoredLanguage, useLanguage } from '../i18n/LanguageContext';
 
 export function Screen({
   children,
@@ -251,11 +252,12 @@ export function Switch({
 }
 
 export function LoadErrorNotice({ message }: { message?: string }) {
+  const { tr } = useLanguage();
   if (!message) return null;
   return (
     <div role="alert" className="mb-5 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 p-4 text-sm leading-relaxed text-mist-100">
-      <p className="font-medium">Some of your saved data could not be loaded.</p>
-      <p className="mt-1 text-mist-300">This does not mean it is gone. Check your connection and refresh when you are ready.</p>
+      <p className="font-medium">{tr('Some of your saved data could not be loaded.', 'আপনার সংরক্ষিত কিছু তথ্য লোড করা যায়নি।')}</p>
+      <p className="mt-1 text-mist-300">{tr('This does not mean it is gone. Check your connection and refresh when you are ready.', 'এর মানে এই নয় যে তথ্য হারিয়ে গেছে। সংযোগ দেখে, প্রস্তুত হলে পেজটি আবার লোড করুন।')}</p>
     </div>
   );
 }
@@ -284,22 +286,24 @@ export function EmptyState({
 }
 
 export function SafetyNote({ compact = false }: { compact?: boolean }) {
+  const { tr } = useLanguage();
   return (
     <p
       className={`text-mist-600 leading-relaxed ${
         compact ? 'text-xs mt-4' : 'text-xs mt-8'
       }`}
     >
-      This app is a personal support tool — not medical advice and not a
-      replacement for professional treatment. If you notice new or severe
-      physical symptoms, seek urgent medical evaluation rather than assuming
-      they are anxiety.
+      {tr(
+        'This app is a personal support tool — not medical advice and not a replacement for professional treatment. If you notice new or severe physical symptoms, seek urgent medical evaluation rather than assuming they are anxiety.',
+        'এই অ্যাপটি ব্যক্তিগত সহায়তার একটি মাধ্যম — এটি চিকিৎসা পরামর্শ নয় এবং পেশাদার চিকিৎসার বিকল্পও নয়। নতুন বা গুরুতর শারীরিক লক্ষণ দেখলে সেগুলো উদ্বেগ ধরে না নিয়ে জরুরি চিকিৎসা মূল্যায়ন নিন।',
+      )}
     </p>
   );
 }
 
 export function fmtDate(ts: number): string {
-  return new Date(ts).toLocaleDateString(undefined, {
+  const locale = readStoredLanguage() === 'bn' ? 'bn-BD' : undefined;
+  return new Date(ts).toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -307,7 +311,8 @@ export function fmtDate(ts: number): string {
 }
 
 export function fmtDateTime(ts: number): string {
-  return new Date(ts).toLocaleString(undefined, {
+  const locale = readStoredLanguage() === 'bn' ? 'bn-BD' : undefined;
+  return new Date(ts).toLocaleString(locale, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -385,6 +390,9 @@ export function LogoMark({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' | 'xl' }) 
  * (the safe choice) and returns to the opener afterwards.
  */
 export function confirmDialog(message: string, confirmLabel = 'Delete'): Promise<boolean> {
+  // Plain function (no hook): read the stored choice, like ErrorBoundary.
+  const tr = (en: string, bn: string) =>
+    readStoredLanguage() === 'bn' ? bn : en;
   return new Promise((resolve) => {
     const opener = document.activeElement as HTMLElement | null;
     const overlay = document.createElement('div');
@@ -401,11 +409,12 @@ export function confirmDialog(message: string, confirmLabel = 'Delete'): Promise
     row.className = 'mt-4 flex gap-2';
     const cancel = document.createElement('button');
     cancel.type = 'button';
-    cancel.textContent = 'Cancel';
+    cancel.textContent = tr('Cancel', 'বাতিল');
     cancel.className = 'flex-1 min-h-11 rounded-2xl border border-night-700/70 px-4 text-sm font-medium text-mist-100';
     const confirm = document.createElement('button');
     confirm.type = 'button';
-    confirm.textContent = confirmLabel;
+    confirm.textContent =
+      confirmLabel === 'Delete' ? tr('Delete', 'মুছে ফেলুন') : confirmLabel;
     confirm.className = 'flex-1 min-h-11 rounded-2xl border border-rosesoft-300/40 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300';
     const done = (value: boolean) => {
       document.removeEventListener('keydown', onKey, true);

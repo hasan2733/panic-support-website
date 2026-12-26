@@ -39,6 +39,7 @@ export default class ErrorBoundary extends Component<Props, State> {
     const dev = import.meta.env.DEV;
     const language = readStoredLanguage();
     const t = (key: Parameters<typeof translate>[1]) => translate(language, key);
+    const tr = (en: string, bn: string) => (language === 'bn' ? bn : en);
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center px-6 py-12 text-center">
         <div className="w-full max-w-sm flex flex-col gap-4">
@@ -84,7 +85,7 @@ export default class ErrorBoundary extends Component<Props, State> {
           {dev && (
             <details className="max-w-full text-left">
               <summary className="cursor-pointer text-xs text-mist-300 hover:text-mist-100">
-                Error details (development)
+                {tr('Error details (development)', 'ত্রুটির বিবরণ (ডেভেলপমেন্ট)')}
               </summary>
               <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-night-700/60 bg-night-850/60 p-3 text-xs text-mist-300">
                 {this.state.error.message}

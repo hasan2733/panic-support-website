@@ -51,31 +51,58 @@ const SYMPTOMS = [
   'Numbness or tingling',
 ];
 
+// Bangla display labels for the symptoms above. The stored value stays the
+// English wording, so saved episodes, check-in links and reports keep one
+// canonical form; only the label on screen changes with the language.
+const SYMPTOM_BN: Record<string, string> = {
+  'Racing or pounding heart': 'বুক ধড়ফড় করা',
+  'Shortness of breath': 'শ্বাসকষ্ট',
+  'Dizziness or lightheadedness': 'মাথা ঘোরা বা হালকা লাগা',
+  'Chest tightness or pain': 'বুকে চাপ বা ব্যথা',
+  'Sweating or chills': 'ঘাম বা কাঁপুনি',
+  'Trembling or shaking': 'কাঁপা বা থরথর করা',
+  'Nausea or stomach upset': 'বমি ভাব বা পেটের অস্বস্তি',
+  'Fear of dying': 'মরে যাওয়ার ভয়',
+  'Fear of losing control': 'নিয়ন্ত্রণ হারানোর ভয়',
+  'Numbness or tingling': 'অসাড়তা বা ঝিনঝিন',
+};
+
 const CLASSIFICATIONS: {
   id: EpisodeClassification;
-  label: string;
-  hint: string;
+  label: [string, string];
+  hint: [string, string];
 }[] = [
   {
     id: 'yes',
-    label: 'Yes, it was panic',
-    hint: 'The fear peaked and passed; nothing catastrophic happened.',
+    label: ['Yes, it was panic', 'হ্যাঁ, এটি প্যানিক ছিল'],
+    hint: [
+      'The fear peaked and passed; nothing catastrophic happened.',
+      'ভয়টি চরমে উঠে কেটে গেছে; ভয়াবহ কিছু ঘটেনি।',
+    ],
   },
   {
     id: 'no',
-    label: 'No, something else',
-    hint: 'On reflection it seems it was not a panic attack.',
+    label: ['No, something else', 'না, অন্য কিছু'],
+    hint: [
+      'On reflection it seems it was not a panic attack.',
+      'ভেবে দেখলে মনে হয় এটি প্যানিক অ্যাটাক ছিল না।',
+    ],
   },
   {
     id: 'unsure',
-    label: 'Not sure',
-    hint: 'That is okay — uncertainty is allowed.',
+    label: ['Not sure', 'নিশ্চিত নই'],
+    hint: [
+      'That is okay — uncertainty is allowed.',
+      'ঠিক আছে — অনিশ্চয়তা থাকতেই পারে।',
+    ],
   },
 ];
 
 export default function EpisodeTracker() {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
+  const symptomLabel = (symptom: string) =>
+    tr(symptom, SYMPTOM_BN[symptom] ?? symptom);
   const uid = user?.uid ?? null;
   const {
     items: rawItems,
@@ -200,14 +227,20 @@ export default function EpisodeTracker() {
     if (!uid) return;
     if (symptoms.length === 0 && context.trim() === '') {
       setError(
-        'Please select at least one symptom or enter a brief context before saving.',
+        tr(
+          'Please select at least one symptom or enter a brief context before saving.',
+          'সংরক্ষণের আগে অন্তত একটি উপসর্গ বেছে নিন অথবা ছোট করে পরিস্থিতি লিখুন।',
+        ),
       );
       return;
     }
     const mins = minutes.trim() === '' ? null : Number(minutes);
     if (mins !== null && (!Number.isInteger(mins) || mins < 0 || mins > 1440)) {
       setError(
-        'Minutes until you felt normal must be a whole number from 0 to 1440.',
+        tr(
+          'Minutes until you felt normal must be a whole number from 0 to 1440.',
+          'স্বাভাবিক বোধ করতে লাগা মিনিট 0 থেকে 1440-এর মধ্যে পূর্ণ সংখ্যা হতে হবে।',
+        ),
       );
       return;
     }
@@ -289,7 +322,10 @@ export default function EpisodeTracker() {
       reset();
     } catch {
       setWriteError(
-        "Couldn't save this episode. Your entry is still here — please try again.",
+        tr(
+          "Couldn't save this episode. Your entry is still here — please try again.",
+          'এই এপিসোডটি সংরক্ষণ করা যায়নি। আপনার লেখা এখানেই আছে — আবার চেষ্টা করুন।',
+        ),
       );
     } finally {
       setBusy(false);
@@ -297,7 +333,13 @@ export default function EpisodeTracker() {
   };
 
   const remove = async (id: string) => {
-    if (!uid || !(await confirmDialog('Delete this episode record?'))) return;
+    if (
+      !uid ||
+      !(await confirmDialog(
+        tr('Delete this episode record?', 'এই এপিসোডের রেকর্ড মুছে ফেলবেন?'),
+      ))
+    )
+      return;
     setWriteError(null);
     try {
       const episode = items.find((e) => e.id === id);
@@ -339,7 +381,12 @@ export default function EpisodeTracker() {
         }
       }
     } catch {
-      setWriteError("Couldn't delete this episode. Please try again.");
+      setWriteError(
+        tr(
+          "Couldn't delete this episode. Please try again.",
+          'এই এপিসোডটি মুছে ফেলা যায়নি। আবার চেষ্টা করুন।',
+        ),
+      );
     }
   };
 
@@ -350,9 +397,9 @@ export default function EpisodeTracker() {
       unsure: 'bg-warm-300/10 text-warm-300 border-warm-300/30',
     };
     const label: Record<EpisodeClassification, string> = {
-      yes: 'Was panic',
-      no: 'Not panic',
-      unsure: 'Unsure',
+      yes: tr('Was panic', 'প্যানিক ছিল'),
+      no: tr('Not panic', 'প্যানিক ছিল না'),
+      unsure: tr('Unsure', 'নিশ্চিত নই'),
     };
     return (
       <span
@@ -366,9 +413,12 @@ export default function EpisodeTracker() {
   return (
     <Screen>
       <PageHeader
-        kicker="Patterns"
-        title="Episode tracker"
-        sub="A calm record — not a symptom check. Patterns here build confidence."
+        kicker={tr('Patterns', 'ধাঁচ')}
+        title={tr('Episode tracker', 'এপিসোড ট্র্যাকার')}
+        sub={tr(
+          'A calm record — not a symptom check. Patterns here build confidence.',
+          'একটি শান্ত রেকর্ড — উপসর্গ যাচাই নয়। এখানকার ধাঁচ আত্মবিশ্বাস বাড়ায়।',
+        )}
       />
 
       <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
@@ -400,38 +450,50 @@ export default function EpisodeTracker() {
               const buckets = [0, 0, 0, 0];
               for (const e of panicItems)
                 buckets[Math.floor(new Date(e.createdAt).getHours() / 6)] += 1;
-              const bucketLabels = [
-                'Night (12–6)',
-                'Morning (6–12)',
-                'Afternoon (12–6)',
-                'Evening (6–12)',
+              const bucketLabels: [string, string][] = [
+                ['Night (12–6)', 'রাত (12–6)'],
+                ['Morning (6–12)', 'সকাল (6–12)'],
+                ['Afternoon (12–6)', 'বিকেল (12–6)'],
+                ['Evening (6–12)', 'সন্ধ্যা (6–12)'],
               ];
               return (
                 <Card className="mb-5">
                   <h3 className="font-display text-lg text-mist-50 mb-2">
-                    Your recent pattern
+                    {tr('Your recent pattern', 'আপনার সাম্প্রতিক ধাঁচ')}
                   </h3>
                   <p className="text-sm text-mist-300 leading-relaxed">
-                    Last 7 days: {last7.length} panic episode
-                    {last7.length === 1 ? '' : 's'} (previous 7 days:{' '}
-                    {prev7.length}). Average intensity last 7 days: {avg}/10.
+                    {tr(
+                      `Last 7 days: ${last7.length} panic episode${last7.length === 1 ? '' : 's'} (previous 7 days: ${prev7.length}). Average intensity last 7 days: ${avg}/10.`,
+                      `গত 7 দিনে: ${last7.length}টি প্যানিক এপিসোড (তার আগের 7 দিনে: ${prev7.length}টি)। গত 7 দিনে গড় তীব্রতা: ${avg}/10।`,
+                    )}
                   </p>
                   {top.length > 0 && (
                     <p className="mt-2 text-sm text-mist-300 leading-relaxed">
-                      Most often logged:{' '}
-                      {top.map(([name, n]) => `${name} (${n})`).join(', ')}.
+                      {tr(
+                        `Most often logged: ${top
+                          .map(([name, n]) => `${name} (${n})`)
+                          .join(', ')}.`,
+                        `সবচেয়ে বেশি লগ হয়েছে: ${top
+                          .map(([name, n]) => `${symptomLabel(name)} (${n})`)
+                          .join(', ')}।`,
+                      )}
                     </p>
                   )}
                   <p className="mt-2 text-sm text-mist-300 leading-relaxed">
-                    Time of day:{' '}
-                    {bucketLabels
-                      .map((label, i) => `${label}: ${buckets[i]}`)
-                      .join(' · ')}
-                    .
+                    {tr(
+                      `Time of day: ${bucketLabels
+                        .map(([label], i) => `${label}: ${buckets[i]}`)
+                        .join(' · ')}.`,
+                      `দিনের সময়: ${bucketLabels
+                        .map(([, labelBn], i) => `${labelBn}: ${buckets[i]}`)
+                        .join(' · ')}।`,
+                    )}
                   </p>
                   <p className="mt-2 text-xs text-mist-600 leading-relaxed">
-                    Descriptive only, from your own logs — not a diagnosis. It
-                    can help you prepare for common triggers.
+                    {tr(
+                      'Descriptive only, from your own logs — not a diagnosis. It can help you prepare for common triggers.',
+                      'শুধু আপনার নিজের লগ থেকে বর্ণনা — কোনো রোগ নির্ণয় নয়। সাধারণ ট্রিগারের জন্য প্রস্তুত হতে এটি সাহায্য করতে পারে।',
+                    )}
                   </p>
                 </Card>
               );
@@ -450,7 +512,10 @@ export default function EpisodeTracker() {
               </p>
             )}
             <p className="text-xs text-mist-600 mt-2 leading-relaxed">
-              Each logged episode is evidence you got through it.
+              {tr(
+                'Each logged episode is evidence you got through it.',
+                'লগ করা প্রতিটি এপিসোডই প্রমাণ যে আপনি তা পেরিয়ে এসেছেন।',
+              )}
             </p>
           </Card>
 
@@ -469,15 +534,22 @@ export default function EpisodeTracker() {
 
           {!showForm ? (
             <PrimaryButton onClick={() => setShowForm(true)} className="mb-5">
-              Log an episode
+              {tr('Log an episode', 'একটি এপিসোড লগ করুন')}
             </PrimaryButton>
           ) : (
             <Card className="mb-5">
               <h3 className="font-display text-lg text-mist-50 mb-4">
-                {editingId ? 'Edit episode' : 'Log an episode'}
+                {editingId
+                  ? tr('Edit episode', 'এপিসোড সম্পাদনা করুন')
+                  : tr('Log an episode', 'একটি এপিসোড লগ করুন')}
               </h3>
 
-              <Field label="What did you feel? (tick all that apply)">
+              <Field
+                label={tr(
+                  'What did you feel? (tick all that apply)',
+                  'আপনি কী অনুভব করেছিলেন? (যা যা মেলে সব টিক দিন)',
+                )}
+              >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {SYMPTOMS.map((s) => (
                     <label
@@ -489,13 +561,18 @@ export default function EpisodeTracker() {
                         checked={symptoms.includes(s)}
                         onChange={() => toggleSymptom(s)}
                       />
-                      {s}
+                      {symptomLabel(s)}
                     </label>
                   ))}
                 </div>
               </Field>
 
-              <Field label={`Intensity: ${intensity}/10`}>
+              <Field
+                label={tr(
+                  `Intensity: ${intensity}/10`,
+                  `তীব্রতা: ${intensity}/10`,
+                )}
+              >
                 <input
                   type="range"
                   min={1}
@@ -505,7 +582,13 @@ export default function EpisodeTracker() {
                 />
               </Field>
 
-              <Field label="Context" hint="Where were you? What was happening?">
+              <Field
+                label={tr('Context', 'পরিস্থিতি')}
+                hint={tr(
+                  'Where were you? What was happening?',
+                  'আপনি কোথায় ছিলেন? কী ঘটছিল?',
+                )}
+              >
                 <textarea
                   rows={2}
                   value={context}
@@ -513,23 +596,37 @@ export default function EpisodeTracker() {
                     setError(null);
                     setContext(e.target.value);
                   }}
-                  placeholder="e.g. On the bus, on the way to work…"
+                  placeholder={tr(
+                    'e.g. On the bus, on the way to work…',
+                    'যেমন বাসে, কাজে যাওয়ার পথে…',
+                  )}
                 />
               </Field>
 
               <Field
-                label="What happened afterwards?"
-                hint="What did you do? What was the actual outcome?"
+                label={tr('What happened afterwards?', 'এরপর কী হলো?')}
+                hint={tr(
+                  'What did you do? What was the actual outcome?',
+                  'আপনি কী করলেন? আসলে কী ঘটল?',
+                )}
               >
                 <textarea
                   rows={3}
                   value={afterwards}
                   onChange={(e) => setAfterwards(e.target.value)}
-                  placeholder="e.g. I sat down, breathed slowly, and it faded after a few minutes. Nothing bad happened."
+                  placeholder={tr(
+                    'e.g. I sat down, breathed slowly, and it faded after a few minutes. Nothing bad happened.',
+                    'যেমন আমি বসে পড়লাম, ধীরে শ্বাস নিলাম, কয়েক মিনিটে তা কমে গেল। খারাপ কিছু ঘটেনি।',
+                  )}
                 />
               </Field>
 
-              <Field label="On reflection — was it actually a panic attack?">
+              <Field
+                label={tr(
+                  'On reflection — was it actually a panic attack?',
+                  'ভেবে দেখলে — এটি কি আসলেই প্যানিক অ্যাটাক ছিল?',
+                )}
+              >
                 <div className="space-y-2">
                   {CLASSIFICATIONS.map((c) => (
                     <label
@@ -545,10 +642,10 @@ export default function EpisodeTracker() {
                       />
                       <span>
                         <span className="text-mist-100 font-medium">
-                          {c.label}
+                          {tr(c.label[0], c.label[1])}
                         </span>
                         <span className="text-mist-600 block text-xs">
-                          {c.hint}
+                          {tr(c.hint[0], c.hint[1])}
                         </span>
                       </span>
                     </label>
@@ -557,8 +654,14 @@ export default function EpisodeTracker() {
               </Field>
 
               <Field
-                label="Minutes until you felt normal again"
-                hint="A rough estimate is fine. Leave blank if unsure."
+                label={tr(
+                  'Minutes until you felt normal again',
+                  'আবার স্বাভাবিক বোধ করতে কত মিনিট লাগল',
+                )}
+                hint={tr(
+                  'A rough estimate is fine. Leave blank if unsure.',
+                  'মোটামুটি হিসাবই চলবে। নিশ্চিত না হলে খালি রাখুন।',
+                )}
               >
                 <input
                   type="number"
@@ -570,7 +673,7 @@ export default function EpisodeTracker() {
                     setError(null);
                     setMinutes(e.target.value);
                   }}
-                  placeholder="e.g. 15"
+                  placeholder={tr('e.g. 15', 'যেমন 15')}
                   inputMode="numeric"
                   enterKeyHint="done"
                 />
@@ -583,13 +686,15 @@ export default function EpisodeTracker() {
               )}
 
               <div className="flex gap-2 mt-2">
-                <GhostButton onClick={reset}>Cancel</GhostButton>
+                <GhostButton onClick={reset}>
+                  {tr('Cancel', 'বাতিল করুন')}
+                </GhostButton>
                 <PrimaryButton onClick={save} disabled={busy}>
                   {busy
-                    ? 'Saving…'
+                    ? tr('Saving…', 'সংরক্ষণ হচ্ছে…')
                     : editingId
-                      ? 'Save changes'
-                      : 'Save episode'}
+                      ? tr('Save changes', 'পরিবর্তন সংরক্ষণ করুন')
+                      : tr('Save episode', 'এপিসোড সংরক্ষণ করুন')}
                 </PrimaryButton>
               </div>
             </Card>
@@ -604,22 +709,25 @@ export default function EpisodeTracker() {
 
         <div>
           <LoadErrorNotice message={loadError} />
-          <SectionTitle>History</SectionTitle>
+          <SectionTitle>{tr('History', 'ইতিহাস')}</SectionTitle>
           {items.length > 0 && (
             <>
-              <Field label="Search episodes">
+              <Field label={tr('Search episodes', 'এপিসোড খুঁজুন')}>
                 <input
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search context or afterwards…"
+                  placeholder={tr(
+                    'Search context or afterwards…',
+                    'পরিস্থিতি বা এরপরের ঘটনা খুঁজুন…',
+                  )}
                   enterKeyHint="search"
                 />
               </Field>
               <div
                 className="flex flex-wrap gap-2 mb-4"
                 role="group"
-                aria-label="Filter by classification"
+                aria-label={tr('Filter by classification', 'শ্রেণি অনুযায়ী ছাঁকুন')}
               >
                 {(['all', 'yes', 'no', 'unsure'] as const).map((f) => (
                   <button
@@ -629,19 +737,21 @@ export default function EpisodeTracker() {
                     className={`min-h-11 rounded-full border px-4 text-xs ${filter === f ? 'border-glow-500/50 bg-glow-500/15 text-glow-300' : 'border-night-700/60 text-mist-300'}`}
                   >
                     {f === 'all'
-                      ? 'All'
+                      ? tr('All', 'সব')
                       : f === 'yes'
-                        ? 'Was panic'
+                        ? tr('Was panic', 'প্যানিক ছিল')
                         : f === 'no'
-                          ? 'Not panic'
-                          : 'Unsure'}
+                          ? tr('Not panic', 'প্যানিক ছিল না')
+                          : tr('Unsure', 'নিশ্চিত নই')}
                   </button>
                 ))}
               </div>
             </>
           )}
           {loading ? (
-            <p className="text-mist-600 text-sm">Loading…</p>
+            <p className="text-mist-600 text-sm">
+              {tr('Loading…', 'লোড হচ্ছে…')}
+            </p>
           ) : items.length === 0 && !loadError ? (
             <Card>
               <EmptyState
@@ -664,8 +774,11 @@ export default function EpisodeTracker() {
             <Card>
               <EmptyState
                 icon={<IconChart className="w-5 h-5" />}
-                title="No matching episodes"
-                body="Try a different search or filter to see other entries."
+                title={tr('No matching episodes', 'মিলে যাওয়া এপিসোড নেই')}
+                body={tr(
+                  'Try a different search or filter to see other entries.',
+                  'অন্য লেখা দেখতে ভিন্ন খোঁজ বা ছাঁকনি চেষ্টা করুন।',
+                )}
                 action={
                   <GhostButton
                     onClick={() => {
@@ -673,7 +786,7 @@ export default function EpisodeTracker() {
                       setFilter('all');
                     }}
                   >
-                    Clear search and filter
+                    {tr('Clear search and filter', 'খোঁজ ও ছাঁকনি মুছে ফেলুন')}
                   </GhostButton>
                 }
               />
@@ -704,25 +817,38 @@ export default function EpisodeTracker() {
                           key={s}
                           className="text-[11px] bg-night-900/80 border border-night-700/50 text-mist-300 rounded-full px-2.5 py-1"
                         >
-                          {s}
+                          {symptomLabel(s)}
                         </span>
                       ))}
                     </div>
                   )}
                   <p className="text-xs text-mist-500 mb-1">
-                    Intensity {e.intensity}/10
-                    {e.minutesToNormal !== null &&
-                      ` · back to normal in ~${e.minutesToNormal} min`}
+                    {tr(
+                      `Intensity ${e.intensity}/10${
+                        e.minutesToNormal !== null
+                          ? ` · back to normal in ~${e.minutesToNormal} min`
+                          : ''
+                      }`,
+                      `তীব্রতা ${e.intensity}/10${
+                        e.minutesToNormal !== null
+                          ? ` · প্রায় ${e.minutesToNormal} মিনিটে স্বাভাবিক`
+                          : ''
+                      }`,
+                    )}
                   </p>
                   {e.context && (
                     <p className="text-sm text-mist-300 mt-1 wrap-anywhere">
-                      <span className="text-mist-600">Context: </span>
+                      <span className="text-mist-600">
+                        {tr('Context', 'পরিস্থিতি')}:{' '}
+                      </span>
                       {e.context}
                     </p>
                   )}
                   {e.afterwards && (
                     <p className="text-sm text-mist-300 mt-1 wrap-anywhere">
-                      <span className="text-mist-600">Afterwards: </span>
+                      <span className="text-mist-600">
+                        {tr('Afterwards', 'এরপর')}:{' '}
+                      </span>
                       {e.afterwards}
                     </p>
                   )}
@@ -730,13 +856,13 @@ export default function EpisodeTracker() {
                     onClick={() => startEdit(e)}
                     className="inline-flex min-h-11 items-center px-2 text-xs text-glow-300 mt-3"
                   >
-                    Edit
+                    {tr('Edit', 'সম্পাদনা করুন')}
                   </button>
                   <button
                     onClick={() => remove(e.id)}
                     className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80 mt-3"
                   >
-                    Delete
+                    {tr('Delete', 'মুছে ফেলুন')}
                   </button>
                 </Card>
               ))}

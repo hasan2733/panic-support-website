@@ -14,7 +14,7 @@ export default function VerifyEmailScreen({
   onGuestHelp?: () => void;
 }) {
   const { user, sendVerificationEmail, reloadUser, logOut, deleteAccount } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -114,7 +114,7 @@ export default function VerifyEmailScreen({
             className="mt-3 w-full rounded-2xl border border-glow-400/30 bg-glow-400/10 px-4 py-3 text-sm font-medium text-glow-300 transition hover:bg-glow-400/20 disabled:opacity-50"
           >
             {cooldown > 0
-              ? `${t('auth.verifyResend')} (${cooldown}s)`
+              ? `${t('auth.verifyResend')} (${tr(`${cooldown}s`, `${cooldown} সেকেন্ড`)})`
               : t('auth.verifyResend')}
           </button>
           {showDelete ? (

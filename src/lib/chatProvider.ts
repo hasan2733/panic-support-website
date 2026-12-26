@@ -21,7 +21,11 @@ export interface KeylessModelOption {
   model: string;
   label: string;
   badge: string;
+  /** Bangla display badge (model label itself stays as-is). */
+  badgeBn?: string;
   note: string;
+  /** Bangla display note. */
+  noteBn?: string;
 }
 
 export const KEYLESS_MODELS: KeylessModelOption[] = [
@@ -31,7 +35,9 @@ export const KEYLESS_MODELS: KeylessModelOption[] = [
     model: 'gemma4:31b',
     label: 'Gemma 4 31B',
     badge: 'Warm & clear',
+    badgeBn: 'উষ্ণ ও পরিষ্কার',
     note: 'Free via LLM7 · no key needed',
+    noteBn: 'LLM7 দিয়ে ফ্রি · কোনো কী লাগে না',
   },
   {
     id: 'llm7:gpt-oss:20b',
@@ -39,7 +45,9 @@ export const KEYLESS_MODELS: KeylessModelOption[] = [
     model: 'gpt-oss:20b',
     label: 'GPT-OSS 20B',
     badge: 'Balanced',
+    badgeBn: 'ভারসাম্যপূর্ণ',
     note: 'Free via LLM7 · no key needed',
+    noteBn: 'LLM7 দিয়ে ফ্রি · কোনো কী লাগে না',
   },
   {
     id: 'llm7:mistral-Nemo-Instruct-2407',
@@ -47,7 +55,9 @@ export const KEYLESS_MODELS: KeylessModelOption[] = [
     model: 'mistral-Nemo-Instruct-2407',
     label: 'Mistral Nemo',
     badge: 'Fast',
+    badgeBn: 'দ্রুত',
     note: 'Free via LLM7 · no key needed',
+    noteBn: 'LLM7 দিয়ে ফ্রি · কোনো কী লাগে না',
   },
   {
     id: 'pollinations:openai',
@@ -55,7 +65,9 @@ export const KEYLESS_MODELS: KeylessModelOption[] = [
     model: 'openai',
     label: 'GPT-Luna (Pollinations)',
     badge: 'Classic',
+    badgeBn: 'ক্লাসিক',
     note: 'Free via Pollinations · ~1 msg / 45s',
+    noteBn: 'Pollinations দিয়ে ফ্রি · প্রায় 45 সেকেন্ডে 1টি বার্তা',
   },
   {
     id: 'pollinations:ovh-reasoning',
@@ -63,7 +75,9 @@ export const KEYLESS_MODELS: KeylessModelOption[] = [
     model: 'ovh-reasoning',
     label: 'Reasoning (Pollinations)',
     badge: 'Thoughtful',
+    badgeBn: 'ভাবনাপূর্ণ',
     note: 'Free via Pollinations · ~1 msg / 45s',
+    noteBn: 'Pollinations দিয়ে ফ্রি · প্রায় 45 সেকেন্ডে 1টি বার্তা',
   },
   {
     id: 'local:cbt-coach',
@@ -71,21 +85,41 @@ export const KEYLESS_MODELS: KeylessModelOption[] = [
     model: 'local-cbt',
     label: 'Offline CBT Guide',
     badge: 'Instant · Offline',
+    badgeBn: 'সঙ্গে সঙ্গে · অফলাইন',
     note: 'Runs privately on your device · zero limits',
+    noteBn: 'আপনার ডিভাইসেই ব্যক্তিগতভাবে চলে · কোনো সীমা নেই',
   },
 ];
 
-export const OPENROUTER_FREE_PRESETS: { id: string; label: string }[] = [
-  { id: 'openai/gpt-oss-20b:free', label: 'GPT-OSS 20B (Free)' },
-  { id: 'openrouter/free', label: 'OpenRouter Auto Free Router' },
-  { id: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B (Free)' },
+export const OPENROUTER_FREE_PRESETS: {
+  id: string;
+  label: string;
+  labelBn: string;
+}[] = [
+  {
+    id: 'openai/gpt-oss-20b:free',
+    label: 'GPT-OSS 20B (Free)',
+    labelBn: 'GPT-OSS 20B (ফ্রি)',
+  },
+  {
+    id: 'openrouter/free',
+    label: 'OpenRouter Auto Free Router',
+    labelBn: 'OpenRouter Auto ফ্রি রাউটার',
+  },
+  {
+    id: 'google/gemma-3-27b-it:free',
+    label: 'Gemma 3 27B (Free)',
+    labelBn: 'Gemma 3 27B (ফ্রি)',
+  },
   {
     id: 'meta-llama/llama-3.3-70b-instruct:free',
     label: 'Llama 3.3 70B (Free)',
+    labelBn: 'Llama 3.3 70B (ফ্রি)',
   },
   {
     id: 'mistralai/mistral-small-3.1-24b-instruct:free',
     label: 'Mistral Small 3.1 (Free)',
+    labelBn: 'Mistral Small 3.1 (ফ্রি)',
   },
 ];
 
@@ -185,7 +219,9 @@ export async function fetchLiveKeylessModels(
         model: entry.id,
         label: entry.id,
         badge: 'Free · Live',
+        badgeBn: 'ফ্রি · লাইভ',
         note: 'Free via LLM7 · no key needed',
+        noteBn: 'LLM7 দিয়ে ফ্রি · কোনো কী লাগে না',
       });
     }
     return discovered.slice(0, 20);

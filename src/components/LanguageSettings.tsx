@@ -6,8 +6,8 @@ import { useLanguage, type Language } from '../i18n/LanguageContext';
 import { Card } from './ui';
 
 const OPTIONS: { value: Language; label: string; hint: string }[] = [
-  { value: 'en', label: 'English', hint: 'Core screens in English' },
-  { value: 'bn', label: 'বাংলা', hint: 'মূল স্ক্রিনগুলো বাংলায়' },
+  { value: 'en', label: 'English', hint: 'The whole app in English' },
+  { value: 'bn', label: 'বাংলা', hint: 'পুরো অ্যাপ বাংলায়' },
 ];
 
 export default function LanguageSettings() {
@@ -19,11 +19,8 @@ export default function LanguageSettings() {
         Language · ভাষা
       </h3>
       <p className="mb-4 text-sm leading-relaxed text-mist-500">
-        Navigation, Dashboard, Panic Mode, and the sign-in screen. Anything
-        not translated yet stays in English, and your own notes are never
-        changed. · নেভিগেশন, ড্যাশবোর্ড, প্যানিক মোড ও সাইন-ইন স্ক্রিন।
-        যা এখনো অনুবাদ হয়নি তা ইংরেজিতেই থাকবে, আর আপনার নিজের নোট
-        কখনো বদলানো হয় না।
+        The whole app in English. Your own notes are never changed. · পুরো
+        অ্যাপ বাংলায়। আপনার নিজের নোট কখনো বদলানো হয় না।
       </p>
       <div
         className="grid gap-2 sm:grid-cols-2"

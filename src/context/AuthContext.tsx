@@ -61,51 +61,113 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/**
+ * Bilingual auth errors. AuthProvider wraps LanguageProvider and
+ * LanguageContext imports useAuth, so importing useLanguage here would
+ * be a cycle — read the stored choice ('psw_language', see
+ * LanguageContext) directly at error time instead.
+ */
+function authTr(en: string, bn: string): string {
+  try {
+    return localStorage.getItem('psw_language') === 'bn' ? bn : en;
+  } catch {
+    return en;
+  }
+}
+
 /** Turn a Firebase Auth error code into a calm, human-readable message. */
 export function friendlyAuthError(code: string): string {
   switch (code) {
     case 'auth/invalid-email':
-      return 'That email address does not look right. Please check it and try again.';
+      return authTr(
+        'That email address does not look right. Please check it and try again.',
+        'এই ইমেইল ঠিকানাটি ঠিক মনে হচ্ছে না। যাচাই করে আবার চেষ্টা করুন।',
+      );
     case 'auth/user-not-found':
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
       // One generic message so the form does not reveal whether an
       // account exists for an email address.
-      return 'Those sign-in details did not work. Check your email and password, or reset your password.';
+      return authTr(
+        'Those sign-in details did not work. Check your email and password, or reset your password.',
+        'সাইন-ইনের তথ্য মেলেনি। ইমেইল ও পাসওয়ার্ড যাচাই করুন, অথবা পাসওয়ার্ড রিসেট করুন।',
+      );
     case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Try signing in instead.';
+      return authTr(
+        'An account with this email already exists. Try signing in instead.',
+        'এই ইমেইলে ইতিমধ্যে একটি অ্যাকাউন্ট আছে। সাইন ইন করে দেখুন।',
+      );
     case 'auth/weak-password':
-      return 'Please choose a password with at least 6 characters.';
+      return authTr(
+        'Please choose a password with at least 6 characters.',
+        'কমপক্ষে 6 অক্ষরের একটি পাসওয়ার্ড বেছে নিন।',
+      );
     case 'auth/network-request-failed':
-      return 'The app could not reach the login service. Check your connection and try again.';
+      return authTr(
+        'The app could not reach the login service. Check your connection and try again.',
+        'লগইন সার্ভিসে পৌঁছানো যায়নি। সংযোগ যাচাই করে আবার চেষ্টা করুন।',
+      );
     case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a little while and try again.';
+      return authTr(
+        'Too many attempts. Please wait a little while and try again.',
+        'অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।',
+      );
     case 'auth/operation-not-allowed':
-      return 'That sign-in method is not enabled for this Firebase project yet. Enable it in Firebase Console → Authentication → Sign-in method.';
+      return authTr(
+        'That sign-in method is not enabled for this Firebase project yet. Enable it in Firebase Console → Authentication → Sign-in method.',
+        'এই পদ্ধতিতে এখন সাইন ইন করা যাচ্ছে না। অন্য পদ্ধতিতে চেষ্টা করুন, অথবা কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+      );
     case 'auth/popup-blocked':
-      return 'Your browser blocked the sign-in popup window. Please allow popups for this site and try again.';
+      return authTr(
+        'Your browser blocked the sign-in popup window. Please allow popups for this site and try again.',
+        'আপনার ব্রাউজার সাইন-ইনের পপআপ আটকে দিয়েছে। এই সাইটের জন্য পপআপ অনুমোদন করে আবার চেষ্টা করুন।',
+      );
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
-      return 'Sign-in was closed before finishing. Click again to try once more.';
+      return authTr(
+        'Sign-in was closed before finishing. Click again to try once more.',
+        'শেষ হওয়ার আগেই সাইন-ইন বন্ধ হয়ে গেছে। আবার চেষ্টা করতে ক্লিক করুন।',
+      );
     case 'auth/account-exists-with-different-credential':
-      return 'An account with this email already exists with a different sign-in method. Try signing in the way you first created it.';
+      return authTr(
+        'An account with this email already exists with a different sign-in method. Try signing in the way you first created it.',
+        'এই ইমেইলে অন্য পদ্ধতিতে তৈরি একটি অ্যাকাউন্ট আছে। প্রথমে যেভাবে তৈরি করেছিলেন, সেভাবে সাইন ইন করুন।',
+      );
     case 'auth/unauthorized-domain':
-      return 'This domain is not authorized for OAuth popups in Firebase Console → Authentication → Settings → Authorized domains.';
+      return authTr(
+        'This domain is not authorized for OAuth popups in Firebase Console → Authentication → Settings → Authorized domains.',
+        'এই পদ্ধতিতে এখন সাইন ইন করা যাচ্ছে না। অন্য পদ্ধতিতে চেষ্টা করুন, অথবা কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+      );
     case 'auth/internal-error':
-      return 'Sign-in failed inside Firebase Authentication (auth/internal-error). Check the provider settings in Firebase Console and try again.';
+      return authTr(
+        'Sign-in failed inside Firebase Authentication (auth/internal-error). Check the provider settings in Firebase Console and try again.',
+        'এই পদ্ধতিতে এখন সাইন ইন করা যাচ্ছে না। অন্য পদ্ধতিতে চেষ্টা করুন, অথবা কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+      );
     case 'auth/web-storage-unsupported':
-      return 'Browser storage/cookies are restricted for popup sign-in. Allow cookies for Firebase Auth and try again.';
+      return authTr(
+        'Browser storage/cookies are restricted for popup sign-in. Allow cookies for Firebase Auth and try again.',
+        'পপআপ সাইন-ইনের জন্য ব্রাউজারের স্টোরেজ/কুকি সীমিত করা আছে। Firebase Auth-এর জন্য কুকি অনুমোদন করে আবার চেষ্টা করুন।',
+      );
     case 'auth/credential-already-in-use':
     case 'auth/user-cancelled':
     case 'auth/missing-or-invalid-nonce':
     case 'auth/rejected-credential':
     case 'auth/invalid-oauth-provider':
     case 'auth/admin-restricted-operation':
-      return `Authentication could not complete (${code}). Check Firebase Authentication provider settings or try redirect sign-in.`;
+      return authTr(
+        `Authentication could not complete (${code}). Check Firebase Authentication provider settings or try redirect sign-in.`,
+        'এই পদ্ধতিতে এখন সাইন ইন করা যাচ্ছে না। অন্য পদ্ধতিতে চেষ্টা করুন, অথবা কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+      );
     default:
       return code
-        ? `Something went wrong signing you in (${code}). Please try again.`
-        : 'Something went wrong signing you in. Please try again.';
+        ? authTr(
+            `Something went wrong signing you in (${code}). Please try again.`,
+            `সাইন ইন করতে গিয়ে সমস্যা হয়েছে (${code})। আবার চেষ্টা করুন।`,
+          )
+        : authTr(
+            'Something went wrong signing you in. Please try again.',
+            'সাইন ইন করতে গিয়ে সমস্যা হয়েছে। আবার চেষ্টা করুন।',
+          );
   }
 }
 
@@ -120,7 +182,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const timeout = window.setTimeout(() => {
       if (!initialized) {
         setAuthError(
-          'Sign-in is taking longer than expected. Check your connection, then reload the app and try again.',
+          authTr(
+            'Sign-in is taking longer than expected. Check your connection, then reload the app and try again.',
+            'সাইন-ইনে স্বাভাবিকের চেয়ে বেশি সময় লাগছে। সংযোগ যাচাই করে অ্যাপ আবার লোড করে চেষ্টা করুন।',
+          ),
         );
         setLoading(false);
       }
@@ -143,7 +208,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(timeout);
         console.error('Firebase auth state initialization failed.', error);
         setAuthError(
-          'Unable to check your sign-in status. Check your connection and reload the app.',
+          authTr(
+            'Unable to check your sign-in status. Check your connection and reload the app.',
+            'আপনার সাইন-ইনের অবস্থা যাচাই করা যায়নি। সংযোগ যাচাই করে অ্যাপ আবার লোড করুন।',
+          ),
         );
         setLoading(false);
       },
@@ -195,12 +263,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const reauthenticateCurrentUser = async (password?: string) => {
     const current = auth.currentUser;
-    if (!current) throw new Error('You are not signed in.');
+    if (!current)
+      throw new Error(
+        authTr('You are not signed in.', 'আপনি সাইন ইন করা নেই।'),
+      );
     // Exact provider-id set (not substring matching).
     const providers = new Set(current.providerData.map((p) => p.providerId));
     if (providers.has('password')) {
       if (!current.email || !password) {
-        throw new Error('Enter your password to confirm account deletion.');
+        throw new Error(
+          authTr(
+            'Enter your password to confirm account deletion.',
+            'অ্যাকাউন্ট মুছে ফেলা নিশ্চিত করতে পাসওয়ার্ড লিখুন।',
+          ),
+        );
       }
       await reauthenticateWithCredential(
         current,
@@ -212,7 +288,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await reauthenticateWithPopup(current, new GoogleAuthProvider());
     } else {
       throw new Error(
-        'We could not verify it is you with this sign-in method. Sign out, sign in again, and retry straight away.',
+        authTr(
+          'We could not verify it is you with this sign-in method. Sign out, sign in again, and retry straight away.',
+          'এই সাইন-ইন পদ্ধতিতে আপনার পরিচয় যাচাই করা যায়নি। সাইন আউট করে আবার সাইন ইন করুন এবং সঙ্গে সঙ্গে আবার চেষ্টা করুন।',
+        ),
       );
     }
   };
@@ -316,7 +395,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     deleteAccount: (password, opts) =>
       wrap(async () => {
         const current = auth.currentUser;
-        if (!current) throw new Error('You are not signed in.');
+        if (!current)
+          throw new Error(
+            authTr('You are not signed in.', 'আপনি সাইন ইন করা নেই।'),
+          );
         // 1. Re-authenticate first: Firebase requires a recent login
         // to delete, and nothing may be wiped before identity is
         // verified.

@@ -1,4 +1,4 @@
-import type { DailyCheckin, TimeMode } from './types';
+import type { DailyCheckin, Lang, TimeMode } from './types';
 import { TIME_MODES } from './types';
 import { hasRealTime, mean } from './aggregate';
 
@@ -52,14 +52,16 @@ export function trendPoints(
   };
 }
 
-export function TrendDots({ data, pick, color, label, window, unit }: {
+export function TrendDots({ data, pick, color, label, window, unit, lang = 'en' }: {
   data: DailyCheckin[];
   pick: (c: DailyCheckin) => number | null;
   color: string;
   label: string;
   window?: { start: string; end: string };
   unit?: string;
+  lang?: Lang;
 }) {
+  const bn = lang === 'bn';
   const w = 640, h = 132, pad = 30;
   const { points, start, end, monthly } = trendPoints(data, pick, window);
   if (!points.length || !start || !end) return null;
@@ -72,10 +74,10 @@ export function TrendDots({ data, pick, color, label, window, unit }: {
   return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} style={{ width: '100%' }}>
     {grid.map((g) => <g key={g}><line x1={pad} x2={w - pad} y1={y(g)} y2={y(g)} stroke="#e2e8f0" /><text x={2} y={y(g) + 4} fontSize="10" fill="#64748b">{Number.isInteger(g) ? g : g.toFixed(1)}</text></g>)}
     {points.length > 1 && <polyline fill="none" stroke={color} strokeWidth="2" points={points.map((p) => `${x(p.date)},${y(p.value)}`).join(' ')} />}
-    {points.map((p) => <circle key={p.label} cx={x(p.date)} cy={y(p.value)} r="3.5" fill={color}><title>{p.label}: {Math.round(p.value * 10) / 10}{unit ?? ''}{monthly ? ' (monthly average)' : ''}</title></circle>)}
+    {points.map((p) => <circle key={p.label} cx={x(p.date)} cy={y(p.value)} r="3.5" fill={color}><title>{p.label}: {Math.round(p.value * 10) / 10}{unit ?? ''}{monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}</title></circle>)}
     <text x={pad} y={h - 6} fontSize="10" fill="#64748b">{start}</text>
     <text x={w - pad} y={h - 6} fontSize="10" fill="#64748b" textAnchor="end">{end}</text>
-    <text x={w / 2} y={12} fontSize="11" fontWeight="600" fill="#334155" textAnchor="middle">{label}{monthly ? ' · monthly' : ''}</text>
+    <text x={w / 2} y={12} fontSize="11" fontWeight="600" fill="#334155" textAnchor="middle">{label}{monthly ? (bn ? ' · মাসিক' : ' · monthly') : ''}</text>
   </svg>);
 }
 
@@ -108,17 +110,18 @@ export function stackedRows(data: DailyCheckin[]): StackRow[] {
   return [...byMonth.entries()].sort().map(([month, list]) => toRow(month, list));
 }
 
-export function StackedDays({ data, labels }: { data: DailyCheckin[]; labels: Record<TimeMode, string> }) {
+export function StackedDays({ data, labels, lang = 'en' }: { data: DailyCheckin[]; labels: Record<TimeMode, string>; lang?: Lang }) {
+  const bn = lang === 'bn';
   const rows = stackedRows(data);
   if (!rows.length) return null;
   const w = 640, rowH = 18, h = rows.length * rowH + 8;
   return (<div>
-    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Time structuring per day" style={{ width: '100%' }}>
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={bn ? 'প্রতিদিনের সময়-বিন্যাস' : 'Time structuring per day'} style={{ width: '100%' }}>
       {rows.map((row, i) => {
         let x = 86;
         const totalShare = TIME_MODES.reduce((a, m) => a + row.shares[m], 0) || 1;
         return (<g key={row.label}><text x={0} y={i * rowH + 13} fontSize="10" fill="#475569">{row.label}</text>
-          {TIME_MODES.map((m) => { const segW = (row.shares[m] / totalShare) * (w - 90); const r = <rect key={m} x={x} y={i * rowH + 2} width={Math.max(segW, 0)} height={rowH - 5} fill={MODE_COLORS[m]}><title>{labels[m]}: {row.hours[m].toFixed(1)}h</title></rect>; x += segW; return r; })}
+          {TIME_MODES.map((m) => { const segW = (row.shares[m] / totalShare) * (w - 90); const r = <rect key={m} x={x} y={i * rowH + 2} width={Math.max(segW, 0)} height={rowH - 5} fill={MODE_COLORS[m]}><title>{labels[m]}: {row.hours[m].toFixed(1)}{bn ? ' ঘণ্টা' : 'h'}</title></rect>; x += segW; return r; })}
         </g>);
       })}
     </svg>
@@ -127,9 +130,9 @@ export function StackedDays({ data, labels }: { data: DailyCheckin[]; labels: Re
     </div></div>);
 }
 
-export function EgogramBars({ means, ghost, labels }: { means: Record<string, number | null>; ghost?: Record<string, number | null>; labels: Record<string, string> }) {
+export function EgogramBars({ means, ghost, labels, lang = 'en' }: { means: Record<string, number | null>; ghost?: Record<string, number | null>; labels: Record<string, string>; lang?: Lang }) {
   const states = ['CP', 'NP', 'A', 'FC', 'AC']; const w = 640, h = 190, bw = 72;
-  return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Egogram" style={{ width: '100%' }}>
+  return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={lang === 'bn' ? 'ইগোগ্রাম' : 'Egogram'} style={{ width: '100%' }}>
     {states.map((s, i) => { const x = 70 + i * 112; const v = means[s] ?? 0; const g = ghost?.[s];
       return (<g key={s}>
         {g != null && <rect x={x - 6} y={150 - (g / 4) * 120} width={bw + 12} height={(g / 4) * 120} fill="none" stroke="#94a3b8" strokeDasharray="4 3" />}

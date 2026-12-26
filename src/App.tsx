@@ -54,11 +54,12 @@ const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
 
 function LoadingFallback() {
+  const { tr } = useLanguage();
   return (
-    <div role="status" aria-label="Loading" className="mx-auto max-w-3xl px-4 pt-10">
+    <div role="status" aria-label={tr('Loading', 'লোড হচ্ছে')} className="mx-auto max-w-3xl px-4 pt-10">
       <div className="mb-6 flex items-center gap-3">
         <LogoMark size="md" />
-        <p className="text-mist-500 text-sm">Settling into your space…</p>
+        <p className="text-mist-500 text-sm">{tr('Settling into your space…', 'আপনার জায়গায় গুছিয়ে নেওয়া হচ্ছে…')}</p>
       </div>
       <div className="space-y-3">
         <SkeletonCard lines={3} />
@@ -70,7 +71,7 @@ function LoadingFallback() {
 
 function Shell() {
   const { user, loading, authError, logOut } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [tab, setTab] = useState<TabId>('home');
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreView, setMoreView] = useState<MoreView>(null);
@@ -117,8 +118,8 @@ function Shell() {
 
   useCheckInReminder(Boolean(user), () => {
     if ('Notification' in window && Notification.permission === 'granted') {
-      const notification = new Notification('A gentle check-in', {
-        body: 'How are you feeling right now? Tap to open your calm space.',
+      const notification = new Notification(tr('A gentle check-in', 'একটি হালকা চেক-ইন'), {
+        body: tr('How are you feeling right now? Tap to open your calm space.', 'এখন কেমন অনুভব করছেন? আপনার শান্ত জায়গা খুলতে ট্যাপ করুন।'),
         tag: 'psw-checkin-reminder',
       });
       notification.onclick = () => {

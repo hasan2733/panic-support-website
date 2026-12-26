@@ -82,7 +82,7 @@ describe('MoodScale', () => {
   it('shows Bangla labels', () => {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, 'bn');
     renderScale();
-    for (const name of ['শান্ত', 'ঠিক আছে', 'উদ্বিগ্ন', 'টানটান', 'মন খারাপ']) {
+    for (const name of ['শান্ত', 'ঠিক আছে', 'উদ্বিগ্ন', 'টেনশনে', 'মন ভালো নেই']) {
       expect(radio(name)).toBeInTheDocument();
     }
   });

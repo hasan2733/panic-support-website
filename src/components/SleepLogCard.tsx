@@ -31,7 +31,7 @@ export default function SleepLogCard({
   sleepLogs: (SleepLog & { id: string })[];
   loading: boolean;
 }) {
-  const { t, language } = useLanguage();
+  const { t, language, tr } = useLanguage();
   const [days, setDays] = useState<14 | 30>(14);
   const [hours, setHours] = useState('7');
   const [quality, setQuality] = useState<SleepLog['quality']>('okay');
@@ -261,7 +261,11 @@ export default function SleepLogCard({
                               maxWidth: '72px',
                             }}
                           />
-                          {row.sleep.hours}h ·{' '}
+                          {tr(
+                            `${row.sleep.hours}h`,
+                            `${row.sleep.hours} ঘণ্টা`,
+                          )}{' '}
+                          ·{' '}
                           {t(`sleep.${row.sleep.quality}` as StringKey)}
                         </span>
                       ) : (

@@ -40,7 +40,7 @@ import {
   MOTIVATIONAL_NOTES,
   MOTIVATIONAL_NOTES_BY_TONE,
 } from '../data/motivationalNotes';
-import { SMALL_STEPS } from '../data/smallSteps';
+import { SMALL_STEP_ITEMS } from '../data/smallSteps';
 import {
   MotivationalNoteControls,
   useMotivationPreferences,
@@ -49,7 +49,6 @@ import {
   VERIFIED_QURAN_VERSES,
   fetchTimedQuranAyah,
   pickTimedItem,
-  timeWindowLabel,
   type VerifiedQuranQuote,
 } from '../lib/timedQuotes';
 import { Card, LoadErrorNotice, SafetyNote, Screen, SectionTitle } from './ui';
@@ -94,7 +93,7 @@ export default function Dashboard({
   onEmergency?: () => void;
 }) {
   const { user } = useAuth();
-  const { t, language } = useLanguage();
+  const { t, language, tr } = useLanguage();
   const uid = user?.uid ?? null;
   const {
     items: sessions,
@@ -170,7 +169,7 @@ export default function Dashboard({
         ? t('dash.goodAfternoon')
         : t('dash.goodEvening');
   const displayName =
-    user?.displayName || user?.email?.split('@')[0] || 'Friend';
+    user?.displayName || user?.email?.split('@')[0] || tr('Friend', 'বন্ধু');
 
   // Auto-updating hourly quote state
   const [quoteMode, setQuoteMode] = useState<'motivational' | 'islamic'>(
@@ -196,8 +195,11 @@ export default function Dashboard({
   }, [islamicOptedIn, quoteMode, quoteOffset, now]);
 
   // Rotation by LOCAL date: changes at local midnight, not 06:00 Dhaka.
-  const smallStep =
-    SMALL_STEPS[smallStepIndexForDate(new Date(now), SMALL_STEPS.length)];
+  const smallStepItem =
+    SMALL_STEP_ITEMS[
+      smallStepIndexForDate(new Date(now), SMALL_STEP_ITEMS.length)
+    ];
+  const smallStep = tr(smallStepItem.en, smallStepItem.bn);
 
   const motivation = useMotivationPreferences(uid);
   const { items: adminMotivational } = useSiteContent('motivational');
@@ -220,7 +222,14 @@ export default function Dashboard({
     ];
   }, [adminMotivational, motivation.prefs.tone]);
   const timedMotivation = pickTimedItem(motivationPool, quoteOffset, now);
-  const windowLabel = timeWindowLabel(new Date(now));
+  const windowLabel =
+    hour < 12
+      ? tr('Morning reflection', 'সকালের ভাবনা')
+      : hour < 17
+        ? tr('Afternoon reflection', 'দুপুরের ভাবনা')
+        : hour < 21
+          ? tr('Evening reflection', 'সন্ধ্যার ভাবনা')
+          : tr('Night reflection', 'রাতের ভাবনা');
 
   const [stepError, setStepError] = useState('');
   const [markingStep, setMarkingStep] = useState(false);
@@ -235,7 +244,10 @@ export default function Dashboard({
       });
     } catch {
       setStepError(
-        'That could not be saved. Please check your connection and try again.',
+        tr(
+          'That could not be saved. Please check your connection and try again.',
+          'সংরক্ষণ করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।',
+        ),
       );
     } finally {
       setMarkingStep(false);
@@ -265,7 +277,10 @@ export default function Dashboard({
     } catch {
       setSelectedMood(previous);
       setMoodError(
-        'That check-in could not be saved. Please check your connection and try again.',
+        tr(
+          'That check-in could not be saved. Please check your connection and try again.',
+          'চেক-ইনটি সংরক্ষণ করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।',
+        ),
       );
     }
   };
@@ -410,7 +425,10 @@ export default function Dashboard({
     },
     {
       label: t('dash.weekSleepAvg'),
-      value: summary.avgSleep7 !== null ? `${summary.avgSleep7}h` : '—',
+      value:
+        summary.avgSleep7 !== null
+          ? tr(`${summary.avgSleep7}h`, `${summary.avgSleep7} ঘণ্টা`)
+          : '—',
     },
   ];
 

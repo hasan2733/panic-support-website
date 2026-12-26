@@ -61,7 +61,11 @@ export function TimeStackedBars({
         >
           {L(lang, 'Where your time went', 'আপনার সময় কোথায় গেছে')}
         </SectionTitle>
-        <div className="flex gap-1" role="group" aria-label="range">
+        <div
+          className="flex gap-1"
+          role="group"
+          aria-label={L(lang, 'range', 'সময়সীমা')}
+        >
           {([7, 30] as const).map((d) => (
             <button
               key={d}
@@ -98,7 +102,12 @@ export function TimeStackedBars({
                   className="flex h-5 flex-1 overflow-hidden rounded-md"
                   role="img"
                   aria-label={`${date}: ${TIME_CATEGORIES.map(
-                    (cat) => `${cat.name[lang]} ${c.time[cat.id]}h`,
+                    (cat) =>
+                      L(
+                        lang,
+                        `${cat.name.en} ${c.time[cat.id]}h`,
+                        `${cat.name.bn} ${c.time[cat.id]}ঘ`,
+                      ),
                   ).join(', ')}`}
                 >
                   {TIME_CATEGORIES.map((cat) =>
@@ -109,7 +118,11 @@ export function TimeStackedBars({
                           width: `${(c.time[cat.id] / total) * 100}%`,
                           background: cat.color,
                         }}
-                        title={`${cat.name[lang]}: ${c.time[cat.id]}h`}
+                        title={L(
+                          lang,
+                          `${cat.name.en}: ${c.time[cat.id]}h`,
+                          `${cat.name.bn}: ${c.time[cat.id]}ঘ`,
+                        )}
                       />
                     ) : null,
                   )}
@@ -120,7 +133,7 @@ export function TimeStackedBars({
                 </div>
               )}
               <span className="w-12 shrink-0 text-right text-[11px] text-mist-500">
-                {c ? `${total}h` : ''}
+                {c ? L(lang, `${total}h`, `${total}ঘ`) : ''}
               </span>
             </div>
           );
@@ -278,9 +291,17 @@ export function CheckInTable({
             {sorted.map((c) => (
               <tr key={c.date} className="border-b border-night-800/60">
                 <td className="py-2 pr-2 font-semibold text-mist-300">{c.date}</td>
-                <td className="py-2 pr-2">{c.sleepHours}h</td>
+                <td className="py-2 pr-2">
+                  {L(lang, `${c.sleepHours}h`, `${c.sleepHours}ঘ`)}
+                </td>
                 {TIME_CATEGORIES.map((cat) => (
-                  <td key={cat.id} className="py-2 pr-2">{c.time[cat.id] || 0}h</td>
+                  <td key={cat.id} className="py-2 pr-2">
+                    {L(
+                      lang,
+                      `${c.time[cat.id] || 0}h`,
+                      `${c.time[cat.id] || 0}ঘ`,
+                    )}
+                  </td>
                 ))}
                 <td className="py-2 pr-2">{c.mood ?? '—'}</td>
                 <td className="py-2">{c.anxietyAvg ?? '—'}</td>

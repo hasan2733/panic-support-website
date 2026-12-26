@@ -50,7 +50,8 @@ async function sendHello() {
     target: { value: 'hello there' },
   });
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    // The send button is 'পাঠান' when Bangla is selected.
+    fireEvent.click(screen.getByRole('button', { name: /^(Send|পাঠান)$/ }));
   });
 }
 

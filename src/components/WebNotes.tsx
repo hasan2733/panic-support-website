@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { rotatedNotes, type WebNote } from '../data/webNotes';
 import { Card } from './ui';
 import { safeHttpsUrl } from '../lib/externalContent';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function WebNotes({
   notes,
@@ -15,6 +16,7 @@ export default function WebNotes({
   notes: WebNote[];
   ariaLabel: string;
 }) {
+  const { tr } = useLanguage();
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(() => Date.now());
 
@@ -39,14 +41,14 @@ export default function WebNotes({
                 {note.summary}
               </p>
               <p className="mt-auto break-words text-[13px] leading-relaxed text-mist-500">
-                Summarised from {note.speaker} ·{' '}
+                {tr(`Summarised from ${note.speaker} · `, `${note.speaker} থেকে সংক্ষেপ · `)}
                 {sourceUrl ? (
                   <a
                     href={sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex min-h-11 items-center break-words font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
-                    aria-label={`View source for ${note.speaker} note: ${note.sourceName} (opens in a new tab)`}
+                    aria-label={tr(`View source for ${note.speaker} note: ${note.sourceName} (opens in a new tab)`, `${note.speaker}-এর নোটের উৎস দেখুন: ${note.sourceName} (নতুন ট্যাবে খুলবে)`)}
                   >
                     {note.sourceName} ↗
                   </a>
@@ -64,13 +66,13 @@ export default function WebNotes({
             type="button"
             onClick={() => setOffset((o) => o + 3)}
             className="inline-flex min-h-11 items-center rounded-2xl border border-glow-400/30 bg-glow-500/10 px-4 text-sm font-medium text-glow-300 hover:bg-glow-500/20"
-            aria-label={`Show other ${ariaLabel}`}
+            aria-label={tr(`Show other ${ariaLabel}`, `অন্যান্য ${ariaLabel} দেখান`)}
           >
-            Next notes
+            {tr('Next notes', 'পরের নোটগুলো')}
           </button>
         )}
         <p className="text-xs leading-relaxed text-mist-600">
-          Auto-updates hourly · summaries with original source links.
+          {tr('Auto-updates hourly · summaries with original source links.', 'প্রতি ঘণ্টায় নিজে থেকে হালনাগাদ হয় · মূল উৎসের লিংকসহ সংক্ষেপ।')}
         </p>
       </div>
     </div>

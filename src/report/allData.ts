@@ -15,6 +15,7 @@ import type {
   Reflection, SleepLog, ThoughtRecord,
 } from '../types';
 import type { ReflectionEntry } from '../lib/dramaTriangle';
+import type { Lang } from './types';
 
 export type NoteKind = 'cbt' | 'quick' | 'faith' | 'reflection' | 'checkin';
 export interface ReportNote {
@@ -88,15 +89,59 @@ export const dateKeyOf = (ms: number): string => {
 const joinParts = (parts: [string, string | undefined][]): string =>
   parts.filter(([, v]) => v && v.trim()).map(([k, v]) => `${k}: ${v!.trim()}`).join(' · ');
 
-export function thoughtRecordToNote(r: ThoughtRecord): ReportNote {
+const THOUGHT_LABELS = {
+  en: {
+    situation: 'Situation', thought: 'Thought', next: 'Next',
+    automaticThought: 'Automatic thought', evidenceFor: 'Evidence for',
+    evidenceAgainst: 'Evidence against', alternative: 'Alternative',
+    balancedResponse: 'Balanced response', nextAction: 'Next action',
+  },
+  bn: {
+    situation: 'পরিস্থিতি', thought: 'ভাবনা', next: 'পরের ধাপ',
+    automaticThought: 'স্বয়ংক্রিয় ভাবনা', evidenceFor: 'পক্ষে প্রমাণ',
+    evidenceAgainst: 'বিপক্ষে প্রমাণ', alternative: 'বিকল্প ভাবনা',
+    balancedResponse: 'ভারসাম্যপূর্ণ সাড়া', nextAction: 'পরবর্তী পদক্ষেপ',
+  },
+} as const;
+
+/**
+ * Translate the field labels of a thought-record note built in English
+ * (callers that build report data without a language). Only labels at
+ * the start of the text or after the ' · ' joiner are touched; the
+ * user's own words are never altered.
+ */
+export function localizeThoughtNoteText(text: string, lang: Lang): string {
+  if (lang !== 'bn') return text;
+  const pairs: [string, string][] = [
+    ['Automatic thought', THOUGHT_LABELS.bn.automaticThought],
+    ['Evidence against', THOUGHT_LABELS.bn.evidenceAgainst],
+    ['Evidence for', THOUGHT_LABELS.bn.evidenceFor],
+    ['Balanced response', THOUGHT_LABELS.bn.balancedResponse],
+    ['Next action', THOUGHT_LABELS.bn.nextAction],
+    ['Situation', THOUGHT_LABELS.bn.situation],
+    ['Alternative', THOUGHT_LABELS.bn.alternative],
+    ['Thought', THOUGHT_LABELS.bn.thought],
+    ['Next', THOUGHT_LABELS.bn.next],
+  ];
+  let out = text;
+  for (const [en, bn] of pairs) {
+    out = out
+      .replace(new RegExp(`^${en}: `), `${bn}: `)
+      .replace(new RegExp(` · ${en}: `, 'g'), ` · ${bn}: `);
+  }
+  return out;
+}
+
+export function thoughtRecordToNote(r: ThoughtRecord, lang: Lang = 'en'): ReportNote {
+  const L = THOUGHT_LABELS[lang];
   const kind: NoteKind = r.entryMode === 'quick' ? 'quick' : 'cbt';
   const text = kind === 'quick'
-    ? joinParts([['Situation', r.situation], ['Thought', r.automaticThought], ['Next', r.nextAction]])
+    ? joinParts([[L.situation, r.situation], [L.thought, r.automaticThought], [L.next, r.nextAction]])
     : joinParts([
-        ['Situation', r.situation], ['Automatic thought', r.automaticThought],
-        ['Evidence for', r.evidenceFor], ['Evidence against', r.evidenceAgainst],
-        ['Alternative', r.alternativeThought], ['Balanced response', r.balancedResponse],
-        ['Next action', r.nextAction],
+        [L.situation, r.situation], [L.automaticThought, r.automaticThought],
+        [L.evidenceFor, r.evidenceFor], [L.evidenceAgainst, r.evidenceAgainst],
+        [L.alternative, r.alternativeThought], [L.balancedResponse, r.balancedResponse],
+        [L.nextAction, r.nextAction],
       ]);
   return {
     date: dateKeyOf(r.createdAt), kind, text,
@@ -127,9 +172,9 @@ export function buildAllData(input: {
   exposureSteps?: (ExposureStep & { id?: string })[];
   /** Only role + timestamp are read; message content never enters the report. */
   chatMessages?: Pick<ChatMessage, 'role' | 'createdAt'>[];
-}): AllReportData {
+}, lang: Lang = 'en'): AllReportData {
   const notes: ReportNote[] = [
-    ...(input.thoughtRecords ?? []).map(thoughtRecordToNote),
+    ...(input.thoughtRecords ?? []).map((r) => thoughtRecordToNote(r, lang)),
     ...(input.faithNotes ?? []).map((n) => ({
       date: dateKeyOf(n.createdAt), kind: 'faith' as NoteKind, subkind: n.kind, text: n.text,
     })),
@@ -216,7 +261,8 @@ export const hasAnyData = (d: AllReportData): boolean =>
 const STOP = new Set(('situation thought evidence alternative balanced response next action automatic ' +
   'the and for with that this from have has had was were are is it in on at to of a an i my me we you they he she ' +
   'ami amar amr tumi tar tara hoy hobe chilo ache nai na ki ke ko kore korbo jonne jonno theke diye niye ' +
-  'আমি আমার তুমি তার তারা হয় হবে ছিল আছে নাই না কি কে করে জন্য থেকে দিয়ে নিয়ে').split(/\s+/));
+  'আমি আমার তুমি তার তারা হয় হবে ছিল আছে নাই না কি কে করে জন্য থেকে দিয়ে নিয়ে ' +
+  'পরিস্থিতি ভাবনা পরের ধাপ স্বয়ংক্রিয় পক্ষে প্রমাণ বিপক্ষে বিকল্প ভারসাম্যপূর্ণ সাড়া পরবর্তী পদক্ষেপ').split(/\s+/));
 
 /** Simple repeated-word counts across notes (honest, no interpretation). */
 export function noteKeywords(notes: ReportNote[], top = 8): [string, number][] {

@@ -159,13 +159,17 @@ const copy = {
 
 /** Compact contributor chip; initial-letter fallback if the avatar fails. */
 function ContributorChip({ person }: { person: Contributor }) {
+  const { tr } = useLanguage();
   const [avatarFailed, setAvatarFailed] = useState(false);
   return (
     <a
       href={`https://github.com/${person.login}`}
       target="_blank"
       rel="noreferrer"
-      aria-label={`${person.name} (@${person.login}) on GitHub`}
+      aria-label={tr(
+        `${person.name} (@${person.login}) on GitHub`,
+        `${person.name} (@${person.login}) GitHub-এ`,
+      )}
       className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 transition"
     >
       {avatarFailed ? (
@@ -198,7 +202,7 @@ function ContributorChip({ person }: { person: Contributor }) {
 const CONTRIBUTOR_CAP = 12;
 
 export default function AboutPage({ onExit }: { onExit: () => void }) {
-  const { language } = useLanguage();
+  const { language, tr } = useLanguage();
   const c = copy[language === 'bn' ? 'bn' : 'en'];
   // Bundled snapshot first; live GitHub list replaces it when reachable,
   // so new contributors appear automatically with no code edit.
@@ -324,7 +328,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
             rel="noreferrer"
             className="text-glow-300 mt-3 inline-block font-medium underline underline-offset-4"
           >
-            GitHub discussion #177 →
+            {tr('GitHub discussion #177 →', 'GitHub আলোচনা #177 →')}
           </a>
         </Reveal>
       </section>

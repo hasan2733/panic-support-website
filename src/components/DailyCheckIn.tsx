@@ -964,9 +964,12 @@ function DailyCheckInScope() {
             </div>
             <p className="mt-4 text-sm text-mist-500">
               {EXAMPLE_DAY.label[lang]}: {L(lang, 'sleep', 'ঘুম')}{' '}
-              {EXAMPLE_DAY.sleep}h ·{' '}
-              {TIME_CATEGORIES.map(
-                (c) => `${c.name[lang]} ${EXAMPLE_DAY.time[c.id]}h`,
+              {L(lang, `${EXAMPLE_DAY.sleep}h`, `${EXAMPLE_DAY.sleep}ঘ`)} ·{' '}
+              {TIME_CATEGORIES.map((c) =>
+                L(lang, 
+                  `${c.name.en} ${EXAMPLE_DAY.time[c.id]}h`,
+                  `${c.name.bn} ${EXAMPLE_DAY.time[c.id]}ঘ`,
+                ),
               ).join(' · ')}
             </p>
           </Card>
@@ -1019,7 +1022,7 @@ function DailyCheckInScope() {
               {L(
                 lang,
                 'Practice the Drama Triangle roles in the Practice tab (Mind-game practice), and turn your saved check-ins into a weekly, monthly or yearly report you can print or save as PDF.',
-                'Practice ট্যাবে Drama Triangle ভূমিকা অনুশীলন করুন (Mind-game practice), আর সংরক্ষিত চেক-ইন থেকে সাপ্তাহিক, মাসিক বা বার্ষিক প্রতিবেদন বানিয়ে প্রিন্ট বা PDF হিসেবে সংরক্ষণ করুন।',
+                'অনুশীলন ট্যাবে ড্রামা ট্রায়াঙ্গল ভূমিকা অনুশীলন করুন (মন-খেলা অনুশীলন), আর সংরক্ষিত চেক-ইন থেকে সাপ্তাহিক, মাসিক বা বার্ষিক প্রতিবেদন বানিয়ে প্রিন্ট বা PDF হিসেবে সংরক্ষণ করুন।',
               )}
             </p>
             <button
@@ -1100,7 +1103,7 @@ function DailyCheckInScope() {
                 {L(
                   lang,
                   'No saved data yet, so there is nothing honest to report. Your report uses check-ins, CBT and quick notes, episodes, sleep and mood logs — add any of those and it will grow from real data. We never fill it with sample data.',
-                  'এখনো সংরক্ষিত তথ্য নেই, তাই সত্যি করে প্রতিবেদন দেওয়ার কিছু নেই। প্রতিবেদনে চেক-ইন, CBT ও quick নোট, এপিসোড, ঘুম ও মেজাজের লগ — সবই ব্যবহার হয়। আমরা কখনো নমুনা তথ্য ভরি না।',
+                  'এখনো সংরক্ষিত তথ্য নেই, তাই সত্যি করে প্রতিবেদন দেওয়ার কিছু নেই। প্রতিবেদনে চেক-ইন, CBT ও ছোট নোট, এপিসোড, ঘুম ও মেজাজের লগ — সবই ব্যবহার হয়। আমরা কখনো নমুনা তথ্য ভরি না।',
                 )}
               </p>
               <button
@@ -1199,7 +1202,7 @@ function DailyCheckInScope() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  aria-label="less sleep"
+                  aria-label={L(lang, 'less sleep', 'ঘুম কমান')}
                   className="h-11 w-11 shrink-0 rounded-full bg-night-800 text-mist-100"
                   onClick={() => {
                     const s = Math.max(0, draft.sleepHours - 0.5);
@@ -1209,11 +1212,11 @@ function DailyCheckInScope() {
                   −
                 </button>
                 <span className="w-14 text-center font-bold text-glow-300">
-                  {draft.sleepHours}h
+                  {L(lang, `${draft.sleepHours}h`, `${draft.sleepHours}ঘ`)}
                 </span>
                 <button
                   type="button"
-                  aria-label="more sleep"
+                  aria-label={L(lang, 'more sleep', 'ঘুম বাড়ান')}
                   className="h-11 w-11 shrink-0 rounded-full bg-night-800 text-mist-100"
                   onClick={() => {
                     const s = Math.min(16, draft.sleepHours + 0.5);
@@ -1303,7 +1306,7 @@ function DailyCheckInScope() {
                       <span className="ml-auto flex items-center gap-2">
                         <button
                           type="button"
-                          aria-label={`less ${c.name.en}`}
+                          aria-label={L(lang, `less ${c.name.en}`, `${c.name.bn} কমান`)}
                           className="h-11 w-11 shrink-0 rounded-full bg-night-900 text-mist-100"
                           onClick={() =>
                             patch({
@@ -1319,11 +1322,11 @@ function DailyCheckInScope() {
                           −
                         </button>
                         <span className="w-12 text-center font-bold text-glow-300">
-                          {draft.time[c.id]}h
+                          {L(lang, `${draft.time[c.id]}h`, `${draft.time[c.id]}ঘ`)}
                         </span>
                         <button
                           type="button"
-                          aria-label={`more ${c.name.en}`}
+                          aria-label={L(lang, `more ${c.name.en}`, `${c.name.bn} বাড়ান`)}
                           className="h-11 w-11 shrink-0 rounded-full bg-night-900 text-mist-100"
                           onClick={() =>
                             patch({

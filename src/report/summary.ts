@@ -16,6 +16,8 @@ import { round1, type ReportData } from './aggregate';
 import { unifyEpisodes, type UnifiedEpisodes } from './episodes';
 import { cardText, patternCards } from './insights';
 import { TIME_MODES, type DailyCheckin, type Lang, type TimeMode } from './types';
+import { dramaRoleLabel, labelCounts, moodLabel, practiceKindLabel, sleepQualityLabel } from './labels';
+import { symptomBn } from '../data/symptoms';
 
 export interface SummaryInput {
   d: ReportData;
@@ -84,18 +86,18 @@ export function buildNarrative(input: SummaryInput, lang: Lang): Narrative {
   const sleepLogMean = mean(extra.sleepLogs.map((s) => s.hours));
   const sleepMean = d.sleepMean ?? sleepLogMean;
   const sleepN = d.sleepDays || extra.sleepLogs.length;
-  const qualityCounts = topCounts(extra.sleepLogs.map((s) => s.quality), 4);
-  const moodCounts = topCounts(extra.moodLogs.map((m) => m.mood), 3);
+  const qualityCounts = labelCounts(topCounts(extra.sleepLogs.map((s) => s.quality), 4), (k) => sleepQualityLabel(k, lang));
+  const moodCounts = labelCounts(topCounts(extra.moodLogs.map((m) => m.mood), 3), (k) => moodLabel(k, lang));
   const { counts: ep, unified } = episodeCounts(input);
   const keywords = noteKeywords(extra.notes, 5);
   const feelings = topCounts(extra.notes.flatMap((n) => n.feelings ?? []), 4);
   const tags = topCounts(extra.notes.flatMap((n) => n.thoughtTags ?? []), 4);
   const behaviors = topCounts(extra.notes.flatMap((n) => n.behaviors ?? []), 4);
   const dramaExits = extra.drama.filter((x) => x.exited).length;
-  const roleCounts = topCounts(extra.drama.map((x) => x.enteredAs), 3);
+  const roleCounts = labelCounts(topCounts(extra.drama.map((x) => x.enteredAs), 3), (k) => dramaRoleLabel(k, lang));
   const practiceMinutes = practice.reduce((a, p) => a + (p.minutes ?? 0), 0);
   const practiceDays = new Set(practice.map((p) => p.date)).size;
-  const practiceKinds = topCounts(practice.map((p) => p.kind), 3);
+  const practiceKinds = labelCounts(topCounts(practice.map((p) => p.kind), 3), (k) => practiceKindLabel(k, lang));
   const exposureAttempts = exposure.flatMap((s) => s.attempts);
   const fearChange = mean(exposureAttempts.map((a) => a.before - a.after));
   const followUps = (checkins ?? []).flatMap((c) =>
@@ -108,7 +110,7 @@ export function buildNarrative(input: SummaryInput, lang: Lang): Narrative {
 
   // ---------- Overview ----------
   overview.push(bn
-    ? `এই সারসংক্ষেপ তৈরি হয়েছে ${daysInPeriod} দিনের মধ্যে ${d.daysLogged} দিনের চেক-ইন, ${cbt}টি CBT নোট, ${quick}টি quick নোট${otherNotes ? `, ${otherNotes}টি অন্যান্য নোট` : ''}, এপিসোড ট্র্যাকারের ${extra.trackerEpisodes.length}টি এন্ট্রি, ${extra.sleepLogs.length}টি ঘুমের লগ, ${extra.moodLogs.length}টি মেজাজের লগ, ${extra.drama.length}টি Drama Triangle অনুশীলন, ${practice.length}টি অনুশীলন সেশন, ${exposure.length}টি এক্সপোজার ধাপ এবং চ্যাটের শুধু সংখ্যা (${chatUser + chatAssistant}টি বার্তা, বিষয়বস্তু ব্যবহার করা হয়নি) থেকে। যা লগ করা হয়নি তা অনুমান করা হয়নি।`
+    ? `এই সারসংক্ষেপ তৈরি হয়েছে ${daysInPeriod} দিনের মধ্যে ${d.daysLogged} দিনের চেক-ইন, ${cbt}টি CBT নোট, ${quick}টি ছোট নোট${otherNotes ? `, ${otherNotes}টি অন্যান্য নোট` : ''}, এপিসোড ট্র্যাকারের ${extra.trackerEpisodes.length}টি এন্ট্রি, ${extra.sleepLogs.length}টি ঘুমের লগ, ${extra.moodLogs.length}টি মেজাজের লগ, ${extra.drama.length}টি Drama Triangle অনুশীলন, ${practice.length}টি অনুশীলন সেশন, ${exposure.length}টি এক্সপোজার ধাপ এবং চ্যাটের শুধু সংখ্যা (${chatUser + chatAssistant}টি বার্তা, বিষয়বস্তু ব্যবহার করা হয়নি) থেকে। যা লগ করা হয়নি তা অনুমান করা হয়নি।`
     : `This summary is built from ${d.daysLogged} check-in days out of ${daysInPeriod}, ${cbt} CBT notes, ${quick} quick notes${otherNotes ? `, ${otherNotes} other notes` : ''}, ${extra.trackerEpisodes.length} episode-tracker entries, ${extra.sleepLogs.length} sleep logs, ${extra.moodLogs.length} mood logs, ${extra.drama.length} Drama Triangle practices, ${practice.length} practice sessions, ${exposure.length} exposure-ladder steps and chat message counts only (${chatUser + chatAssistant} messages; chat content is never used). Anything not logged was not guessed.`);
 
   const state: string[] = [];
@@ -138,8 +140,8 @@ export function buildNarrative(input: SummaryInput, lang: Lang): Narrative {
     if (ep.notPanic) parts.push(bn ? `${ep.notPanic}টি "প্যানিক নয়" হিসেবে চিহ্নিত — সেগুলোও গোনা হয়নি` : `${ep.notPanic} marked "not panic" — also not counted`);
     if (ep.merged) parts.push(bn ? `চেক-ইন ও ট্র্যাকারে একই এপিসোডের ${ep.merged}টি ডুপ্লিকেট রেকর্ড মিলিয়ে একবার গোনা হয়েছে` : `${ep.merged} duplicate record(s) of the same episode in check-in and tracker were counted once`);
     const symptoms = unified
-      ? topCounts(unified.panic.flatMap((e) => e.symptoms), 4)
-      : topCounts(extra.trackerEpisodes.filter((e) => e.classification === 'yes').flatMap((e) => e.symptoms), 4);
+      ? labelCounts(topCounts(unified.panic.flatMap((e) => e.symptoms), 4), (k) => (bn ? symptomBn(k) : k))
+      : labelCounts(topCounts(extra.trackerEpisodes.filter((e) => e.classification === 'yes').flatMap((e) => e.symptoms), 4), (k) => (bn ? symptomBn(k) : k));
     if (symptoms.length) parts.push(bn ? `সাধারণ লক্ষণ: ${list(symptoms)}` : `common symptoms: ${list(symptoms)}`);
     if (d.topPlaces.length) parts.push(bn ? `জায়গা: ${list(d.topPlaces)}` : `places: ${list(d.topPlaces)}`);
     overview.push(parts.join('; ') + (bn ? '।' : '.'));
@@ -171,7 +173,7 @@ export function buildNarrative(input: SummaryInput, lang: Lang): Narrative {
       ? `এক্সপোজার সিঁড়িতে ${exposure.length}টি ধাপ, এই সময়ে ${exposureAttempts.length}বার চেষ্টা লগ হয়েছে`
       : `${exposure.length} exposure-ladder steps, with ${exposureAttempts.length} attempt(s) logged this period`);
     if (extra.drama.length) parts.push(bn
-      ? `Drama Triangle অনুশীলন ${extra.drama.length} বার, তার মধ্যে ${dramaExits} বার Adult সাড়া দিয়ে বেরিয়ে এসেছেন; সবচেয়ে বেশি ঢুকেছেন ${roleCounts[0]?.[0] ?? '–'} ভূমিকায় (${roleCounts[0]?.[1] ?? 0} বার) — এটি লেবেল নয়, লক্ষ করার মতো একটি ধারা`
+      ? `Drama Triangle অনুশীলন ${extra.drama.length} বার, তার মধ্যে ${dramaExits} বার প্রাপ্তবয়স্ক সাড়া দিয়ে বেরিয়ে এসেছেন; সবচেয়ে বেশি ঢুকেছেন ${roleCounts[0]?.[0] ?? '–'} ভূমিকায় (${roleCounts[0]?.[1] ?? 0} বার) — এটি লেবেল নয়, লক্ষ করার মতো একটি ধারা`
       : `Drama Triangle practice: ${extra.drama.length} sessions, exited with an Adult response ${dramaExits} times; most-entered role ${roleCounts[0]?.[0] ?? '–'} (${roleCounts[0]?.[1] ?? 0}×) — a pattern to notice, not a label`);
     overview.push(parts.join('; ') + (bn ? '।' : '.'));
   }
@@ -255,8 +257,8 @@ export function buildNarrative(input: SummaryInput, lang: Lang): Narrative {
     ? `${d.daysLogged} দিন চেক-ইন করেছেন — নিজের দিন লক্ষ করা নিজেই একটি দক্ষতা, আর এই তথ্যই প্যাটার্ন দেখতে সাহায্য করে।`
     : `You checked in on ${d.daysLogged} day(s) — noticing your own days is itself a skill, and it is what makes patterns visible.`);
   if (extra.notes.length) strengths.push(bn
-    ? `${extra.notes.length}টি নোট লিখেছেন (CBT ${cbt}, quick ${quick}${otherNotes ? `, অন্যান্য ${otherNotes}` : ''}) — ভাবনা লিখে ফেলা সেটাকে দেখার মতো করে তোলে।`
-    : `You wrote ${extra.notes.length} note(s) (CBT ${cbt}, quick ${quick}${otherNotes ? `, other ${otherNotes}` : ''}) — writing a thought down makes it something you can look at.`);
+    ? `${extra.notes.length}টি নোট লিখেছেন (CBT ${cbt}, ${bn ? 'ছোট নোট' : 'quick'} ${quick}${otherNotes ? `, অন্যান্য ${otherNotes}` : ''}) — ভাবনা লিখে ফেলা সেটাকে দেখার মতো করে তোলে।`
+    : `You wrote ${extra.notes.length} note(s) (CBT ${cbt}, ${bn ? 'ছোট নোট' : 'quick'} ${quick}${otherNotes ? `, other ${otherNotes}` : ''}) — writing a thought down makes it something you can look at.`);
   if (practice.length) strengths.push(bn
     ? `${practiceDays} দিনে ${practice.length}টি অনুশীলন সেশন করেছেন${practiceMinutes ? ` (প্রায় ${practiceMinutes} মিনিট)` : ''}।`
     : `You practised ${practice.length} time(s) across ${practiceDays} day(s)${practiceMinutes ? ` (about ${practiceMinutes} minutes)` : ''}.`);
@@ -264,7 +266,7 @@ export function buildNarrative(input: SummaryInput, lang: Lang): Narrative {
     ? `ভয়ের দিকে ${exposureAttempts.length}বার ছোট ধাপে এগিয়েছেন (এক্সপোজার চেষ্টা) — এগিয়ে যাওয়াই এই কাজের মূল অংশ।`
     : `You took ${exposureAttempts.length} small step(s) toward feared situations (exposure attempts) — approaching is the core of this work.`);
   if (dramaExits > 0) strengths.push(bn
-    ? `Drama Triangle অনুশীলনে ${dramaExits} বার Adult সাড়া দিয়ে বেরিয়ে এসেছেন।`
+    ? `Drama Triangle অনুশীলনে ${dramaExits} বার প্রাপ্তবয়স্ক সাড়া দিয়ে বেরিয়ে এসেছেন।`
     : `In Drama Triangle practice you exited with an Adult response ${dramaExits} time(s).`);
   if (d.beliefDrop != null && d.beliefDrop > 0.5) strengths.push(bn
     ? 'এপিসোডের পর ভয়ের বিশ্বাস কমেছে বলে লগ হয়েছে — নিরাপত্তা শেখার একটি চিহ্ন হতে পারে।'

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, PageHeader, PrimaryButton, Screen } from './ui';
+import { useLanguage } from '../i18n/LanguageContext';
 import { IconGround } from './icons';
 
 interface Location {
@@ -75,9 +76,15 @@ function distanceKm(a: Location, b: Location) {
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-function formatDistance(km: number) {
-  if (km < 1) return `${Math.max(50, Math.round((km * 1000) / 50) * 50)} m away`;
-  return `${km.toFixed(1)} km away`;
+function formatDistance(
+  km: number,
+  tr: (en: string, bn: string) => string,
+) {
+  if (km < 1) {
+    const metres = Math.max(50, Math.round((km * 1000) / 50) * 50);
+    return tr(`${metres} m away`, `${metres} মি. দূরে`);
+  }
+  return tr(`${km.toFixed(1)} km away`, `${km.toFixed(1)} কিমি দূরে`);
 }
 
 function cleanPhone(raw?: string) {
@@ -218,11 +225,12 @@ async function fetchHospitals(
 }
 
 export function EmergencyMap() {
+  const { tr } = useLanguage();
   const [location, setLocation] = useState<Location | null>(null);
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [status, setStatus] = useState<Status>('idle');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<{ en: string; bn: string } | null>(null);
+  const [notice, setNotice] = useState<{ en: string; bn: string } | null>(null);
   const [radiusKm, setRadiusKm] = useState(SEARCH_RADII_METRES[0] / 1000);
   const [manualPlace, setManualPlace] = useState('');
   const [tilesFailed, setTilesFailed] = useState(false);
@@ -254,12 +262,12 @@ export function EmergencyMap() {
     abortRef.current = controller;
     const isCurrent = () => requestIdRef.current === requestId;
 
-    setError('');
-    setNotice('');
+    setError(null);
+    setNotice(null);
     setTilesFailed(false);
     // Keep any previous results on screen while refreshing; they are only
     // replaced by a successful new search.
-    const restorePrevious = (message: string) => {
+    const restorePrevious = (message: { en: string; bn: string }) => {
       const previous = lastGoodRef.current;
       if (!previous) return false;
       setLocation(previous.location);
@@ -272,9 +280,10 @@ export function EmergencyMap() {
 
     if (!window.isSecureContext || !navigator.geolocation) {
       setStatus('error');
-      setError(
-        'Location is not available in this browser. You can still open a map search below.',
-      );
+      setError({
+        en: 'Location is not available in this browser. You can still open a map search below.',
+        bn: 'এই ব্রাউজারে লোকেশন পাওয়া যাচ্ছে না। আপনি নিচে মানচিত্র অনুসন্ধান খুলতে পারবেন।',
+      });
       return;
     }
 
@@ -324,9 +333,11 @@ export function EmergencyMap() {
             setHospitals(found);
             setStatus('done');
             if (current.accuracy && current.accuracy > 2000) {
-              setNotice(
-                `Your location is approximate (within about ${Math.round(current.accuracy / 1000)} km), which is common on laptops. Distances may be off, so please also check the map search.`,
-              );
+              const approxKm = Math.round(current.accuracy / 1000);
+              setNotice({
+                en: `Your location is approximate (within about ${approxKm} km), which is common on laptops. Distances may be off, so please also check the map search.`,
+                bn: `আপনার লোকেশন আনুমানিক (প্রায় ${approxKm} কিমি-এর মধ্যে), ল্যাপটপে এমনটা সাধারণ। দূরত্ব ভুল হতে পারে, তাই মানচিত্র অনুসন্ধানটিও দেখুন।`,
+              });
             }
             lastGoodRef.current = {
               location: current,
@@ -336,16 +347,18 @@ export function EmergencyMap() {
           } catch {
             if (!isCurrent() || controller.signal.aborted) return;
             if (
-              restorePrevious(
-                "Couldn't refresh just now, so these are your previous results. Check your connection and try Refresh location again, or open a map search below.",
-              )
+              restorePrevious({
+                en: "Couldn't refresh just now, so these are your previous results. Check your connection and try Refresh location again, or open a map search below.",
+                bn: 'এখন আবার খোঁজা যায়নি, তাই এগুলো আপনার আগের ফলাফল। সংযোগ দেখে আবার লোকেশন রিফ্রেশ করুন, অথবা নিচে মানচিত্র অনুসন্ধান খুলুন।',
+              })
             ) {
               return;
             }
             setStatus('error');
-            setError(
-              'Could not load the hospital list right now, so a Google Maps hospital search near you is shown below. You can also try again.',
-            );
+            setError({
+              en: 'Could not load the hospital list right now, so a Google Maps hospital search near you is shown below. You can also try again.',
+              bn: 'এখন হাসপাতালের তালিকা লোড করা যায়নি, তাই নিচে আপনার কাছের হাসপাতালের Google Maps অনুসন্ধান দেখানো হচ্ছে। আপনি আবারও চেষ্টা করতে পারেন।',
+            });
           }
         })();
     };
@@ -390,19 +403,29 @@ export function EmergencyMap() {
       (locationError) => {
         if (!isCurrent()) return;
         if (
-          restorePrevious(
-            "Couldn't get your location again, so these are your previous results. Try Refresh location again, or open a map search below.",
-          )
+          restorePrevious({
+            en: "Couldn't get your location again, so these are your previous results. Try Refresh location again, or open a map search below.",
+            bn: 'আবার আপনার লোকেশন পাওয়া যায়নি, তাই এগুলো আপনার আগের ফলাফল। আবার লোকেশন রিফ্রেশ করুন, অথবা নিচে মানচিত্র অনুসন্ধান খুলুন।',
+          })
         ) {
           return;
         }
         setStatus('error');
         setError(
           locationError.code === locationError.PERMISSION_DENIED
-            ? 'Location access was denied, so nearby hospitals cannot be listed here. Allow location for this site in your browser settings, or open a map search below.'
+            ? {
+                en: 'Location access was denied, so nearby hospitals cannot be listed here. Allow location for this site in your browser settings, or open a map search below.',
+                bn: 'লোকেশনের অনুমতি দেওয়া হয়নি, তাই এখানে কাছের হাসপাতালের তালিকা দেখানো যাচ্ছে না। ব্রাউজার সেটিংসে এই সাইটের জন্য লোকেশন অনুমতি দিন, অথবা নিচে মানচিত্র অনুসন্ধান খুলুন।',
+              }
             : locationError.code === locationError.TIMEOUT
-              ? 'Getting your location took too long. Try again, or open a map search below.'
-              : 'Your location could not be found. Try again, or open a map search below.',
+              ? {
+                  en: 'Getting your location took too long. Try again, or open a map search below.',
+                  bn: 'আপনার লোকেশন পেতে অনেক সময় লেগেছে। আবার চেষ্টা করুন, অথবা নিচে মানচিত্র অনুসন্ধান খুলুন।',
+                }
+              : {
+                  en: 'Your location could not be found. Try again, or open a map search below.',
+                  bn: 'আপনার লোকেশন পাওয়া যায়নি। আবার চেষ্টা করুন, অথবা নিচে মানচিত্র অনুসন্ধান খুলুন।',
+                },
         );
       },
       // Approximate location is enough to rank hospitals and is faster and
@@ -416,8 +439,8 @@ export function EmergencyMap() {
   const findFromManualPlace = async () => {
     const text = manualPlace.trim();
     if (!text) return;
-    setError('');
-    setNotice('');
+    setError(null);
+    setNotice(null);
     setTilesFailed(false);
     setStatus('searching');
     try {
@@ -427,7 +450,7 @@ export function EmergencyMap() {
         const latitude = Number(coords[1]);
         const longitude = Number(coords[2]);
         if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
-          throw new Error('Those coordinates look out of range. Try "23.8103, 90.4125" or a place name.');
+          throw new Error(tr('Those coordinates look out of range. Try "23.8103, 90.4125" or a place name.', 'কোঅর্ডিনেটগুলো সীমার বাইরে মনে হচ্ছে। "23.8103, 90.4125" বা জায়গার নাম দিয়ে চেষ্টা করুন।'));
         }
         current = { latitude, longitude };
       } else {
@@ -435,11 +458,11 @@ export function EmergencyMap() {
           `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(text)}`,
           { headers: { Accept: 'application/json' } },
         );
-        if (!res.ok) throw new Error('Place search failed. Check your connection and try again.');
+        if (!res.ok) throw new Error(tr('Place search failed. Check your connection and try again.', 'জায়গা খোঁজা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।'));
         const data = (await res.json()) as { lat?: string; lon?: string }[];
         const first = Array.isArray(data) ? data[0] : undefined;
         if (!first?.lat || !first?.lon) {
-          throw new Error('That place was not found. Try a nearby town or city name, or paste coordinates.');
+          throw new Error(tr('That place was not found. Try a nearby town or city name, or paste coordinates.', 'জায়গাটি পাওয়া যায়নি। কাছের শহর বা নগরের নাম দিয়ে চেষ্টা করুন, অথবা কোঅর্ডিনেট বসান।'));
         }
         current = { latitude: Number(first.lat), longitude: Number(first.lon) };
       }
@@ -462,10 +485,18 @@ export function EmergencyMap() {
       setRadiusKm(foundRadiusKm);
       setStatus('done');
       lastGoodRef.current = { location: current, hospitals: found, radiusKm: foundRadiusKm };
-      setNotice('Showing hospitals near the place you typed. It was used only for this lookup and was not saved.');
+      setNotice({
+        en: 'Showing hospitals near the place you typed. It was used only for this lookup and was not saved.',
+        bn: 'আপনার লেখা জায়গার কাছের হাসপাতাল দেখানো হচ্ছে। এটি শুধু এই খোঁজের জন্যই ব্যবহৃত হয়েছে, সংরক্ষিত হয়নি।',
+      });
     } catch (e) {
       setStatus('error');
-      setError(e instanceof Error ? e.message : 'Could not search from that place. Please try again.');
+      // Manual-search errors above are already in the chosen language.
+      const message =
+        e instanceof Error
+          ? e.message
+          : tr('Could not search from that place. Please try again.', 'ওই জায়গা থেকে খোঁজা যায়নি। আবার চেষ্টা করুন।');
+      setError({ en: message, bn: message });
     }
   };
 
@@ -550,34 +581,39 @@ export function EmergencyMap() {
   return (
     <Screen>
       <PageHeader
-        kicker="Emergency support"
-        title="Nearby hospitals"
-        sub="Find hospitals near you. Your location is only requested when you tap the button below, is sent to the OpenStreetMap search service for this lookup (and to Google Maps only if the fallback map is shown or you tap Directions), and is not saved by this app."
+        kicker={tr('Emergency support', 'জরুরি সহায়তা')}
+        title={tr('Nearby hospitals', 'কাছের হাসপাতাল')}
+        sub={tr(
+          'Find hospitals near you. Your location is only requested when you tap the button below, is sent to the OpenStreetMap search service for this lookup (and to Google Maps only if the fallback map is shown or you tap Directions), and is not saved by this app.',
+          'আপনার কাছের হাসপাতাল খুঁজুন। নিচের বোতামে ট্যাপ করলেই কেবল আপনার লোকেশন চাওয়া হয়, এই খোঁজের জন্য তা OpenStreetMap অনুসন্ধান সেবায় পাঠানো হয় (এবং Google Maps-এ কেবল তখনই, যখন বিকল্প মানচিত্র দেখানো হয় বা আপনি দিকনির্দেশে ট্যাপ করেন), আর এই অ্যাপ তা সংরক্ষণ করে না।',
+        )}
       />
 
       <Card className="mb-4 border-rosesoft-300/30">
         <p className="text-sm font-medium text-mist-100">
-          If this is an emergency, call your local emergency services first.
+          {tr('If this is an emergency, call your local emergency services first.', 'এটি জরুরি পরিস্থিতি হলে প্রথমে আপনার স্থানীয় জরুরি সেবায় কল করুন।')}
         </p>
         <p className="mt-1 text-sm text-mist-500">
-          This page helps you find nearby care; it does not replace emergency help.
+          {tr('This page helps you find nearby care; it does not replace emergency help.', 'এই পৃষ্ঠা কাছের চিকিৎসা খুঁজতে সাহায্য করে; এটি জরুরি সাহায্যের বিকল্প নয়।')}
         </p>
       </Card>
 
       {status === 'idle' && (
         <Card className="mb-4">
           <p className="mb-4 text-sm leading-relaxed text-mist-300">
-            Tap below and allow location access, and the nearest hospitals will be listed
-            with distance, phone number where listed, and directions.
+            {tr(
+              'Tap below and allow location access, and the nearest hospitals will be listed with distance, phone number where listed, and directions.',
+              'নিচে ট্যাপ করে লোকেশনের অনুমতি দিন, তাহলে সবচেয়ে কাছের হাসপাতালগুলো দূরত্ব, তালিকায় থাকলে ফোন নম্বর ও দিকনির্দেশসহ দেখানো হবে।',
+            )}
           </p>
-          <PrimaryButton onClick={findHospitals}>Find hospitals near me</PrimaryButton>
+          <PrimaryButton onClick={findHospitals}>{tr('Find hospitals near me', 'আমার কাছের হাসপাতাল খুঁজুন')}</PrimaryButton>
           <a
             className="mt-2 flex min-h-11 items-center justify-center rounded-2xl px-4 text-sm font-medium text-glow-300 underline"
             href={MAPS_FALLBACK_URL}
             target="_blank"
             rel="noopener noreferrer"
           >
-            Or open a map search instead
+            {tr('Or open a map search instead', 'অথবা বদলে মানচিত্র অনুসন্ধান খুলুন')}
           </a>
         </Card>
       )}
@@ -587,8 +623,8 @@ export function EmergencyMap() {
           <div role="status" aria-live="polite" className="flex items-center gap-3 text-sm text-mist-300">
             <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-glow-300/30 border-t-glow-300" />
             {status === 'locating'
-              ? 'Finding your location…'
-              : 'Searching for hospitals near you…'}
+              ? tr('Finding your location…', 'আপনার লোকেশন খোঁজা হচ্ছে…')
+              : tr('Searching for hospitals near you…', 'আপনার কাছের হাসপাতাল খোঁজা হচ্ছে…')}
           </div>
         </Card>
       )}
@@ -596,17 +632,17 @@ export function EmergencyMap() {
       {status === 'error' && (
         <Card className="mb-4 border-rosesoft-300/30">
           <p role="alert" className="text-sm leading-relaxed text-mist-100">
-            {error}
+            {error ? tr(error.en, error.bn) : ''}
           </p>
           <div className="mt-4 space-y-2">
-            <PrimaryButton onClick={findHospitals}>Try again</PrimaryButton>
+            <PrimaryButton onClick={findHospitals}>{tr('Try again', 'আবার চেষ্টা করুন')}</PrimaryButton>
             <a
               className="flex min-h-11 items-center justify-center rounded-2xl border border-night-700/60 px-4 text-sm font-medium text-mist-100"
               href={MAPS_FALLBACK_URL}
               target="_blank"
               rel="noopener noreferrer"
             >
-              Open map search for hospitals near me
+              {tr('Open map search for hospitals near me', 'আমার কাছের হাসপাতালের জন্য মানচিত্র অনুসন্ধান খুলুন')}
             </a>
           </div>
         </Card>
@@ -615,11 +651,13 @@ export function EmergencyMap() {
       {showManualPlaceForm && (
         <Card className="mb-4">
           <h3 className="mb-1 font-display text-lg text-mist-50">
-            {status === 'done' ? 'Location looks off? Type a place' : 'No location access? Type a place'}
+            {status === 'done' ? tr('Location looks off? Type a place', 'লোকেশন ভুল মনে হচ্ছে? জায়গার নাম লিখুন') : tr('No location access? Type a place', 'লোকেশনের অনুমতি নেই? জায়গার নাম লিখুন')}
           </h3>
           <p className="mb-3 text-sm leading-relaxed text-mist-500">
-            Enter a town or city name, or paste coordinates like 23.8103, 90.4125.
-            The typed location is used only for this lookup and is not saved.
+            {tr(
+              'Enter a town or city name, or paste coordinates like 23.8103, 90.4125. The typed location is used only for this lookup and is not saved.',
+              'শহর বা নগরের নাম লিখুন, অথবা 23.8103, 90.4125-এর মতো কোঅর্ডিনেট বসান। লেখা লোকেশনটি শুধু এই খোঁজের জন্যই ব্যবহৃত হয়, সংরক্ষিত হয় না।',
+            )}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
@@ -627,12 +665,12 @@ export function EmergencyMap() {
               value={manualPlace}
               onChange={(e) => setManualPlace(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void findFromManualPlace(); }}
-              placeholder="Place name or latitude, longitude"
-              aria-label="Place name or coordinates"
+              placeholder={tr('Place name or latitude, longitude', 'জায়গার নাম বা অক্ষাংশ, দ্রাঘিমাংশ')}
+              aria-label={tr('Place name or coordinates', 'জায়গার নাম বা কোঅর্ডিনেট')}
               className="min-h-11 flex-1 rounded-2xl border border-night-700/60 bg-night-900/60 px-4 text-sm text-mist-100"
             />
             <PrimaryButton onClick={() => void findFromManualPlace()} disabled={!manualPlace.trim()}>
-              Search hospitals there
+              {tr('Search hospitals there', 'সেখানে হাসপাতাল খুঁজুন')}
             </PrimaryButton>
           </div>
         </Card>
@@ -641,7 +679,7 @@ export function EmergencyMap() {
       {showGoogleMapsEmbed && (
         <Card className="mb-4 overflow-hidden !p-2">
           <iframe
-            title="Google Maps search for hospitals near you"
+            title={tr('Google Maps search for hospitals near you', 'আপনার কাছের হাসপাতালের জন্য Google Maps অনুসন্ধান')}
             src={googleMapsEmbedUrl}
             className="block h-96 w-full rounded-2xl border-0"
             loading="eager"
@@ -649,8 +687,8 @@ export function EmergencyMap() {
           />
           <p className="px-2 pt-3 text-xs leading-relaxed text-mist-500">
             {location
-              ? 'Google Maps hospital search near your location. Your location was sent to Google for this map only and is not saved by this app.'
-              : 'Google Maps hospital search. Allow location access above for hospitals ranked by distance from you.'}
+              ? tr('Google Maps hospital search near your location. Your location was sent to Google for this map only and is not saved by this app.', 'আপনার লোকেশনের কাছের হাসপাতালের Google Maps অনুসন্ধান। আপনার লোকেশন শুধু এই মানচিত্রের জন্য Google-এ পাঠানো হয়েছে, এই অ্যাপ তা সংরক্ষণ করে না।')
+              : tr('Google Maps hospital search. Allow location access above for hospitals ranked by distance from you.', 'হাসপাতালের Google Maps অনুসন্ধান। আপনার থেকে দূরত্ব অনুযায়ী সাজানো হাসপাতালের জন্য উপরে লোকেশনের অনুমতি দিন।')}
           </p>
         </Card>
       )}
@@ -660,7 +698,7 @@ export function EmergencyMap() {
           <div
             className="relative aspect-[3/2] w-full overflow-hidden rounded-2xl bg-night-900"
             role="img"
-            aria-label={`Map showing your location and ${hospitals.length} nearby hospitals`}
+            aria-label={tr(`Map showing your location and ${hospitals.length} nearby hospitals`, `আপনার লোকেশন ও কাছের ${hospitals.length}টি হাসপাতাল দেখানো মানচিত্র`)}
           >
             {/* HTML tile images, not SVG <image>: SVG tiles rendered blank
                 on some desktop browsers, and OSM's tile policy needs a
@@ -695,7 +733,7 @@ export function EmergencyMap() {
               <span
                 key={hospital.id}
                 aria-hidden="true"
-                title={hospital.name}
+                title={hospital.name === 'Hospital (name unavailable)' ? tr('Hospital (name unavailable)', 'হাসপাতাল (নাম পাওয়া যায়নি)') : hospital.name}
                 className="absolute grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-[3px] border-white bg-[#9f3948] text-sm font-bold text-white shadow-md"
                 style={{
                   left: `${(x / MAP_WIDTH) * 100}%`,
@@ -725,9 +763,9 @@ export function EmergencyMap() {
           <div className="flex flex-wrap gap-x-4 gap-y-2 px-2 pt-3 text-xs text-mist-500">
             <span className="inline-flex items-center gap-2">
               <span className="h-3 w-3 rounded-full bg-blue-600" />
-              Your location
+              {tr('Your location', 'আপনার লোকেশন')}
               {location.accuracy
-                ? ` (approx. within ${Math.round(location.accuracy)} m)`
+                ? tr(` (approx. within ${Math.round(location.accuracy)} m)`, ` (প্রায় ${Math.round(location.accuracy)} মি.-এর মধ্যে)`)
                 : ''}
             </span>
             {hospitals.length > 0 && (
@@ -735,7 +773,7 @@ export function EmergencyMap() {
                 <span className="grid h-5 w-5 place-items-center rounded-full border-2 border-white bg-[#9f3948] text-[10px] font-bold text-white shadow">
                   1
                 </span>
-                Hospital, numbered as in the list
+                {tr('Hospital, numbered as in the list', 'হাসপাতাল, তালিকার মতোই নম্বর দেওয়া')}
               </span>
             )}
           </div>
@@ -748,7 +786,7 @@ export function EmergencyMap() {
       {status === 'done' && notice && (
         <Card className="mb-4 border-rosesoft-300/30">
           <p role="status" className="text-sm leading-relaxed text-mist-100">
-            {notice}
+            {tr(notice.en, notice.bn)}
           </p>
           <a
             className="mt-2 flex min-h-11 items-center justify-center rounded-2xl border border-night-700/60 px-4 text-sm font-medium text-mist-100"
@@ -756,7 +794,7 @@ export function EmergencyMap() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Open map search for hospitals near me
+            {tr('Open map search for hospitals near me', 'আমার কাছের হাসপাতালের জন্য মানচিত্র অনুসন্ধান খুলুন')}
           </a>
         </Card>
       )}
@@ -769,23 +807,24 @@ export function EmergencyMap() {
               className="flex items-center gap-2 font-display text-xl text-mist-50"
             >
               <IconGround className="h-5 w-5 text-glow-300" />
-              Nearest hospitals
+              {tr('Nearest hospitals', 'সবচেয়ে কাছের হাসপাতাল')}
             </h2>
             <button
               type="button"
               onClick={findHospitals}
               className="min-h-11 rounded-full border border-night-700/60 px-4 text-sm font-medium text-mist-100"
             >
-              Refresh location
+              {tr('Refresh location', 'লোকেশন রিফ্রেশ করুন')}
             </button>
           </div>
 
           {hospitals.length === 0 ? (
             <Card>
               <p className="text-sm leading-relaxed text-mist-300">
-                No hospitals were found within {radiusKm} km in OpenStreetMap listings.
-                Listings can be incomplete, so please also try a map search. If this is an
-                emergency, contact your local emergency service.
+                {tr(
+                  `No hospitals were found within ${radiusKm} km in OpenStreetMap listings. Listings can be incomplete, so please also try a map search. If this is an emergency, contact your local emergency service.`,
+                  `OpenStreetMap তালিকায় ${radiusKm} কিমি-এর মধ্যে কোনো হাসপাতাল পাওয়া যায়নি। তালিকা অসম্পূর্ণ হতে পারে, তাই মানচিত্র অনুসন্ধানও করে দেখুন। এটি জরুরি পরিস্থিতি হলে আপনার স্থানীয় জরুরি সেবায় যোগাযোগ করুন।`,
+                )}
               </p>
               <a
                 className="mt-3 flex min-h-11 items-center justify-center rounded-2xl border border-night-700/60 px-4 text-sm font-medium text-mist-100"
@@ -793,7 +832,7 @@ export function EmergencyMap() {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Open map search for hospitals near me
+                {tr('Open map search for hospitals near me', 'আমার কাছের হাসপাতালের জন্য মানচিত্র অনুসন্ধান খুলুন')}
               </a>
             </Card>
           ) : (
@@ -804,10 +843,10 @@ export function EmergencyMap() {
                     {index + 1}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-medium text-mist-100">{hospital.name}</h3>
+                    <h3 className="font-medium text-mist-100">{hospital.name === 'Hospital (name unavailable)' ? tr('Hospital (name unavailable)', 'হাসপাতাল (নাম পাওয়া যায়নি)') : hospital.name}</h3>
                     <p className="mt-1 text-xs text-mist-500">
-                      {formatDistance(hospital.distanceKm)}
-                      {hospital.emergency ? ' · Emergency department listed' : ''}
+                      {formatDistance(hospital.distanceKm, tr)}
+                      {hospital.emergency ? tr(' · Emergency department listed', ' · জরুরি বিভাগ তালিকাভুক্ত আছে') : ''}
                     </p>
                     {hospital.address && (
                       <p className="mt-1 text-sm text-mist-500">{hospital.address}</p>
@@ -818,11 +857,11 @@ export function EmergencyMap() {
                           className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
                           href={`tel:${hospital.phone.replace(/[^\d+]/g, '')}`}
                         >
-                          Call {hospital.phone}
+                          {tr(`Call ${hospital.phone}`, `কল করুন ${hospital.phone}`)}
                         </a>
                       ) : (
                         <span className="inline-flex min-h-11 items-center text-xs text-mist-500">
-                          Phone number not listed
+                          {tr('Phone number not listed', 'ফোন নম্বর দেওয়া নেই')}
                         </span>
                       )}
                       {location && (
@@ -832,7 +871,7 @@ export function EmergencyMap() {
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          Directions
+                          {tr('Directions', 'দিকনির্দেশ')}
                         </a>
                       )}
                       <a
@@ -841,7 +880,7 @@ export function EmergencyMap() {
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        Open map
+                        {tr('Open map', 'মানচিত্র খুলুন')}
                       </a>
                     </div>
                   </div>
@@ -853,9 +892,10 @@ export function EmergencyMap() {
       )}
 
       <p className="mt-4 text-xs leading-relaxed text-mist-500">
-        Hospital listings come from OpenStreetMap and may be incomplete or out of date.
-        Distances are straight-line estimates. For a medical emergency, contact your local
-        emergency number.
+        {tr(
+          'Hospital listings come from OpenStreetMap and may be incomplete or out of date. Distances are straight-line estimates. For a medical emergency, contact your local emergency number.',
+          'হাসপাতালের তালিকা OpenStreetMap থেকে আসে এবং অসম্পূর্ণ বা পুরনো হতে পারে। দূরত্ব সরলরেখায় আনুমানিক। চিকিৎসা-সংক্রান্ত জরুরি পরিস্থিতিতে আপনার স্থানীয় জরুরি নম্বরে যোগাযোগ করুন।',
+        )}
       </p>
       {/* Extra clearance so the floating Need help button cannot cover the
           last card or link at the bottom of this screen. */}

@@ -10,7 +10,8 @@
  *
  * This is opt-in and you can turn it off (or clear the stored key) at any time.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { onSnapshot, doc } from 'firebase/firestore';
 import { db } from '../lib/firestore';
 import { getActiveDataScope } from '../lib/dataStores';
@@ -54,6 +55,11 @@ export function setStoredModel(model: string) {
 export function useSyncedSettings(uid: string | null) {
   const [enabled, setEnabled] = useState(getSyncPref);
   const [error, setError] = useState('');
+  const { tr } = useLanguage();
+  // Ref, not an effect dep: the fallback tr is a fresh function each
+  // render, so depending on it would resubscribe every render.
+  const trRef = useRef(tr);
+  trRef.current = tr;
 
   useEffect(() => {
     if (!uid) {
@@ -86,7 +92,14 @@ export function useSyncedSettings(uid: string | null) {
         setEnabled(true);
       },
       (snapshotError) => {
-        setError(snapshotError.message);
+        // Raw Firestore text is developer-facing; log it, show calm copy.
+        console.error('Settings sync subscription failed.', snapshotError);
+        setError(
+          trRef.current(
+            'Settings sync hit a problem. Check your connection and try again.',
+            'সেটিংস সিঙ্ক করতে সমস্যা হয়েছে। সংযোগ যাচাই করে আবার চেষ্টা করুন।',
+          ),
+        );
       },
     );
     return unsub;

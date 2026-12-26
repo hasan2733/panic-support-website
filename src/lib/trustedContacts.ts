@@ -396,28 +396,48 @@ export function buildSupportMessage({
   symptoms,
   note,
   location,
+  lang = 'en',
 }: {
   senderName: string;
   templateLabel: string;
   symptoms: string[];
   note: string;
   location?: { latitude: number; longitude: number; accuracy: number } | null;
+  /** Scaffolding language; symptom/note text arrives already localized. */
+  lang?: 'en' | 'bn';
 }): string {
-  const lines = [
-    `${senderName} reached out (${templateLabel}).`,
-    `Time: ${new Date().toLocaleString()}`,
-  ];
+  const bn = lang === 'bn';
+  const lines = bn
+    ? [
+        `${senderName} যোগাযোগ করেছেন (${templateLabel})।`,
+        `সময়: ${new Date().toLocaleString('bn-BD')}`,
+      ]
+    : [
+        `${senderName} reached out (${templateLabel}).`,
+        `Time: ${new Date().toLocaleString()}`,
+      ];
   if (symptoms.length > 0) {
-    lines.push(`What I'm feeling: ${symptoms.join(', ')}`);
+    lines.push(
+      bn
+        ? `আমি যা অনুভব করছি: ${symptoms.join(', ')}`
+        : `What I'm feeling: ${symptoms.join(', ')}`,
+    );
   }
   if (note.trim()) {
-    lines.push(`Message: ${note.trim()}`);
+    lines.push(bn ? `বার্তা: ${note.trim()}` : `Message: ${note.trim()}`);
   }
   if (location) {
     lines.push(
-      `Location (~${Math.round(location.accuracy)}m): https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`,
+      bn
+        ? `অবস্থান (~${Math.round(location.accuracy)} মিটার): https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`
+        : `Location (~${Math.round(location.accuracy)}m): https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`,
     );
   }
-  lines.push('', 'Please call or message me when you see this.');
+  lines.push(
+    '',
+    bn
+      ? 'দেখলেই দয়া করে কল বা মেসেজ করো।'
+      : 'Please call or message me when you see this.',
+  );
   return lines.join('\n');
 }

@@ -1,7 +1,9 @@
 import { aggregate, egogramBarsReady, round1 } from './aggregate';
 import { EgogramBars, StackedDays, TrendDots } from './charts';
 import { TIME_MODES, type DailyCheckin, type Lang, type ReportPeriod, type TimeMode } from './types';
-import { emptyAllData, filterAllData, hasAnyData, mean as meanNum, noteKeywords, topCounts, type AllReportData } from './allData';
+import { emptyAllData, filterAllData, hasAnyData, localizeThoughtNoteText, mean as meanNum, noteKeywords, topCounts, type AllReportData } from './allData';
+import { classificationLabel, dramaRoleLabel, labelCounts, moodLabel, practiceKindLabel, sleepQualityLabel, subkindLabel, techniqueLabel } from './labels';
+import { symptomBn } from '../data/symptoms';
 import { buildNarrative } from './summary';
 import { unifyEpisodes } from './episodes';
 import { downloadAllCsv } from './csv';
@@ -30,7 +32,7 @@ const T = {
   bn: { demo: 'ডেমো — নমুনা তথ্য, প্রকৃত ব্যবহারকারীর নয়', title: 'মানসিক স্বাস্থ্য আত্ম-পর্যবেক্ষণ প্রতিবেদন',
     modes: { withdrawal: 'সরে থাকা', rituals: 'রীতি/অভ্যাস', pastimes: 'হালকা আড্ডা', activities: 'কাজ/লক্ষ্য', games: 'মানসিক চক্র', intimacy: 'আন্তরিক সংযোগ' } as Record<TimeMode, string>,
     ego: { CP: 'সমালোচক অভিভাবক', NP: 'যত্নশীল অভিভাবক', A: 'প্রাপ্তবয়স্ক', FC: 'মুক্ত শিশু', AC: 'মানিয়ে চলা শিশু' },
-    s: ['সারসংক্ষেপ', 'আপনার তথ্যের প্যাটার্ন', 'ফাঁক ও বাদ যাওয়া দিন', 'শক্তি ও অগ্রগতি', 'পরের ছোট পদক্ষেপ', 'মেজাজ, উদ্বেগ ও প্যানিকের ধারা', 'ঘুম', 'সময়-বিন্যাস (জেগে থাকা সময়)', 'ইগোগ্রাম — ইগো-স্টেটের শক্তি', 'প্যানিক বিশ্লেষণ', 'অনুশীলন ও এক্সপোজার ধাপ', 'নোটের ধারাবাহিকতা (CBT, quick ও অন্যান্য)', 'Drama Triangle অনুশীলন', 'উৎস — কী আছে, কী নেই', 'নোট ও সতর্কবার্তা'],
+    s: ['সারসংক্ষেপ', 'আপনার তথ্যের প্যাটার্ন', 'ফাঁক ও বাদ যাওয়া দিন', 'শক্তি ও অগ্রগতি', 'পরের ছোট পদক্ষেপ', 'মেজাজ, উদ্বেগ ও প্যানিকের ধারা', 'ঘুম', 'সময়-বিন্যাস (জেগে থাকা সময়)', 'ইগোগ্রাম — ইগো-স্টেটের শক্তি', 'প্যানিক বিশ্লেষণ', 'অনুশীলন ও এক্সপোজার ধাপ', 'নোটের ধারাবাহিকতা (CBT, ছোট নোট ও অন্যান্য)', 'Drama Triangle অনুশীলন', 'উৎস — কী আছে, কী নেই', 'নোট ও সতর্কবার্তা'],
     logged: (a: number, b: number) => `${b} দিনের মধ্যে ${a} দিন লগ করা হয়েছে`,
     disclaimer: 'এটি আত্ম-পর্যবেক্ষণের একটি টুল, কোনো রোগ নির্ণয় বা চিকিৎসা নয়। এটি দিয়ে আপনার কোনো অসুখ আছে কি না তা জানা যাবে না। প্যানিক বা উদ্বেগ আপনার জীবন ব্যাহত করলে একজন যোগ্য মানসিক স্বাস্থ্য পেশাদারের সঙ্গে কথা বলুন। নিজের ক্ষতি করার চিন্তা এলে সঙ্গে সঙ্গে জরুরি সেবা (বাংলাদেশে ৯৯৯) বা ক্রাইসিস লাইনে যোগাযোগ করুন। প্যাটার্ন মানে লগ করা তথ্যে একসঙ্গে যেতে দেখা যাওয়া — এটি প্রমাণ নয়। অনুপস্থিত দিন অনুপস্থিত হিসেবেই দেখানো হয়, শূন্য হিসেবে নয়।',
     collecting: 'তথ্য জমা হচ্ছে — ইগোগ্রাম বার দেখাতে অন্তত ৫ দিনের উত্তর লাগবে, যাতে এক দিনের তথ্য বিভ্রান্ত না করে।',
@@ -93,8 +95,8 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   const chatDays = extra.chatDays ?? [];
   const chatTotal = chatDays.reduce((a, c) => a + c.user + c.assistant, 0);
   const kindLabel = (k: string, sub?: string) => {
-    const base = ({ cbt: 'CBT', quick: bn ? 'Quick নোট' : 'Quick note', faith: bn ? 'কৃতজ্ঞতা/বিশ্বাস নোট' : 'Faith/gratitude note', reflection: bn ? 'প্রতিফলন' : 'Reflection', checkin: 'Check-in' } as Record<string, string>)[k] ?? k;
-    return sub ? `${base} (${sub})` : base;
+    const base = ({ cbt: 'CBT', quick: bn ? 'ছোট নোট' : 'Quick note', faith: bn ? 'কৃতজ্ঞতা/বিশ্বাস নোট' : 'Faith/gratitude note', reflection: bn ? 'প্রতিফলন' : 'Reflection', checkin: bn ? 'চেক-ইন' : 'Check-in' } as Record<string, string>)[k] ?? k;
+    return sub ? `${base} (${subkindLabel(sub, lang)})` : base;
   };
   const shownNotes = extra.notes.slice(-NOTE_LIST_CAP);
   const shownEpisodes = unified.all.slice(-EPISODE_LIST_CAP);
@@ -121,13 +123,13 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <Sec n={5} title={t.s[4]}>{narrative.nextSteps.map((para, i) => <p key={i}>{para}</p>)}</Sec>
 
     <Sec n={6} title={t.s[5]}>
-      <p>{bn ? 'মেজাজ' : 'Mood'} {round1(d.moodMean) ?? '–'}/10 · {bn ? 'উদ্বেগ' : 'Anxiety'} {round1(d.anxietyMean) ?? '–'}/10 · {bn ? 'প্যানিক' : 'Panic'} {unified.panic.length} ({unified.panicDays} {bn ? 'দিন' : 'days'}) · {bn ? 'ঘুম' : 'Sleep'} {round1(d.sleepMean ?? sleepLogMean) ?? '–'}h</p>
+      <p>{bn ? 'মেজাজ' : 'Mood'} {round1(d.moodMean) ?? '–'}/10 · {bn ? 'উদ্বেগ' : 'Anxiety'} {round1(d.anxietyMean) ?? '–'}/10 · {bn ? 'প্যানিক' : 'Panic'} {unified.panic.length} ({unified.panicDays} {bn ? 'দিন' : 'days'}) · {bn ? 'ঘুম' : 'Sleep'} {round1(d.sleepMean ?? sleepLogMean) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}</p>
       {d.bestDay && d.worstDay
         ? <p>{bn ? 'সেরা দিন' : 'Best'}: {d.bestDay.date} ({d.bestDay.mood}) · {bn ? 'কঠিন দিন' : 'Hardest'}: {d.worstDay.date} ({d.worstDay.mood})</p>
         : <p>{t.noData}</p>}
-      <TrendDots data={data} window={win} pick={(c) => c.anxietyAvg} color="#d97757" label={bn ? 'উদ্বেগ' : 'Anxiety'} />
-      <TrendDots data={data} window={win} pick={(c) => c.mood} color="#2f7f76" label={bn ? 'মেজাজ' : 'Mood'} />
-      {moodCounts.length ? <p>{bn ? 'মেজাজের লগ' : 'Mood logs'}: {moodCounts.map(([k, v]) => `${k} (${v})`).join(', ')}</p> : null}
+      <TrendDots data={data} window={win} pick={(c) => c.anxietyAvg} color="#d97757" label={bn ? 'উদ্বেগ' : 'Anxiety'} lang={lang} />
+      <TrendDots data={data} window={win} pick={(c) => c.mood} color="#2f7f76" label={bn ? 'মেজাজ' : 'Mood'} lang={lang} />
+      {moodCounts.length ? <p>{bn ? 'মেজাজের লগ' : 'Mood logs'}: {labelCounts(moodCounts, (k) => moodLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p> : null}
     </Sec>
 
     <Sec n={7} title={t.s[6]}>
@@ -136,22 +138,22 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
         : `Average sleep ${round1(d.sleepMean ?? sleepLogMean) ?? '–'} hours (${d.sleepDays} check-in days, ${extra.sleepLogs.length} sleep-log entries). Sleep is tracked separately — it is not Withdrawal. An untouched 7-hour default is not counted as real sleep.`}</p>
       {qualityCounts.length || d.sleepQualityMean != null
         ? <table><tbody>
-            {qualityCounts.map(([k, v]) => <tr key={k}><td>{bn ? 'ঘুমের মান' : 'Sleep quality'}: {k}</td><td>{v} {bn ? 'বার' : 'times'}</td></tr>)}
+            {qualityCounts.map(([k, v]) => <tr key={k}><td>{bn ? 'ঘুমের মান' : 'Sleep quality'}: {sleepQualityLabel(k, lang)}</td><td>{v} {bn ? 'বার' : 'times'}</td></tr>)}
             {d.sleepQualityMean != null && <tr><td>{bn ? 'ঘুমের মান (চেক-ইন গড়)' : 'Sleep quality (check-in average)'}</td><td>{round1(d.sleepQualityMean)}/10 ({d.sleepQualityDays} {bn ? 'দিন' : 'days'})</td></tr>}
           </tbody></table>
         : <p>{bn ? 'ঘুমের মান লগ হয়নি এই সময়ে।' : 'Sleep quality was not logged this period.'}</p>}
-      <TrendDots data={data} window={win} pick={(c) => c.sleepHours} color="#7fb3c8" label={bn ? 'ঘুম (ঘণ্টা)' : 'Sleep hours'} unit="h" />
+      <TrendDots data={data} window={win} pick={(c) => c.sleepHours} color="#7fb3c8" label={bn ? 'ঘুম (ঘণ্টা)' : 'Sleep hours'} unit={bn ? ' ঘণ্টা' : 'h'} lang={lang} />
     </Sec>
 
     <Sec n={8} title={t.s[7]}>
       {d.timeDays > 0 ? <>
-        <StackedDays data={data} labels={t.modes} />
-        <table><tbody>{TIME_MODES.map((m) => <tr key={m}><td>{t.modes[m]}</td><td>{round1(d.timeAvgHours[m]) ?? '–'}h/{bn ? 'দিন' : 'day'}</td><td>{round1(d.timePct[m]) ?? '–'}% {bn ? 'জেগে থাকা সময়' : 'waking'}</td></tr>)}</tbody></table>
+        <StackedDays data={data} labels={t.modes} lang={lang} />
+        <table><tbody>{TIME_MODES.map((m) => <tr key={m}><td>{t.modes[m]}</td><td>{round1(d.timeAvgHours[m]) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}/{bn ? 'দিন' : 'day'}</td><td>{round1(d.timePct[m]) ?? '–'}% {bn ? 'জেগে থাকা সময়' : 'waking'}</td></tr>)}</tbody></table>
         <p>{bn ? `${d.timeDays} দিনের সময়-বিন্যাস থেকে গড়; সব-শূন্য (অসম্পূর্ণ) দিন বাদ দেওয়া হয়েছে।` : `Averages from ${d.timeDays} days with a time split; all-zero (unfilled) days are excluded.`}</p>
       </> : <p>{t.noData}</p>}
     </Sec>
 
-    <Sec n={9} title={t.s[8]}>{egogramBarsReady(d) ? <EgogramBars means={Object.fromEntries(Object.entries(d.egogramMean).map(([k, v]) => [k, (d.egogramStateDays[k as keyof typeof d.egogramStateDays] ?? 0) >= 5 ? v : null]))} labels={t.ego} /> : <p>{t.collecting}</p>}
+    <Sec n={9} title={t.s[8]}>{egogramBarsReady(d) ? <EgogramBars means={Object.fromEntries(Object.entries(d.egogramMean).map(([k, v]) => [k, (d.egogramStateDays[k as keyof typeof d.egogramStateDays] ?? 0) >= 5 ? v : null]))} labels={t.ego} lang={lang} /> : <p>{t.collecting}</p>}
       <p>{bn ? 'আজকের ইগো-স্টেটের শক্তি, স্বাধীন ০–৪ গড় — আদর্শ প্রোফাইল নেই; নমনীয়ভাবে ব্যবহার করতে পারাই সুস্থতা।' : "Today's ego-state energy, independent 0–4 means — no ideal profile; flexible access is health."}</p></Sec>
 
     <Sec n={10} title={t.s[9]}>
@@ -167,20 +169,20 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
           ? `, ${bn ? 'এগিয়ে যাওয়ার দিন' : 'approach days'}: ${d.approachDays}`
           : `, ${bn ? 'approach চেক-ইনে আলাদা করে লগ হয় না — এক্সপোজার চেষ্টা দেখুন' : 'approach is not logged separately in check-ins — see exposure attempts'}`}.</p>
       <p>{bn ? 'এপিসোড ট্র্যাকার' : 'Episode tracker'}: {extra.trackerEpisodes.length} {bn ? 'এন্ট্রি' : 'entries'}
-        {extra.trackerEpisodes.length ? ` · ${bn ? 'লক্ষণ' : 'symptoms'}: ${topCounts(extra.trackerEpisodes.filter((e) => e.classification === 'yes').flatMap((e) => e.symptoms)).map(([k, v]) => `${k} (${v})`).join(', ') || '–'}` : ''}</p>
+        {extra.trackerEpisodes.length ? ` · ${bn ? 'লক্ষণ' : 'symptoms'}: ${labelCounts(topCounts(extra.trackerEpisodes.filter((e) => e.classification === 'yes').flatMap((e) => e.symptoms)), (k) => (bn ? symptomBn(k) : k)).map(([k, v]) => `${k} (${v})`).join(', ') || '–'}` : ''}</p>
       {shownEpisodes.length
         ? <table><thead><tr><th>{bn ? 'তারিখ' : 'Date'}</th><th>{bn ? 'ধরন' : 'Class'}</th><th>{bn ? 'তীব্রতা' : 'Intensity'}</th><th>{bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}</th><th>{bn ? 'পরে' : 'Afterwards'}</th></tr></thead>
-          <tbody>{shownEpisodes.map((e, i) => <tr key={i}><td>{e.date}</td><td>{e.classification}</td><td>{e.intensity ?? '–'}/10</td>
-            <td>{[...e.symptoms, e.context].filter(Boolean).join(', ') || '–'}{e.whatHelped ? ` · ${bn ? 'সাহায্য করেছে' : 'helped'}: ${e.whatHelped}` : ''}</td>
-            <td>{e.afterwards || '–'}{e.minutesToNormal != null ? ` · ${e.minutesToNormal} min` : ''}</td></tr>)}</tbody></table>
+          <tbody>{shownEpisodes.map((e, i) => <tr key={i}><td>{e.date}</td><td>{classificationLabel(e.classification, lang)}</td><td>{e.intensity ?? '–'}/10</td>
+            <td>{[...e.symptoms.map((x) => (bn ? symptomBn(x) : x)), e.context].filter(Boolean).join(', ') || '–'}{e.whatHelped ? ` · ${bn ? 'সাহায্য করেছে' : 'helped'}: ${e.whatHelped}` : ''}</td>
+            <td>{e.afterwards || '–'}{e.minutesToNormal != null ? ` · ${e.minutesToNormal} ${bn ? 'মিনিট' : 'min'}` : ''}</td></tr>)}</tbody></table>
         : <p>{t.noData}</p>}
       {unified.all.length > shownEpisodes.length && <p>{bn ? `সর্বশেষ ${shownEpisodes.length}টি দেখানো হয়েছে, মোট ${unified.all.length}টির মধ্যে।` : `Showing the latest ${shownEpisodes.length} of ${unified.all.length} episodes.`}</p>}
     </Sec>
 
     <Sec n={11} title={t.s[10]}>
       {practice.length
-        ? <><p>{practice.length} {bn ? 'অনুশীলন সেশন' : 'practice sessions'} · {practice.reduce((a, p) => a + (p.minutes ?? 0), 0)} {bn ? 'মিনিট মোট' : 'minutes total'} · {topCounts(practice.map((p) => p.kind)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
-          <table><tbody>{topCounts(practice.map((p) => p.techniqueId), 8).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}×</td></tr>)}</tbody></table></>
+        ? <><p>{practice.length} {bn ? 'অনুশীলন সেশন' : 'practice sessions'} · {practice.reduce((a, p) => a + (p.minutes ?? 0), 0)} {bn ? 'মিনিট মোট' : 'minutes total'} · {labelCounts(topCounts(practice.map((p) => p.kind)), (k) => practiceKindLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
+          <table><tbody>{topCounts(practice.map((p) => p.techniqueId), 8).map(([k, v]) => <tr key={k}><td>{techniqueLabel(k, lang)}</td><td>{v}×</td></tr>)}</tbody></table></>
         : <p>{bn ? 'এই সময়ে কোনো অনুশীলন সেশন লগ হয়নি।' : 'No practice sessions logged this period.'}</p>}
       {exposure.length
         ? <table><thead><tr><th>{bn ? 'এক্সপোজার ধাপ' : 'Exposure step'}</th><th>{bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}</th><th>{bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}</th><th>{bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}</th></tr></thead>
@@ -191,21 +193,21 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <Sec n={12} title={t.s[11]}>
       {keywords.length ? <p>{bn ? 'বারবার আসা শব্দ (শুধু হিসাব)' : 'Repeated words (counts only)'}: {keywords.map(([k, v]) => `"${k}" (${v})`).join(', ')}</p> : null}
       {shownNotes.length || notes.length ? [
-        ...shownNotes.map((n) => ({ date: n.date, node: <p key={`n-${n.date}-${n.kind}-${n.text.slice(0, 24)}`}><strong>{n.date} · {kindLabel(n.kind, n.subkind)}</strong>{n.feelings?.length ? ` · ${n.feelings.join(', ')}` : ''}{n.intensity != null ? ` · ${n.intensity}/10` : ''}{n.thoughtTags?.length ? ` · ${bn ? 'ট্যাগ' : 'tags'}: ${n.thoughtTags.join(', ')}` : ''}{n.behaviors?.length ? ` · ${bn ? 'আচরণ' : 'behaviours'}: ${n.behaviors.join(', ')}` : ''}<br />{n.text}</p> })),
-        ...notes.map((c) => ({ date: c.date, node: <p key={`c-${c.date}`}><strong>{c.date} · Check-in</strong><br />{c.note}</p> })),
+        ...shownNotes.map((n) => ({ date: n.date, node: <p key={`n-${n.date}-${n.kind}-${n.text.slice(0, 24)}`}><strong>{n.date} · {kindLabel(n.kind, n.subkind)}</strong>{n.feelings?.length ? ` · ${n.feelings.join(', ')}` : ''}{n.intensity != null ? ` · ${n.intensity}/10` : ''}{n.thoughtTags?.length ? ` · ${bn ? 'ট্যাগ' : 'tags'}: ${n.thoughtTags.join(', ')}` : ''}{n.behaviors?.length ? ` · ${bn ? 'আচরণ' : 'behaviours'}: ${n.behaviors.join(', ')}` : ''}<br />{n.kind === 'cbt' || n.kind === 'quick' ? localizeThoughtNoteText(n.text, lang) : n.text}</p> })),
+        ...notes.map((c) => ({ date: c.date, node: <p key={`c-${c.date}`}><strong>{c.date} · {bn ? 'চেক-ইন' : 'Check-in'}</strong><br />{c.note}</p> })),
       ].sort((a, b) => a.date.localeCompare(b.date)).map((x) => x.node)
         : <p>{bn ? 'এই সময়ে কোনো নোট নেই।' : 'No notes in this period.'}</p>}
       {extra.notes.length > shownNotes.length && <p>{bn ? `সর্বশেষ ${shownNotes.length}টি নোট দেখানো হয়েছে, মোট ${extra.notes.length}টির মধ্যে; হিসাব ও থিমে সব নোটই আছে।` : `Showing the latest ${shownNotes.length} of ${extra.notes.length} notes; counts and themes include all of them.`}</p>}
     </Sec>
 
     <Sec n={13} title={t.s[12]}>
-      {extra.drama.length ? <><p>{extra.drama.length} {bn ? 'অনুশীলন' : 'practices'} · {extra.drama.filter((x) => x.exited).length} {bn ? 'বার Adult সাড়ায় বেরিয়ে এসেছেন' : 'Adult exits'} · {bn ? 'ভূমিকা' : 'roles'}: {topCounts(extra.drama.map((x) => x.enteredAs)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
-      {extra.drama.map((x, i) => <p key={i}>{x.date} · {x.enteredAs} → {x.path.join(' → ')}{x.exited ? ' · exit ✓' : ''}{x.trigger ? ` · ${x.trigger}` : ''}</p>)}</> : <p>{bn ? 'এই সময়ে Drama Triangle অনুশীলন নেই।' : 'No Drama Triangle practice in this period.'}</p>}
+      {extra.drama.length ? <><p>{extra.drama.length} {bn ? 'অনুশীলন' : 'practices'} · {extra.drama.filter((x) => x.exited).length} {bn ? 'বার প্রাপ্তবয়স্ক সাড়ায় বেরিয়ে এসেছেন' : 'Adult exits'} · {bn ? 'ভূমিকা' : 'roles'}: {labelCounts(topCounts(extra.drama.map((x) => x.enteredAs)), (k) => dramaRoleLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
+      {extra.drama.map((x, i) => <p key={i}>{x.date} · {dramaRoleLabel(x.enteredAs, lang)} → {x.path.map((r) => dramaRoleLabel(r, lang)).join(' → ')}{x.exited ? (bn ? ' · বেরিয়ে এসেছেন ✓' : ' · exit ✓') : ''}{x.trigger ? ` · ${x.trigger}` : ''}</p>)}</> : <p>{bn ? 'এই সময়ে Drama Triangle অনুশীলন নেই।' : 'No Drama Triangle practice in this period.'}</p>}
     </Sec>
 
     <Sec n={14} title={t.s[13]}>
       <div className="sources-box">
-        <p>{bn ? 'উৎস' : 'Sources'}: {bn ? 'চেক-ইন' : 'check-ins'} {d.daysLogged}/{daysInPeriod} · CBT {extra.notes.filter((x) => x.kind === 'cbt').length} · quick {extra.notes.filter((x) => x.kind === 'quick').length} · {bn ? 'অন্যান্য নোট' : 'other notes'} {extra.notes.filter((x) => x.kind !== 'cbt' && x.kind !== 'quick').length} · {bn ? 'ট্র্যাকার এপিসোড' : 'tracker episodes'} {extra.trackerEpisodes.length} · {bn ? 'ঘুম লগ' : 'sleep logs'} {extra.sleepLogs.length} · {bn ? 'মেজাজ লগ' : 'mood logs'} {extra.moodLogs.length} · Drama {extra.drama.length} · {bn ? 'অনুশীলন' : 'practice'} {practice.length} · {bn ? 'এক্সপোজার ধাপ' : 'exposure steps'} {exposure.length} · {bn ? 'চ্যাট বার্তা (শুধু সংখ্যা)' : 'chat messages (count only)'} {chatTotal}</p>
+        <p>{bn ? 'উৎস' : 'Sources'}: {bn ? 'চেক-ইন' : 'check-ins'} {d.daysLogged}/{daysInPeriod} · CBT {extra.notes.filter((x) => x.kind === 'cbt').length} · {bn ? 'ছোট নোট' : 'quick'} {extra.notes.filter((x) => x.kind === 'quick').length} · {bn ? 'অন্যান্য নোট' : 'other notes'} {extra.notes.filter((x) => x.kind !== 'cbt' && x.kind !== 'quick').length} · {bn ? 'ট্র্যাকার এপিসোড' : 'tracker episodes'} {extra.trackerEpisodes.length} · {bn ? 'ঘুম লগ' : 'sleep logs'} {extra.sleepLogs.length} · {bn ? 'মেজাজ লগ' : 'mood logs'} {extra.moodLogs.length} · Drama {extra.drama.length} · {bn ? 'অনুশীলন' : 'practice'} {practice.length} · {bn ? 'এক্সপোজার ধাপ' : 'exposure steps'} {exposure.length} · {bn ? 'চ্যাট বার্তা (শুধু সংখ্যা)' : 'chat messages (count only)'} {chatTotal}</p>
         <p>{t.chatDisclosure}</p>
         <p>{bn
           ? `বাদ দেওয়া হয়েছে: এই সময়ের বাইরের তথ্য; অসম্পূর্ণ ডিফল্ট (ঘুম ৭ ঘণ্টা / সব-শূন্য সময়) প্রকৃত তথ্য হিসেবে গোনা হয়নি; "নিশ্চিত নয়"/"প্যানিক নয়" এপিসোড প্যানিক হিসেবে গোনা হয়নি; একই এপিসোডের ডুপ্লিকেট রেকর্ড একবার গোনা হয়েছে (${unified.duplicatesMerged}টি মিলানো হয়েছে)। কোনো একক স্কোর বা স্ট্রিক নেই।`

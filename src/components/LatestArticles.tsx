@@ -13,6 +13,7 @@
 import { useEffect, useState } from 'react';
 import { Card, GhostButton } from './ui';
 import { cleanExternalText, safeHttpsUrl } from '../lib/externalContent';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const ARTICLE_HOSTS = ['doi.org', 'pubmed.ncbi.nlm.nih.gov', 'europepmc.org'] as const;
 
@@ -126,6 +127,7 @@ function readCache(): Article[] | null {
 }
 
 export default function LatestArticles() {
+  const { tr } = useLanguage();
   const [articles, setArticles] = useState<Article[] | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
@@ -195,15 +197,16 @@ export default function LatestArticles() {
   return (
     <div className="mb-10">
       <p className="mb-4 text-sm leading-relaxed text-mist-500">
-        Latest panic and anxiety research from Europe PMC / PubMed, with a short
-        summary from each article&apos;s abstract. Research summaries only — not
-        personal medical advice.
+        {tr(
+          "Latest panic and anxiety research from Europe PMC / PubMed, with a short summary from each article's abstract. Research summaries only — not personal medical advice.",
+          'Europe PMC / PubMed থেকে প্যানিক ও উদ্বেগ নিয়ে সর্বশেষ গবেষণা, প্রতিটি প্রবন্ধের সারাংশ থেকে ছোট সংক্ষেপসহ। শুধু গবেষণার সংক্ষেপ — ব্যক্তিগত চিকিৎসা পরামর্শ নয়।',
+        )}
       </p>
 
       {status === 'loading' && (
         <Card>
           <p className="text-sm text-mist-500" role="status">
-            Loading latest articles…
+            {tr('Loading latest articles…', 'সর্বশেষ প্রবন্ধ লোড হচ্ছে…')}
           </p>
         </Card>
       )}
@@ -211,18 +214,22 @@ export default function LatestArticles() {
       {status === 'error' && (
         <Card>
           <p className="mb-3 text-sm leading-relaxed text-mist-300" role="alert">
-            Latest articles could not be loaded right now (you may be offline).
-            The curated library below still works.
+            {tr(
+              'Latest articles could not be loaded right now (you may be offline). The curated library below still works.',
+              'সর্বশেষ প্রবন্ধ এখন লোড করা যায়নি (আপনি অফলাইনে থাকতে পারেন)। নিচের বাছাই করা লাইব্রেরি এখনও কাজ করছে।',
+            )}
           </p>
-          <GhostButton onClick={() => void load(true)}>Try again</GhostButton>
+          <GhostButton onClick={() => void load(true)}>{tr('Try again', 'আবার চেষ্টা করুন')}</GhostButton>
         </Card>
       )}
 
       {status === 'ready' && articles !== null && articles.length === 0 && (
         <Card>
           <p className="text-sm text-mist-500">
-            No recent articles found right now. The curated library below still
-            works.
+            {tr(
+              'No recent articles found right now. The curated library below still works.',
+              'এখন কোনো সাম্প্রতিক প্রবন্ধ পাওয়া যায়নি। নিচের বাছাই করা লাইব্রেরি এখনও কাজ করছে।',
+            )}
           </p>
         </Card>
       )}
@@ -234,7 +241,7 @@ export default function LatestArticles() {
               <Card key={a.id}>
                 <h3 className="break-words font-semibold leading-snug text-mist-100 [overflow-wrap:anywhere]">{a.title}</h3>
                 <p className="mt-1 break-words text-[13px] leading-relaxed text-mist-600">
-                  {[a.date, a.journal, a.isPreprint ? 'Preprint — not yet peer reviewed' : '']
+                  {[a.date, a.journal, a.isPreprint ? tr('Preprint — not yet peer reviewed', 'প্রিপ্রিন্ট — এখনও পিয়ার রিভিউ হয়নি') : '']
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
@@ -244,11 +251,11 @@ export default function LatestArticles() {
                 <p className="mt-2 break-words text-sm leading-relaxed text-mist-300 [overflow-wrap:anywhere]">
                   {a.summary ? (
                     <>
-                      <span className="font-medium text-mist-100">Summary: </span>
+                      <span className="font-medium text-mist-100">{tr('Summary: ', 'সংক্ষেপ: ')}</span>
                       {a.summary}
                     </>
                   ) : (
-                    'Abstract unavailable — open the article to read it at the source.'
+                    tr('Abstract unavailable — open the article to read it at the source.', 'সারাংশ পাওয়া যায়নি — উৎসে পড়তে প্রবন্ধটি খুলুন।')
                   )}
                 </p>
                 <a
@@ -256,9 +263,9 @@ export default function LatestArticles() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
-                  aria-label={`Read original article: ${a.title}`}
+                  aria-label={tr(`Read original article: ${a.title}`, `মূল প্রবন্ধটি পড়ুন: ${a.title}`)}
                 >
-                  Read original article ↗
+                  {tr('Read original article ↗', 'মূল প্রবন্ধটি পড়ুন ↗')}
                 </a>
               </Card>
             ))}
@@ -268,7 +275,7 @@ export default function LatestArticles() {
             onClick={() => void load(true)}
             className="mt-3 inline-flex min-h-11 items-center rounded-2xl border border-glow-400/30 bg-glow-500/10 px-4 text-sm font-medium text-glow-300 hover:bg-glow-500/20"
           >
-            Refresh articles
+            {tr('Refresh articles', 'প্রবন্ধ হালনাগাদ করুন')}
           </button>
         </>
       )}

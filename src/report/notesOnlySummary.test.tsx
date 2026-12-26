@@ -109,7 +109,7 @@ describe('report summary with notes only (no check-ins)', () => {
       '1 CBT notes, 1 quick notes, 1 other notes',
     );
     expect(summarize(MIXED, 'bn')[0]).toContain(
-      '1টি CBT নোট, 1টি quick নোট, 1টি অন্যান্য নোট',
+      '1টি CBT নোট, 1টি ছোট নোট, 1টি অন্যান্য নোট',
     );
   });
 
@@ -185,7 +185,7 @@ describe('report summary with notes only (no check-ins)', () => {
       screen.getByText(/^সাপ্তাহিক · .* · 7 দিনের মধ্যে 0 দিন লগ করা হয়েছে$/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('মেজাজ –/10 · উদ্বেগ –/10 · প্যানিক 0 (0 দিন) · ঘুম –h'),
+      screen.getByText('মেজাজ –/10 · উদ্বেগ –/10 · প্যানিক 0 (0 দিন) · ঘুম – ঘণ্টা'),
     ).toBeInTheDocument();
   });
 });
