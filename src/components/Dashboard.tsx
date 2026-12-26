@@ -471,7 +471,7 @@ export default function Dashboard({
 
   return (
     <Screen>
-      <div className="mx-auto max-w-3xl space-y-8">
+      <div className="mx-auto max-w-3xl space-y-8 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-[88rem]">
         {/* Hero: greeting, calm-now, reach-out, mood faces. */}
         <header className="card-surface rise-in rounded-[2rem] bg-glow-500/10 p-6 sm:p-8">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

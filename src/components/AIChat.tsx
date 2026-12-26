@@ -1864,7 +1864,7 @@ export default function AIChat({
                   className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[92%] sm:max-w-[85%] rounded-3xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere ${
+                    className={`max-w-[92%] sm:max-w-[85%] lg:max-w-[72%] 2xl:max-w-[62%] rounded-3xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere ${
                       m.role === 'user'
                         ? 'rounded-br-lg border border-glow-400/30 bg-glow-500/15 text-mist-50'
                         : 'rounded-bl-lg border border-night-700/60 bg-night-900/70 text-mist-100'
@@ -1961,7 +1961,7 @@ export default function AIChat({
                   className="flex justify-end"
                   data-testid="pending-user-message"
                 >
-                <div className="max-w-[92%] sm:max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg bg-glow-400/90 px-4 py-3 text-sm text-on-accent opacity-80">
+                <div className="max-w-[92%] sm:max-w-[85%] lg:max-w-[72%] 2xl:max-w-[62%] whitespace-pre-wrap rounded-3xl rounded-br-lg bg-glow-400/90 px-4 py-3 text-sm text-on-accent opacity-80">
                   {pendingUserText}
                 </div>
               </div>
@@ -1972,7 +1972,7 @@ export default function AIChat({
                   className="flex justify-start"
                   data-testid="streaming-reply"
                 >
-                <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
+                <div className="max-w-[92%] sm:max-w-[85%] lg:max-w-[72%] 2xl:max-w-[62%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
                   <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
                       {attemptModel?.label ??
                         (provider === 'own-key'
@@ -2019,7 +2019,7 @@ export default function AIChat({
                       className="flex justify-end"
                       data-testid="unsaved-user-message"
                     >
-                    <div className="max-w-[92%] sm:max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-glow-400/30 bg-glow-500/15 px-4 py-3 text-sm text-mist-50">
+                    <div className="max-w-[92%] sm:max-w-[85%] lg:max-w-[72%] 2xl:max-w-[62%] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-glow-400/30 bg-glow-500/15 px-4 py-3 text-sm text-mist-50">
                       {unsavedReply.userText}
                     </div>
                   </div>
@@ -2028,7 +2028,7 @@ export default function AIChat({
                     className="flex justify-start"
                     data-testid="unsaved-reply"
                   >
-                  <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
+                  <div className="max-w-[92%] sm:max-w-[85%] lg:max-w-[72%] 2xl:max-w-[62%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
                         {replySourceHeader(unsavedReply, tr)}
                     </p>
@@ -2061,7 +2061,7 @@ export default function AIChat({
                 slowReply &&
                 !(streamedText && provider === 'own-key') && (
               <div className="flex justify-start">
-                <div className="max-w-[92%] sm:max-w-[85%]">
+                <div className="max-w-[92%] sm:max-w-[85%] lg:max-w-[72%] 2xl:max-w-[62%]">
                   <SlowReplyNotice
                     writing={Boolean(streamedText)}
                     {...(provider === 'keyless'

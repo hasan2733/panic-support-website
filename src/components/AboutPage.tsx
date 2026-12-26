@@ -222,7 +222,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
     : contributors.slice(0, CONTRIBUTOR_CAP);
   const hiddenContributors = contributors.length - visibleContributors.length;
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-10 pt-6 sm:px-6">
+    <main className="mx-auto max-w-3xl px-4 pb-10 pt-6 sm:px-6 lg:max-w-4xl xl:max-w-5xl 2xl:max-w-6xl">
       <button
         type="button"
         onClick={onExit}
@@ -262,7 +262,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                   aria-hidden="true"
                   className="bg-glow-400 absolute -left-[31px] top-5 h-2.5 w-2.5 rounded-full sm:-left-[47px]"
                 />
-                <p className="text-mist-300 text-base leading-loose sm:text-lg">{para}</p>
+                <p className="text-mist-300 max-w-[68ch] text-base leading-loose sm:text-lg">{para}</p>
               </div>
             </Reveal>
           ))}

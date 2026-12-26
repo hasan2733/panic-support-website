@@ -169,8 +169,11 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     const { container } = render(<Settings />);
 
     // Capped narrower than the shared Screen so the form column stays
-    // centred beside the sidebar on wide screens.
+    // centred beside the sidebar, growing on desktop/laptop widths so
+    // it does not float in empty space on wide screens.
     expect(container.firstElementChild?.className).toContain('!max-w-4xl');
+    expect(container.firstElementChild?.className).toContain('xl:!max-w-5xl');
+    expect(container.firstElementChild?.className).toContain('2xl:!max-w-7xl');
 
     // Sections follow the quick-jump order in a single stack. The old
     // two-column split left a blank half-page once the shorter left

@@ -12,7 +12,7 @@ export function Screen({
   className?: string;
 }) {
   return (
-    <div className={`relative mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-8 tabbar-pad ${className}`}>
+    <div className={`relative mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-8 2xl:max-w-[96rem] tabbar-pad ${className}`}>
       {children}
     </div>
   );

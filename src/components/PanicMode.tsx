@@ -399,7 +399,7 @@ export default function PanicMode({
       className="fixed inset-0 z-50 overflow-y-auto bg-night-950/95"
     >
       <div className="ambient" aria-hidden="true" />
-      <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6">
+      <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
             <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400/80">

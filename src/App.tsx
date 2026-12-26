@@ -58,7 +58,7 @@ const AboutPage = lazy(() => import('./components/AboutPage'));
 function LoadingFallback() {
   const { tr } = useLanguage();
   return (
-    <div role="status" aria-label={tr('Loading', 'লোড হচ্ছে')} className="mx-auto max-w-3xl px-4 pt-10">
+    <div role="status" aria-label={tr('Loading', 'লোড হচ্ছে')} className="mx-auto max-w-3xl px-4 pt-10 lg:max-w-5xl xl:max-w-6xl">
       <div className="mb-6 flex items-center gap-3">
         <LogoMark size="md" />
         <p className="text-mist-500 text-sm">{tr('Settling into your space…', 'আপনার জায়গায় গুছিয়ে নেওয়া হচ্ছে…')}</p>
@@ -449,7 +449,7 @@ function Shell() {
 
   return (
     <div
-      className={`transition-[padding] ${navExpanded ? 'lg:pl-64' : 'lg:pl-20'} ${
+      className={`transition-[padding] ${navExpanded ? 'lg:pl-64 xl:pl-72' : 'lg:pl-20'} ${
         onChatScreen
           ? // Chat is a viewport-height app shell: the transcript and the
             // side rail scroll inside it, so the page itself must not scroll
