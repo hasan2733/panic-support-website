@@ -120,8 +120,8 @@ describe("App", () => {
     expect(screen.getAllByRole("button", { name: "Learn" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Chat" }).length).toBeGreaterThan(0);
     expect(
-      screen.getByRole("button", { name: /sign in to use/ }),
-    ).toBeInTheDocument();
+      screen.getAllByRole("button", { name: /sign in to use/ }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("shows guests a sign-in prompt for the journal, with a way back", async () => {
@@ -130,7 +130,7 @@ describe("App", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Today" }, { timeout: 5000 });
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in to use/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Notes — sign in to use" })[0]);
     expect(
       await screen.findByRole("heading", {
         name: "Thought journal needs an account",

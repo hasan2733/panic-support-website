@@ -31,14 +31,8 @@ export default function GuestSignInPrompt({
       <Card className="mx-auto max-w-xl border-glow-400/25 bg-glow-500/10 text-center lg:max-w-2xl">
         <p className="text-sm leading-relaxed text-mist-100">
           {tr(
-            'You are browsing as a guest, so this part needs an account to save anything. Panic Mode, breathing and grounding, calm games, helplines, hospitals, learning, chat, check-ins and your on-device contacts all work without signing in.',
-            'আপনি অতিথি হিসেবে দেখছেন, তাই এখানে কিছু সংরক্ষণ করতে অ্যাকাউন্ট লাগবে। Panic Mode, শ্বাস-প্রশ্বাস ও গ্রাউন্ডিং, শান্ত করার খেলা, হেল্পলাইন, হাসপাতাল, শেখা, চ্যাট, চেক-ইন এবং ডিভাইসে রাখা কন্টাক্ট — সবই সাইন ইন ছাড়া কাজ করে।',
-          )}
-        </p>
-        <p className="mt-2 text-xs leading-relaxed text-mist-300">
-          {tr(
-            'Signing in does not delete what you saved as a guest on this device — it stays here and comes back when you return to guest mode.',
-            'সাইন ইন করলে এই ডিভাইসে অতিথি হিসেবে সংরক্ষণ করা কিছু মুছে যাবে না — তা এখানেই থাকবে এবং অতিথি মোডে ফিরলে আবার দেখা যাবে।',
+            'What you saved as a guest stays on this device if you sign in.',
+            'সাইন ইন করলেও অতিথি হিসেবে এই ডিভাইসে সংরক্ষণ করা তথ্য এখানেই থাকবে।',
           )}
         </p>
         <div className="mt-5 flex flex-col items-center justify-center gap-2 sm:flex-row">

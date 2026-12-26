@@ -55,14 +55,13 @@ const DESKTOP_ENTRIES: NavEntry[] = [
 const MORE_ITEMS: {
   view: Exclude<MoreView, null>;
   labelKey: StringKey;
-  hintKey: StringKey;
   Icon: ComponentType<{ className?: string }>;
 }[] = [
-  { view: 'checkin', labelKey: 'nav.checkin', hintKey: 'nav.checkinHint', Icon: IconCalendarCheck },
-  { view: 'episodes', labelKey: 'nav.episodes', hintKey: 'nav.episodesHint', Icon: IconChart },
-  { view: 'faith', labelKey: 'nav.faith', hintKey: 'nav.faithHint', Icon: IconHands },
-  { view: 'emergency-map', labelKey: 'nav.hospitals', hintKey: 'nav.hospitalsHint', Icon: IconHospitalPin },
-  { view: 'settings', labelKey: 'nav.settings', hintKey: 'nav.settingsHint', Icon: IconSliders },
+  { view: 'checkin', labelKey: 'nav.checkin', Icon: IconCalendarCheck },
+  { view: 'episodes', labelKey: 'nav.episodes', Icon: IconChart },
+  { view: 'faith', labelKey: 'nav.faith', Icon: IconHands },
+  { view: 'emergency-map', labelKey: 'nav.hospitals', Icon: IconHospitalPin },
+  { view: 'settings', labelKey: 'nav.settings', Icon: IconSliders },
 ];
 
 export default function TabBar({
@@ -88,7 +87,7 @@ export default function TabBar({
   onNavToggle: () => void;
   onPanic?: () => void;
   onEmergency?: () => void;
-  /** Guest mode: account-only entries are labelled "Sign in". */
+  /** Guest mode: account-only entries say so in their accessible name. */
   guest?: boolean;
 }) {
   const { t, tr } = useLanguage();
@@ -98,11 +97,6 @@ export default function TabBar({
     guest &&
     (('tab' in entry && entry.tab === 'journal') ||
       ('view' in entry && entry.view === 'episodes'));
-  const signInBadge = (
-    <span className="ml-auto shrink-0 rounded-full border border-glow-400/35 bg-glow-500/15 px-2 py-0.5 text-[10px] font-semibold text-glow-300">
-      {tr('Sign in', 'সাইন ইন')}
-    </span>
-  );
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const moreItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -147,6 +141,11 @@ export default function TabBar({
         key={'tab' in entry ? entry.tab : entry.view}
         onClick={() => 'tab' in entry ? onTab(entry.tab) : onMoreSelect(entry.view)}
         aria-current={active ? 'page' : undefined}
+        aria-label={
+          signInOnly(entry)
+            ? tr(`${t(entry.labelKey)} — sign in to use`, `${t(entry.labelKey)} — ব্যবহার করতে সাইন ইন করুন`)
+            : undefined
+        }
         title={
           signInOnly(entry)
             ? tr(`${t(entry.labelKey)} — sign in to use`, `${t(entry.labelKey)} — ব্যবহার করতে সাইন ইন করুন`)
@@ -160,7 +159,6 @@ export default function TabBar({
       >
         <entry.Icon className="h-5 w-5 shrink-0" />
         {navExpanded ? <span>{t(entry.labelKey)}</span> : <span className="sr-only">{t(entry.labelKey)}</span>}
-        {navExpanded && signInOnly(entry) && signInBadge}
       </button>
     );
   };
@@ -187,6 +185,11 @@ export default function TabBar({
                   type="button"
                   onClick={() => selectMore(item.view)}
                   aria-current={itemActive ? 'page' : undefined}
+                  aria-label={
+                    guest && item.view === 'episodes'
+                      ? tr(`${t(item.labelKey)} — sign in to use`, `${t(item.labelKey)} — ব্যবহার করতে সাইন ইন করুন`)
+                      : undefined
+                  }
                   className={`flex min-h-12 w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-mist-50 ${
                     itemActive ? 'bg-glow-500/20' : 'hover:bg-night-850'
                   }`}
@@ -194,11 +197,7 @@ export default function TabBar({
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-glow-400/30 bg-glow-500/20 text-glow-700">
                     <item.Icon className="h-[18px] w-[18px]" />
                   </span>
-                  <span>
-                    <span className="block font-medium">{t(item.labelKey)}</span>
-                    <span className="mt-0.5 block text-xs text-mist-500">{t(item.hintKey)}</span>
-                  </span>
-                  {guest && item.view === 'episodes' && signInBadge}
+                  <span className="block font-medium">{t(item.labelKey)}</span>
                 </button>
               );
             })}
