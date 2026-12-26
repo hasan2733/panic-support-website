@@ -85,3 +85,23 @@ it('continues the exercise when the free models are down', async () => {
   render(<AIChat onSettings={() => undefined} />);
   expect(await send('আমার খুব ভয় লাগছে')).toContain('কী ঘটতে পারে');
 });
+
+it('continues the exercise when the browser is offline', async () => {
+  localStorage.setItem('psw_keyless_model', 'llm7:gemma4:31b');
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const fetched = vi.fn();
+  const start = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+  vi.stubGlobal('fetch', fetched);
+  try {
+    render(<AIChat onSettings={() => undefined} />);
+    expect(await send('mon khub kharap')).toContain('kotota bhari');
+    // Cloud sends need a few seconds between them.
+    clock.mockReturnValue(start + 60_000);
+    expect(await send('8')).toContain('10-er moddhe 8');
+    expect(fetched).not.toHaveBeenCalled();
+  } finally {
+    online.mockRestore();
+    clock.mockRestore();
+  }
+});
