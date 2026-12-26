@@ -13,6 +13,13 @@ vi.mock("./context/AuthContext", () => ({
 vi.mock("./context/AppearanceContext", () => ({
   AppearanceProvider: ({ children }: { children: import("react").ReactNode }) =>
     children,
+  // AppHeader reads the theme for its day/night toggle.
+  useAppearance: () => ({
+    theme: "day",
+    fontSize: "normal",
+    setTheme: vi.fn(),
+    setFontSize: vi.fn(),
+  }),
 }));
 
 vi.mock("./components/EpisodeTracker", () => ({ default: () => null }));
@@ -137,7 +144,8 @@ describe("App", () => {
       }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    // Header and the guest prompt both offer Sign in; either opens auth.
+    fireEvent.click(screen.getAllByRole("button", { name: "Sign in" })[0]);
     expect(
       await screen.findByRole("heading", { name: "Panic Support" }),
     ).toBeInTheDocument();
