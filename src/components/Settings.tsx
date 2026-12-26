@@ -1546,7 +1546,7 @@ export default function Settings() {
                     onChange={(e) => setContactName(e.target.value)}
                     placeholder="e.g. Mom, Ali"
                     aria-label="Trusted contact name"
-                    enterKeyHint="done"
+                    enterKeyHint="next"
                   />
                 </label>
                 <label className="block">
@@ -1556,7 +1556,7 @@ export default function Settings() {
                     onChange={(e) => setContactRelation(e.target.value)}
                     placeholder="e.g. Mother, Friend"
                     aria-label="Trusted contact relation"
-                    enterKeyHint="done"
+                    enterKeyHint="next"
                   />
                 </label>
                 <label className="block">
@@ -1567,7 +1567,8 @@ export default function Settings() {
                     onChange={(e) => setContactPhone(e.target.value)}
                     placeholder="e.g. +8801..."
                     aria-label="Trusted contact phone"
-                    enterKeyHint="done"
+                    inputMode="tel"
+                    enterKeyHint="next"
                   />
                 </label>
                 <label className="block">
@@ -1578,6 +1579,7 @@ export default function Settings() {
                     onChange={(e) => setContactEmail(e.target.value)}
                     placeholder="name@example.com"
                     aria-label="Trusted contact email"
+                    inputMode="email"
                     enterKeyHint="done"
                   />
                 </label>

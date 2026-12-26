@@ -96,6 +96,18 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     vi.mocked(importUserDataV2).mockReset();
   });
 
+  it('gives the trusted contact fields the right phone keyboards', () => {
+    render(<Settings />);
+    const field = (name: string) => screen.getByLabelText(`Trusted contact ${name}`);
+
+    expect(field('phone')).toHaveAttribute('inputmode', 'tel');
+    expect(field('email')).toHaveAttribute('inputmode', 'email');
+    for (const name of ['name', 'relation', 'phone']) {
+      expect(field(name)).toHaveAttribute('enterkeyhint', 'next');
+    }
+    expect(field('email')).toHaveAttribute('enterkeyhint', 'done');
+  });
+
   it('adds, edits, and removes trusted contacts with personal messages and strips undefined fields', async () => {
     render(<Settings />);
 
