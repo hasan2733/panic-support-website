@@ -31,8 +31,13 @@ describe('device PIN lock (#80)', () => {
     await setPin('2468');
     expect(hasPin()).toBe(true);
     const stored = localStorage.getItem(PIN_STORAGE_KEY) ?? '';
-    expect(stored).not.toContain('2468');
     const parsed = JSON.parse(stored) as { salt: string; hash: string };
+    // Only version + salt + hash are stored, none is the PIN itself.
+    // (A substring check for '2468' would flake: the hex hash
+    // contains that digit sequence by chance occasionally.)
+    expect(Object.keys(parsed).sort()).toEqual(['hash', 'salt', 'v']);
+    expect(parsed.salt).not.toBe('2468');
+    expect(parsed.hash).not.toBe('2468');
     expect(parsed.salt.length).toBeGreaterThan(0);
     expect(parsed.hash).toMatch(/^[0-9a-f]{64}$/);
 

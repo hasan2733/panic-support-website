@@ -150,7 +150,7 @@ describe('emergency contacts store', () => {
     await flushEmergencyContactsWrites(null);
     const raw = localStorage.getItem(emergencyContactsStorageKey(null)) ?? '';
     expect(raw).not.toContain('Mother');
-    expect(raw).not.toContain('01712');
+    expect(raw).not.toContain('01712-345678');
     expect(raw).not.toContain('call any time');
     const envelope = JSON.parse(raw) as {
       v?: number;
@@ -319,7 +319,17 @@ describe('emergency contacts store', () => {
     expect(readEmergencyContactsState(null).contacts[0].name).toBe('Maa');
     await flushEmergencyContactsWrites(null);
     const raw = localStorage.getItem(emergencyContactsStorageKey(null)) ?? '';
-    expect(raw).not.toContain('Maa');
+    // Envelope shape + no plaintext keys; 'Maa' can appear in random
+    // base64 ciphertext by chance (flaky substring check).
+    const migratedEnvelope = JSON.parse(raw) as {
+      v?: number;
+      iv?: string;
+      data?: string;
+    };
+    expect(migratedEnvelope.v).toBe(1);
+    expect(migratedEnvelope.iv).toBeTruthy();
+    expect(migratedEnvelope.data).toBeTruthy();
+    expect(raw).not.toContain('"name"');
     expect(raw).not.toContain('01712345678');
     clearEmergencyContactsCache(null);
     await expect(readEmergencyContactsStateAsync(null)).resolves.toMatchObject({

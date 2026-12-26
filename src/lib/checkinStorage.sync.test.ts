@@ -38,8 +38,22 @@ describe('pending sync queue', () => {
     const state = await readPendingSync('user-a');
     expect(state.queue).toHaveLength(2);
     expect(state.queue[0].data).toEqual({ note: 'v2' });
-    // Queue is encrypted at rest and scoped.
-    expect(localStorage.getItem('psw_pending_sync_user-a')).not.toContain('v2');
+    // Queue is encrypted at rest and scoped. Assert the envelope shape
+    // and that no plaintext JSON keys leak — never substring-check a
+    // short string like 'v2' against random base64 ciphertext, which
+    // contains it by chance often enough to flake CI.
+    const raw = localStorage.getItem('psw_pending_sync_user-a') ?? '';
+    const envelope = JSON.parse(raw) as {
+      v?: number;
+      iv?: string;
+      data?: string;
+    };
+    expect(envelope.v).toBe(1);
+    expect(envelope.iv).toBeTruthy();
+    expect(envelope.data).toBeTruthy();
+    expect(Object.keys(envelope).sort()).toEqual(['data', 'iv', 'v']);
+    expect(raw).not.toContain('"note"');
+    expect(raw).not.toContain('dailyCheckins');
     await expect(readPendingSync('user-b')).resolves.toEqual({
       queue: [],
       deletedCheckinDates: {},

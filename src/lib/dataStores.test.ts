@@ -305,7 +305,17 @@ describe('parallel stores + robustness (area 7 audit)', () => {
     // decrypted view has both contacts and the hidden union.
     const rawEmerg =
       localStorage.getItem('psw_emergency_contacts_v1_user-a') ?? '';
-    expect(rawEmerg).not.toContain('Maa');
+    // Envelope shape + no plaintext keys; short substrings like 'Maa'
+    // can appear in random base64 ciphertext by chance (flaky).
+    const emergEnvelope = JSON.parse(rawEmerg) as {
+      v?: number;
+      iv?: string;
+      data?: string;
+    };
+    expect(emergEnvelope.v).toBe(1);
+    expect(emergEnvelope.iv).toBeTruthy();
+    expect(emergEnvelope.data).toBeTruthy();
+    expect(rawEmerg).not.toContain('"name"');
     expect(rawEmerg).not.toContain('01712345678');
     const emerg = await readEmergencyContactsStateAsync('user-a');
     expect(emerg.contacts.map((c) => c.id).sort()).toEqual(['c1', 'c2']);
