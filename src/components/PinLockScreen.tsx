@@ -73,7 +73,7 @@ export default function PinLockScreen({
   };
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center px-5 py-12">
+    <div className="min-h-[calc(100dvh-3.75rem)] flex flex-col items-center justify-center px-5 py-12">
       <div className="w-full max-w-sm rise-in">
         <div className="text-center mb-9">
           <div className="flex justify-center mb-5">

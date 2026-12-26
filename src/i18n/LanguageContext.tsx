@@ -53,6 +53,9 @@ const en = {
   'nav.reachRelative': 'Reach relative or friend',
   'nav.reachHint': 'Call, WhatsApp, SMS, or email support',
   'app.reachOut': 'Reach out',
+  'header.language': 'Language',
+  'header.toNight': 'Switch to night theme',
+  'header.toDay': 'Switch to day theme',
 
   'auth.tagline': 'Private · Calm · Yours',
   'auth.subtitle':
@@ -530,6 +533,9 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.reachRelative': 'আত্মীয় বা বন্ধুর সঙ্গে যোগাযোগ করুন',
   'nav.reachHint': 'কল, WhatsApp, SMS বা ইমেইলে সহায়তা',
   'app.reachOut': 'সাহায্য চান',
+  'header.language': 'ভাষা',
+  'header.toNight': 'রাতের থিমে যান',
+  'header.toDay': 'দিনের থিমে যান',
 
   'auth.tagline': 'একান্ত · শান্ত · শুধু আপনার',
   'auth.subtitle':
