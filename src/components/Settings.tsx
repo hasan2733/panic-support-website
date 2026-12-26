@@ -1341,9 +1341,10 @@ export default function Settings() {
 
   return (
     // Settings is a form column, not a dashboard: cap it narrower than
-    // the shared max-w-7xl Screen so it stays centred beside the
-    // sidebar instead of stretching edge to edge on wide screens.
-    <Screen className="!max-w-4xl">
+    // the shared Screen so it stays centred beside the sidebar instead
+    // of stretching edge to edge, but let it grow on desktop/laptop
+    // widths so it does not float in empty space on wide screens.
+    <Screen className="!max-w-4xl xl:!max-w-5xl 2xl:!max-w-7xl">
       <PageHeader
         kicker={tr('Account', 'অ্যাকাউন্ট')}
         title={tr('Settings', 'সেটিংস')}

@@ -226,7 +226,7 @@ export default function TabBar({
       <aside
         aria-label={tr('Main navigation', 'প্রধান নেভিগেশন')}
         className={`fixed left-4 top-4 bottom-4 z-40 hidden flex-col card-surface rounded-[1.7rem] p-2 transition-[width] lg:flex ${
-          navExpanded ? 'w-60' : 'w-[4.5rem]'
+          navExpanded ? 'w-60 xl:w-64' : 'w-[4.5rem]'
         }`}
       >
         <button

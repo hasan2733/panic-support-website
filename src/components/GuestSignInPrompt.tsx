@@ -28,7 +28,7 @@ export default function GuestSignInPrompt({
         title={title}
         sub={body}
       />
-      <Card className="mx-auto max-w-xl border-glow-400/25 bg-glow-500/10 text-center">
+      <Card className="mx-auto max-w-xl border-glow-400/25 bg-glow-500/10 text-center lg:max-w-2xl">
         <p className="text-sm leading-relaxed text-mist-100">
           {tr(
             'You are browsing as a guest, so this part needs an account to save anything. Panic Mode, breathing and grounding, calm games, helplines, hospitals, learning, chat, check-ins and your on-device contacts all work without signing in.',
