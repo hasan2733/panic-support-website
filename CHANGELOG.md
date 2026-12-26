@@ -12,7 +12,8 @@ when changes landed in the repository, not when they were deployed.
   panic, one tiny step for low energy, and testing a worried thought move forward
   step by step instead of restarting. It replies in English, Bangla or romanized
   Bangla, varies its wording, and can mention an earlier answer. It works this
-  out from the chat on screen and stores nothing extra.
+  out from the chat on screen and stores nothing extra. Its crisis replies list
+  Kaan Pete Roi, with its hours, after 999.
 - 2026-12-25: Moderator system for the `/admin` console: the owner admin can
   appoint/remove moderators by verified email (or from the user directory);
   moderators sign in with that email to view the overview and read-only user

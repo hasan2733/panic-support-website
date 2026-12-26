@@ -332,6 +332,46 @@ describe('offline guide safety', () => {
     expect(identify(reply)).toBe('care.ask en');
   });
 
+  it.each([
+    ['en', 'Kaan Pete Roi', 'daily 3pm–3am', 'Nearby Hospitals'],
+    ['bn', 'কান পেতে রই', 'প্রতিদিন বিকেল ৩টা–রাত ৩টা', 'কাছের হাসপাতাল'],
+    ['rb', 'Kaan Pete Roi', 'protidin bikel 3ta–raat 3ta', 'Nearby Hospitals'],
+  ] as const)(
+    'gives Kaan Pete Roi with its hours, after 999 (%s)',
+    (lang, name, hours, hospitals) => {
+      const replies = [
+        CRISIS_REPLY[lang],
+        SCRIPTS['care.ask'][0][lang],
+        SCRIPTS['care.no'][0][lang],
+      ];
+      for (const reply of replies) {
+        const helpline = reply.indexOf(name);
+        expect(reply.indexOf('999')).toBeGreaterThanOrEqual(0);
+        expect(helpline).toBeGreaterThan(reply.indexOf('999'));
+        // It is not free, so nothing after its name may say so.
+        const after = reply.slice(helpline).split('\n')[0];
+        expect(after).toContain(`09612-119911 (${hours})`);
+        expect(after).not.toMatch(/free|ফ্রি|টাকা|taka/i);
+      }
+      expect(CRISIS_REPLY[lang]).toContain(hospitals);
+    },
+  );
+
+  it('does not promise that panic passes on its own', () => {
+    for (const copy of SCRIPTS['panic.see']) {
+      const text = LANGS.map((l) => copy[l]).join(' ');
+      expect(text).not.toMatch(
+        /on their own|on its own|an end|নিজে থেকেই|শেষও আছে|nije thekei|shesho ache/i,
+      );
+    }
+  });
+
+  it('spells romanized Bangla with f, not ph', () => {
+    const texts = IDS.flatMap((id) => SCRIPTS[id].map((copy) => copy.rb));
+    for (const text of [CRISIS_REPLY.rb, ...texts])
+      expect(text).not.toMatch(/ph/i);
+  });
+
   it('keeps faith texts, diagnoses and persona claims out of the scripts', () => {
     for (const id of IDS) {
       for (const copy of SCRIPTS[id]) {

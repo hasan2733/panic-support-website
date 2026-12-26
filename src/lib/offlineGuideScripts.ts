@@ -14,37 +14,44 @@
 export type GuideLang = 'en' | 'bn' | 'rb';
 type Copy = Record<GuideLang, string>;
 
-/** 999 — the Bangladesh national emergency number — always comes first. */
+/**
+ * 999 — the Bangladesh national emergency number — always comes first.
+ * Kaan Pete Roi is not open 24/7 and may cost a normal call, so give its hours
+ * and never call it free.
+ */
 export const CRISIS_REPLY: Copy = {
   en: [
     'Thank you for speaking honestly about how heavy things feel right now. You deserve immediate, real-world care and support.',
     '',
     'Please reach out right now:',
     '• Call 999 first — the Bangladesh national emergency number, free and open 24/7.',
+    '• To talk to someone, Kaan Pete Roi: 09612-119911 (daily 3pm–3am). In immediate danger, call 999 first.',
     '• Contact a trusted relative or friend (you can use the "Reach someone" button at the top).',
     '• If you are near a clinic or hospital, ask someone to go with you or open Nearby Hospitals.',
     '',
     'You do not have to carry this moment alone. Can you tap one person to call or message right now?',
   ].join('\n'),
   bn: [
-    'এত কষ্টের কথা সততার সঙ্গে বলার জন্য ধন্যবাদ। এই মুহূর্তে আপনার তাৎক্ষণিক, বাস্তব সাহায্য পাওয়া উচিত।',
+    'এত কষ্টের কথা খুলে বলার জন্য ধন্যবাদ। আপনার এখনই বাস্তব সাহায্য দরকার।',
     '',
     'অনুগ্রহ করে এখনই যোগাযোগ করুন:',
     '• প্রথমে 999 নম্বরে কল করুন — এটি বাংলাদেশের জাতীয় জরুরি নম্বর, ফ্রি এবং ২৪ ঘণ্টা খোলা।',
+    '• কথা বলার জন্য কান পেতে রই: 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)। জরুরি বিপদে আগে 999 নম্বরে কল করুন।',
     '• বিশ্বস্ত কোনো আত্মীয় বা বন্ধুকে কল বা মেসেজ করুন (ওপরে "কারো কাছে পৌঁছান" বোতামটি ব্যবহার করতে পারেন)।',
-    '• কাছের হাসপাতালের জরুরি বিভাগে যান, বা কাউকে সঙ্গে যেতে বলুন।',
+    '• কাছের হাসপাতালের জরুরি বিভাগে যান, বা কাউকে সঙ্গে যেতে বলুন। "কাছের হাসপাতাল" পেজটিও খুলতে পারেন।',
     '',
-    'এই মুহূর্তটা একা বহন করতে হবে না। এখনই একজনকে কল বা মেসেজ করতে পারবেন?',
+    'এই মুহূর্তটা একা সামলাতে হবে না। এখনই একজনকে কল বা মেসেজ করতে পারবেন?',
   ].join('\n'),
   rb: [
-    'Eto koshto r kotha shototar shathe bolar jonno dhonnobad. Ei muhurte apnar ekhoni bastob shahajjo pawa uchit.',
+    'Eto koshter kotha khule bolar jonno dhonnobad. Apnar ekhoni bastob shahajjo dorkar.',
     '',
     'Onugroho kore ekhoni jogajog korun:',
     '• Prothome 999 number-e call korun — eta Bangladesh-er jatiyo joruri number, free ebong 24 ghonta khola.',
+    '• Kotha bolar jonno Kaan Pete Roi: 09612-119911 (protidin bikel 3ta–raat 3ta). Joruri bipode age 999 number-e call korun.',
     '• Bishwasto kono attiyo ba bondhuke call ba message korun (opore "Reach someone" button-ti bebohar korte paren).',
-    '• Kachher hospital-er joruri bibhage jan, ba kauke shonge jete bolun.',
+    '• Kacher hospital-er joruri bibhage jan, ba kauke shonge jete bolun. "Nearby Hospitals" page-tio khulte paren.',
     '',
-    'Ei muhurto-ta eka bohon korte hobe na. Ekhoni ekjonke call ba message korte parben?',
+    'Ei muhurto-ta eka shamlate hobe na. Ekhoni ekjonke call ba message korte parben?',
   ].join('\n'),
 };
 
@@ -52,9 +59,9 @@ export const SCRIPTS = {
   // ------------------------------------------- After a crisis message
   'care.ask': [
     {
-      en: 'Your safety comes first right now, before anything else.\n\n999 is free and open all day and night. Is there someone with you, or someone you can call right now?',
-      bn: 'এই মুহূর্তে আপনার নিরাপত্তাই সবচেয়ে গুরুত্বপূর্ণ।\n\n999 দিনরাত খোলা, কল করতে টাকা লাগে না। আপনার সঙ্গে কি কেউ আছেন, বা এখনই কল করার মতো কেউ আছেন?',
-      rb: 'Ei muhurte apnar nirapottai shobcheye guruttopurno.\n\n999 din-raat khola, call korte taka lage na. Apnar shathe ki keu achen, ba ekhoni call korar moto keu achen?',
+      en: 'Your safety comes first right now, before anything else.\n\n999 is free and open all day and night. To talk to someone, there is also Kaan Pete Roi: 09612-119911 (daily 3pm–3am).\n\nIs there someone with you, or someone you can call right now?',
+      bn: 'এই মুহূর্তে আপনার নিরাপত্তাই সবচেয়ে গুরুত্বপূর্ণ।\n\n999 দিনরাত খোলা, কল করতে টাকা লাগে না। কথা বলার জন্য কান পেতে রই-ও আছে: 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)।\n\nআপনার সঙ্গে কি কেউ আছেন, বা এখনই কল করার মতো কেউ আছেন?',
+      rb: 'Ei muhurte apnar nirapottai shobcheye guruttopurno.\n\n999 din-raat khola, call korte taka lage na. Kotha bolar jonno Kaan Pete Roi-o ache: 09612-119911 (protidin bikel 3ta–raat 3ta).\n\nApnar shathe ki keu achen, ba ekhoni call korar moto keu achen?',
     },
   ],
   'care.yes': [
@@ -66,23 +73,23 @@ export const SCRIPTS = {
   ],
   'care.no': [
     {
-      en: 'Thank you for telling me. You can still call 999 now, even if you are alone and do not know what to say. "I need help" is enough.\n\nUntil someone is with you, move away from anything you could hurt yourself with, and go somewhere with other people if you can. A neighbour or a family member in the next room counts too.',
-      bn: 'জানানোর জন্য ধন্যবাদ। একা থাকলেও, কী বলবেন বুঝতে না পারলেও, এখনই 999 নম্বরে কল করতে পারেন। "আমার সাহায্য দরকার" বললেই যথেষ্ট।\n\nকেউ কাছে না আসা পর্যন্ত, যা দিয়ে নিজের ক্ষতি হতে পারে তা থেকে দূরে সরে যান। পারলে এমন জায়গায় যান যেখানে মানুষ আছে। প্রতিবেশী বা পাশের ঘরের কেউ হলেও চলবে।',
-      rb: 'Jananor jonno dhonnobad. Eka thakleo, ki bolben bujhte na parleo, ekhoni 999 number-e call korte paren. "Amar shahajjo dorkar" bollei jothesto.\n\nKeu kache na asha porjonto, ja diye nijer khoti hote pare ta theke dure shore jan. Parle emon jaygay jan jekhane manush ache. Protibeshi ba pasher ghorer keu holeo cholbe.',
+      en: 'Thank you for telling me. You can still call 999 now, even if you are alone and do not know what to say. "I need help" is enough. To talk to someone, there is also Kaan Pete Roi: 09612-119911 (daily 3pm–3am).\n\nUntil someone is with you, move away from anything you could hurt yourself with, and go somewhere with other people if you can. A neighbour or a family member in the next room counts too.',
+      bn: 'জানানোর জন্য ধন্যবাদ। একা থাকলেও, কী বলবেন বুঝতে না পারলেও, এখনই 999 নম্বরে কল করতে পারেন। "আমার সাহায্য দরকার" বললেই যথেষ্ট। কথা বলার জন্য কান পেতে রই-ও আছে: 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)।\n\nকেউ কাছে না আসা পর্যন্ত, যা দিয়ে নিজের ক্ষতি হতে পারে তা থেকে দূরে সরে যান। পারলে এমন জায়গায় যান যেখানে মানুষ আছে। প্রতিবেশী বা পাশের ঘরের কেউ হলেও চলবে।',
+      rb: 'Jananor jonno dhonnobad. Eka thakleo, ki bolben bujhte na parleo, ekhoni 999 number-e call korte paren. "Amar shahajjo dorkar" bollei jothesto. Kotha bolar jonno Kaan Pete Roi-o ache: 09612-119911 (protidin bikel 3ta–raat 3ta).\n\nKeu kache na asha porjonto, ja diye nijer khoti hote pare ta theke dure shore jan. Parle emon jaygay jan jekhane manush ache. Protibeshi ba pasher ghorer keu holeo cholbe.',
     },
   ],
 
   // ------------------------------------------------ Panic: grounding
   'panic.see': [
     {
-      en: 'What you are feeling right now is intense, and it makes sense that your body feels alarmed — adrenaline surges feel scary even when they pass on their own.\n\nLet’s do one 30-second reset together:\n1. Drop your shoulders and unclench your jaw.\n2. Breathe in gently for 4 seconds, and let the out-breath fall out for 6 seconds.\n3. Look around slowly.\n\nWhat is one object you can see right now?',
-      bn: 'এখন যা হচ্ছে তা খুব তীব্র, শরীর ভয় পেয়ে যাওয়াটা স্বাভাবিক। এমন সময় খুব ভয় লাগে, কিন্তু সাধারণত এটা নিজে থেকেই কমে আসে।\n\nচলুন একসঙ্গে ৩০ সেকেন্ড একটু থামি:\n১. কাঁধ নামিয়ে দিন, চোয়াল আলগা করুন।\n২. ৪ সেকেন্ড ধরে আস্তে শ্বাস নিন, ৬ সেকেন্ড ধরে ছাড়ুন।\n৩. ধীরে চারপাশে তাকান।\n\nএখন চোখের সামনে কোন একটা জিনিস দেখতে পাচ্ছেন?',
-      rb: 'Ekhon ja hocche ta khub tibro, shorir bhoy peye jawata shabhabik. Emon shomoy khub bhoy lage, kintu shadharonoto eta nije thekei kome ashe.\n\nCholun ekshathe 30 second ektu thami:\n1. Kadh namiye din, choyal alga korun.\n2. 4 second dhore aste shash nin, 6 second dhore charun.\n3. Dhire charpashe takan.\n\nEkhon chokher shamne kon ekta jinish dekhte pacchen?',
+      en: 'What you are feeling right now is intense, and it makes sense that your body feels alarmed. This can be very frightening. Panic often eases little by little, though how long it takes is different for everyone.\n\nLet’s do one 30-second reset together:\n1. Drop your shoulders and unclench your jaw.\n2. Breathe in gently for 4 seconds, and let the out-breath fall out for 6 seconds.\n3. Look around slowly.\n\nWhat is one object you can see right now?',
+      bn: 'এখন যা হচ্ছে তা খুব তীব্র, শরীর ভয় পেয়ে যাওয়াটা স্বাভাবিক। এমন সময় খুব ভয় লাগতে পারে। প্যানিক অনেক সময় একটু একটু করে কমে, তবে কতক্ষণ লাগবে তা সবার এক রকম নয়।\n\nচলুন একসঙ্গে ৩০ সেকেন্ড একটু থামি:\n১. কাঁধ নামিয়ে দিন, চোয়াল আলগা করুন।\n২. ৪ সেকেন্ড ধরে আস্তে শ্বাস নিন, ৬ সেকেন্ড ধরে ছাড়ুন।\n৩. ধীরে চারপাশে তাকান।\n\nএখন চোখের সামনে কোন একটা জিনিস দেখতে পাচ্ছেন?',
+      rb: 'Ekhon ja hocche ta khub tibro, shorir bhoy peye jawata shabhabik. Emon shomoy khub bhoy lagte pare. Panic onek shomoy ektu ektu kore kome, tobe kotokkhon lagbe ta shobar ek rokom noy.\n\nCholun ekshathe 30 second ektu thami:\n1. Kadh namiye din, choyal alga korun.\n2. 4 second dhore aste shash nin, 6 second dhore charun.\n3. Dhire charpashe takan.\n\nEkhon chokher shamne kon ekta jinish dekhte pacchen?',
     },
     {
-      en: 'The alarm is loud again. It has a beginning, a middle and an end, and you only need to get through this minute.\n\nThis time, start with your feet. Press them into the floor for 5 seconds, then let go. Do it twice.\n\nNow find something near you with a colour you like. What is it?',
-      bn: 'আবারও শরীরে তীব্র অস্থিরতা অনুভব হচ্ছে। এর শুরু আছে, শেষও আছে। আপনাকে শুধু এই এক মিনিট পার করতে হবে।\n\nএবার পা দিয়ে শুরু করি। ৫ সেকেন্ড মেঝেতে পা চেপে ধরুন, তারপর ছেড়ে দিন। দুবার করুন।\n\nএখন কাছাকাছি আপনার পছন্দের রঙের কিছু খুঁজুন। কী পেলেন?',
-      rb: 'Abaro shorire tibro osthirota onubhob hocche. Er shuru ache, shesho ache. Apnake shudhu ei ek minute par korte hobe.\n\nEbar pa diye shuru kori. 5 second mejhete pa chepe dhorun, tarpor chere din. Dubar korun.\n\nEkhon kachhakachhi apnar pochonder ronger kichu khujun. Ki pelen?',
+      en: 'The alarm is loud again. You do not have to handle all of it at once, only this one minute.\n\nThis time, start with your feet. Press them into the floor for 5 seconds, then let go. Do it twice.\n\nNow find something near you with a colour you like. What is it?',
+      bn: 'আবারও শরীরে তীব্র অস্থিরতা অনুভব হচ্ছে। সবটা একসঙ্গে সামলাতে হবে না, শুধু এই এক মিনিটে মন দিন।\n\nএবার পা দিয়ে শুরু করি। ৫ সেকেন্ড মেঝেতে পা চেপে ধরুন, তারপর ছেড়ে দিন। দুবার করুন।\n\nএখন কাছাকাছি আপনার পছন্দের রঙের কিছু খুঁজুন। কী পেলেন?',
+      rb: 'Abaro shorire tibro osthirota onubhob hocche. Shobta ekshathe shamlate hobe na, shudhu ei ek minute-e mon din.\n\nEbar pa diye shuru kori. 5 second mejhete pa chepe dhorun, tarpor chere din. Dubar korun.\n\nEkhon kachhakachhi apnar pochonder ronger kichu khujun. Ki pelen?',
     },
     {
       en: 'Let’s slow this moment down together. You do not have to fight the feeling, only let it move through.\n\nPut one hand on your belly. Let it rise as you breathe in and sink as you breathe out, three times, with no hurry.\n\nThen look for something that is not moving at all. What did you find?',
@@ -106,7 +113,7 @@ export const SCRIPTS = {
     {
       en: 'You are doing this well. Your attention is coming back to the room.\n\nNow listen. A fan, traffic, your own breath, anything counts. What is one sound you can hear?',
       bn: 'আপনি ভালোভাবেই পারছেন। মনটা ধীরে ধীরে ঘরের ভেতর ফিরে আসছে।\n\nএবার কান পেতে শুনুন। ফ্যান, গাড়ি, নিজের শ্বাস, যা-ই হোক। কোন একটা শব্দ শুনতে পাচ্ছেন?',
-      rb: 'Apni bhalobhabei parchen. Monta dhire dhire ghorer bhetor phire ashche.\n\nEbar kan pete shunun. Fan, gari, nijer shash, ja-i hok. Kon ekta shobdo shunte pacchen?',
+      rb: 'Apni bhalobhabei parchen. Monta dhire dhire ghorer bhetor fire ashche.\n\nEbar kan pete shunun. Fan, gari, nijer shash, ja-i hok. Kon ekta shobdo shunte pacchen?',
     },
     {
       en: 'That is enough, there is no wrong answer here.\n\nLet your shoulders drop once more. Which sound is the furthest away that you can still hear?',
@@ -118,7 +125,7 @@ export const SCRIPTS = {
     {
       en: 'You have used your eyes, your hands and your ears to come back to this moment.\n\nFrom 0 to 10, how strong is the panic now?',
       bn: 'চোখ, হাত আর কান দিয়ে আপনি এই মুহূর্তে ফিরে এসেছেন।\n\n০ থেকে ১০-এর মধ্যে, প্যানিক এখন কতটা?',
-      rb: 'Chokh, haat ar kan diye apni ei muhurte phire eshechen.\n\n0 theke 10-er moddhe, panic ekhon kotota?',
+      rb: 'Chokh, haat ar kan diye apni ei muhurte fire eshechen.\n\n0 theke 10-er moddhe, panic ekhon kotota?',
     },
     {
       en: 'Good. One more slow breath out, longer than the breath in.\n\nIf 0 is calm and 10 is the worst it can get, what number is the panic at?',
@@ -142,12 +149,12 @@ export const SCRIPTS = {
     {
       en: 'It is easing, and you got yourself here one step at a time.\n\nGo gently for the next few minutes: some water, a slow walk around the room, nothing big. If panic keeps coming back, a doctor or counsellor can help you with it.\n\nIf you want, tell me what was happening just before it started.',
       bn: 'এটা কমছে, আর ধাপে ধাপে আপনি নিজেই এটা সামলেছেন।\n\nপরের কয়েক মিনিট একটু ধীরে থাকুন: একটু পানি, ঘরে একটু হাঁটা, বড় কিছু নয়। প্যানিক বারবার ফিরে এলে একজন ডাক্তার বা কাউন্সেলর সাহায্য করতে পারেন।\n\nচাইলে বলতে পারেন, শুরু হওয়ার ঠিক আগে কী হচ্ছিল।',
-      rb: 'Eta komche, ar dhape dhape apni nijei eta shamlechen.\n\nPorer koyek minute ektu dhire thakun: ektu pani, ghore ektu hata, boro kichu noy. Panic barbar phire ele ekjon doctor ba counsellor shahajjo korte paren.\n\nChaile bolte paren, shuru howar thik age ki hocchilo.',
+      rb: 'Eta komche, ar dhape dhape apni nijei eta shamlechen.\n\nPorer koyek minute ektu dhire thakun: ektu pani, ghore ektu hata, boro kichu noy. Panic barbar fire ele ekjon doctor ba counsellor shahajjo korte paren.\n\nChaile bolte paren, shuru howar thik age ki hocchilo.',
     },
     {
       en: 'The wave is going down again. You have now come through it more than once.\n\nYou could write one line in Notes about what helped, so it is easy to find next time. Rest a little before you go back to your day.',
       bn: 'প্যানিক আবার কমছে। আপনি আগেও এটা সামলেছেন, এবারও পেরেছেন।\n\nকী কাজে লাগল, নোটে এক লাইন লিখে রাখতে পারেন, পরেরবার সহজে খুঁজে পাবেন। দিনের কাজে ফেরার আগে একটু বিশ্রাম নিন।',
-      rb: 'Panic abar komche. Apni ageo eta shamlechen, ebaro perechen.\n\nKi kaje laglo, Notes-e ek line likhe rakhte paren, porerbar shohoje khuje paben. Diner kaje pherar age ektu bishram nin.',
+      rb: 'Panic abar komche. Apni ageo eta shamlechen, ebaro perechen.\n\nKi kaje laglo, Notes-e ek line likhe rakhte paren, porerbar shohoje khuje paben. Diner kaje ferar age ektu bishram nin.',
     },
   ],
 
@@ -185,7 +192,7 @@ export const SCRIPTS = {
     {
       en: 'That is a good size for today. You only have to begin it, finishing is optional.\n\nGo and do the first bit now. This chat will still be here. When you are back, how did it go?',
       bn: 'আজকের জন্য এটুকুই যথেষ্ট। শুধু শুরু করলেই হবে, শেষ করাটা বাধ্যতামূলক নয়।\n\nএখনই প্রথম অংশটুকু করে আসুন। এই চ্যাট এখানেই থাকবে। ফিরে এসে বলুন, কেমন হলো?',
-      rb: 'Ajker jonno etukui jothesto. Shudhu shuru korlei hobe, shesh korata baddhotamulok noy.\n\nEkhoni prothom ongshotuku kore ashun. Ei chat ekhanei thakbe. Phire eshe bolun, kemon holo?',
+      rb: 'Ajker jonno etukui jothesto. Shudhu shuru korlei hobe, shesh korata baddhotamulok noy.\n\nEkhoni prothom ongshotuku kore ashun. Ei chat ekhanei thakbe. Fire eshe bolun, kemon holo?',
     },
     {
       en: 'Good choice. You can do it slowly, or do only half of it.\n\nTake your time, there is no timer. Were you able to try it?',
@@ -209,7 +216,7 @@ export const SCRIPTS = {
     {
       en: 'Whatever the number is, you showed up for yourself today. Low energy is not laziness, and small steps count.\n\nIf most days have felt like this for a couple of weeks, talking to a doctor or counsellor is worth it. You deserve that support.\n\nWould you like to rest now, or tell me what has been taking the most out of you?',
       bn: 'ফলাফল যা-ই হোক, আজ আপনি নিজের যত্নে একটা পদক্ষেপ নিয়েছেন। শক্তি কম থাকা মানে অলসতা নয়, ছোট ছোট পদক্ষেপেরও মূল্য আছে।\n\nকয়েক সপ্তাহ ধরে বেশিরভাগ দিন এমন লাগলে, একজন ডাক্তার বা কাউন্সেলরের সঙ্গে কথা বলা ভালো। এই সাহায্য আপনার প্রাপ্য।\n\nএখন একটু বিশ্রাম নেবেন, নাকি বলবেন কোন জিনিসটা সবচেয়ে বেশি ক্লান্ত করছে?',
-      rb: 'Pholaphol ja-i hok, aj apni nijer jotne ekta podokkhep niyechen. Shokti kom thaka mane oloshota noy, choto choto podokkheper-o mullo ache.\n\nKoyek shoptaho dhore beshirbhag din emon lagle, ekjon doctor ba counsellor-er shathe kotha bola bhalo. Ei shahajjo apnar prappo.\n\nEkhon ektu bishram neben, naki bolben kon jinishta shobcheye beshi klanto korche?',
+      rb: 'Folafol ja-i hok, aj apni nijer jotne ekta podokkhep niyechen. Shokti kom thaka mane oloshota noy, choto choto podokkheper-o mullo ache.\n\nKoyek shoptaho dhore beshirbhag din emon lagle, ekjon doctor ba counsellor-er shathe kotha bola bhalo. Ei shahajjo apnar prappo.\n\nEkhon ektu bishram neben, naki bolben kon jinishta shobcheye beshi klanto korche?',
     },
     {
       en: 'That is enough for now. You do not need to earn rest.\n\nLater today, one more small thing is plenty. If you can, let one person know it has been a heavy day.',
@@ -274,14 +281,14 @@ export const SCRIPTS = {
   ],
   'worry.end': [
     {
-      en: 'The goal was never to reach zero, only to give the thought a little less space.\n\nIf there is one thing you can do about it today, write it down and do just that. If there is nothing to do yet, it can wait in Notes, or you can let it float away in the calm games.\n\nIf worry fills most of your days, a counsellor or doctor can help you with it.',
-      bn: 'দুশ্চিন্তা পুরোপুরি দূর করতেই হবে এমন নয়, চাপটা একটু কমলেও সেটা অনেক।\n\nআজ এ নিয়ে করার মতো একটা কাজ থাকলে সেটা লিখে শুধু সেটুকুই করুন। এখনই কিছু করার না থাকলে নোটে লিখে রেখে দিন, বা শান্ত খেলায় গিয়ে উড়িয়ে দিন।\n\nবেশিরভাগ দিন দুশ্চিন্তায় কাটলে একজন কাউন্সেলর বা ডাক্তার সাহায্য করতে পারেন।',
-      rb: 'Dushchinta puropuri dur kortei hobe emon noy, chapta ektu komleo sheta onek.\n\nAj e niye korar moto ekta kaj thakle sheta likhe shudhu shetukui korun. Ekhoni kichu korar na thakle Notes-e likhe rekhe din, ba calm games-e giye uriye din.\n\nBeshirbhag din dushchintay katle ekjon counsellor ba doctor shahajjo korte paren.',
+      en: 'The goal was never to reach zero, only to give the thought a little less space.\n\nIf there is one thing you can do about it today, write it down and do just that. If there is nothing to do yet, it can wait in Notes, or you can take a short break with the calm games.\n\nIf worry fills most of your days, a counsellor or doctor can help you with it.',
+      bn: 'দুশ্চিন্তা পুরোপুরি দূর করতেই হবে এমন নয়, চাপটা একটু কমলেও সেটা অনেক।\n\nআজ এ নিয়ে করার মতো একটা কাজ থাকলে সেটা লিখে শুধু সেটুকুই করুন। এখনই কিছু করার না থাকলে নোটে লিখে রেখে দিন, বা চাইলে শান্ত খেলায় একটু বিরতি নিন।\n\nবেশিরভাগ দিন দুশ্চিন্তায় কাটলে একজন কাউন্সেলর বা ডাক্তার সাহায্য করতে পারেন।',
+      rb: 'Dushchinta puropuri dur kortei hobe emon noy, chapta ektu komleo sheta onek.\n\nAj e niye korar moto ekta kaj thakle sheta likhe shudhu shetukui korun. Ekhoni kichu korar na thakle Notes-e likhe rekhe din, ba chaile calm games-e ektu biroti nin.\n\nBeshirbhag din dushchintay katle ekjon counsellor ba doctor shahajjo korte paren.',
     },
     {
-      en: 'You looked at the thought instead of running from it, and that gets easier with practice.\n\nLet it be for now. If it comes back tonight, you can say to yourself: "I have already thought about this today."',
-      bn: 'ভাবনাটা থেকে পালিয়ে না গিয়ে আপনি তার দিকে তাকিয়েছেন। চর্চা করলে এটা সহজ হয়।\n\nএখন ওটা থাকুক। রাতে আবার এলে নিজেকে বলতে পারেন: "আজ এটা নিয়ে আমি ভেবেছি।"',
-      rb: 'Bhabnata theke paliye na giye apni tar dike takiyechen. Chorcha korle eta shohoj hoy.\n\nEkhon ota thakuk. Raate abar ele nijeke bolte paren: "Aj eta niye ami bhebechi."',
+      en: 'You took the time to look at this thought, and that gets easier with practice.\n\nLet it be for now. If it comes back tonight, you can say to yourself: "I have already thought about this today."',
+      bn: 'আপনি সময় নিয়ে ভাবনাটা দেখেছেন। চর্চা করলে এটা আরও সহজ হয়।\n\nএখন ওটা থাকুক। রাতে আবার এলে নিজেকে বলতে পারেন: "আজ এটা নিয়ে আমি ভেবেছি।"',
+      rb: 'Apni shomoy niye bhabnata dekhechen. Chorcha korle eta aro shohoj hoy.\n\nEkhon ota thakuk. Raate abar ele nijeke bolte paren: "Aj eta niye ami bhebechi."',
     },
   ],
 
@@ -295,12 +302,12 @@ export const SCRIPTS = {
     {
       en: 'Thank you for telling me. I work from a small set of guided steps on this device, so I may not catch everything you mean.\n\nWhat do you notice most right now: something in your body, a thought that keeps coming back, or having no energy?',
       bn: 'বলার জন্য ধন্যবাদ। আমি এই ডিভাইসে থাকা কয়েকটা নির্দেশিত ধাপ দিয়ে কাজ করি, তাই সব কথা হয়তো ধরতে পারব না।\n\nএখন সবচেয়ে বেশি কী টের পাচ্ছেন: শরীরে কিছু, বারবার ফিরে আসা কোনো ভাবনা, নাকি একদম শক্তি না থাকা?',
-      rb: 'Bolar jonno dhonnobad. Ami ei device-e thaka koyekta nirdeshito dhap diye kaj kori, tai shob kotha hoyto dhorte parbo na.\n\nEkhon shobcheye beshi ki ter pacchen: shorire kichu, barbar phire asha kono bhabna, naki ekdom shokti na thaka?',
+      rb: 'Bolar jonno dhonnobad. Ami ei device-e thaka koyekta nirdeshito dhap diye kaj kori, tai shob kotha hoyto dhorte parbo na.\n\nEkhon shobcheye beshi ki ter pacchen: shorire kichu, barbar fire asha kono bhabna, naki ekdom shokti na thaka?',
     },
     {
       en: 'That is okay to share here, in any order and in any words.\n\nIf you would like something to do with me, write "panic", "worry" or "low energy", and we will take it step by step. Calm space and Notes are there too if typing is tiring.',
-      bn: 'এখানে যেভাবে খুশি, যে ভাষায় খুশি বলতে পারেন।\n\nএকসঙ্গে কিছু করতে চাইলে লিখুন "প্যানিক", "দুশ্চিন্তা" বা "ক্লান্ত", আমরা ধাপে ধাপে এগোব। লিখতে ক্লান্ত লাগলে শান্ত জায়গা আর নোটও আছে।',
-      rb: 'Ekhane jebhabe khushi, je bhashay khushi bolte paren.\n\nEkshathe kichu korte chaile likhun "panic", "dushchinta" ba "klanto", amra dhape dhape egobo. Likhte klanto lagle Calm space ar Notes-o ache.',
+      bn: 'এখানে যেভাবে খুশি বলতে পারেন। বাংলা, রোমান হরফে বাংলা বা ইংরেজি, তিনটিই চলবে।\n\nএকসঙ্গে কিছু করতে চাইলে লিখুন "প্যানিক", "দুশ্চিন্তা" বা "ক্লান্ত", আমরা ধাপে ধাপে এগোব। লিখতে ক্লান্ত লাগলে শান্ত জায়গা আর নোটও আছে।',
+      rb: 'Ekhane jebhabe khushi bolte paren. Bangla, Roman horofe Bangla ba English, tintai cholbe.\n\nEkshathe kichu korte chaile likhun "panic", "dushchinta" ba "klanto", amra dhape dhape egobo. Likhte klanto lagle Calm space ar Notes-o ache.',
     },
   ],
   faith: [
@@ -318,8 +325,8 @@ export const SCRIPTS = {
   thanks: [
     {
       en: 'You are welcome. You did the hard part yourself.\n\nCome back whenever you want to, even if it is about the same thing.',
-      bn: 'আপনাকেও ধন্যবাদ। কঠিন অংশটা আপনি নিজেই করেছেন।\n\nযখন ইচ্ছা আবার আসবেন, একই কথা নিয়ে হলেও।',
-      rb: 'Apnakeo dhonnobad. Kothin ongshota apni nijei korechen.\n\nJokhon iccha abar ashben, eki kotha niye holeo.',
+      bn: 'কোনো ব্যাপার না। কঠিন অংশটা আপনি নিজেই করেছেন।\n\nযখন ইচ্ছা আবার আসবেন, একই কথা নিয়ে হলেও।',
+      rb: 'Kono bepar na. Kothin ongshota apni nijei korechen.\n\nJokhon iccha abar ashben, eki kotha niye holeo.',
     },
     {
       en: 'Anytime. Go gently with yourself for the rest of today.',
