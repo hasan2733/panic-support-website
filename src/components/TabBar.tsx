@@ -19,6 +19,7 @@ import {
   IconLeaf,
   IconMore,
   IconPanelLeft,
+  IconPill,
   IconSliders,
 } from './icons';
 
@@ -46,6 +47,7 @@ const DESKTOP_ENTRIES: NavEntry[] = [
   { tab: 'learn', labelKey: 'nav.learn', Icon: IconBook },
   { tab: 'chat', labelKey: 'nav.chat', Icon: IconChat },
   { view: 'checkin', labelKey: 'nav.checkin', Icon: IconCalendarCheck },
+  { view: 'routine', labelKey: 'nav.routine', Icon: IconPill },
   { view: 'episodes', labelKey: 'nav.episodes', Icon: IconChart },
   { view: 'faith', labelKey: 'nav.faith', Icon: IconHands },
   { view: 'emergency-map', labelKey: 'nav.hospitals', Icon: IconHospitalPin },
@@ -59,6 +61,7 @@ const MORE_ITEMS: {
   Icon: ComponentType<{ className?: string }>;
 }[] = [
   { view: 'checkin', labelKey: 'nav.checkin', hintKey: 'nav.checkinHint', Icon: IconCalendarCheck },
+  { view: 'routine', labelKey: 'nav.routine', hintKey: 'nav.routineHint', Icon: IconPill },
   { view: 'episodes', labelKey: 'nav.episodes', hintKey: 'nav.episodesHint', Icon: IconChart },
   { view: 'faith', labelKey: 'nav.faith', hintKey: 'nav.faithHint', Icon: IconHands },
   { view: 'emergency-map', labelKey: 'nav.hospitals', hintKey: 'nav.hospitalsHint', Icon: IconHospitalPin },

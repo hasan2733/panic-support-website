@@ -287,6 +287,24 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Medicine/routine reminders (lib/routine.ts): sensitive, so
+    // local-only and always account-scoped (guest included).
+    id: 'routineItems',
+    kind: 'json',
+    key: always('psw_routine_items'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    id: 'routineLog',
+    kind: 'json',
+    key: always('psw_routine_log'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'toolbox',
     kind: 'json',
     key: guestBase('psw_toolbox'),
@@ -561,6 +579,7 @@ export async function clearLocalData(
     window.dispatchEvent(new Event('psw-settings-changed'));
     window.dispatchEvent(new Event('psw-emergency-contacts-changed'));
     window.dispatchEvent(new Event('psw-learning-progress-changed'));
+    window.dispatchEvent(new Event('psw-routine-changed'));
   } catch {
     /* non-DOM */
   }
@@ -1037,6 +1056,23 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
         }
         return;
       }
+      if (store.id === 'routineItems' || store.id === 'routineLog') {
+        if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
+        for (const row of value as unknown[]) {
+          if (!isPlainObject(row) || typeof row.id !== 'string' || !row.id) bad();
+          const r = row as Record<string, unknown>;
+          if (store.id === 'routineItems') {
+            if (typeof r.name !== 'string' || !Array.isArray(r.times)) bad();
+          } else if (
+            typeof r.itemId !== 'string' ||
+            typeof r.scheduledFor !== 'string' ||
+            (r.status !== 'taken' && r.status !== 'skipped')
+          ) {
+            bad();
+          }
+        }
+        return;
+      }
       if (store.id === 'dramaReflections') {
         if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
         for (const row of value as unknown[]) {
@@ -1475,6 +1511,27 @@ export async function importLocalData(
             store.key(scope),
             JSON.stringify([...merged.values()].slice(-200)),
           );
+        } else if (
+          (id === 'routineItems' || id === 'routineLog') &&
+          Array.isArray(value)
+        ) {
+          // Merge by entry id (imported copy wins); never drop local rows.
+          const raw = readRaw(store.key(scope));
+          let existing: Record<string, unknown>[] = [];
+          try {
+            const parsed: unknown = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(parsed))
+              existing = parsed as Record<string, unknown>[];
+          } catch {
+            /* start fresh */
+          }
+          const merged = new Map(
+            existing.filter(isRecord).map((e) => [String(e.id), e]),
+          );
+          for (const e of value as unknown[]) {
+            if (isRecord(e) && typeof e.id === 'string') merged.set(e.id, e);
+          }
+          writeRaw(store.key(scope), JSON.stringify([...merged.values()]));
         } else {
           writeRaw(store.key(scope), JSON.stringify(value));
         }

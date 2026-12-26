@@ -17,6 +17,12 @@ import { LogoMark, SkeletonCard } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
 import { useCheckInReminder } from './hooks/useCheckInReminder';
+import { useRoutineReminders } from './hooks/useRoutineReminders';
+import {
+  logOccurrence,
+  snoozeOccurrence,
+  type RoutineOccurrence,
+} from './lib/routine';
 import OfflineNotice from './components/OfflineNotice';
 import AppFooter from './components/AppFooter';
 import PinLockScreen from './components/PinLockScreen';
@@ -43,6 +49,7 @@ const Dashboard = lazy(() => import('./components/Dashboard'));
 const PanicMode = lazy(() => import('./components/PanicMode'));
 const EpisodeTracker = lazy(() => import('./components/EpisodeTracker'));
 const DailyCheckIn = lazy(() => import('./components/DailyCheckIn'));
+const RoutineReminders = lazy(() => import('./components/RoutineReminders'));
 const FaithCorner = lazy(() => import('./components/FaithCorner'));
 const LearningLibrary = lazy(() => import('./components/LearningLibrary'));
 const PracticeStudio = lazy(() => import('./components/PracticeStudio'));
@@ -96,6 +103,7 @@ function Shell() {
   const [authOpen, setAuthOpen] = useState(false);
   const isGuest = !user && guestMode && !authOpen;
   const [showEmergencyAlert, setShowEmergencyAlert] = useState(false);
+  const [routineDue, setRoutineDue] = useState<RoutineOccurrence | null>(null);
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
   // Optional device PIN lock (#80): locked on fresh load until unlocked
@@ -159,6 +167,35 @@ function Shell() {
       };
     }
   });
+
+  // Medicine/routine reminders: local-only, guests included (no
+  // account needed — data never leaves this device). Hidden tab +
+  // permission → system notification; visible → in-app banner below.
+  useRoutineReminders(
+    Boolean(user) || isGuest,
+    ({ occurrence, notified }) => {
+      if (!notified) setRoutineDue(occurrence);
+    },
+    (occurrence) => {
+      if (!('Notification' in window) || Notification.permission !== 'granted') {
+        return false;
+      }
+      const notification = new Notification(tr('Reminder', 'রিমাইন্ডার'), {
+        body: occurrence.item.name,
+        tag: `psw-routine-${occurrence.itemId}-${occurrence.scheduledFor}`,
+      });
+      notification.onclick = () => {
+        window.focus();
+        setPanicOpen(false);
+        setShowEmergencyAlert(false);
+        setMoreOpen(false);
+        setTab('more');
+        setMoreView('routine');
+        notification.close();
+      };
+      return true;
+    },
+  );
 
   useEffect(() => {
     const handleEmergencyAlert = () => {
@@ -376,6 +413,8 @@ function Shell() {
     switch (moreView) {
       case 'checkin':
         return <DailyCheckIn />;
+      case 'routine':
+        return <RoutineReminders />;
       case 'episodes':
         return isGuest ? (
           <GuestSignInPrompt
@@ -546,6 +585,50 @@ function Shell() {
       {/* No footer on the chat shell: it would sit below the fold and force
           page scroll. Footer links stay on every other screen. */}
       {!onChatScreen && <AppFooter />}
+
+      {/* Routine reminder due while the tab is visible. */}
+      {routineDue && !panicOpen && !showEmergencyAlert && (
+        <div
+          role="status"
+          className="card-surface fixed inset-x-3 bottom-24 z-50 rounded-3xl p-4 lg:inset-x-auto lg:bottom-6 lg:right-6 lg:w-96"
+        >
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-glow-400">
+            {tr('Reminder', 'রিমাইন্ডার')}
+          </p>
+          <p className="mt-1 font-medium text-mist-50">{routineDue.item.name}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300"
+              onClick={() => {
+                logOccurrence(routineDue.itemId, routineDue.scheduledFor, 'taken');
+                setRoutineDue(null);
+              }}
+            >
+              {routineDue.item.type === 'medicine'
+                ? tr('Taken', 'নেওয়া হয়েছে')
+                : tr('Done', 'করা হয়েছে')}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100"
+              onClick={() => {
+                snoozeOccurrence(routineDue.itemId, routineDue.scheduledFor);
+                setRoutineDue(null);
+              }}
+            >
+              {tr('Snooze 10 min', '১০ মিনিট পরে')}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100"
+              onClick={() => setRoutineDue(null)}
+            >
+              {tr('Dismiss', 'বন্ধ করুন')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Emergency Alert Modal - shown when reach out button is clicked */}
       {showEmergencyAlert && (
