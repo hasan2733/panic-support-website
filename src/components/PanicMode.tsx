@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { getUserDoc, setUserDoc } from '../lib/db';
 import type { CopingCard } from '../types';
 import CalmGames from './CalmGames';
+import EmergencyContacts from './EmergencyContacts';
 import TimedGroundingExercise from './TimedGroundingExercise';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
@@ -544,7 +545,8 @@ export default function PanicMode({
                 <IconSpark className="h-3.5 w-3.5" />
                 {t('panic.gamesTitle')}
               </div>
-              <CalmGames />
+              <EmergencyContacts compact showSafetyRules={false} />
+              <CalmGames initialTab="dot" />
             </div>
           )}
 

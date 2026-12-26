@@ -70,7 +70,15 @@ export function IslamicComfortProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onScope = () => setOptedInState(readIslamicComfortOptIn());
     window.addEventListener(DATA_SCOPE_CHANGED_EVENT, onScope);
-    return () => window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, onScope);
+    // Cross-tab: another tab toggling the opt-in updates this tab too.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === islamicComfortStorageKey()) onScope();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, onScope);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   const setOptedIn = useCallback((next: boolean) => {

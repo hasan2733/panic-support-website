@@ -245,3 +245,184 @@ describe('validateBackup', () => {
     expect(() => validateBackup({})).toThrow(/empty/);
   });
 });
+
+describe('parallel stores + robustness (area 7 audit)', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    __resetActiveDataScopeForTests();
+  });
+
+  it('emergencyContacts + learningProgress export, merge-import, wipe and logout', async () => {
+    localStorage.setItem(
+      'psw_emergency_contacts_v1_user-a',
+      JSON.stringify({
+        version: 1,
+        contacts: [{ id: 'c1', name: 'Maa', phone: '01' }],
+        hiddenPredefinedIds: ['x'],
+        updatedAt: 1,
+      }),
+    );
+    localStorage.setItem(
+      'psw_learning_progress_v1_user-a',
+      JSON.stringify({
+        version: 1,
+        fontScale: 1,
+        docs: {
+          d1: { readSectionIds: ['s1'], updatedAt: 5, mcq: { rounds: 1 } },
+        },
+      }),
+    );
+    const local = await exportLocalData('user-a');
+    expect(local.emergencyContacts).toMatchObject({
+      contacts: [{ id: 'c1' }],
+    });
+    expect(local.learningProgress).toMatchObject({ docs: { d1: {} } });
+
+    // Import merges: existing contact kept, new one added, hidden unioned.
+    await importLocalData('user-a', {
+      emergencyContacts: {
+        version: 1,
+        contacts: [{ id: 'c2', name: 'Bhai', phone: '02' }],
+        hiddenPredefinedIds: ['y'],
+        updatedAt: 2,
+      },
+      learningProgress: {
+        version: 1,
+        fontScale: 1.15,
+        docs: {
+          d1: { readSectionIds: [], updatedAt: 1, mcq: { rounds: 0 } },
+          d2: { readSectionIds: ['s9'], updatedAt: 9, mcq: { rounds: 2 } },
+        },
+      },
+    });
+    const emerg = JSON.parse(
+      localStorage.getItem('psw_emergency_contacts_v1_user-a') ?? '{}',
+    ) as { contacts: { id: string }[]; hiddenPredefinedIds: string[] };
+    expect(emerg.contacts.map((c) => c.id).sort()).toEqual(['c1', 'c2']);
+    expect(emerg.hiddenPredefinedIds.sort()).toEqual(['x', 'y']);
+    const learn = JSON.parse(
+      localStorage.getItem('psw_learning_progress_v1_user-a') ?? '{}',
+    ) as { docs: Record<string, { updatedAt: number }> };
+    expect(learn.docs.d1.updatedAt).toBe(5); // newer existing wins
+    expect(learn.docs.d2.updatedAt).toBe(9);
+
+    await clearLocalData('user-a', { reason: 'logout' });
+    expect(localStorage.getItem('psw_emergency_contacts_v1_user-a')).toBeNull();
+    expect(localStorage.getItem('psw_learning_progress_v1_user-a')).toBeNull();
+  });
+
+  it('wipe removes legacy scoped Drama and unscoped plaintext contacts', async () => {
+    localStorage.setItem('psw_drama_triangle_reflections_user-a', '[]');
+    localStorage.setItem('psw_drama_triangle_recent_user-a', '[]');
+    localStorage.setItem('psw_trusted_contacts', '[{"name":"x"}]');
+    localStorage.setItem('psw_emergency_contacts', 'a@b.com');
+    localStorage.setItem('psw_latest_articles_v1', '{}');
+    localStorage.setItem('psw_pin_attempts', '{}');
+    await clearLocalData('user-a', { reason: 'wipe' });
+    for (const k of [
+      'psw_drama_triangle_reflections_user-a',
+      'psw_drama_triangle_recent_user-a',
+      'psw_trusted_contacts',
+      'psw_emergency_contacts',
+      'psw_latest_articles_v1',
+      'psw_pin_attempts',
+    ]) {
+      expect(localStorage.getItem(k), k).toBeNull();
+    }
+  });
+
+  it("checkinLearned stored as '1' exports as true; corrupt store omitted, export survives", async () => {
+    localStorage.setItem('psw_checkin_learned_user-a', '1');
+    localStorage.setItem('psw_trusted_contacts_enc_user-a', 'not-encrypted');
+    localStorage.setItem('psw_drama_triangle_reflections_v1:user-a', '{broken');
+    localStorage.setItem('psw_toolbox_user-a', '["chat"]');
+    const local = await exportLocalData('user-a');
+    expect(local.checkinLearned).toBe(true);
+    expect(local.toolbox).toEqual(['chat']);
+    expect(local.dramaReflections).toBeUndefined();
+  });
+
+  it('registered memory-cache clearers run on wipe; a failing one does not block', async () => {
+    const { registerMemoryCacheClearer } = await import('./dataStores');
+    let cleared = false;
+    const off = registerMemoryCacheClearer('test-store', () => {
+      cleared = true;
+    });
+    const offBad = registerMemoryCacheClearer('test-bad', () => {
+      throw new Error('boom');
+    });
+    await clearLocalData('user-a', { reason: 'wipe' });
+    expect(cleared).toBe(true);
+    off();
+    offBad();
+  });
+
+  it('validateBackup: version/app gates, local shapes, real dates, long plan', () => {
+    expect(() => validateBackup({ schemaVersion: 3, moodLogs: [] })).toThrow(
+      /schema version 3/,
+    );
+    expect(() => validateBackup({ app: 'other-app', moodLogs: [] })).toThrow(
+      /not a panic-support/,
+    );
+    expect(() => validateBackup({ schemaVersion: 2 })).toThrow(/malformed/);
+    expect(() =>
+      validateBackup({
+        schemaVersion: 2,
+        firestore: {},
+        local: { toolbox: 'chat' },
+      }),
+    ).toThrow(/malformed/);
+    expect(() =>
+      validateBackup({
+        schemaVersion: 2,
+        firestore: {},
+        local: { language: 'fr' },
+      }),
+    ).toThrow(/malformed/);
+    expect(() =>
+      validateBackup({
+        schemaVersion: 2,
+        firestore: {},
+        local: { emergencyContacts: { contacts: [{ id: 'c1' }] } },
+      }),
+    ).toThrow(/malformed/);
+    expect(() =>
+      validateBackup({
+        dailyCheckins: [{ date: '2026-99-99', sleepHours: 7 }],
+      }),
+    ).toThrow(/invalid date/);
+    // A long safety plan (>30k chars) round-trips.
+    const ok = validateBackup({
+      plans: [{ title: 'Safety', body: 'x'.repeat(40000), createdAt: 1 }],
+    });
+    expect(ok.firestore.plans).toHaveLength(1);
+    // New local stores are accepted.
+    const v2 = validateBackup({
+      schemaVersion: 2,
+      firestore: {},
+      local: {
+        emergencyContacts: {
+          version: 1,
+          contacts: [],
+          hiddenPredefinedIds: [],
+        },
+        learningProgress: { version: 1, fontScale: 1, docs: {} },
+      },
+    });
+    expect(Object.keys(v2.local).sort()).toEqual([
+      'emergencyContacts',
+      'learningProgress',
+    ]);
+  });
+
+  it('importLocalData validates before writing anything', async () => {
+    await expect(
+      importLocalData('user-a', {
+        toolbox: ['chat'],
+        emergencyContacts: { contacts: [{ id: 'c1' }] },
+      }),
+    ).rejects.toThrow(/malformed/);
+    expect(localStorage.getItem('psw_toolbox_user-a')).toBeNull();
+  });
+});

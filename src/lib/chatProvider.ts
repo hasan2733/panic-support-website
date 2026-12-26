@@ -189,8 +189,17 @@ interface Llm7ModelEntry {
 export async function fetchLiveKeylessModels(
   signal?: AbortSignal,
 ): Promise<KeylessModelOption[]> {
+  // Discovery is a nice-to-have: never let a hung endpoint linger past
+  // 8s (the caller's signal, e.g. unmount, still aborts it sooner).
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  const abortFromCaller = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener('abort', abortFromCaller, { once: true });
   try {
-    const res = await fetch('https://api.llm7.io/v1/models', { signal });
+    const res = await fetch('https://api.llm7.io/v1/models', {
+      signal: controller.signal,
+    });
     if (!res.ok) return [];
     const payload = (await res.json()) as { data?: unknown };
     const entries = Array.isArray(payload?.data)
@@ -227,5 +236,8 @@ export async function fetchLiveKeylessModels(
     return discovered.slice(0, 20);
   } catch {
     return [];
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abortFromCaller);
   }
 }

@@ -18,13 +18,22 @@ import {
 // the v2 envelope's local section and exportedAt — validateBackup()
 // keeps the whole shape, and the raw parsed file is what
 // importUserDataV2() restores from.
-import { validateBackup } from '../lib/dataStores';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  validateBackup,
+} from '../lib/dataStores';
 import type { PlanDoc, SupportMessageTemplate, TrustedContact } from '../types';
 import {
+  SETTINGS_CHANGED_EVENT,
+  clearStoredModel,
   clearSyncedSettings,
   getStoredKey,
   getStoredModel,
+  getSyncPref,
+  notifySettingsChanged,
   pushSyncedSettings,
+  setStoredKey,
+  setStoredModel,
   setSyncPref,
   useSyncedSettings,
 } from '../hooks/useSyncedSettings';
@@ -49,12 +58,13 @@ import { IconCheck } from './icons';
 import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
 import PinLockSettings from './PinLockSettings';
+import EmergencyContacts from './EmergencyContacts';
 import {
   DEFAULT_REMINDER,
   REMINDER_CHANGED_EVENT,
-  REMINDER_STORAGE_KEY,
   isValidReminderTime,
   readCheckInReminder,
+  reminderStorageKey,
   saveCheckInReminder,
   type CheckInReminderSettings,
 } from '../hooks/useCheckInReminder';
@@ -81,8 +91,8 @@ import {
   Switch,
 } from './ui';
 
-const KEY_STORAGE = 'psw_openrouter_key';
-const MODEL_STORAGE = 'psw_openrouter_model';
+// Key/model storage lives in hooks/useSyncedSettings (single source
+// of truth); never write those localStorage keys directly here.
 const emergencyContactsStorageKey = (uid: string | null) =>
   `psw_emergency_contacts_${uid ?? 'guest'}`;
 
@@ -104,6 +114,25 @@ interface ImportPreviewState {
   localStores: string[];
 }
 
+function SettingsSectionHeading({
+  id,
+  title,
+  sub,
+}: {
+  id: string;
+  title: string;
+  sub: string;
+}) {
+  return (
+    <div id={id} className="scroll-mt-24 px-1 pt-2 first:pt-0">
+      <h2 className="font-display text-xl font-medium leading-snug text-mist-50">
+        {title}
+      </h2>
+      <p className="mt-1 text-sm leading-relaxed text-mist-500">{sub}</p>
+    </div>
+  );
+}
+
 export default function Settings() {
   const { user, logOut, updateNickname, deleteAccount } = useAuth();
   const { theme, fontSize, setTheme, setFontSize } = useAppearance();
@@ -115,8 +144,11 @@ export default function Settings() {
   const [keySaved, setKeySaved] = useState(false);
   const [model, setModel] = useState('');
   const [modelMsg, setModelMsg] = useState('');
-  const [sync, setSync] = useState(false);
+  const [sync, setSync] = useState(() => Boolean(uid) && getSyncPref());
   const [syncActionError, setSyncActionError] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const modelInputRef = useRef<HTMLInputElement>(null);
+  const modelDirtyRef = useRef(false);
   const [chatProvider, setChatProviderState] = useState<ChatProvider>(() =>
     getChatProvider(),
   );
@@ -220,6 +252,24 @@ export default function Settings() {
   if (uid !== stateUid) {
     setStateUid(uid);
     setNickname(user?.displayName ?? '');
+    // AI-chat + reminder state is account-scoped too: a typed API-key
+    // draft, provider/model choice or reminder time from account A
+    // must never be shown to — or saved into — account B. (Auth
+    // activates B's data scope before this render, so the re-reads
+    // below already see B's stored values.)
+    setKey('');
+    setKeySaved(getStoredKey().length > 0);
+    setModel(getStoredModel());
+    setModelMsg('');
+    setSync(getSyncPref());
+    setSyncActionError('');
+    setSyncBusy(false);
+    setChatProviderState(getChatProvider());
+    setReminder(readCheckInReminder());
+    setReminderMsg('');
+    setProfileMsg('');
+    setExportMsg('');
+    setExportError('');
     setTrustedList([]);
     setContactName('');
     setContactRelation('');
@@ -369,23 +419,71 @@ export default function Settings() {
     setModel(getStoredModel());
   }, [syncedSettings]);
 
+  // Key/model/provider/sync can change outside this screen (AI chat,
+  // another tab, a key synced from another device, account switch):
+  // re-read the single stored source so this screen never shows —
+  // or overwrites with — a stale copy. An unsaved model draft being
+  // typed is left alone.
+  useEffect(() => {
+    const refreshAiSettings = () => {
+      setKeySaved(getStoredKey().length > 0);
+      setChatProviderState(getChatProvider());
+      setSync(Boolean(uid) && getSyncPref());
+      if (
+        !modelDirtyRef.current &&
+        document.activeElement !== modelInputRef.current
+      ) {
+        setModel(getStoredModel());
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key === null ||
+        event.key.startsWith('psw_openrouter_') ||
+        event.key.startsWith('psw_chat_provider') ||
+        event.key.startsWith('psw_sync_key')
+      ) {
+        refreshAiSettings();
+      }
+    };
+    window.addEventListener(SETTINGS_CHANGED_EVENT, refreshAiSettings);
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, refreshAiSettings);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(SETTINGS_CHANGED_EVENT, refreshAiSettings);
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, refreshAiSettings);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [uid]);
+
   useEffect(() => {
     const syncReminder = () => setReminder(readCheckInReminder());
     const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === REMINDER_STORAGE_KEY) syncReminder();
+      // Signed-in reminders live under the account-scoped key; the
+      // unscoped key alone missed every cross-tab change.
+      if (
+        e.key === null ||
+        e.key === reminderStorageKey() ||
+        e.key.startsWith('psw_checkin_reminder')
+      ) {
+        syncReminder();
+      }
     };
+    syncReminder();
     window.addEventListener('storage', onStorage);
     window.addEventListener(REMINDER_CHANGED_EVENT, syncReminder);
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, syncReminder);
     return () => {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener(REMINDER_CHANGED_EVENT, syncReminder);
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, syncReminder);
     };
-  }, []);
+  }, [uid]);
 
   const toggleReminder = async (on: boolean) => {
     setReminderMsg('');
     if (!on) {
-      saveCheckInReminder({ ...reminder, enabled: false });
+      saveCheckInReminder({ ...readCheckInReminder(), enabled: false });
       return;
     }
     if (!('Notification' in window)) {
@@ -398,9 +496,12 @@ export default function Settings() {
       setReminderMsg(tr('Notification permission was not granted, so the reminder stays off.', 'নোটিফিকেশনের অনুমতি দেওয়া হয়নি, তাই রিমাইন্ডার বন্ধই থাকবে।'));
       return;
     }
-    const time = isValidReminderTime(reminder.time)
-      ? reminder.time
-      : readCheckInReminder().time;
+    // Re-read after the permission prompt: the time may have been
+    // changed (here or in another tab) while it was open.
+    const fresh = readCheckInReminder();
+    const time = isValidReminderTime(fresh.time)
+      ? fresh.time
+      : DEFAULT_REMINDER.time;
     saveCheckInReminder({ enabled: true, time });
     setReminderMsg(tr('Daily check-in reminder is on. It fires from an open tab and can arrive a little late.', 'দৈনিক চেক-ইন রিমাইন্ডার চালু হয়েছে। এটি খোলা ট্যাব থেকে আসে এবং কিছুটা দেরি হতে পারে।'));
   };
@@ -408,21 +509,18 @@ export default function Settings() {
   const changeReminderTime = (time: string) => {
     setReminder((prev) => ({ ...prev, time }));
     if (!isValidReminderTime(time)) return;
-    saveCheckInReminder({ ...reminder, time });
-  };
-
-  const notifySettingsChanged = () => {
-    window.dispatchEvent(new Event('psw-settings-changed'));
+    // Base on the stored value, not possibly-stale state, so changing
+    // the time can never flip enabled back on/off by accident.
+    saveCheckInReminder({ ...readCheckInReminder(), time });
   };
 
   const saveKey = async () => {
     const trimmed = key.trim();
     if (!trimmed) return;
-    localStorage.setItem(KEY_STORAGE, trimmed);
+    setStoredKey(trimmed); // writes + broadcasts to AI chat etc.
     setKey('');
     setKeySaved(true);
     setSyncActionError('');
-    notifySettingsChanged();
     if (sync) {
       try {
         await pushSyncedSettings(uid, trimmed, getStoredModel());
@@ -462,18 +560,17 @@ export default function Settings() {
         return;
       }
     }
-    localStorage.removeItem(KEY_STORAGE);
+    setStoredKey('');
     setKeySaved(false);
-    notifySettingsChanged();
   };
 
   const saveModel = async (overrideModel?: string) => {
-    const value = (overrideModel ?? model).trim() || 'openai/gpt-oss-20b:free';
+    const value = (overrideModel ?? model).trim() || getStoredModel();
+    modelDirtyRef.current = false;
     setModel(value);
-    localStorage.setItem(MODEL_STORAGE, value);
+    setStoredModel(value); // writes + broadcasts to AI chat etc.
     setSyncActionError('');
     setModelMsg(tr('Model saved.', 'মডেল সংরক্ষিত হয়েছে।'));
-    notifySettingsChanged();
     window.setTimeout(() => setModelMsg(''), 2500);
     if (sync) {
       try {
@@ -494,18 +591,25 @@ export default function Settings() {
   };
 
   const toggleSync = async (on: boolean) => {
+    if (!uid || syncBusy) return;
     setSyncActionError('');
-    setSync(on);
-    setSyncPref(on);
+    setSyncBusy(true);
     try {
       if (on) {
-        await pushSyncedSettings(uid, getStoredKey(), getStoredModel());
+        // Push FIRST, flip the pref only on success: the old order
+        // let a no-doc snapshot switch sync back off mid-enable
+        // (and the push then silently no-opped on the pref guard).
+        await pushSyncedSettings(uid, getStoredKey(), getStoredModel(), {
+          force: true,
+        });
+        setSyncPref(true);
+        setSync(true);
       } else {
         await clearSyncedSettings(uid);
+        setSyncPref(false);
+        setSync(false);
       }
     } catch (error) {
-      setSync(!on);
-      setSyncPref(!on);
       setSyncActionError(
         tr(
           `Could not ${on ? 'enable' : 'disable'} account sync: ${
@@ -516,6 +620,8 @@ export default function Settings() {
           }`,
         ),
       );
+    } finally {
+      setSyncBusy(false);
     }
   };
 
@@ -1183,15 +1289,22 @@ export default function Settings() {
     if (uidRef.current !== forUid) return;
     setConfirmWipe(false);
     setWipeWord('');
-    localStorage.removeItem(KEY_STORAGE);
-    localStorage.removeItem(MODEL_STORAGE);
+    setStoredKey('');
+    clearStoredModel();
+    // Scoped variants too: removing only the unscoped keys left the
+    // signed-in account's provider/model/reminder choices behind.
     localStorage.removeItem('psw_chat_provider');
+    localStorage.removeItem(`psw_chat_provider_${forUid}`);
     localStorage.removeItem('psw_keyless_model');
+    localStorage.removeItem(`psw_keyless_model_${forUid}`);
     localStorage.removeItem(emergencyContactsStorageKey(forUid));
     localStorage.removeItem(`psw_trusted_contacts_${forUid}`);
     localStorage.removeItem(`psw_trusted_contacts_enc_${forUid}`);
     localStorage.removeItem(`psw_support_messages_enc_${forUid}`);
-    localStorage.removeItem(REMINDER_STORAGE_KEY);
+    localStorage.removeItem(reminderStorageKey(forUid));
+    modelDirtyRef.current = false;
+    setModel(getStoredModel());
+    setChatProviderState(getChatProvider());
     clearLocalFeatureData(forUid);
     window.dispatchEvent(new Event(REMINDER_CHANGED_EVENT));
     setReminder({ ...DEFAULT_REMINDER });
@@ -1234,8 +1347,41 @@ export default function Settings() {
         )}
       />
 
+      {/* Quick jump: one tap to each group, no long scroll-hunting. */}
+      <nav
+        aria-label={tr('Settings sections', 'সেটিংসের অংশসমূহ')}
+        className="mb-6 flex flex-wrap gap-2"
+      >
+        {(
+          [
+            ['settings-look', tr('Look & language', 'রূপ ও ভাষা')],
+            ['settings-comfort', tr('Comfort & reminders', 'সান্ত্বনা ও রিমাইন্ডার')],
+            ['settings-privacy', tr('Privacy', 'গোপনীয়তা')],
+            ['settings-ai', tr('AI chat', 'AI চ্যাট')],
+            ['settings-people', tr('People & safety', 'ব্যক্তি ও নিরাপত্তা')],
+            ['settings-data', tr('Data & account', 'ডেটা ও অ্যাকাউন্ট')],
+          ] as const
+        ).map(([id, label]) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            className="inline-flex min-h-11 items-center rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:border-glow-400/40 hover:text-mist-50"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+
       <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
         <div className="space-y-5">
+          <SettingsSectionHeading
+            id="settings-look"
+            title={tr('Look & language', 'রূপ ও ভাষা')}
+            sub={tr(
+              'Theme, text size and language — applied everywhere at once.',
+              'থিম, লেখার আকার ও ভাষা — একসঙ্গে পুরো অ্যাপে প্রযোজ্য।',
+            )}
+          />
           {/* Appearance */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">
@@ -1296,6 +1442,7 @@ export default function Settings() {
                 {(['normal', 'large', 'larger'] as const).map((f) => (
                   <button
                     key={f}
+                    type="button"
                     onClick={() => setFontSize(f)}
                     aria-pressed={fontSize === f}
                     className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
@@ -1321,14 +1468,19 @@ export default function Settings() {
             </fieldset>
           </Card>
 
-          {/* Islamic comfort opt-in (#125): device-local, off by default */}
-          <IslamicComfortSettings />
-
           {/* Language (#78): English / Bangla core UI */}
           <LanguageSettings />
 
-          {/* PIN lock (#80): optional, device-local, off by default */}
-          <PinLockSettings />
+          <SettingsSectionHeading
+            id="settings-comfort"
+            title={tr('Comfort & reminders', 'সান্ত্বনা ও রিমাইন্ডার')}
+            sub={tr(
+              'Optional content and a gentle daily nudge. Both stay on this device.',
+              'ঐচ্ছিক বিষয়বস্তু ও মৃদু দৈনিক মনে করিয়ে দেওয়া। দুটোই এই ডিভাইসে থাকে।',
+            )}
+          />
+          {/* Islamic comfort opt-in (#125): device-local, off by default */}
+          <IslamicComfortSettings />
 
           {/* Daily check-in reminder */}
           <Card>
@@ -1366,6 +1518,25 @@ export default function Settings() {
             )}
           </Card>
 
+          <SettingsSectionHeading
+            id="settings-privacy"
+            title={tr('Privacy', 'গোপনীয়তা')}
+            sub={tr(
+              'Lock this device’s copy of the app with a PIN.',
+              'PIN দিয়ে এই ডিভাইসের অ্যাপটি লক করুন।',
+            )}
+          />
+          {/* PIN lock (#80): optional, device-local, off by default */}
+          <PinLockSettings />
+
+          <SettingsSectionHeading
+            id="settings-ai"
+            title={tr('AI chat', 'AI চ্যাট')}
+            sub={tr(
+              'Provider, your own key and model, and optional account sync.',
+              'প্রোভাইডার, নিজের কী ও মডেল, এবং ঐচ্ছিক অ্যাকাউন্ট সিঙ্ক।',
+            )}
+          />
           {/* AI Chat Settings */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('AI chat provider', 'AI চ্যাট প্রোভাইডার')}</h3>
@@ -1460,8 +1631,9 @@ export default function Settings() {
                   <button
                     key={preset.id}
                     type="button"
+                    aria-pressed={model === preset.id}
                     onClick={() => void saveModel(preset.id)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                    className={`inline-flex min-h-11 items-center rounded-full border px-3 py-1 text-xs font-medium ${
                       model === preset.id
                         ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                         : 'border-night-700 text-mist-500 hover:text-mist-100'
@@ -1473,8 +1645,12 @@ export default function Settings() {
               </div>
               <div className="flex gap-2">
                 <input
+                  ref={modelInputRef}
                   value={model}
-                  onChange={(e) => setModel(e.target.value)}
+                  onChange={(e) => {
+                    modelDirtyRef.current = true;
+                    setModel(e.target.value);
+                  }}
                   placeholder="openai/gpt-oss-20b:free"
                   enterKeyHint="done"
                   autoComplete="off"
@@ -1507,10 +1683,19 @@ export default function Settings() {
                 </div>
                 <Switch
                   checked={sync}
+                  disabled={!uid || syncBusy}
                   onChange={(next) => void toggleSync(next)}
                   label={tr('Sync AI chat settings across devices', 'সব ডিভাইসে AI চ্যাট সেটিংস সিঙ্ক করুন')}
                 />
               </div>
+              {!uid && (
+                <p className="mt-2 text-xs leading-relaxed text-mist-500">
+                  {tr(
+                    'Sign in to sync your key across devices. On this device it already works without sync.',
+                    'সব ডিভাইসে কী সিঙ্ক করতে সাইন ইন করুন। এই ডিভাইসে সিঙ্ক ছাড়াই এটি কাজ করে।',
+                  )}
+                </p>
+              )}
             </div>
             {(syncError || syncActionError) && (
               <p className="mt-2 text-xs text-rosesoft-300">
@@ -1549,9 +1734,17 @@ export default function Settings() {
                 {profileMsg}
               </p>
             )}
+            {!uid && (
+              <p className="mb-2 text-xs leading-relaxed text-mist-500">
+                {tr(
+                  'Sign in to save a dashboard name.',
+                  'ড্যাশবোর্ডের নাম সংরক্ষণ করতে সাইন ইন করুন।',
+                )}
+              </p>
+            )}
             <PrimaryButton
               onClick={saveNickname}
-              disabled={nicknameSaving || !nickname.trim()}
+              disabled={!uid || nicknameSaving || !nickname.trim()}
             >
               {nicknameSaving ? tr('Saving...', 'সংরক্ষণ হচ্ছে...') : tr('Save name', 'নাম সংরক্ষণ করুন')}
             </PrimaryButton>
@@ -1559,6 +1752,15 @@ export default function Settings() {
         </div>
 
         <div className="space-y-5">
+          <SettingsSectionHeading
+            id="settings-people"
+            title={tr('People & safety', 'ব্যক্তি ও নিরাপত্তা')}
+            sub={tr(
+              'Who to reach in a hard moment, and your written safety plan.',
+              'কঠিন মুহূর্তে কার কাছে পৌঁছাবেন, এবং আপনার লেখা নিরাপত্তা পরিকল্পনা।',
+            )}
+          />
+          <EmergencyContacts />
           {/* Trusted Relatives & Friends */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">
@@ -2227,6 +2429,14 @@ export default function Settings() {
             )}
           </Card>
 
+          <SettingsSectionHeading
+            id="settings-data"
+            title={tr('Data & account', 'ডেটা ও অ্যাকাউন্ট')}
+            sub={tr(
+              'Export, restore, delete, and sign out.',
+              'রপ্তানি, ফিরিয়ে আনা, মোছা ও সাইন আউট।',
+            )}
+          />
           {/* Data controls */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Your data', 'আপনার ডেটা')}</h3>
@@ -2236,17 +2446,26 @@ export default function Settings() {
                 'সবকিছু শুধু আপনার অ্যাকাউন্টেই সংরক্ষিত। যেকোনো সময় একটি কপি রপ্তানি করুন; মোছা স্থায়ী।',
               )}
             </p>
+            {!uid && (
+              <p className="mb-3 text-xs leading-relaxed text-mist-500">
+                {tr(
+                  'Sign in to export, restore or delete account data.',
+                  'অ্যাকাউন্টের ডেটা রপ্তানি, ফিরিয়ে আনা বা মুছতে সাইন ইন করুন।',
+                )}
+              </p>
+            )}
             <div className="space-y-2">
-              <GhostButton onClick={doExport} disabled={exportBusy}>
+              <GhostButton onClick={doExport} disabled={!uid || exportBusy}>
                 {exportBusy ? tr('Preparing export…', 'রপ্তানি তৈরি হচ্ছে…') : tr('Export all data (JSON)', 'সব ডেটা রপ্তানি করুন (JSON)')}
               </GhostButton>
-              <GhostButton onClick={doExportCsv} disabled={exportBusy}>
+              <GhostButton onClick={doExportCsv} disabled={!uid || exportBusy}>
                 {tr('Export episodes & mood logs (CSV)', 'এপিসোড ও মেজাজের লগ রপ্তানি করুন (CSV)')}
               </GhostButton>
               <label className="block text-sm text-mist-300">
                 {tr('Restore from a JSON backup', 'JSON ব্যাকআপ থেকে ফিরিয়ে আনুন')}
                 <input
                   type="file"
+                  disabled={!uid}
                   accept="application/json,.json"
                   className="mt-1.5 block w-full text-sm"
                   onChange={(e) => void onImportFile(e.target.files?.[0])}
@@ -2326,7 +2545,7 @@ export default function Settings() {
                 </p>
               )}
               {!confirmWipe ? (
-                <GhostButton danger onClick={() => setConfirmWipe(true)}>
+                <GhostButton danger disabled={!uid} onClick={() => setConfirmWipe(true)}>
                   {tr('Delete all my data…', 'আমার সব ডেটা মুছুন…')}
                 </GhostButton>
               ) : (
@@ -2393,9 +2612,21 @@ export default function Settings() {
           </Card>
 
           <Card>
-            <p className="mb-1 text-sm text-mist-500">{tr('Signed in as', 'সাইন ইন করা আছে')}</p>
-            <p className="mb-4 text-sm font-medium text-mist-100">{user?.email}</p>
-            <GhostButton onClick={() => logOut()}>{tr('Sign out', 'সাইন আউট করুন')}</GhostButton>
+            {user ? (
+              <>
+                <p className="mb-1 text-sm text-mist-500">{tr('Signed in as', 'সাইন ইন করা আছে')}</p>
+                <p className="mb-4 break-all text-sm font-medium text-mist-100">{user.email}</p>
+                <GhostButton onClick={() => void logOut()}>{tr('Sign out', 'সাইন আউট করুন')}</GhostButton>
+              </>
+            ) : (
+              <p className="text-sm leading-relaxed text-mist-300">
+                {tr(
+                  'You are browsing as a guest. Sign in to sync settings and data across devices.',
+                  'আপনি অতিথি হিসেবে দেখছেন। সেটিংস ও ডেটা সব ডিভাইসে সিঙ্ক করতে সাইন ইন করুন।',
+                )}
+              </p>
+            )}
+            {user && (
             <div className="mt-5 rounded-2xl border border-rosesoft-300/30 p-3.5">
               <h4 className="mb-1 text-sm font-semibold text-rosesoft-300">{tr('Delete my account', 'আমার অ্যাকাউন্ট মুছুন')}</h4>
               <p className="mb-3 text-xs leading-relaxed text-mist-500">
@@ -2435,6 +2666,7 @@ export default function Settings() {
               </button>
               {deleteError && <p role="alert" className="mt-3 text-sm text-rosesoft-300">{deleteError}</p>}
             </div>
+            )}
           </Card>
         </div>
       </div>

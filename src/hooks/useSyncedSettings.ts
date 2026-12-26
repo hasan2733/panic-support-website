@@ -9,6 +9,15 @@
  * you sign in, the same code pulls the stored key back into localStorage.
  *
  * This is opt-in and you can turn it off (or clear the stored key) at any time.
+ *
+ * Single source of truth: the unscoped localStorage slot below is the
+ * ACTIVE account's working copy (dataStores.activateDataScope
+ * stashes/restores it per account on every auth change, so a key
+ * entered by one account is never visible to another account or to a
+ * guest on the same device). Every write goes through the setters
+ * here and broadcasts SETTINGS_CHANGED_EVENT, so Settings, AI chat and
+ * any other reader re-read the same values immediately instead of
+ * keeping a stale copy. Cross-tab writes arrive via `storage`.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -19,41 +28,74 @@ import { getActiveDataScope } from '../lib/dataStores';
 const SYNC_PREF = 'psw_sync_key';
 const KEY_STORAGE = 'psw_openrouter_key';
 const MODEL_STORAGE = 'psw_openrouter_model';
-// The unscoped keys above are the ACTIVE account's working slot:
-// dataStores.activateDataScope stashes/restores them per account on
-// every auth change, so a key entered by one account is never
-// visible to another account or to a guest on the same device.
 const DEFAULT_MODEL =
   import.meta.env.VITE_OPENROUTER_MODEL || 'openai/gpt-oss-20b:free';
 
+/** Broadcast after any key/model/sync-pref write in this tab. */
+export const SETTINGS_CHANGED_EVENT = 'psw-settings-changed';
+
+export function notifySettingsChanged() {
+  try {
+    window.dispatchEvent(new Event(SETTINGS_CHANGED_EVENT));
+  } catch {
+    /* non-DOM environment */
+  }
+}
+
+function readSlot(key: string): string {
+  try {
+    return localStorage.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeSlot(key: string, value: string | null) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* storage unavailable: the value simply does not persist */
+  }
+}
+
 export function getStoredKey(): string {
-  return localStorage.getItem(KEY_STORAGE) || '';
+  return readSlot(KEY_STORAGE);
 }
 
 export function getStoredModel(): string {
-  return localStorage.getItem(MODEL_STORAGE) || DEFAULT_MODEL;
+  return readSlot(MODEL_STORAGE) || DEFAULT_MODEL;
 }
 
 export function getSyncPref(): boolean {
-  return localStorage.getItem(SYNC_PREF) === 'true';
+  return readSlot(SYNC_PREF) === 'true';
 }
+
 export function setSyncPref(on: boolean) {
-  localStorage.setItem(SYNC_PREF, String(on));
+  writeSlot(SYNC_PREF, String(on));
+  notifySettingsChanged();
 }
 
 /** Write the active scope's key/model slot (preferred over raw keys). */
 export function setStoredKey(key: string) {
-  if (key) localStorage.setItem(KEY_STORAGE, key);
-  else localStorage.removeItem(KEY_STORAGE);
+  writeSlot(KEY_STORAGE, key || null);
+  notifySettingsChanged();
 }
 
 export function setStoredModel(model: string) {
-  localStorage.setItem(MODEL_STORAGE, model);
+  writeSlot(MODEL_STORAGE, model);
+  notifySettingsChanged();
+}
+
+/** Forget the stored model (reads fall back to the default model). */
+export function clearStoredModel() {
+  writeSlot(MODEL_STORAGE, null);
+  notifySettingsChanged();
 }
 
 /** Pull account-synced settings onto every signed-in device. */
 export function useSyncedSettings(uid: string | null) {
-  const [enabled, setEnabled] = useState(getSyncPref);
+  const [enabled, setEnabled] = useState(() => Boolean(uid) && getSyncPref());
   const [error, setError] = useState('');
   const { tr } = useLanguage();
   // Ref, not an effect dep: the fallback tr is a fresh function each
@@ -67,6 +109,9 @@ export function useSyncedSettings(uid: string | null) {
       setError('');
       return;
     }
+    // Account switch: show THIS account's pref straight away, not the
+    // previous account's, while the first snapshot is in flight.
+    setEnabled(getSyncPref());
 
     const unsub = onSnapshot(
       doc(db, 'users', uid, 'settings', 'openrouter'),
@@ -76,20 +121,37 @@ export function useSyncedSettings(uid: string | null) {
         if (getActiveDataScope() !== uid) return;
         setError('');
         if (!snap.exists()) {
-          setSyncPref(false);
+          // No synced copy (never enabled, or turned off on another
+          // device): the toggle must not claim sync is on. Enabling
+          // pushes first and only then flips the pref, so this can
+          // no longer race a just-started enable (see Settings).
+          if (getSyncPref()) setSyncPref(false);
           setEnabled(false);
           return;
         }
 
         const data = snap.data() as { key?: string; model?: string };
-        if (typeof data.key === 'string') {
-          localStorage.setItem(KEY_STORAGE, data.key);
+        let changed = false;
+        if (typeof data.key === 'string' && data.key !== getStoredKey()) {
+          writeSlot(KEY_STORAGE, data.key || null);
+          changed = true;
         }
-        if (typeof data.model === 'string') {
-          localStorage.setItem(MODEL_STORAGE, data.model);
+        if (
+          typeof data.model === 'string' &&
+          data.model !== readSlot(MODEL_STORAGE)
+        ) {
+          writeSlot(MODEL_STORAGE, data.model);
+          changed = true;
         }
-        setSyncPref(true);
+        if (!getSyncPref()) {
+          writeSlot(SYNC_PREF, 'true');
+          changed = true;
+        }
         setEnabled(true);
+        // Settings/AI chat keep their own copies of key+model; tell
+        // them to re-read so a key synced from another device works
+        // immediately, with no reload or remount.
+        if (changed) notifySettingsChanged();
       },
       (snapshotError) => {
         // Raw Firestore text is developer-facing; log it, show calm copy.
@@ -108,13 +170,21 @@ export function useSyncedSettings(uid: string | null) {
   return { enabled, error };
 }
 
-/** Push the current key/model to Firestore (only when sync is enabled). */
+/**
+ * Push the current key/model to Firestore. Normally only when sync is
+ * already enabled; `force` is for the enable toggle itself, which
+ * pushes first and flips the pref only after the push succeeds (so a
+ * no-doc snapshot can never switch a half-enabled sync back off, and
+ * a failed push never leaves the toggle claiming sync is on).
+ */
 export async function pushSyncedSettings(
   uid: string | null,
   key: string,
   model: string,
+  opts?: { force?: boolean },
 ) {
-  if (!uid || getActiveDataScope() !== uid || !getSyncPref()) return;
+  if (!uid || getActiveDataScope() !== uid) return;
+  if (!opts?.force && !getSyncPref()) return;
   const { setUserDoc } = await import('../lib/db');
   await setUserDoc(uid, 'settings', 'openrouter', {
     key,

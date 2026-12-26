@@ -13,7 +13,39 @@ export class ChatStreamError extends Error {
 
 interface StreamChunk {
   error?: unknown;
-  choices?: { delta?: { content?: unknown }; finish_reason?: string | null }[];
+  choices?: {
+    delta?: { content?: unknown };
+    /** Completions-style providers stream plain text here instead. */
+    text?: unknown;
+    finish_reason?: string | null;
+  }[];
+}
+
+/**
+ * Extracts the visible text from one chunk. `content` is normally a
+ * string, but some OpenAI-compatible providers send an array of parts
+ * (`[{ type: 'text', text: '…' }]`); reasoning fields are deliberately
+ * NOT read — a model's chain-of-thought is not a reply, and a stream
+ * that only ever sends reasoning correctly ends as an empty-reply
+ * failure that routes to the next model.
+ */
+function chunkText(
+  choice: NonNullable<StreamChunk['choices']>[number],
+): string {
+  const content = choice.delta?.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) =>
+        part &&
+        typeof part === 'object' &&
+        typeof (part as { text?: unknown }).text === 'string'
+          ? (part as { text: string }).text
+          : '',
+      )
+      .join('');
+  }
+  return typeof choice.text === 'string' ? choice.text : '';
 }
 
 /**
@@ -68,8 +100,8 @@ export async function readChatStream(
     if (chunk?.error || choice?.finish_reason === 'error') {
       throw new ChatStreamError('The provider reported an error mid-reply.');
     }
-    const token = choice?.delta?.content;
-    if (typeof token === 'string' && token) {
+    const token = choice ? chunkText(choice) : '';
+    if (token) {
       reply += token;
       onText(reply);
     }

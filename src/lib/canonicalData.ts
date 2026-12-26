@@ -71,19 +71,32 @@ export const localTimezone = (): string => {
   }
 };
 
+/* Corrupt-row guards: stored/imported records with missing or
+ * wrong-typed fields degrade to missing, never crash sync/report. */
+const asList = <T>(v: readonly T[] | undefined | null): T[] =>
+  Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [];
+const asText = (v: unknown): string => (typeof v === 'string' ? v : '');
+const asFinite = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
+const stampOf = (r: { createdAt?: unknown; updatedAt?: unknown }): number =>
+  asFinite(r.updatedAt) ?? asFinite(r.createdAt) ?? 0;
+
 /** The ONLY panic-counting rule: classification must be exactly 'yes'. */
 export const isPanicEpisode = (e: Pick<Episode, 'classification'>): boolean =>
   e.classification === 'yes';
 
 export const countPanicEpisodes = (
   episodes: readonly Pick<Episode, 'classification'>[],
-): number => episodes.filter(isPanicEpisode).length;
+): number => asList(episodes).filter(isPanicEpisode).length;
 
 /** Local date an episode belongs to, from its fields or createdAt. */
 export function episodeLocalDate(e: CanonicalEpisode): string {
-  if (e.localDate) return e.localDate;
-  if (e.linkedCheckinDate) return e.linkedCheckinDate;
-  return localDateKey(new Date(e.createdAt));
+  if (typeof e?.localDate === 'string' && e.localDate) return e.localDate;
+  if (typeof e?.linkedCheckinDate === 'string' && e.linkedCheckinDate) {
+    return e.linkedCheckinDate;
+  }
+  const at = asFinite(e?.createdAt);
+  return at && at > 0 ? localDateKey(new Date(at)) : '';
 }
 
 export const isCheckinLinked = (e: EpisodeWithId, date?: string): boolean =>
@@ -103,12 +116,10 @@ export function dedupeEpisodes(
   episodes: readonly EpisodeWithId[],
 ): EpisodeWithId[] {
   const byId = new Map<string, EpisodeWithId>();
-  for (const e of episodes) {
+  for (const e of asList(episodes)) {
+    if (typeof e.id !== 'string' || !e.id) continue;
     const cur = byId.get(e.id);
-    if (
-      !cur ||
-      (e.updatedAt ?? e.createdAt) >= (cur.updatedAt ?? cur.createdAt)
-    ) {
+    if (!cur || stampOf(e) >= stampOf(cur)) {
       byId.set(e.id, e);
     }
   }
@@ -154,22 +165,34 @@ export function episodeFromCheckin(
   now: number,
   existing?: EpisodeWithId,
 ): CanonicalEpisode {
-  const p = checkin.panic;
-  const symptoms = p.sensation.trim() ? [p.sensation.trim()] : [];
-  const contextParts = [p.place.trim(), p.fearedThought.trim()].filter(Boolean);
+  const p = (checkin?.panic ?? {}) as PanicFields;
+  const sensation = asText(p.sensation).trim();
+  const symptoms = sensation ? [sensation] : [];
+  const contextParts = [
+    asText(p.place).trim(),
+    asText(p.fearedThought).trim(),
+  ].filter(Boolean);
   return {
     symptoms:
-      existing && existing.source !== 'checkin' && existing.symptoms.length
+      existing &&
+      existing.source !== 'checkin' &&
+      Array.isArray(existing.symptoms) &&
+      existing.symptoms.length
         ? existing.symptoms
         : symptoms,
     intensity: clampIntensity(
-      p.intensity ?? checkin.anxietyPeak ?? existing?.intensity ?? 5,
+      asFinite(p.intensity) ??
+        asFinite(checkin?.anxietyPeak) ??
+        asFinite(existing?.intensity) ??
+        5,
     ),
-    context: contextParts.join(' — ') || existing?.context || '',
-    afterwards: p.whatHelped.trim() || existing?.afterwards || '',
+    context: contextParts.join(' — ') || asText(existing?.context),
+    afterwards: asText(p.whatHelped).trim() || asText(existing?.afterwards),
     classification: 'yes',
-    minutesToNormal: p.minutesToNormal ?? existing?.minutesToNormal ?? null,
-    createdAt: existing?.createdAt ?? checkin.createdAt ?? now,
+    minutesToNormal:
+      asFinite(p.minutesToNormal) ?? asFinite(existing?.minutesToNormal),
+    createdAt:
+      asFinite(existing?.createdAt) ?? asFinite(checkin?.createdAt) ?? now,
     updatedAt: now,
     source: existing?.source ?? 'checkin',
     localDate: checkin.date,
@@ -180,7 +203,7 @@ export function episodeFromCheckin(
 }
 
 export const clampIntensity = (v: number): number =>
-  Math.min(10, Math.max(1, Math.round(v)));
+  Math.min(10, Math.max(1, Math.round(asFinite(v) ?? 5)));
 
 /**
  * What saving a check-in must do to the episodes collection.
@@ -203,7 +226,7 @@ export function planEpisodeSync(
   now: number,
 ): EpisodeSyncAction {
   const linked = linkedEpisodeForDate(episodes, checkin.date);
-  if (checkin.panic.hadEpisode) {
+  if (checkin?.panic?.hadEpisode) {
     if (linked) {
       return {
         kind: 'upsert',
@@ -220,7 +243,7 @@ export function planEpisodeSync(
           episodeLocalDate(e) === checkin.date &&
           !e.linkedCheckinDate,
       )
-      .sort((a, b) => a.createdAt - b.createdAt)[0];
+      .sort((a, b) => stampOf(a) - stampOf(b))[0];
     if (manual) {
       return {
         kind: 'upsert',
@@ -285,7 +308,7 @@ export function derivedDaySummary(
     ),
     trackerOnly: panic.length > 0 && !checkin?.panic.hadEpisode,
     maxIntensity: panic.length
-      ? Math.max(...panic.map((e) => e.intensity))
+      ? Math.max(...panic.map((e) => asFinite(e.intensity) ?? 0))
       : null,
   };
 }
@@ -318,8 +341,7 @@ export function panicFieldsForDraft(
       minutesToNormal: null,
     };
   }
-  const episodeNewer =
-    (linked.updatedAt ?? linked.createdAt) >= (checkin?.updatedAt ?? 0);
+  const episodeNewer = stampOf(linked) >= (asFinite(checkin?.updatedAt) ?? 0);
   if (linked.checkinPanic && episodeNewer) {
     return { ...linked.checkinPanic, hadEpisode: true };
   }
@@ -329,15 +351,17 @@ export function panicFieldsForDraft(
   return {
     hadEpisode: true,
     caffeine: '',
-    place: linked.context,
-    sensation: linked.symptoms.join(', '),
+    place: asText(linked.context),
+    sensation: (Array.isArray(linked.symptoms) ? linked.symptoms : [])
+      .filter((x) => typeof x === 'string')
+      .join(', '),
     fearedThought: '',
     beliefPeak: null,
     beliefAfter: null,
     avoidance: '',
-    whatHelped: linked.afterwards,
-    intensity: linked.intensity,
-    minutesToNormal: linked.minutesToNormal,
+    whatHelped: asText(linked.afterwards),
+    intensity: asFinite(linked.intensity),
+    minutesToNormal: asFinite(linked.minutesToNormal),
   };
 }
 
@@ -359,7 +383,7 @@ export interface CanonicalSleepLog extends Omit<SleepLog, 'quality'> {
 export type SleepLogWithId = WithId<CanonicalSleepLog>;
 
 const stamp = (r: { createdAt: number; updatedAt?: number }): number =>
-  r.updatedAt ?? r.createdAt;
+  stampOf(r);
 
 /**
  * One canonical sleep entry per date: latest updatedAt wins, the
@@ -370,7 +394,7 @@ export function canonicalSleepByDate(
   logs: readonly SleepLogWithId[],
 ): Map<string, SleepLogWithId> {
   const byDate = new Map<string, SleepLogWithId>();
-  for (const log of logs) {
+  for (const log of asList(logs)) {
     const date = log.date || log.localDate;
     if (!date) continue;
     const cur = byDate.get(date);
@@ -434,22 +458,24 @@ export const MOOD_LABEL_SCORE: Record<MoodLabel, number> = {
 };
 
 export function moodLabelForScore(score: number): MoodLabel {
-  if (score < 3) return 'low';
-  if (score < 5) return 'tense';
-  if (score < 7) return 'anxious';
-  if (score < 9) return 'okay';
+  const s = asFinite(score) ?? 6;
+  if (s < 3) return 'low';
+  if (s < 5) return 'tense';
+  if (s < 7) return 'anxious';
+  if (s < 9) return 'okay';
   return 'calm';
 }
 
 export const moodScoreOf = (log: CanonicalMoodLog): number =>
-  typeof log.score === 'number' ? log.score : MOOD_LABEL_SCORE[log.mood];
+  asFinite(log?.score) ?? MOOD_LABEL_SCORE[log?.mood] ?? 6;
 
 export function moodLocalDate(log: CanonicalMoodLog): string {
-  return (
-    log.localDate ??
-    log.linkedCheckinDate ??
-    localDateKey(new Date(log.createdAt))
-  );
+  if (typeof log?.localDate === 'string' && log.localDate) return log.localDate;
+  if (typeof log?.linkedCheckinDate === 'string' && log.linkedCheckinDate) {
+    return log.linkedCheckinDate;
+  }
+  const at = asFinite(log?.createdAt);
+  return at && at > 0 ? localDateKey(new Date(at)) : '';
 }
 
 /** One canonical mood entry per date (latest wins, deterministic ties). */
@@ -457,7 +483,7 @@ export function canonicalMoodByDate(
   logs: readonly MoodLogWithId[],
 ): Map<string, MoodLogWithId> {
   const byDate = new Map<string, MoodLogWithId>();
-  for (const log of logs) {
+  for (const log of asList(logs)) {
     const date = moodLocalDate(log);
     const cur = byDate.get(date);
     if (
@@ -507,6 +533,18 @@ export function mergeCheckinDraft(
   draft: DailyCheckIn,
   newer: DailyCheckIn,
 ): DailyCheckIn {
+  const safe = (c: DailyCheckIn): DailyCheckIn =>
+    ({
+      ...blankCheckIn(typeof c?.date === 'string' ? c.date : ''),
+      ...(c ?? {}),
+      time: { ...emptyTime(), ...(c?.time ?? {}) },
+      followUps: { ...(c?.followUps ?? {}) },
+      egogram: { ...(c?.egogram ?? {}) },
+      panic: { ...blankCheckIn('').panic, ...(c?.panic ?? {}) },
+    }) as DailyCheckIn;
+  base = safe(base);
+  draft = safe(draft);
+  newer = safe(newer);
   const out: DailyCheckIn = { ...newer };
   const scalarKeys = [
     'sleepHours',
@@ -554,7 +592,10 @@ export function mergeCheckinDraft(
   }
   out.date = newer.date;
   out.createdAt = newer.createdAt;
-  out.updatedAt = Math.max(newer.updatedAt, draft.updatedAt);
+  out.updatedAt = Math.max(
+    asFinite(newer.updatedAt) ?? 0,
+    asFinite(draft.updatedAt) ?? 0,
+  );
   return out;
 }
 
@@ -624,8 +665,14 @@ export function planMigration(input: {
   deletedEpisodeIds?: Record<string, number>;
   now: number;
 }): MigrationWrite[] {
-  const { checkins, episodes, sleepLogs, moodLogs, now } = input;
+  const { now } = input;
   const deleted = input.deletedCheckinDates ?? {};
+  const checkins = asList(input.checkins).filter(
+    (c) => typeof c.date === 'string' && c.date,
+  );
+  const episodes = asList(input.episodes);
+  const sleepLogs = asList(input.sleepLogs);
+  const moodLogs = asList(input.moodLogs);
   const writes: MigrationWrite[] = [];
   const sleepByDate = canonicalSleepByDate(sleepLogs);
   const moodByDate = canonicalMoodByDate(moodLogs);
@@ -642,7 +689,7 @@ export function planMigration(input: {
     const episodeTombstone =
       input.deletedEpisodeIds?.[checkinEpisodeId(checkin.date)] ?? 0;
     if (
-      checkin.panic.hadEpisode &&
+      checkin.panic?.hadEpisode &&
       episodeTombstone <= (checkin.updatedAt ?? 0) &&
       !linkedEpisodeForDate(workingEpisodes, checkin.date)
     ) {
@@ -702,7 +749,7 @@ export function planMigration(input: {
       }
     }
 
-    if (checkin.mood !== null && checkin.mood !== undefined) {
+    if (asFinite(checkin.mood) !== null) {
       const mood = moodByDate.get(checkin.date);
       if (!mood) {
         const doc = moodDocFromCheckin(checkin, checkin.updatedAt || now);

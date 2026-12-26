@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildAllData, filterAllData, hasAnyData, noteKeywords, thoughtRecordToNote } from './allData';
+import {
+  buildAllData,
+  filterAllData,
+  hasAnyData,
+  noteKeywords,
+  thoughtRecordToNote,
+} from './allData';
 import { buildSummary } from './summary';
 import { aggregate } from './aggregate';
 import { allDataToCsv } from './csv';
@@ -10,16 +16,30 @@ const ms = (d: string) => Date.parse(`${d}T12:00:00`);
 describe('all-data report adapter', () => {
   it('labels CBT vs quick notes and joins CBT fields', () => {
     const cbt = thoughtRecordToNote({
-      situation: 'Class presentation', automaticThought: 'I will panic',
-      evidenceFor: '', evidenceAgainst: 'Last time was okay', alternativeThought: 'I can pause',
-      balancedResponse: '', nextAction: 'Practice once', entryMode: 'cbt', createdAt: ms('2026-12-20'),
+      situation: 'Class presentation',
+      automaticThought: 'I will panic',
+      evidenceFor: '',
+      evidenceAgainst: 'Last time was okay',
+      alternativeThought: 'I can pause',
+      balancedResponse: '',
+      nextAction: 'Practice once',
+      entryMode: 'cbt',
+      createdAt: ms('2026-12-20'),
     });
     expect(cbt.kind).toBe('cbt');
     expect(cbt.text).toContain('Evidence against: Last time was okay');
     const quick = thoughtRecordToNote({
-      situation: '', automaticThought: 'Tense before exam', evidenceFor: '', evidenceAgainst: '',
-      alternativeThought: '', balancedResponse: '', nextAction: '', entryMode: 'quick',
-      feelings: ['anxious'], intensity: 7, createdAt: ms('2026-12-21'),
+      situation: '',
+      automaticThought: 'Tense before exam',
+      evidenceFor: '',
+      evidenceAgainst: '',
+      alternativeThought: '',
+      balancedResponse: '',
+      nextAction: '',
+      entryMode: 'quick',
+      feelings: ['anxious'],
+      intensity: 7,
+      createdAt: ms('2026-12-21'),
     });
     expect(quick.kind).toBe('quick');
     expect(quick.feelings).toEqual(['anxious']);
@@ -27,12 +47,63 @@ describe('all-data report adapter', () => {
 
   it('merges all sources and filters by calendar period', () => {
     const all = buildAllData({
-      thoughtRecords: [{ situation: 'Exam', automaticThought: 'Fail', evidenceFor: '', evidenceAgainst: '', alternativeThought: '', balancedResponse: '', nextAction: '', entryMode: 'quick', createdAt: ms('2026-12-23') }],
-      episodes: [{ symptoms: ['racing heart'], intensity: 8, context: 'Bus', afterwards: 'Sat down', classification: 'yes', minutesToNormal: 20, createdAt: ms('2026-12-23') }],
-      sleepLogs: [{ date: '2026-12-23', hours: 5.5, quality: 'poor', createdAt: ms('2026-12-23') }, { date: '2026-11-01', hours: 8, quality: 'good', createdAt: ms('2026-11-01') }],
+      thoughtRecords: [
+        {
+          situation: 'Exam',
+          automaticThought: 'Fail',
+          evidenceFor: '',
+          evidenceAgainst: '',
+          alternativeThought: '',
+          balancedResponse: '',
+          nextAction: '',
+          entryMode: 'quick',
+          createdAt: ms('2026-12-23'),
+        },
+      ],
+      episodes: [
+        {
+          symptoms: ['racing heart'],
+          intensity: 8,
+          context: 'Bus',
+          afterwards: 'Sat down',
+          classification: 'yes',
+          minutesToNormal: 20,
+          createdAt: ms('2026-12-23'),
+        },
+      ],
+      sleepLogs: [
+        {
+          date: '2026-12-23',
+          hours: 5.5,
+          quality: 'poor',
+          createdAt: ms('2026-12-23'),
+        },
+        {
+          date: '2026-11-01',
+          hours: 8,
+          quality: 'good',
+          createdAt: ms('2026-11-01'),
+        },
+      ],
       moodLogs: [{ mood: 'anxious', createdAt: ms('2026-12-23') }],
-      faithNotes: [{ kind: 'gratitude', text: 'Family called', createdAt: ms('2026-12-22') }],
-      drama: [{ id: '1', date: '2026-12-23', scenarioId: 'exam', enteredAs: 'victim', path: ['victim', 'adult'], exited: true, trigger: 'exam' }],
+      faithNotes: [
+        {
+          kind: 'gratitude',
+          text: 'Family called',
+          createdAt: ms('2026-12-22'),
+        },
+      ],
+      drama: [
+        {
+          id: '1',
+          date: '2026-12-23',
+          scenarioId: 'exam',
+          enteredAs: 'victim',
+          path: ['victim', 'adult'],
+          exited: true,
+          trigger: 'exam',
+        },
+      ],
     });
     expect(hasAnyData(all)).toBe(true);
     const week = filterAllData(all, '2026-12-18', '2026-12-24');
@@ -45,23 +116,73 @@ describe('all-data report adapter', () => {
   it('notes-only data still produces a summary with numbers, no diagnosis', () => {
     const extra = buildAllData({
       thoughtRecords: [
-        { situation: 'Exam exam', automaticThought: 'exam fear', evidenceFor: '', evidenceAgainst: '', alternativeThought: '', balancedResponse: '', nextAction: '', entryMode: 'cbt', feelings: ['anxious'], createdAt: ms('2026-12-20') },
-        { situation: 'Exam again', automaticThought: 'exam worry', evidenceFor: '', evidenceAgainst: '', alternativeThought: '', balancedResponse: '', nextAction: '', entryMode: 'quick', feelings: ['anxious'], createdAt: ms('2026-12-21') },
+        {
+          situation: 'Exam exam',
+          automaticThought: 'exam fear',
+          evidenceFor: '',
+          evidenceAgainst: '',
+          alternativeThought: '',
+          balancedResponse: '',
+          nextAction: '',
+          entryMode: 'cbt',
+          feelings: ['anxious'],
+          createdAt: ms('2026-12-20'),
+        },
+        {
+          situation: 'Exam again',
+          automaticThought: 'exam worry',
+          evidenceFor: '',
+          evidenceAgainst: '',
+          alternativeThought: '',
+          balancedResponse: '',
+          nextAction: '',
+          entryMode: 'quick',
+          feelings: ['anxious'],
+          createdAt: ms('2026-12-21'),
+        },
       ],
     });
-    const summary = buildSummary({ d: aggregate([], 7), extra, daysInPeriod: 7 }, 'en');
+    const summary = buildSummary(
+      { d: aggregate([], 7), extra, daysInPeriod: 7 },
+      'en',
+    );
     const text = summary.join(' ');
     expect(text).toContain('1 CBT notes, 1 quick notes');
     expect(text.toLowerCase()).not.toContain('you have');
     expect(noteKeywords(extra.notes)[0]).toEqual(['exam', 2]);
-    const bn = buildSummary({ d: aggregate([], 7), extra, daysInPeriod: 7 }, 'bn').join(' ');
+    const bn = buildSummary(
+      { d: aggregate([], 7), extra, daysInPeriod: 7 },
+      'bn',
+    ).join(' ');
     expect(bn).toContain('CBT');
   });
 
   it('CSV includes notes and episodes sections with formula guard', () => {
     const extra = buildAllData({
-      thoughtRecords: [{ situation: '=cmd', automaticThought: 'x', evidenceFor: '', evidenceAgainst: '', alternativeThought: '', balancedResponse: '', nextAction: '', entryMode: 'quick', createdAt: ms('2026-12-20') }],
-      episodes: [{ symptoms: ['dizzy'], intensity: 6, context: 'Market', afterwards: '', classification: 'unsure', minutesToNormal: null, createdAt: ms('2026-12-20') }],
+      thoughtRecords: [
+        {
+          situation: '=cmd',
+          automaticThought: 'x',
+          evidenceFor: '',
+          evidenceAgainst: '',
+          alternativeThought: '',
+          balancedResponse: '',
+          nextAction: '',
+          entryMode: 'quick',
+          createdAt: ms('2026-12-20'),
+        },
+      ],
+      episodes: [
+        {
+          symptoms: ['dizzy'],
+          intensity: 6,
+          context: 'Market',
+          afterwards: '',
+          classification: 'unsure',
+          minutesToNormal: null,
+          createdAt: ms('2026-12-20'),
+        },
+      ],
     });
     const csv = allDataToCsv([], extra);
     expect(csv).toContain('# notes');
@@ -72,9 +193,20 @@ describe('all-data report adapter', () => {
   it('drama reflections are account-scoped (no cross-account leak)', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null };
-    store.set(reflectionStorageKey('uid-a'), JSON.stringify([
-      { id: '1', date: '2026-12-20', scenarioId: 'x', enteredAs: 'victim', path: ['victim'], exited: false, trigger: '' },
-    ]));
+    store.set(
+      reflectionStorageKey('uid-a'),
+      JSON.stringify([
+        {
+          id: '1',
+          date: '2026-12-20',
+          scenarioId: 'x',
+          enteredAs: 'victim',
+          path: ['victim'],
+          exited: false,
+          trigger: '',
+        },
+      ]),
+    );
     expect(loadReflections(storage, 'uid-a')).toHaveLength(1);
     expect(loadReflections(storage, 'uid-b')).toHaveLength(0);
     expect(loadReflections(storage, null)).toHaveLength(0);
@@ -150,5 +282,72 @@ describe('all-data csv formula guard (free-text cells)', () => {
     expect(allDataToCsv([], extra).split('\n')).toContain(
       "2026-12-23,victim,victim > adult,true,'-Exam",
     );
+  });
+});
+
+describe('all-data learning/games/support + corrupt rows', () => {
+  it('learning progress state, games, and count-only support network', () => {
+    const all = buildAllData({
+      learningProgress: {
+        docs: {
+          'panic-basics': {
+            readSectionIds: ['a', 'b'],
+            updatedAt: ms('2026-12-23'),
+            mcq: { rounds: 2, bestScore: 4, bestTotal: 5 },
+          },
+        },
+      },
+      calmGames: [
+        { gameId: 'breathing-bubble', date: '2026-12-23', minutes: 3 },
+      ],
+      trustedContacts: [{ name: 'Secret Name', phone: '017' }, { name: 'B' }],
+      emergencyContacts: { contacts: [{ name: 'Maa', phone: '01' }] },
+      reachOuts: [{ date: '2026-12-23' }, { date: '2026-11-01' }],
+    });
+    expect(all.learning).toEqual([
+      {
+        date: '2026-12-23',
+        refId: 'panic-basics',
+        sectionsRead: 2,
+        mcqRounds: 2,
+        bestScore: 4,
+        bestTotal: 5,
+      },
+    ]);
+    expect(all.games).toHaveLength(1);
+    expect(all.supportNetwork).toMatchObject({
+      trustedContacts: 2,
+      emergencyContacts: 1,
+      reachOutTotal: 2,
+    });
+    // No contact PII anywhere in the report data.
+    expect(JSON.stringify(all)).not.toContain('Secret Name');
+    expect(JSON.stringify(all)).not.toContain('017');
+    const week = filterAllData(all, '2026-12-18', '2026-12-24');
+    expect(week.learning).toHaveLength(1);
+    expect(week.supportNetwork?.reachOutDates).toEqual(['2026-12-23']);
+    expect(week.supportNetwork?.reachOutTotal).toBe(2);
+    expect(hasAnyData(week)).toBe(true);
+  });
+
+  it('corrupt rows are skipped/degraded, never crash', () => {
+    const all = buildAllData({
+      thoughtRecords: [{ situation: 42, createdAt: 'x' }, null] as never,
+      faithNotes: [{ kind: 'note', text: 9, createdAt: NaN }] as never,
+      episodes: [
+        { symptoms: 'racing', intensity: 'high', createdAt: -1 },
+      ] as never,
+      sleepLogs: [{ date: 'not-a-date', hours: 'x' }] as never,
+      drama: [{ id: '1' }] as never,
+      chatMessages: [{ role: 'user', createdAt: NaN }] as never,
+      learningProgress: { docs: { d: null, e: { updatedAt: 'x' } } } as never,
+    });
+    expect(all.notes).toEqual([]);
+    expect(all.trackerEpisodes).toEqual([]);
+    expect(all.sleepLogs).toEqual([]);
+    expect(all.drama).toEqual([]);
+    expect(all.chatDays).toEqual([]);
+    expect(all.learning).toEqual([]);
+    expect(hasAnyData(all)).toBe(false);
   });
 });

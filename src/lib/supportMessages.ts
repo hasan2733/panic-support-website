@@ -26,21 +26,24 @@ export const DEFAULT_SUPPORT_MESSAGES: SupportMessageTemplateBn[] = [
     label: 'Panic wave',
     labelBn: 'প্যানিকের ঢেউ',
     text: "I'm having a panic wave right now. I'm physically safe, but could you call or stay on text with me for a few minutes?",
-    textBn: 'আমার এখন প্যানিকের ঢেউ চলছে। শারীরিকভাবে আমি নিরাপদ আছি, তবে আপনি কি কল করতে বা কয়েক মিনিট মেসেজে আমার সঙ্গে থাকতে পারবেন?',
+    textBn:
+      'আমার এখন প্যানিকের ঢেউ চলছে। শারীরিকভাবে আমি নিরাপদ আছি, তবে আপনি কি কল করতে বা কয়েক মিনিট মেসেজে আমার সঙ্গে থাকতে পারবেন?',
   },
   {
     id: 'anxiety',
     label: 'Heavy anxiety',
     labelBn: 'ভারী উদ্বেগ',
     text: 'My anxiety is really loud right now and I could use a calm voice. Are you free to talk briefly?',
-    textBn: 'আমার উদ্বেগ এখন খুব জোরে অনুভূত হচ্ছে, একটি শান্ত কণ্ঠ পেলে ভালো হতো। অল্প সময় কথা বলতে পারবেন?',
+    textBn:
+      'আমার উদ্বেগ এখন খুব জোরে অনুভূত হচ্ছে, একটি শান্ত কণ্ঠ পেলে ভালো হতো। অল্প সময় কথা বলতে পারবেন?',
   },
   {
     id: 'low',
     label: 'Low / depressed day',
     labelBn: 'মন খারাপ / বিষণ্ণ দিন',
     text: "I'm having a really heavy, low-energy day and don't want to isolate. Just wanted to check in with you.",
-    textBn: 'আজ আমার দিনটা খুব ভারী ও শক্তিহীন লাগছে, একা হয়ে যেতে চাই না। শুধু আপনার সঙ্গে যোগাযোগ করতে চেয়েছিলাম।',
+    textBn:
+      'আজ আমার দিনটা খুব ভারী ও শক্তিহীন লাগছে, একা হয়ে যেতে চাই না। শুধু আপনার সঙ্গে যোগাযোগ করতে চেয়েছিলাম।',
   },
 ];
 
@@ -60,6 +63,18 @@ export function supportMessageLabel(
   if (auto) return `বার্তা ${auto[1]}`;
   if (!tpl.label.trim() && index != null) return `বার্তা ${index + 1}`;
   return tpl.label;
+}
+
+/**
+ * Subject line for email outreach (mailto and auto-email share it, so
+ * the recipient sees the same subject whichever route actually sends).
+ * `label` must already be localized via supportMessageLabel.
+ */
+export function supportMessageSubject(
+  label: string,
+  lang: 'en' | 'bn',
+): string {
+  return lang === 'bn' ? `সহায়তার খোঁজ: ${label}` : `Support check-in: ${label}`;
 }
 
 /** Display text for a template (Bangla only when a textBn exists). */

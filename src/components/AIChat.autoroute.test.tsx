@@ -2,7 +2,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AIChat from './AIChat';
 import { addItem } from '../lib/db';
-import { KEYLESS_ATTEMPT_TIMEOUT_MS } from '../lib/keylessAutoRoute';
+import {
+  KEYLESS_ATTEMPT_TIMEOUT_MS,
+  resetKeylessHealth,
+} from '../lib/keylessAutoRoute';
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { uid: 'u1' } }),
@@ -40,9 +43,15 @@ function modelOf(call: unknown[]): string {
 }
 
 function savedMessages() {
-  return vi
-    .mocked(addItem)
-    .mock.calls.map((c) => c[2] as { role: string; content: string });
+  return vi.mocked(addItem).mock.calls.map(
+    (c) =>
+      c[2] as {
+        role: string;
+        content: string;
+        source?: string;
+        sourceLabel?: string;
+      },
+  );
 }
 
 async function sendHello() {
@@ -58,6 +67,7 @@ async function sendHello() {
 describe('AIChat keyless auto-route', () => {
   beforeEach(() => {
     localStorage.clear();
+    resetKeylessHealth();
     localStorage.setItem('psw_chat_provider', 'keyless');
     vi.mocked(addItem).mockClear();
     Element.prototype.scrollIntoView = vi.fn();
@@ -87,7 +97,11 @@ describe('AIChat keyless auto-route', () => {
       'hello there',
     );
     expect(saved.filter((m) => m.role === 'assistant')).toEqual([
-      expect.objectContaining({ content: 'A calm Mistral answer.' }),
+      expect.objectContaining({
+        content: 'A calm Mistral answer.',
+        source: 'ai',
+        sourceLabel: 'Mistral Nemo',
+      }),
     ]);
     // Calm switched-model notice instead of the pink banner + manual retry.
     expect(screen.queryByRole('alert')).toBeNull();
@@ -131,14 +145,16 @@ describe('AIChat keyless auto-route', () => {
     render(<AIChat onSettings={() => undefined} />);
     await sendHello();
 
+    // Mistral's 500 is provider-level, so Pollinations is tried before
+    // another LLM7 model (Gemma) instead of after it.
     expect(fetchMock.mock.calls.map(modelOf)).toEqual([
       'gpt-oss:20b',
       'mistral-Nemo-Instruct-2407',
-      'gemma4:31b',
+      'openai',
     ]);
     expect(savedMessages().filter((m) => m.role === 'user')).toHaveLength(1);
     expect(screen.getByTestId('auto-route-notice')).toHaveTextContent(
-      'GPT-OSS 20B was busy, so this reply came from Gemma 4 31B.',
+      'GPT-OSS 20B was busy, so this reply came from GPT-Luna (Pollinations).',
     );
   });
 
@@ -151,18 +167,24 @@ describe('AIChat keyless auto-route', () => {
     render(<AIChat onSettings={() => undefined} />);
     await sendHello();
 
+    // 500s are provider-level: after Gemma fails, Pollinations is tried
+    // before more LLM7 models instead of burning three doomed attempts.
     expect(fetchMock.mock.calls.map(modelOf)).toEqual([
       'gemma4:31b',
-      'mistral-Nemo-Instruct-2407',
-      'gpt-oss:20b',
       'openai',
+      'mistral-Nemo-Instruct-2407',
       'ovh-reasoning',
+      'gpt-oss:20b',
     ]);
     const saved = savedMessages();
     expect(saved.filter((m) => m.role === 'user')).toHaveLength(1);
     const assistant = saved.filter((m) => m.role === 'assistant');
     expect(assistant).toHaveLength(1);
     expect(assistant[0].content).toContain('I hear you.');
+    // Saved as the offline guide, never as AI, so the header stays
+    // honest after reload.
+    expect(assistant[0]).toMatchObject({ source: 'offline-guide' });
+    expect(assistant[0]).not.toHaveProperty('sourceLabel');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByTestId('auto-route-notice')).toHaveTextContent(
       'this reply came from the Offline CBT Guide',
@@ -224,6 +246,37 @@ describe('AIChat keyless auto-route', () => {
 
     expect(screen.getByTestId('auto-route-notice')).toHaveTextContent(
       'ব্যস্ত ছিল',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('skips a just-rate-limited model on the next message and says why', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('', { status: 429 }))
+      // Fresh Response per call: a body can only be read once.
+      .mockImplementation(async () => reply('Mistral answer.'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AIChat onSettings={() => undefined} />);
+    await sendHello();
+    expect(fetchMock.mock.calls.map(modelOf)).toEqual([
+      'gemma4:31b',
+      'mistral-Nemo-Instruct-2407',
+    ]);
+
+    // Clear only the anti-spam cooldown; model health memory remains.
+    localStorage.removeItem('psw_rate_chat_send');
+    await sendHello();
+
+    // Gemma is cooling down, so the second send starts with Mistral.
+    expect(fetchMock.mock.calls.map(modelOf)).toEqual([
+      'gemma4:31b',
+      'mistral-Nemo-Instruct-2407',
+      'mistral-Nemo-Instruct-2407',
+    ]);
+    expect(screen.getByTestId('auto-route-notice')).toHaveTextContent(
+      /Gemma 4 31B hit its free limit recently/,
     );
     expect(screen.queryByRole('alert')).toBeNull();
   });

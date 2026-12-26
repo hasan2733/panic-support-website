@@ -86,13 +86,18 @@ export default function Dashboard({
   onMore,
   onPanic,
   onEmergency,
+  onSignIn,
 }: {
   onTab: (t: TabId) => void;
   onMore?: (v: Exclude<MoreView, null>) => void;
   onPanic: () => void;
   onEmergency?: () => void;
+  /** Guest state: where the visible Sign-in button should go. */
+  onSignIn?: () => void;
 }) {
-  const { user } = useAuth();
+  const { user, logOut } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
   const { t, language, tr } = useLanguage();
   const uid = user?.uid ?? null;
   const {
@@ -170,6 +175,33 @@ export default function Dashboard({
         : t('dash.goodEvening');
   const displayName =
     user?.displayName || user?.email?.split('@')[0] || tr('Friend', 'বন্ধু');
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError('');
+    try {
+      await logOut();
+    } catch {
+      setSigningOut(false);
+      setSignOutError(
+        tr(
+          'Sign-out did not finish. Check your connection and try again.',
+          'সাইন আউট শেষ হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।',
+        ),
+      );
+    }
+  };
+
+  const handleSignIn = () => {
+    if (onSignIn) {
+      onSignIn();
+      return;
+    }
+    // No explicit route wired (the app shell gates on `user`): clear
+    // any stale session so the sign-in screen is what shows next.
+    void handleSignOut();
+  };
 
   // Auto-updating hourly quote state
   const [quoteMode, setQuoteMode] = useState<'motivational' | 'islamic'>(
@@ -442,9 +474,49 @@ export default function Dashboard({
       <div className="mx-auto max-w-3xl space-y-8">
         {/* Hero: greeting, calm-now, reach-out, mood faces. */}
         <header className="card-surface rise-in rounded-[2rem] bg-glow-500/10 p-6 sm:p-8">
-          <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-glow-400">
-            {greeting}
-          </p>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-glow-400">
+              {greeting}
+            </p>
+            {/* Visible account action: sign out when signed in,
+                sign in as a guest — never buried in Settings only. */}
+            {user ? (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                disabled={signingOut}
+                aria-label={
+                  user.email
+                    ? tr(
+                        `Sign out (${user.email})`,
+                        `সাইন আউট করুন (${user.email})`,
+                      )
+                    : tr('Sign out', 'সাইন আউট করুন')
+                }
+                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-night-700/70 bg-night-950/40 px-4 text-sm font-semibold text-mist-100 hover:border-glow-400/40 hover:text-mist-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {signingOut
+                  ? tr('Signing out…', 'সাইন আউট হচ্ছে…')
+                  : tr('Sign out', 'সাইন আউট করুন')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSignIn}
+                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-glow-400/40 bg-glow-400/15 px-4 text-sm font-semibold text-glow-300 hover:bg-glow-400/25"
+              >
+                {tr('Sign in', 'সাইন ইন করুন')}
+              </button>
+            )}
+          </div>
+          {signOutError && (
+            <p
+              role="alert"
+              className="mb-2 text-xs leading-relaxed text-rosesoft-300"
+            >
+              {signOutError}
+            </p>
+          )}
           <h1 className="font-display text-[2rem] font-medium leading-[1.12] text-mist-50 sm:text-[2.5rem]">
             {displayName}
           </h1>

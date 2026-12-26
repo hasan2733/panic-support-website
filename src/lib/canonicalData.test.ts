@@ -389,3 +389,32 @@ describe('idempotent migration', () => {
     expect(blank.panic.hadEpisode).toBe(false);
   });
 });
+
+describe('corrupt rows never crash canonical helpers', () => {
+  it('dedupe/count/summary/migration tolerate malformed records', () => {
+    const bad = [
+      null,
+      { id: 'e1', classification: 'yes', intensity: 'high', createdAt: 'x' },
+      { classification: 'yes' },
+    ] as never;
+    expect(countPanicEpisodes(bad)).toBe(2);
+    expect(dedupeEpisodes(bad)).toHaveLength(1);
+    expect(() => derivedDaySummary(bad, DATE)).not.toThrow();
+    expect(
+      planMigration({
+        checkins: [{ date: DATE, panic: null, mood: 'x' }, null] as never,
+        episodes: bad,
+        sleepLogs: [null] as never,
+        moodLogs: [null] as never,
+        now: NOW,
+      }),
+    ).toBeInstanceOf(Array);
+    expect(() =>
+      mergeCheckinDraft(
+        {} as never,
+        { date: DATE } as never,
+        blankCheckIn(DATE, NOW),
+      ),
+    ).not.toThrow();
+  });
+});

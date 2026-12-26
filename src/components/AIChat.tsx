@@ -35,14 +35,24 @@ import {
   buildKeylessChatRequest,
   buildChatRequest,
   getReplyLimits,
+  isCrisisMessage,
 } from '../lib/chatRequest';
 import { ChatStreamError, readChatStream } from '../lib/chatStream';
 import { useSlowReply } from '../hooks/useSlowReply';
 import {
-  KEYLESS_ATTEMPT_TIMEOUT_MS,
+  KEYLESS_ATTEMPT_TOTAL_TIMEOUT_MS,
+  KEYLESS_FIRST_RESPONSE_TIMEOUT_MS,
+  KEYLESS_STREAM_IDLE_TIMEOUT_MS,
+  KeylessAttemptError,
   buildKeylessFallbackChain,
+  keylessCooldownRemainingMs,
+  keylessHttpError,
   runKeylessAutoRoute,
 } from '../lib/keylessAutoRoute';
+import {
+  cleanTelNumber,
+  readLocalTrustedContacts,
+} from '../lib/trustedContacts';
 import { generateLocalCbtReply } from '../lib/localCbtCoach';
 import {
   decideScrollAction,
@@ -58,14 +68,20 @@ import {
   checkRateLimit,
 } from '../lib/rateLimit';
 import { useLanguage } from '../i18n/LanguageContext';
-import type { ChatMessage } from '../types';
-import { Card, EmptyState, SafetyNote, Screen, SkeletonCard, confirmDialog } from './ui';
+import type { ChatMessage, TrustedContact } from '../types';
+import {
+  Card,
+  EmptyState,
+  SafetyNote,
+  Screen,
+  SkeletonCard,
+  confirmDialog,
+} from './ui';
 import {
   IconChat,
   IconCheck,
   IconGround,
   IconHeart,
-  IconHelp,
   IconKey,
   IconMic,
   IconSend,
@@ -220,7 +236,10 @@ export function SlowReplyNotice({
               onClick={onOffline}
               className="rounded-xl border border-night-600 bg-night-900 px-3 py-1.5 font-semibold text-mist-100"
             >
-              {tr('Use Offline CBT Guide now', 'এখন Offline CBT Guide ব্যবহার করুন')}
+              {tr(
+                'Use Offline CBT Guide now',
+                'এখন Offline CBT Guide ব্যবহার করুন',
+              )}
             </button>
           )}
         </div>
@@ -232,6 +251,232 @@ export function SlowReplyNotice({
 interface ApiMsg {
   role: 'system' | 'user' | 'assistant';
   content: string;
+}
+
+/**
+ * A saved chat turn plus who actually wrote the assistant reply:
+ * `source: 'offline-guide'` for the on-device guide (never presented
+ * as AI), or `source: 'ai'` with the answering model's label. Older
+ * messages have neither and keep the neutral companion label.
+ */
+interface StoredChatMessage extends ChatMessage {
+  source?: string;
+  sourceLabel?: string;
+}
+
+type Tr = (en: string, bn: string) => string;
+
+/** Honest per-reply header: offline guide replies never claim to be AI. */
+function replySourceHeader(
+  message: Pick<StoredChatMessage, 'source' | 'sourceLabel'>,
+  tr: Tr,
+): string {
+  if (message.source === 'offline-guide') {
+    return tr(
+      'Offline CBT Guide · on this device, not AI',
+      'Offline CBT Guide · এই ডিভাইসেই, AI নয়',
+    );
+  }
+  if (message.sourceLabel) return message.sourceLabel;
+  return tr('Reflection companion', 'ভাবনার সঙ্গী');
+}
+
+/**
+ * Always-visible panic shortcut bar above the composer (thumb reach on
+ * mobile, no scrolling or typing needed): call 999, call/message the
+ * first trusted contact with a phone number, and a breathing/grounding
+ * quick launch that stays inside the chat. Without a saved contact it
+ * degrades to the Reach-someone flow, or to Settings to add one. The
+ * contact's number itself is never displayed, only their name.
+ */
+export function PanicShortcutBar({
+  contact,
+  crisisEmphasis = false,
+  onEmergency,
+  onSettings,
+  onPanic,
+}: {
+  contact: TrustedContact | null;
+  /** The latest message looks like a crisis: make the bar stand out. */
+  crisisEmphasis?: boolean;
+  onEmergency?: () => void;
+  onSettings: () => void;
+  onPanic?: () => void;
+}) {
+  const { tr } = useLanguage();
+  const [breathingOpen, setBreathingOpen] = useState(false);
+  const [phase, setPhase] = useState<'in' | 'out'>('in');
+  const [cycles, setCycles] = useState(0);
+  const [phaseProgress, setPhaseProgress] = useState(0);
+
+  // 4s in / 6s out, repeating until closed. The phase text is the
+  // guidance; the progress bar is decoration and stills under
+  // prefers-reduced-motion.
+  useEffect(() => {
+    if (!breathingOpen) return undefined;
+    const duration = phase === 'in' ? 4000 : 6000;
+    const startedAt = Date.now();
+    setPhaseProgress(0);
+    const tick = window.setInterval(() => {
+      setPhaseProgress(Math.min((Date.now() - startedAt) / duration, 1));
+    }, 100);
+    const timer = window.setTimeout(() => {
+      if (phase === 'in') {
+        setPhase('out');
+      } else {
+        setPhase('in');
+        setCycles((n) => n + 1);
+      }
+    }, duration);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(timer);
+    };
+  }, [breathingOpen, phase]);
+
+  const tel = contact ? cleanTelNumber(contact.phone) : '';
+  const firstName = contact?.name.trim().split(/\s+/)[0] ?? '';
+  const messageBody = encodeURIComponent(
+    contact?.message?.trim() ||
+      tr(
+        'I am having a hard time right now. Please call or message me when you see this.',
+        'আমার এখন খুব কষ্ট হচ্ছে। এটি দেখলেই দয়া করে আমাকে কল বা মেসেজ করো।',
+      ),
+  );
+  const chip =
+    'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold';
+
+  return (
+    <div
+      data-testid="panic-shortcut-bar"
+      className={`border-t px-3 py-2 sm:px-4 ${
+        crisisEmphasis
+          ? 'border-rosesoft-300/50 bg-rosesoft-300/10'
+          : 'border-night-700/70 bg-night-950/60'
+      }`}
+    >
+      {crisisEmphasis && (
+        <p className="mb-1.5 text-xs font-semibold text-rosesoft-300">
+          {tr(
+            "You don't have to face this alone — reach a person now:",
+            'এটি একা সামলাতে হবে না — এখনই একজন মানুষের কাছে পৌঁছান:',
+          )}
+        </p>
+      )}
+      <div
+        role="group"
+        aria-label={tr('Panic shortcuts', 'প্যানিকের দ্রুত সহায়তা')}
+        className="flex gap-1.5 overflow-x-auto pb-0.5"
+      >
+        <a
+          href="tel:999"
+          className={`${chip} border-rosesoft-300/60 bg-rosesoft-300/20 text-rosesoft-300 hover:bg-rosesoft-300/30`}
+        >
+          <IconHeart className="h-3.5 w-3.5" />
+          {tr('Call 999', '999-এ কল করুন')}
+        </a>
+        {contact && tel ? (
+          <>
+            <a
+              href={`tel:${tel}`}
+              className={`${chip} border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
+            >
+              {tr(`Call ${firstName}`, `${firstName}-কে কল করুন`)}
+            </a>
+            <a
+              href={`sms:${tel}?body=${messageBody}`}
+              className={`${chip} border-night-600 bg-night-900 text-mist-100 hover:bg-night-800`}
+            >
+              {tr(`Message ${firstName}`, `${firstName}-কে মেসেজ করুন`)}
+            </a>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={onEmergency ?? onSettings}
+            className={`${chip} border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
+          >
+            <IconHeart className="h-3.5 w-3.5" />
+            {onEmergency
+              ? tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')
+              : tr('Add emergency contact', 'জরুরি যোগাযোগ যোগ করুন')}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setBreathingOpen((open) => !open);
+            setPhase('in');
+            setCycles(0);
+          }}
+          aria-expanded={breathingOpen}
+          className={`${chip} border-night-600 bg-night-900 text-mist-100 hover:bg-night-800`}
+        >
+          <IconGround className="h-3.5 w-3.5" />
+          {tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
+        </button>
+      </div>
+
+      {breathingOpen && (
+        <div
+          data-testid="mini-breathing"
+          className="mt-2 rounded-2xl border border-glow-400/30 bg-glow-500/10 px-4 py-3"
+        >
+          <div aria-live="polite" aria-atomic="true">
+            <p className="font-display text-lg text-mist-50">
+              {phase === 'in'
+                ? tr('Breathe in slowly… 4', 'ধীরে শ্বাস নিন… 4')
+                : tr('Let it out slowly… 6', 'ধীরে শ্বাস ছাড়ুন… 6')}
+            </p>
+          </div>
+          <div
+            aria-hidden="true"
+            className="mt-2 h-1.5 overflow-hidden rounded-full bg-night-800"
+          >
+            <div
+              data-testid="breathing-progress"
+              className="h-full rounded-full bg-glow-400"
+              style={{
+                // Fills on the in-breath, drains on the out-breath.
+                width: `${
+                  (phase === 'in' ? phaseProgress : 1 - phaseProgress) * 100
+                }%`,
+              }}
+            />
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-mist-300">
+            {tr(
+              'Drop your shoulders. Name 5 things you can see, 4 you can feel, 3 you can hear. This wave will pass.',
+              'কাঁধ নামিয়ে দিন। দেখতে পাওয়া 5টি, অনুভব করা 4টি, শুনতে পাওয়া 3টি জিনিসের নাম বলুন। এই ঢেউ কেটে যাবে।',
+            )}
+            {cycles > 0 &&
+              ` ${tr(
+                `${cycles} slow ${cycles === 1 ? 'breath' : 'breaths'} done — stay as long as you need.`,
+                `${cycles}টি ধীর শ্বাস হয়েছে — যতক্ষণ দরকার থাকুন।`,
+              )}`}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setBreathingOpen(false)}
+              className="min-h-11 rounded-xl border border-night-600 bg-night-900 px-3.5 text-xs font-semibold text-mist-100"
+            >
+              {tr('Done', 'হয়ে গেছে')}
+            </button>
+            {onPanic && (
+              <button
+                type="button"
+                onClick={onPanic}
+                className="min-h-11 rounded-xl border border-glow-400/40 bg-glow-500/15 px-3.5 text-xs font-semibold text-glow-300"
+              >
+                {tr('Open Calm Space', 'শান্ত জায়গা খুলুন')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -282,13 +527,22 @@ export default function AIChat({
     items: messages,
     loading,
     error: messagesError,
-  } = useCollection<ChatMessage>(uid, 'chatMessages');
-  const { enabled: syncedSettings, error: settingsError } = useSyncedSettings(uid);
+  } = useCollection<StoredChatMessage>(uid, 'chatMessages');
+  const { enabled: syncedSettings, error: settingsError } =
+    useSyncedSettings(uid);
 
-  const [provider, setProvider] = useState<ChatProvider>(() => getChatProvider());
-  const [keylessModelId, setKeylessModelState] = useState<string>(() => getKeylessModelId());
-  const [liveExtraModels, setLiveExtraModels] = useState<KeylessModelOption[]>([]);
-  const [hasKey, setHasKey] = useState<boolean>(() => getStoredKey().length > 0);
+  const [provider, setProvider] = useState<ChatProvider>(() =>
+    getChatProvider(),
+  );
+  const [keylessModelId, setKeylessModelState] = useState<string>(() =>
+    getKeylessModelId(),
+  );
+  const [liveExtraModels, setLiveExtraModels] = useState<KeylessModelOption[]>(
+    [],
+  );
+  const [hasKey, setHasKey] = useState<boolean>(
+    () => getStoredKey().length > 0,
+  );
   const [ownModel, setOwnModel] = useState<string>(() => getStoredModel());
 
   const [input, setInput] = useState('');
@@ -308,7 +562,10 @@ export default function AIChat({
   // Keyless model whose attempt is currently running (for the slow notice).
   const [attemptModelId, setAttemptModelId] = useState<string | null>(null);
   // The message being sent, its request, and a retry waiting for that request to stop.
-  const inflightRef = useRef<{ text: string; controller: AbortController | null } | null>(null);
+  const inflightRef = useRef<{
+    text: string;
+    controller: AbortController | null;
+  } | null>(null);
   const supersedeRef = useRef<{ text: string; keylessId: string } | null>(null);
   const [showPrompts, setShowPrompts] = useState(false);
   const [showModelInfo, setShowModelInfo] = useState(false);
@@ -334,7 +591,16 @@ export default function AIChat({
     reply: string;
     userSaved: boolean;
     skipUserRecord: boolean;
+    source: string;
+    sourceLabel?: string;
   } | null>(null);
+  // First trusted contact with a usable phone number, for the panic
+  // shortcut bar. Read from the encrypted on-device cache only — no
+  // cloud fetch, so it works offline and never delays the chat.
+  const [panicContact, setPanicContact] = useState<TrustedContact | null>(null);
+  const [browserOnline, setBrowserOnline] = useState(
+    () => typeof navigator === 'undefined' || navigator.onLine,
+  );
   const [savingUnsaved, setSavingUnsaved] = useState(false);
   // Latest assistant reply, announced to screen readers via aria-live.
   const [liveReply, setLiveReply] = useState('');
@@ -375,6 +641,39 @@ export default function AIChat({
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const loadContact = () => {
+      void readLocalTrustedContacts(uid)
+        .then((contacts) => {
+          if (!active) return;
+          setPanicContact(
+            contacts.find((c) => cleanTelNumber(c.phone)) ?? null,
+          );
+        })
+        .catch(() => {
+          if (active) setPanicContact(null);
+        });
+    };
+    loadContact();
+    window.addEventListener('psw-contacts-changed', loadContact);
+    return () => {
+      active = false;
+      window.removeEventListener('psw-contacts-changed', loadContact);
+    };
+  }, [uid]);
+
+  useEffect(() => {
+    const update = () => setBrowserOnline(navigator.onLine);
+    update();
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+
   const allKeylessModels = useMemo(
     () => [...KEYLESS_MODELS, ...liveExtraModels],
     [liveExtraModels],
@@ -407,7 +706,9 @@ export default function AIChat({
       // content): they render as an empty bubble and would be sent back to
       // the API as empty history turns.
       messages
-        .filter((m) => typeof m.content === 'string' && m.content.trim().length > 0)
+        .filter(
+          (m) => typeof m.content === 'string' && m.content.trim().length > 0,
+        )
         .sort(
           (a, b) =>
             (a.timestamp ?? a.createdAt) - (b.timestamp ?? b.createdAt) ||
@@ -438,7 +739,8 @@ export default function AIChat({
     }
 
     const lastRole = sortedMessages[count - 1]?.role;
-    const ownMessage = Boolean(pendingUserText) || (grew && lastRole === 'user');
+    const ownMessage =
+      Boolean(pendingUserText) || (grew && lastRole === 'user');
     if (!grew && !pendingUserText && !sending) return;
     if (!grew && !ownMessage) return; // typing indicator alone: no yank
 
@@ -493,7 +795,9 @@ export default function AIChat({
       if (stickToBottomRef.current) el.scrollTop = el.scrollHeight;
     };
     const observer =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(restick) : null;
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(restick)
+        : null;
     observer?.observe(el);
     window.addEventListener('resize', restick);
     window.visualViewport?.addEventListener('resize', restick);
@@ -527,7 +831,8 @@ export default function AIChat({
   // Follow a streaming reply, unless the reader has scrolled up.
   useEffect(() => {
     const el = transcriptRef.current;
-    if (el && streamedText && stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+    if (el && streamedText && stickToBottomRef.current)
+      el.scrollTop = el.scrollHeight;
   }, [streamedText]);
 
   const jumpToLatest = () => {
@@ -574,7 +879,10 @@ export default function AIChat({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+      window.setTimeout(
+        () => setCopiedId((cur) => (cur === id ? null : cur)),
+        1800,
+      );
     } catch {
       /* clipboard may be blocked */
     }
@@ -604,7 +912,10 @@ export default function AIChat({
     };
     recognition.onerror = (event) => {
       setListening(false);
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      if (
+        event.error === 'not-allowed' ||
+        event.error === 'service-not-allowed'
+      ) {
         setError(
           tr(
             'Microphone access was blocked. Allow microphone permission in your browser settings, or keep typing.',
@@ -667,7 +978,11 @@ export default function AIChat({
       restoreDraft();
       return;
     }
-    if (provider === 'keyless' && chosenOption.backend !== 'local' && text.length > 8000) {
+    if (
+      provider === 'keyless' &&
+      chosenOption.backend !== 'local' &&
+      text.length > 8000
+    ) {
       setError(
         tr(
           'That message is too long for free Keyless AI. Shorten it, use Offline CBT Guide, or switch to your own API key.',
@@ -718,12 +1033,34 @@ export default function AIChat({
     // reply visible (with retry) instead of losing it.
     let receivedReply = '';
     let userRecordSaved = Boolean(opts?.skipUserRecord);
+    // Who actually answers, saved with the reply so its header stays
+    // honest after reload (offline guide never presented as AI).
+    let replySource = 'ai';
+    let replySourceLabel: string | undefined;
     try {
       const now = Date.now();
       let reply = '';
 
       if (provider === 'keyless' && chosenOption.backend === 'local') {
         reply = generateLocalCbtReply(text);
+        replySource = 'offline-guide';
+      } else if (
+        provider === 'keyless' &&
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine
+      ) {
+        // The browser itself is offline: every cloud attempt is doomed,
+        // so answer instantly on-device instead of timing out model by
+        // model. (Own-key sends keep their error path — the user chose
+        // that provider explicitly.)
+        reply = generateLocalCbtReply(text);
+        replySource = 'offline-guide';
+        setRouteNotice(
+          tr(
+            'You appear to be offline, so this reply came from the Offline CBT Guide on your device — not AI. Cloud models will be tried again when you are back online.',
+            'আপনি অফলাইন আছেন বলে মনে হচ্ছে, তাই এই উত্তরটি আপনার ডিভাইসের Offline CBT Guide থেকে এসেছে — AI থেকে নয়। অনলাইনে ফিরলে ক্লাউড মডেলগুলো আবার চেষ্টা করা হবে।',
+          ),
+        );
       } else {
         const history = buildChatHistory(
           sortedMessages,
@@ -743,82 +1080,141 @@ export default function AIChat({
         const readReply = async (res: Response): Promise<string> => {
           const data = await res.json().catch(() => null);
           const rawReply = data?.choices?.[0]?.message?.content;
-          return typeof rawReply === 'string'
-            ? rawReply.trim().slice(0, 12000)
-            : '';
+          if (typeof rawReply === 'string') {
+            return rawReply.trim().slice(0, 12000);
+          }
+          // Some providers answer with an array of content parts.
+          if (Array.isArray(rawReply)) {
+            return rawReply
+              .map((part: { text?: unknown }) =>
+                typeof part?.text === 'string' ? part.text : '',
+              )
+              .join('')
+              .trim()
+              .slice(0, 12000);
+          }
+          return '';
         };
 
-        // One HTTP request. A timeout is converted to a plain Error so
-        // auto-route moves to the next model; an abort from the
+        // One HTTP request, bounded three ways: first response, idle
+        // gap between streamed pieces, and a hard total deadline
+        // shared with the non-streaming retry below — so one model can
+        // never hold the send open indefinitely (slow-drip streams
+        // included). A timeout becomes a classified KeylessAttemptError
+        // so auto-route moves to the next model; an abort from the
         // slow-reply notice stays an AbortError, which stops the send.
-        // While streaming, the timeout restarts with each piece received.
+        type AttemptTimeouts = {
+          firstResponseMs: number;
+          idleMs: number;
+          deadline: number;
+        };
         const attemptRequest = async (
           request: { url: string; init: RequestInit },
-          timeoutMs: number,
-        ): Promise<{ status: number; ok: boolean; text: string }> => {
+          timeouts: AttemptTimeouts,
+        ): Promise<{
+          status: number;
+          ok: boolean;
+          text: string;
+          retryAfter: string | null;
+        }> => {
           const controller = new AbortController();
           if (inflightRef.current) inflightRef.current.controller = controller;
           setStreamedText('');
           let timedOut = false;
-          let timeout = 0;
-          const restartTimeout = () => {
-            window.clearTimeout(timeout);
-            timeout = window.setTimeout(() => {
+          const timers: number[] = [];
+          const arm = (ms: number) => {
+            const timer = window.setTimeout(
+              () => {
               timedOut = true;
               controller.abort();
-            }, timeoutMs);
+              },
+              Math.max(ms, 0),
+            );
+            timers.push(timer);
+            return timer;
           };
-          restartTimeout();
+          let idleTimer = arm(
+            Math.min(timeouts.firstResponseMs, timeouts.deadline - Date.now()),
+          );
+          const restartIdle = () => {
+            window.clearTimeout(idleTimer);
+            idleTimer = arm(
+              Math.min(timeouts.idleMs, timeouts.deadline - Date.now()),
+            );
+          };
           try {
             const res = await fetch(request.url, {
               ...request.init,
               signal: controller.signal,
             });
             const { status, ok } = res;
-            if (!ok) return { status, ok, text: '' };
+            const retryAfter = res.headers.get('retry-after');
+            if (!ok) return { status, ok, text: '', retryAfter };
+            // Headers arrived; from here the idle limit governs gaps
+            // (including a slow first token or a hanging JSON body).
+            restartIdle();
             // A provider may ignore `stream` and answer with plain JSON.
-            if (res.body && res.headers.get('content-type')?.includes('text/event-stream')) {
+            if (
+              res.body &&
+              res.headers.get('content-type')?.includes('text/event-stream')
+            ) {
               const streamed = await readChatStream(res.body, {
                 signal: controller.signal,
                 onText: (soFar) => setStreamedText(soFar.slice(0, 12000)),
-                onActivity: restartTimeout,
+                onActivity: restartIdle,
               });
-              return { status, ok, text: streamed.trim().slice(0, 12000) };
+              return {
+                status,
+                ok,
+                text: streamed.trim().slice(0, 12000),
+                retryAfter,
+              };
             }
-            window.clearTimeout(timeout);
             const plain = await readReply(res);
-            if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-            return { status, ok, text: plain };
+            if (controller.signal.aborted)
+              throw new DOMException('Aborted', 'AbortError');
+            return { status, ok, text: plain, retryAfter };
           } catch (e) {
             if (timedOut) {
-              const timeoutError = new Error(
+              throw new KeylessAttemptError(
                 tr(
                   'The model took too long to reply.',
                   'মডেলটি উত্তর দিতে অনেক সময় নিয়েছে।',
                 ),
-              ) as Error & { cause?: unknown };
-              timeoutError.cause = e;
-              throw timeoutError;
+                'timeout',
+              );
             }
             throw e;
           } finally {
-            window.clearTimeout(timeout);
+            timers.forEach((timer) => window.clearTimeout(timer));
           }
         };
 
         // Streams the reply, asking once more without streaming if the
-        // stream fails or the provider refuses a streaming request.
+        // stream fails or the provider refuses a streaming request —
+        // but only while enough of the attempt deadline remains, so a
+        // broken stream near the cap routes to the next model instead
+        // of starting a second full-length wait on this one.
         const requestReply = async (
           build: (stream: boolean) => { url: string; init: RequestInit },
-          timeoutMs: number,
+          timeouts: AttemptTimeouts,
         ) => {
           try {
-            const streamed = await attemptRequest(build(true), timeoutMs);
+            const streamed = await attemptRequest(build(true), timeouts);
             if (![400, 415, 422].includes(streamed.status)) return streamed;
           } catch (e) {
             if (!(e instanceof ChatStreamError)) throw e;
           }
-          return attemptRequest(build(false), timeoutMs);
+          if (Date.now() > timeouts.deadline - 3000) {
+            throw new KeylessAttemptError(
+              tr(
+                'The model took too long to reply.',
+                'মডেলটি উত্তর দিতে অনেক সময় নিয়েছে।',
+              ),
+              'timeout',
+            );
+          }
+          return attemptRequest(build(false), timeouts);
         };
 
         if (provider === 'keyless') {
@@ -827,21 +1223,59 @@ export default function AIChat({
           // saved once, after whichever reply arrives (below), so
           // switching models never duplicates it. The anti-spam cooldown
           // was already checked once for this send, not per attempt.
+          const chain = buildKeylessFallbackChain(
+            chosenOption,
+            allKeylessModels,
+          );
+          if (chain[0] && chain[0].id !== chosenOption.id) {
+            // Selected model is cooling down after a recent failure
+            // (e.g. Pollinations' ~45s window): say so plainly instead
+            // of silently answering from another model.
+            const waitSeconds = Math.ceil(
+              keylessCooldownRemainingMs(chosenOption.id) / 1000,
+            );
+            setRouteNotice(
+              tr(
+                `${chosenOption.label} hit its free limit recently (about ${waitSeconds}s left), so ${chain[0].label} is being tried first.`,
+                `${chosenOption.label} সম্প্রতি ফ্রি সীমায় পৌঁছেছে (আরও প্রায় ${waitSeconds} সেকেন্ড), তাই প্রথমে ${chain[0].label} দিয়ে চেষ্টা করা হচ্ছে।`,
+              ),
+            );
+          }
           const result = await runKeylessAutoRoute({
-            chain: buildKeylessFallbackChain(chosenOption, allKeylessModels),
+            chain,
             offlineModel: resolveKeylessModel('local:cbt-coach'),
             attempt: async (model) => {
               setAttemptModelId(model.id);
               const res = await requestReply(
-                (stream) => buildKeylessChatRequest(model, apiMessages, maxTokens, stream),
-                KEYLESS_ATTEMPT_TIMEOUT_MS,
+                (stream) =>
+                  buildKeylessChatRequest(
+                    model,
+                    apiMessages,
+                    maxTokens,
+                    stream,
+                  ),
+                {
+                  firstResponseMs: KEYLESS_FIRST_RESPONSE_TIMEOUT_MS,
+                  idleMs: KEYLESS_STREAM_IDLE_TIMEOUT_MS,
+                  deadline: Date.now() + KEYLESS_ATTEMPT_TOTAL_TIMEOUT_MS,
+                },
               );
               if (!res.ok) {
-                throw new Error(
+                const classified = keylessHttpError(
+                  model,
+                  res.status,
+                  res.retryAfter,
+                );
+                throw new KeylessAttemptError(
                   tr(
                     `${model.label} is temporarily unavailable (${res.status}).`,
                     `${model.label} এখন পাওয়া যাচ্ছে না (${res.status})।`,
                   ),
+                  classified.kind,
+                  {
+                    status: res.status,
+                    retryAfterMs: classified.retryAfterMs,
+                  },
                 );
               }
               // Empty text counts as a failure inside runKeylessAutoRoute,
@@ -851,19 +1285,26 @@ export default function AIChat({
             offlineReply: () => generateLocalCbtReply(text),
             onSwitch: (from, to) =>
               setRouteNotice(
-                t('chat.autoRouteSwitching', { from: from.label, to: to.label }),
+                t('chat.autoRouteSwitching', {
+                  from: from.label,
+                  to: to.label,
+                }),
               ),
           });
           reply = result.reply;
           if (result.usedOffline) {
+            replySource = 'offline-guide';
             setRouteNotice(t('chat.autoRouteOffline'));
-          } else if (result.switched) {
+          } else {
+            replySourceLabel = result.model.label;
+            if (result.switched) {
             setRouteNotice(
               t('chat.autoRouteSwitched', {
                 from: chosenOption.label,
                 to: result.model.label,
               }),
             );
+          }
           }
         } else {
           const res = await requestReply(
@@ -877,7 +1318,11 @@ export default function AIChat({
                 maxTokens,
                 stream,
               ),
-            30000,
+            {
+              firstResponseMs: 30_000,
+              idleMs: 30_000,
+              deadline: Date.now() + 120_000,
+            },
           );
 
           if (!res.ok) {
@@ -905,6 +1350,7 @@ export default function AIChat({
             );
           }
 
+          replySourceLabel = getStoredModel();
           reply =
             res.text ||
             tr(
@@ -928,6 +1374,8 @@ export default function AIChat({
         role: 'assistant',
         content: reply,
         timestamp: Date.now(),
+        source: replySource,
+        ...(replySourceLabel ? { sourceLabel: replySourceLabel } : {}),
       });
       if (speakReplies) speak(reply, assistantRef.id);
     } catch (e) {
@@ -942,6 +1390,8 @@ export default function AIChat({
           reply: receivedReply,
           userSaved: userRecordSaved,
           skipUserRecord: Boolean(opts?.skipUserRecord),
+          source: replySource,
+          sourceLabel: replySourceLabel,
         });
         setLiveReply(receivedReply.trim());
         if (speakReplies) speak(receivedReply, 'unsaved-reply');
@@ -992,10 +1442,25 @@ export default function AIChat({
     );
   }, [allKeylessModels, activeKeyless, attemptModelId]);
 
+  const attemptModel = attemptModelId
+    ? (allKeylessModels.find((m) => m.id === attemptModelId) ?? null)
+    : null;
+
+  // Emphasise the panic shortcut bar when the person is typing or just
+  // sent something that reads as a crisis. Detection itself is
+  // unchanged (lib/crisisDetection via chatRequest).
+  const lastUserText = [...sortedMessages]
+    .reverse()
+    .find((m) => m.role === 'user')?.content;
+  const crisisEmphasis = [input, pendingUserText, lastUserText ?? ''].some(
+    (text) => text.trim().length > 0 && isCrisisMessage(text),
+  );
+
   // The saved message can appear before the save resolves; don't show it twice.
   const lastMessage = sortedMessages[sortedMessages.length - 1];
   const replySaved =
-    lastMessage?.role === 'assistant' && lastMessage.content.trim() === streamedText.trim();
+    lastMessage?.role === 'assistant' &&
+    lastMessage.content.trim() === streamedText.trim();
 
   // Re-save only the missing half of an unsaved exchange.
   const retrySaveUnsaved = async () => {
@@ -1014,6 +1479,10 @@ export default function AIChat({
         role: 'assistant',
         content: unsavedReply.reply,
         timestamp: Date.now(),
+        source: unsavedReply.source,
+        ...(unsavedReply.sourceLabel
+          ? { sourceLabel: unsavedReply.sourceLabel }
+          : {}),
       });
       setUnsavedReply(null);
     } catch {
@@ -1070,26 +1539,6 @@ export default function AIChat({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {onPanic && (
-            <button
-              type="button"
-              onClick={onPanic}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-medium text-glow-300 hover:bg-glow-500/25 lg:hidden"
-            >
-              <IconHelp className="h-3.5 w-3.5" />
-              {tr('Calm space', 'শান্ত জায়গা')}
-            </button>
-          )}
-          {onEmergency && (
-            <button
-              type="button"
-              onClick={onEmergency}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/35 bg-rosesoft-300/10 px-3 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/20 lg:hidden"
-            >
-              <IconHeart className="h-3.5 w-3.5" />
-              {tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')}
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setShowRail((v) => !v)}
@@ -1115,7 +1564,9 @@ export default function AIChat({
       {/* Main Responsive Chat Workspace */}
       <div
         className={`grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 ${
-          showRail ? 'lg:grid-cols-[minmax(0,1fr)_16rem]' : 'lg:grid-cols-[minmax(0,1fr)]'
+          showRail
+            ? 'lg:grid-cols-[minmax(0,1fr)_16rem]'
+            : 'lg:grid-cols-[minmax(0,1fr)]'
         }`}
       >
         {/* Chat Column */}
@@ -1201,7 +1652,10 @@ export default function AIChat({
               <div
                 className="mt-1.5 flex gap-1.5 overflow-x-auto pb-0.5"
                 role="group"
-                aria-label={tr('Choose keyless AI model', 'Keyless AI মডেল বেছে নিন')}
+                aria-label={tr(
+                  'Choose keyless AI model',
+                  'Keyless AI মডেল বেছে নিন',
+                )}
               >
                 {allKeylessModels.map((m) => {
                   const selected = m.id === activeKeyless.id;
@@ -1211,7 +1665,7 @@ export default function AIChat({
                       type="button"
                       onClick={() => chooseKeylessModel(m.id)}
                       aria-pressed={selected}
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                      className={`inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors ${
                         selected
                           ? 'border-glow-400/60 bg-glow-500/20 text-glow-300'
                           : 'border-night-700/70 bg-night-950/40 text-mist-500 hover:text-mist-100'
@@ -1297,7 +1751,10 @@ export default function AIChat({
               <div className="py-2 text-center">
                 <EmptyState
                   icon={<IconChat className="h-5 w-5" />}
-                  title={tr('How are you feeling right now?', 'এখন আপনি কেমন অনুভব করছেন?')}
+                    title={tr(
+                      'How are you feeling right now?',
+                      'এখন আপনি কেমন অনুভব করছেন?',
+                    )}
                   body={tr(
                     "Whether it's a panic wave, anxious thoughts, or a heavy low-energy day, take one slow step here.",
                     'প্যানিকের ঢেউ, উদ্বেগের ভাবনা, বা ভারী কম-শক্তির দিন — যাই হোক, এখানে একটি ধীর পদক্ষেপ নিন।',
@@ -1330,7 +1787,14 @@ export default function AIChat({
             )}
 
             {loading && sortedMessages.length === 0 && (
-              <div role="status" aria-label={tr('Loading your conversation', 'আপনার কথোপকথন লোড হচ্ছে')} className="space-y-3 py-4">
+                <div
+                  role="status"
+                  aria-label={tr(
+                    'Loading your conversation',
+                    'আপনার কথোপকথন লোড হচ্ছে',
+                  )}
+                  className="space-y-3 py-4"
+                >
                 <SkeletonCard lines={2} />
                 <SkeletonCard lines={3} />
               </div>
@@ -1339,7 +1803,8 @@ export default function AIChat({
             {sortedMessages.map((m, msgIndex) => {
               const isSpeakingThis = speakingId === m.id;
               const isLastAssistant =
-                m.role === 'assistant' && msgIndex === sortedMessages.length - 1;
+                  m.role === 'assistant' &&
+                  msgIndex === sortedMessages.length - 1;
               const lastUserText = [...sortedMessages]
                 .slice(0, msgIndex)
                 .reverse()
@@ -1359,7 +1824,7 @@ export default function AIChat({
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
                       {m.role === 'user'
                         ? tr('You', 'আপনি')
-                        : tr('Reflection companion', 'ভাবনার সঙ্গী')}
+                          : replySourceHeader(m, tr)}
                     </p>
                     {/* Trim so leading blank lines from a model reply do
                         not leave an empty gap at the top of the bubble. */}
@@ -1371,36 +1836,49 @@ export default function AIChat({
                             <button
                               type="button"
                               onClick={() =>
-                                isSpeakingThis ? stopSpeaking() : speak(m.content, m.id)
+                                  isSpeakingThis
+                                    ? stopSpeaking()
+                                    : speak(m.content, m.id)
                               }
-                              className="inline-flex items-center gap-1 text-xs font-medium text-glow-300 hover:text-glow-400"
+                                className="inline-flex min-h-9 items-center gap-1 px-1 text-xs font-medium text-glow-300 hover:text-glow-400"
                               aria-label={
                                 isSpeakingThis
                                   ? tr('Stop spoken reply', 'বলা উত্তর থামান')
-                                  : tr('Listen to this reply', 'এই উত্তরটি শুনুন')
+                                    : tr(
+                                        'Listen to this reply',
+                                        'এই উত্তরটি শুনুন',
+                                      )
                               }
                             >
                               <IconSpeaker className="h-3.5 w-3.5" />
-                              {isSpeakingThis ? tr('Stop', 'থামান') : tr('Listen', 'শুনুন')}
+                                {isSpeakingThis
+                                  ? tr('Stop', 'থামান')
+                                  : tr('Listen', 'শুনুন')}
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => copyMessage(m.id, m.content)}
-                            className="text-xs font-medium text-mist-500 hover:text-mist-100"
+                              className="inline-flex min-h-9 items-center px-1 text-xs font-medium text-mist-500 hover:text-mist-100"
                           >
-                            {copiedId === m.id ? tr('Copied', 'কপি হয়েছে') : tr('Copy', 'কপি করুন')}
+                              {copiedId === m.id
+                                ? tr('Copied', 'কপি হয়েছে')
+                                : tr('Copy', 'কপি করুন')}
                           </button>
                           {isLastAssistant && lastUserText && (
                             <button
                               type="button"
                               disabled={sending}
                               onClick={() =>
-                                void sendWithOverride(lastUserText, undefined, {
+                                  void sendWithOverride(
+                                    lastUserText,
+                                    undefined,
+                                    {
                                   skipUserRecord: true,
-                                })
+                                    },
+                                  )
                               }
-                              className="text-xs font-medium text-mist-500 hover:text-mist-100 disabled:opacity-50"
+                                className="inline-flex min-h-9 items-center px-1 text-xs font-medium text-mist-500 hover:text-mist-100 disabled:opacity-50"
                             >
                               {tr('Regenerate', 'আবার তৈরি করুন')}
                             </button>
@@ -1411,11 +1889,17 @@ export default function AIChat({
                       )}
                       <div
                         className={`flex items-center gap-1 text-[10px] uppercase tracking-wide ${
-                          m.role === 'user' ? 'text-glow-300/70' : 'text-mist-600'
+                            m.role === 'user'
+                              ? 'text-glow-300/70'
+                              : 'text-mist-600'
                         }`}
                       >
-                        <span>{formatDateTime(m.timestamp ?? m.createdAt)}</span>
-                        {m.role === 'user' ? <IconSent className="h-3 w-3 opacity-70" /> : null}
+                          <span>
+                            {formatDateTime(m.timestamp ?? m.createdAt)}
+                          </span>
+                          {m.role === 'user' ? (
+                            <IconSent className="h-3 w-3 opacity-70" />
+                          ) : null}
                       </div>
                     </div>
                   </div>
@@ -1424,7 +1908,10 @@ export default function AIChat({
             })}
 
             {sending && pendingUserText && (
-              <div className="flex justify-end" data-testid="pending-user-message">
+                <div
+                  className="flex justify-end"
+                  data-testid="pending-user-message"
+                >
                 <div className="max-w-[92%] sm:max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg bg-glow-400/90 px-4 py-3 text-sm text-on-accent opacity-80">
                   {pendingUserText}
                 </div>
@@ -1432,10 +1919,16 @@ export default function AIChat({
             )}
 
             {sending && streamedText && !replySaved && (
-              <div className="flex justify-start" data-testid="streaming-reply">
+                <div
+                  className="flex justify-start"
+                  data-testid="streaming-reply"
+                >
                 <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
                   <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
-                    {tr('Reflection companion', 'ভাবনার সঙ্গী')}
+                      {attemptModel?.label ??
+                        (provider === 'own-key'
+                          ? ownModel
+                          : tr('Reflection companion', 'ভাবনার সঙ্গী'))}
                   </p>
                   {streamedText.trim()}
                 </div>
@@ -1444,12 +1937,26 @@ export default function AIChat({
 
             {sending && !streamedText && (
               <div className="flex justify-start">
-                <div className="rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm text-mist-500">
+                  <div className="flex items-center gap-2.5 rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm text-mist-500">
                   <TypingIndicator />
-                  <span className="sr-only">
-                    {tr(
-                      `Thinking with ${provider === 'keyless' ? activeKeyless.label : ownModel}…`,
-                      `${provider === 'keyless' ? activeKeyless.label : ownModel} দিয়ে ভাবছি…`,
+                    <span role="status" className="text-xs">
+                      {provider === 'keyless' &&
+                      activeKeyless.backend === 'local'
+                        ? tr(
+                            'Offline CBT Guide is preparing a reply on this device…',
+                            'Offline CBT Guide এই ডিভাইসেই উত্তর তৈরি করছে…',
+                          )
+                        : tr(
+                            `Thinking with ${
+                              provider === 'keyless'
+                                ? (attemptModel?.label ?? activeKeyless.label)
+                                : ownModel
+                            }…`,
+                            `${
+                              provider === 'keyless'
+                                ? (attemptModel?.label ?? activeKeyless.label)
+                                : ownModel
+                            } দিয়ে ভাবছি…`,
                     )}
                   </span>
                 </div>
@@ -1459,16 +1966,22 @@ export default function AIChat({
             {unsavedReply && !sending && (
               <>
                 {!unsavedReply.userSaved && !unsavedReply.skipUserRecord && (
-                  <div className="flex justify-end" data-testid="unsaved-user-message">
+                    <div
+                      className="flex justify-end"
+                      data-testid="unsaved-user-message"
+                    >
                     <div className="max-w-[92%] sm:max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-glow-400/30 bg-glow-500/15 px-4 py-3 text-sm text-mist-50">
                       {unsavedReply.userText}
                     </div>
                   </div>
                 )}
-                <div className="flex justify-start" data-testid="unsaved-reply">
+                  <div
+                    className="flex justify-start"
+                    data-testid="unsaved-reply"
+                  >
                   <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
-                      {tr('Reflection companion', 'ভাবনার সঙ্গী')}
+                        {replySourceHeader(unsavedReply, tr)}
                     </p>
                     {unsavedReply.reply.trim()}
                   </div>
@@ -1478,20 +1991,26 @@ export default function AIChat({
                   className="rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3.5 py-2.5 text-xs text-rosesoft-300"
                 >
                   <p className="font-semibold">{t('chat.unsavedTitle')}</p>
-                  <p className="mt-0.5 leading-relaxed">{t('chat.unsavedBody')}</p>
+                    <p className="mt-0.5 leading-relaxed">
+                      {t('chat.unsavedBody')}
+                    </p>
                   <button
                     type="button"
                     disabled={savingUnsaved}
                     onClick={() => void retrySaveUnsaved()}
                     className="mt-2 rounded-xl border border-glow-400/40 bg-glow-500/15 px-3 py-1.5 font-semibold text-glow-300 disabled:opacity-50"
                   >
-                    {savingUnsaved ? t('chat.savingReply') : t('chat.retrySave')}
+                      {savingUnsaved
+                        ? t('chat.savingReply')
+                        : t('chat.retrySave')}
                   </button>
                 </div>
               </>
             )}
 
-            {sending && slowReply && !(streamedText && provider === 'own-key') && (
+              {sending &&
+                slowReply &&
+                !(streamedText && provider === 'own-key') && (
               <div className="flex justify-start">
                 <div className="max-w-[92%] sm:max-w-[85%]">
                   <SlowReplyNotice
@@ -1506,7 +2025,8 @@ export default function AIChat({
                             `Retry with ${nextFallbackModel.label}`,
                             `${nextFallbackModel.label} দিয়ে আবার চেষ্টা করুন`,
                           ),
-                          onOffline: () => retrySlowReply('local:cbt-coach'),
+                              onOffline: () =>
+                                retrySlowReply('local:cbt-coach'),
                         }
                       : {})}
                   />
@@ -1597,6 +2117,14 @@ export default function AIChat({
             </div>
           )}
 
+          <PanicShortcutBar
+            contact={panicContact}
+            crisisEmphasis={crisisEmphasis}
+            onEmergency={onEmergency}
+            onSettings={onSettings}
+            onPanic={onPanic}
+          />
+
           {/* Compact Composer */}
           <div className="border-t border-night-700/70 bg-night-950/75 p-2 sm:p-2.5 rounded-b-3xl">
             <div className="flex w-full min-w-0 items-end gap-2">
@@ -1634,12 +2162,19 @@ export default function AIChat({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  if (
+                    e.key === 'Enter' &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
                     e.preventDefault();
                     void sendWithOverride();
                   }
                 }}
-                placeholder={tr("Write what's on your mind…", 'মনে যা আছে লিখুন…')}
+                placeholder={tr(
+                  "Write what's on your mind…",
+                  'মনে যা আছে লিখুন…',
+                )}
                 enterKeyHint="send"
                 // Not disabled while sending: disabling the focused
                 // textarea closes the mobile keyboard and the layout
@@ -1653,7 +2188,9 @@ export default function AIChat({
                 type="button"
                 onClick={() => void sendWithOverride()}
                 disabled={sending || !canSend || !input.trim()}
-                aria-label={sending ? tr('Sending', 'পাঠানো হচ্ছে') : tr('Send', 'পাঠান')}
+                aria-label={
+                  sending ? tr('Sending', 'পাঠানো হচ্ছে') : tr('Send', 'পাঠান')
+                }
                 aria-busy={sending}
                 className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-glow-400 text-on-accent hover:bg-glow-300 disabled:opacity-45"
               >
@@ -1704,12 +2241,27 @@ export default function AIChat({
                   </button>
                 )}
               </div>
-              <span className="truncate">
+              <span className="truncate" role="status">
                 {listening
-                  ? tr('Listening… tap mic to stop', 'শুনছি… থামাতে মাইকে চাপ দিন')
+                  ? tr(
+                      'Listening… tap mic to stop',
+                      'শুনছি… থামাতে মাইকে চাপ দিন',
+                    )
+                  : provider === 'keyless' && activeKeyless.backend === 'local'
+                    ? tr(
+                        'Offline CBT Guide · on-device, not AI',
+                        'Offline CBT Guide · ডিভাইসেই, AI নয়',
+                      )
+                    : provider === 'keyless' && !browserOnline
+                      ? tr(
+                          'Offline — Offline CBT Guide will reply',
+                          'অফলাইন — Offline CBT Guide উত্তর দেবে',
+                        )
                   : provider === 'keyless'
-                    ? `${activeKeyless.label}`
-                    : tr('OpenRouter key', 'OpenRouter কী')}
+                        ? `Keyless AI · ${activeKeyless.label}${
+                            input.length > 6000 ? ` · ${input.length}/8000` : ''
+                          }`
+                        : `OpenRouter · ${ownModel}`}
               </span>
             </div>
           </div>
@@ -1754,7 +2306,10 @@ export default function AIChat({
                   className="flex w-full items-center gap-2.5 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3 py-2.5 text-left text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/20"
                 >
                   <IconHeart className="h-4 w-4 shrink-0" />
-                  {tr('Message Relative / Friend', 'আত্মীয় / বন্ধুকে বার্তা পাঠান')}
+                    {tr(
+                      'Message Relative / Friend',
+                      'আত্মীয় / বন্ধুকে বার্তা পাঠান',
+                    )}
                 </button>
               )}
             </div>

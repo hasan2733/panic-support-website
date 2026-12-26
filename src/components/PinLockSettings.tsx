@@ -2,9 +2,10 @@
  * Settings card for the optional device PIN lock (issue #80).
  * Off by default; set/change/remove here, plus "Lock now".
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
+  PIN_STORAGE_KEY,
   clearPin,
   hasPin,
   isValidPinFormat,
@@ -24,14 +25,33 @@ export default function PinLockSettings() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Canonical stored form is ASCII digits: a Bengali keyboard's
+  // ০-৯ must set/verify the same PIN as 0-9, not be stripped away.
   const digitsOnly = (value: string) =>
-    value.replace(/\D/g, '').slice(0, 6);
+    value
+      .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+      .replace(/\D/g, '')
+      .slice(0, 6);
+
+  // Cross-tab sync: a PIN set/removed in another tab (or removed by
+  // the sign-out recovery flow) is reflected here immediately.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === PIN_STORAGE_KEY) {
+        setEnabled(hasPin());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const save = async () => {
     setMsg('');
     setError('');
     if (!isValidPinFormat(newPin)) {
-      setError(tr('Use a PIN of 4 to 6 digits.', '4 থেকে 6 অঙ্কের PIN ব্যবহার করুন।'));
+      setError(
+        tr('Use a PIN of 4 to 6 digits.', '4 থেকে 6 অঙ্কের PIN ব্যবহার করুন।'),
+      );
       return;
     }
     if (newPin !== confirmPin) {
@@ -41,7 +61,9 @@ export default function PinLockSettings() {
     setBusy(true);
     try {
       if (enabled && !(await verifyPin(currentPin))) {
-        setError(tr('Your current PIN does not match.', 'আপনার বর্তমান PIN মেলেনি।'));
+        setError(
+          tr('Your current PIN does not match.', 'আপনার বর্তমান PIN মেলেনি।'),
+        );
         return;
       }
       await setPin(newPin);
@@ -50,11 +72,20 @@ export default function PinLockSettings() {
       setNewPin('');
       setConfirmPin('');
       setMsg(
-        tr('PIN lock is on for this device. You will be asked for it when the app loads fresh.', 'এই ডিভাইসে PIN লক চালু হয়েছে। অ্যাপ নতুন করে লোড হলে PIN চাওয়া হবে।'),
+        tr(
+          'PIN lock is on for this device. You will be asked for it when the app loads fresh.',
+          'এই ডিভাইসে PIN লক চালু হয়েছে। অ্যাপ নতুন করে লোড হলে PIN চাওয়া হবে।',
+        ),
       );
     } catch (err) {
+      // pinLock's raw messages are English-only; keep EN/BN parity.
       setError(
-        err instanceof Error ? err.message : tr('PIN could not be saved.', 'PIN সংরক্ষণ করা যায়নি।'),
+        err instanceof Error && /secure browser context/i.test(err.message)
+          ? tr(
+              'PIN lock needs a secure browser context (HTTPS or localhost).',
+              'PIN লকের জন্য নিরাপদ ব্রাউজার পরিবেশ (HTTPS বা localhost) দরকার।',
+            )
+          : tr('PIN could not be saved.', 'PIN সংরক্ষণ করা যায়নি।'),
       );
     } finally {
       setBusy(false);
@@ -67,13 +98,27 @@ export default function PinLockSettings() {
     setBusy(true);
     try {
       if (!(await verifyPin(currentPin))) {
-        setError(tr('Enter your current PIN to remove the lock.', 'লক সরাতে বর্তমান PIN দিন।'));
+        setError(
+          tr(
+            'Enter your current PIN to remove the lock.',
+            'লক সরাতে বর্তমান PIN দিন।',
+          ),
+        );
         return;
       }
       clearPin();
       setEnabled(false);
       setCurrentPin('');
-      setMsg(tr('PIN lock is off on this device.', 'এই ডিভাইসে PIN লক বন্ধ হয়েছে।'));
+      setMsg(
+        tr('PIN lock is off on this device.', 'এই ডিভাইসে PIN লক বন্ধ হয়েছে।'),
+      );
+    } catch {
+      setError(
+        tr(
+          'PIN lock could not be removed. Please try again.',
+          'PIN লক সরানো যায়নি। আবার চেষ্টা করুন।',
+        ),
+      );
     } finally {
       setBusy(false);
     }
@@ -96,14 +141,20 @@ export default function PinLockSettings() {
           <input
             type="password"
             inputMode="numeric"
-            autoComplete="off"
+            autoComplete="current-password"
             value={currentPin}
             onChange={(e) => setCurrentPin(digitsOnly(e.target.value))}
             placeholder="••••"
           />
         </Field>
       )}
-      <Field label={enabled ? tr('New PIN (4–6 digits)', 'নতুন PIN (4–6 অঙ্ক)') : tr('PIN (4–6 digits)', 'PIN (4–6 অঙ্ক)')}>
+      <Field
+        label={
+          enabled
+            ? tr('New PIN (4–6 digits)', 'নতুন PIN (4–6 অঙ্ক)')
+            : tr('PIN (4–6 digits)', 'PIN (4–6 অঙ্ক)')
+        }
+      >
         <input
           type="password"
           inputMode="numeric"

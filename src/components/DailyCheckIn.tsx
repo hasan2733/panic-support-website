@@ -67,6 +67,8 @@ import { ReportView } from '../report/ReportView';
 import { toReportCheckins } from '../report/adapter';
 import { downloadAllCsv } from '../report/csv';
 import { buildAllData, hasAnyData } from '../report/allData';
+import { loadLearningProgress } from '../lib/learningProgress';
+import { readEmergencyContactsState } from '../lib/emergencyContacts';
 import { loadReflections } from '../lib/dramaTriangle';
 import type {
   ChatMessage,
@@ -287,6 +289,8 @@ function DailyCheckInScope() {
         exposureSteps,
         chatMessages,
         drama: loadReflections(undefined, uid),
+        learningProgress: loadLearningProgress(),
+        emergencyContacts: readEmergencyContactsState(),
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }),
     [

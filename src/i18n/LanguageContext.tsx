@@ -1036,22 +1036,39 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(readStoredLanguage);
   const languageRef = useRef(language);
   languageRef.current = language;
+  // Bumped on every explicit local pick. The account pull below must
+  // never overwrite a choice the user just made while it was loading.
+  const localChoiceRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.lang = language === 'bn' ? 'bn' : 'en';
     document.documentElement.dataset.language = language;
   }, [language]);
 
+  // Cross-tab sync: a language change in another tab applies here
+  // immediately (the other tab already handled account sync, so this
+  // only mirrors the stored choice — canonical 'en' | 'bn').
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== LANGUAGE_STORAGE_KEY) return;
+      localChoiceRef.current += 1;
+      setLanguageState(readStoredLanguage());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   // Pull the account-synced choice when signing in on a new device.
   useEffect(() => {
     if (!uid) return;
     let active = true;
+    const choiceAtStart = localChoiceRef.current;
     void import('../lib/db')
       .then(({ getUserDoc }) =>
         getUserDoc<{ language?: string }>(uid, 'settings', 'language'),
       )
       .then((doc) => {
-        if (!active) return;
+        if (!active || localChoiceRef.current !== choiceAtStart) return;
         if (doc?.language === 'bn' || doc?.language === 'en') {
           storeLanguage(doc.language);
           setLanguageState(doc.language);
@@ -1067,6 +1084,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   const setLanguage = useCallback(
     (next: Language) => {
+      localChoiceRef.current += 1;
       storeLanguage(next);
       setLanguageState(next);
       if (uid) {

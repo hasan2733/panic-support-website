@@ -2,36 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, PageHeader, PrimaryButton, Screen } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import { IconGround } from './icons';
+import {
+  dedupeHospitals,
+  fetchRouteGeometry,
+  googleMapsDirectionsUrl,
+  MAX_HOSPITALS,
+  rankHospitalsByRoute,
+  sortHospitals,
+  telHref,
+  toHospitals,
+  type GeoPoint,
+  type Hospital,
+  type NominatimPlace,
+  type RouteSource,
+} from '../lib/hospitals';
 
-interface Location {
-  latitude: number;
-  longitude: number;
+interface Location extends GeoPoint {
   accuracy?: number;
-}
-
-interface Hospital {
-  id: string;
-  name: string;
-  phone?: string;
-  address?: string;
-  emergency?: boolean;
-  latitude: number;
-  longitude: number;
-  distanceKm: number;
-}
-
-interface NominatimPlace {
-  place_id: number;
-  osm_type?: string;
-  osm_id?: number;
-  lat: string;
-  lon: string;
-  category?: string;
-  type?: string;
-  name?: string;
-  display_name?: string;
-  address?: Record<string, string>;
-  extratags?: Record<string, string>;
 }
 
 type Status = 'idle' | 'locating' | 'searching' | 'done' | 'error';
@@ -43,7 +30,6 @@ const MAP_HEIGHT = TILE_SIZE * 2;
 // kilometres, and a 5 km query is far lighter on the search service than
 // 20 km. Expand only when too few hospitals were found.
 const SEARCH_RADII_METRES = [5_000, 20_000, 50_000];
-const MAX_RESULTS = 6;
 // Hospital search uses Nominatim (OpenStreetMap's geocoder), not Overpass.
 // Verified 2026-12-08 from Dhaka coordinates: the public Overpass instances
 // timed out / closed the connection on this app's 5 km query, while
@@ -64,17 +50,6 @@ function worldPoint({ latitude, longitude }: Location, zoom: number) {
   };
 }
 
-function distanceKm(a: Location, b: Location) {
-  const radians = Math.PI / 180;
-  const dLat = (b.latitude - a.latitude) * radians;
-  const dLon = (b.longitude - a.longitude) * radians;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.latitude * radians) *
-      Math.cos(b.latitude * radians) *
-      Math.sin(dLon / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-}
 
 function formatDistance(
   km: number,
@@ -87,82 +62,29 @@ function formatDistance(
   return tr(`${km.toFixed(1)} km away`, `${km.toFixed(1)} কিমি দূরে`);
 }
 
-function cleanPhone(raw?: string) {
-  if (!raw) return undefined;
-  // OSM phone tags sometimes list several numbers separated by ';'.
-  const first = raw.split(';')[0]?.trim();
-  if (!first) return undefined;
-  const dialable = first.replace(/[^\d+]/g, '');
-  return dialable.replace(/\D/g, '').length >= 6 ? first : undefined;
-}
 
-function hospitalAddress(place: NominatimPlace) {
-  const address = place.address ?? {};
-  const parts = [
-    [address.house_number, address.road].filter(Boolean).join(' '),
-    address.suburb || address.neighbourhood || address.city_district,
-    address.city || address.town || address.village,
-  ].filter(Boolean);
-  if (parts.length) return parts.join(', ');
-  // Fall back to the middle of the display name (skip the hospital name
-  // itself and the trailing country/postcode parts).
-  const displayParts = (place.display_name ?? '').split(',').map((part) => part.trim());
-  return displayParts.length > 2 ? displayParts.slice(1, 4).join(', ') : undefined;
-}
 
-function dedupeHospitals(hospitals: Hospital[]): Hospital[] {
-  const sorted = [...hospitals].sort((a, b) => a.distanceKm - b.distanceKm);
-  // The same hospital is often mapped as a node, a building outline, and a
-  // relation; without this the nearest list can repeat one hospital.
-  const unique: Hospital[] = [];
-  for (const hospital of sorted) {
-    const duplicate = unique.some(
-      (kept) =>
-        distanceKm(kept, hospital) < 0.15 &&
-        (kept.name.toLowerCase() === hospital.name.toLowerCase() ||
-          hospital.name === 'Hospital (name unavailable)'),
+
+
+function formatDrive(
+  hospital: Hospital,
+  tr: (en: string, bn: string) => string,
+) {
+  const route = hospital.route;
+  if (route?.source === 'osrm-driving' && route.durationMin !== undefined) {
+    const minutes = Math.max(1, Math.round(route.durationMin));
+    const km = route.distanceKm.toFixed(1);
+    return tr(
+      `≈ ${minutes} min drive · ${km} km by road`,
+      `≈ ${minutes} মিনিট গাড়িতে · সড়কপথে ${km} কিমি`,
     );
-    if (!duplicate) unique.push(hospital);
-    if (unique.length >= MAX_RESULTS) break;
   }
-  return unique;
-}
-
-function toHospitals(
-  places: NominatimPlace[],
-  current: Location,
-  radiusMetres: number,
-): Hospital[] {
-  const hospitals = places
-    // A free-text "hospital" search can also return buildings or clinics
-    // whose name merely contains the word; keep actual hospitals only.
-    .filter((place) => place.type === 'hospital')
-    .map((place): Hospital | null => {
-      const latitude = Number(place.lat);
-      const longitude = Number(place.lon);
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-      const distance = distanceKm(current, { latitude, longitude });
-      // The viewbox is a square, so its corners reach beyond the radius.
-      if (distance * 1000 > radiusMetres) return null;
-      const extratags = place.extratags ?? {};
-      const rawPhone =
-        extratags.phone || extratags['contact:phone'] || extratags['emergency:phone'];
-      return {
-        id: `${place.osm_type ?? 'place'}-${place.osm_id ?? place.place_id}`,
-        name:
-          place.name ||
-          place.display_name?.split(',')[0]?.trim() ||
-          'Hospital (name unavailable)',
-        phone: cleanPhone(rawPhone),
-        address: hospitalAddress(place),
-        emergency: extratags.emergency === 'yes',
-        latitude,
-        longitude,
-        distanceKm: distance,
-      };
-    })
-    .filter((hospital): hospital is Hospital => hospital !== null);
-  return dedupeHospitals(hospitals);
+  // No road route (routing service unreachable or no route found): say so
+  // plainly instead of presenting a straight line as a driving distance.
+  return `${formatDistance(hospital.distanceKm, tr)}${tr(
+    ' (straight-line; driving route unavailable)',
+    ' (সরলরেখায়; গাড়ির রুট পাওয়া যায়নি)',
+  )}`;
 }
 
 async function fetchHospitals(
@@ -234,6 +156,17 @@ export function EmergencyMap() {
   const [radiusKm, setRadiusKm] = useState(SEARCH_RADII_METRES[0] / 1000);
   const [manualPlace, setManualPlace] = useState('');
   const [tilesFailed, setTilesFailed] = useState(false);
+  // How the current list was ranked: real OSRM driving routes, or the
+  // labelled straight-line fallback when routing was unreachable.
+  const [routing, setRouting] = useState<RouteSource>('straight-line');
+  const [routingPending, setRoutingPending] = useState(false);
+  // Hospital whose route is drawn on the map (defaults to the top result).
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [routePath, setRoutePath] = useState<{
+    hospitalId: string;
+    points: GeoPoint[];
+    source: RouteSource;
+  } | null>(null);
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   // Last successful results for this session only (in memory, never
@@ -243,7 +176,54 @@ export function EmergencyMap() {
     location: Location;
     hospitals: Hospital[];
     radiusKm: number;
+    routing: RouteSource;
   } | null>(null);
+
+  // Show the found hospitals immediately (straight-line order), then
+  // re-rank by real driving route when OSRM answers. Routing failure
+  // keeps the straight-line order, labelled as such — never an error.
+  const showRanked = useCallback(
+    (
+      current: Location,
+      found: Hospital[],
+      radiusKmValue: number,
+      signal: AbortSignal,
+      isCurrent: () => boolean,
+    ) => {
+      const initial = sortHospitals(found);
+      setHospitals(initial);
+      setRouting('straight-line');
+      setSelectedId((previous) =>
+        initial.some((h) => h.id === previous) ? previous : (initial[0]?.id ?? null),
+      );
+      lastGoodRef.current = {
+        location: current,
+        hospitals: initial,
+        radiusKm: radiusKmValue,
+        routing: 'straight-line',
+      };
+      if (found.length === 0) return;
+      setRoutingPending(true);
+      void rankHospitalsByRoute(current, found, { signal }).then((ranked) => {
+        if (!isCurrent()) return;
+        setRoutingPending(false);
+        setHospitals(ranked.hospitals);
+        setRouting(ranked.routing);
+        setSelectedId((previous) =>
+          ranked.hospitals.some((h) => h.id === previous)
+            ? previous
+            : (ranked.hospitals[0]?.id ?? null),
+        );
+        lastGoodRef.current = {
+          location: current,
+          hospitals: ranked.hospitals,
+          radiusKm: radiusKmValue,
+          routing: ranked.routing,
+        };
+      });
+    },
+    [],
+  );
 
   // Stop any in-flight search and ignore late results after unmount.
   useEffect(
@@ -273,6 +253,8 @@ export function EmergencyMap() {
       setLocation(previous.location);
       setHospitals(previous.hospitals);
       setRadiusKm(previous.radiusKm);
+      setRouting(previous.routing);
+      setSelectedId(previous.hospitals[0]?.id ?? null);
       setStatus('done');
       setNotice(message);
       return true;
@@ -314,7 +296,7 @@ export function EmergencyMap() {
                 found = dedupeHospitals([...found, ...result]);
                 foundRadiusKm = radius / 1000;
                 setRadiusKm(radius / 1000);
-                if (found.length >= MAX_RESULTS) break;
+                if (found.length >= MAX_HOSPITALS) break;
               } catch (searchError) {
                 if (!isCurrent() || controller.signal.aborted) return;
                 lastSearchError = searchError;
@@ -330,7 +312,7 @@ export function EmergencyMap() {
                 : new Error('Hospital search failed.');
             }
             if (!isCurrent()) return;
-            setHospitals(found);
+            showRanked(current, found, foundRadiusKm, controller.signal, isCurrent);
             setStatus('done');
             if (current.accuracy && current.accuracy > 2000) {
               const approxKm = Math.round(current.accuracy / 1000);
@@ -339,11 +321,7 @@ export function EmergencyMap() {
                 bn: `আপনার লোকেশন আনুমানিক (প্রায় ${approxKm} কিমি-এর মধ্যে), ল্যাপটপে এমনটা সাধারণ। দূরত্ব ভুল হতে পারে, তাই মানচিত্র অনুসন্ধানটিও দেখুন।`,
               });
             }
-            lastGoodRef.current = {
-              location: current,
-              hospitals: found,
-              radiusKm: foundRadiusKm,
-            };
+
           } catch {
             if (!isCurrent() || controller.signal.aborted) return;
             if (
@@ -432,7 +410,7 @@ export function EmergencyMap() {
       // more reliable indoors than forcing high accuracy.
       { enableHighAccuracy: false, timeout: 20_000, maximumAge: 60_000 },
     );
-  }, []);
+  }, [showRanked]);
 
   // Manual fallback: type a place name or "latitude, longitude". The typed
   // location is used only for this lookup and is never stored.
@@ -476,15 +454,14 @@ export function EmergencyMap() {
           const result = await fetchHospitals(current, radius, controller.signal);
           found = dedupeHospitals([...found, ...result]);
           foundRadiusKm = radius / 1000;
-          if (found.length >= MAX_RESULTS) break;
+          if (found.length >= MAX_HOSPITALS) break;
         } catch {
           if (found.length > 0) break;
         }
       }
-      setHospitals(found);
       setRadiusKm(foundRadiusKm);
+      showRanked(current, found, foundRadiusKm, controller.signal, () => true);
       setStatus('done');
-      lastGoodRef.current = { location: current, hospitals: found, radiusKm: foundRadiusKm };
       setNotice({
         en: 'Showing hospitals near the place you typed. It was used only for this lookup and was not saved.',
         bn: 'আপনার লেখা জায়গার কাছের হাসপাতাল দেখানো হচ্ছে। এটি শুধু এই খোঁজের জন্যই ব্যবহৃত হয়েছে, সংরক্ষিত হয়নি।',
@@ -501,6 +478,42 @@ export function EmergencyMap() {
   };
 
   const loading = status === 'locating' || status === 'searching';
+
+  const selectedHospital =
+    hospitals.find((h) => h.id === selectedId) ?? hospitals[0] ?? null;
+  const selectedLat = selectedHospital?.latitude;
+  const selectedLon = selectedHospital?.longitude;
+  const selectedHospitalId = selectedHospital?.id;
+  const locationLat = location?.latitude;
+  const locationLon = location?.longitude;
+
+  // Road-path geometry for the animated route line to the selected
+  // hospital. If OSRM cannot route, a straight dashed line is drawn and
+  // labelled straight-line in the legend — never passed off as a road.
+  useEffect(() => {
+    if (
+      locationLat === undefined ||
+      locationLon === undefined ||
+      selectedLat === undefined ||
+      selectedLon === undefined ||
+      !selectedHospitalId
+    ) {
+      setRoutePath(null);
+      return;
+    }
+    const controller = new AbortController();
+    const from = { latitude: locationLat, longitude: locationLon };
+    const to = { latitude: selectedLat, longitude: selectedLon };
+    void fetchRouteGeometry(from, to, { signal: controller.signal }).then((points) => {
+      if (controller.signal.aborted) return;
+      setRoutePath(
+        points
+          ? { hospitalId: selectedHospitalId, points, source: 'osrm-driving' }
+          : { hospitalId: selectedHospitalId, points: [from, to], source: 'straight-line' },
+      );
+    });
+    return () => controller.abort();
+  }, [locationLat, locationLon, selectedLat, selectedLon, selectedHospitalId]);
 
   // If the hospital list cannot load (or none are listed) but we know the
   // user's location, a Google Maps hospital search embed still shows a
@@ -527,7 +540,7 @@ export function EmergencyMap() {
   // only covers a few kilometres, so most markers used to fall off the map.
   const mapView = useMemo(() => {
     if (!location) return null;
-    const points = [location, ...hospitals];
+    const points = [location, ...hospitals, ...(routePath?.points ?? [])];
     let zoom = 9;
     for (let candidate = 15; candidate >= 9; candidate -= 1) {
       const projected = points.map((point) => worldPoint(point, candidate));
@@ -576,7 +589,7 @@ export function EmergencyMap() {
       };
     };
     return { zoom, tiles, toSvg };
-  }, [location, hospitals]);
+  }, [location, hospitals, routePath]);
 
   return (
     <Screen>
@@ -584,8 +597,8 @@ export function EmergencyMap() {
         kicker={tr('Emergency support', 'জরুরি সহায়তা')}
         title={tr('Nearby hospitals', 'কাছের হাসপাতাল')}
         sub={tr(
-          'Find hospitals near you. Your location is only requested when you tap the button below, is sent to the OpenStreetMap search service for this lookup (and to Google Maps only if the fallback map is shown or you tap Directions), and is not saved by this app.',
-          'আপনার কাছের হাসপাতাল খুঁজুন। নিচের বোতামে ট্যাপ করলেই কেবল আপনার লোকেশন চাওয়া হয়, এই খোঁজের জন্য তা OpenStreetMap অনুসন্ধান সেবায় পাঠানো হয় (এবং Google Maps-এ কেবল তখনই, যখন বিকল্প মানচিত্র দেখানো হয় বা আপনি দিকনির্দেশে ট্যাপ করেন), আর এই অ্যাপ তা সংরক্ষণ করে না।',
+          'Find hospitals near you, ranked by driving route. Your location is only requested when you tap the button below, is sent to the OpenStreetMap search and routing (OSRM) services for this lookup (and to Google Maps only if the fallback map is shown or you tap Directions), and is not saved by this app.',
+          'গাড়ির রুট অনুযায়ী সাজানো কাছের হাসপাতাল খুঁজুন। নিচের বোতামে ট্যাপ করলেই কেবল আপনার লোকেশন চাওয়া হয়, এই খোঁজের জন্য তা OpenStreetMap অনুসন্ধান ও রুটিং (OSRM) সেবায় পাঠানো হয় (এবং Google Maps-এ কেবল তখনই, যখন বিকল্প মানচিত্র দেখানো হয় বা আপনি দিকনির্দেশে ট্যাপ করেন), আর এই অ্যাপ তা সংরক্ষণ করে না।',
         )}
       />
 
@@ -722,6 +735,48 @@ export function EmergencyMap() {
                 }}
               />
             ))}
+          {/* Animated route line to the selected hospital. The dash flow
+              is CSS-only and stops under prefers-reduced-motion, leaving
+              a static dashed line. A straight-line fallback is grey and
+              labelled as such in the legend below. */}
+          <style>{`
+            @keyframes hospital-route-flow {
+              to { stroke-dashoffset: -28; }
+            }
+            .hospital-route-line {
+              animation: hospital-route-flow 1.2s linear infinite;
+            }
+            @media (prefers-reduced-motion: reduce) {
+              .hospital-route-line { animation: none; }
+            }
+          `}</style>
+          {routePath && routePath.hospitalId === selectedHospital?.id && (
+            <svg
+              aria-hidden="true"
+              data-testid="hospital-route"
+              data-route-source={routePath.source}
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
+              preserveAspectRatio="none"
+            >
+              <polyline
+                points={routePath.points
+                  .map((point) => {
+                    const { x, y } = mapView.toSvg(point);
+                    return `${x},${y}`;
+                  })
+                  .join(' ')}
+                fill="none"
+                stroke={routePath.source === 'osrm-driving' ? '#1976d2' : '#8a8f98'}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeDasharray="14 14"
+                className="hospital-route-line"
+                style={{ filter: 'drop-shadow(0 0 3px rgba(255,255,255,0.9))' }}
+              />
+            </svg>
+          )}
           {/* Markers are HTML overlays, not SVG shapes: the SVG viewBox is
               768 units wide, so SVG marker text shrank to a few pixels on
               phones and the numbers were unreadable (and easily confused
@@ -734,7 +789,7 @@ export function EmergencyMap() {
                 key={hospital.id}
                 aria-hidden="true"
                 title={hospital.name === 'Hospital (name unavailable)' ? tr('Hospital (name unavailable)', 'হাসপাতাল (নাম পাওয়া যায়নি)') : hospital.name}
-                className="absolute grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-[3px] border-white bg-[#9f3948] text-sm font-bold text-white shadow-md"
+                className={`absolute grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-[3px] border-white bg-[#9f3948] text-sm font-bold text-white shadow-md ${hospital.id === selectedHospital?.id ? 'ring-4 ring-[#1976d2]/70' : ''}`}
                 style={{
                   left: `${(x / MAP_WIDTH) * 100}%`,
                   top: `${(y / MAP_HEIGHT) * 100}%`,
@@ -777,8 +832,21 @@ export function EmergencyMap() {
               </span>
             )}
           </div>
+          {routePath && selectedHospital && (
+            <p className="px-2 pt-2 text-xs text-mist-500" role="status">
+              {routePath.source === 'osrm-driving'
+                ? tr(
+                    `Blue line: driving route to ${selectedHospital.name}. Tap “Show route” on another hospital to change it.`,
+                    `নীল রেখা: ${selectedHospital.name}-এ যাওয়ার গাড়ির রুট। বদলাতে অন্য হাসপাতালে “রুট দেখুন”-এ ট্যাপ করুন।`,
+                  )
+                : tr(
+                    `Grey line: straight line to ${selectedHospital.name} (driving route unavailable).`,
+                    `ধূসর রেখা: ${selectedHospital.name} পর্যন্ত সরলরেখা (গাড়ির রুট পাওয়া যায়নি)।`,
+                  )}
+            </p>
+          )}
           <p className="px-2 pt-2 text-[11px] text-mist-500">
-            Map data © OpenStreetMap contributors
+            Map data © OpenStreetMap contributors · Routing by OSRM
           </p>
         </Card>
       )}
@@ -818,6 +886,25 @@ export function EmergencyMap() {
             </button>
           </div>
 
+          {hospitals.length > 0 && (
+            <p className="mb-3 text-xs leading-relaxed text-mist-500" role="status">
+              {routingPending
+                ? tr(
+                    'Checking driving routes… the order may change in a moment.',
+                    'গাড়ির রুট যাচাই করা হচ্ছে… ক্রমটি কিছুক্ষণে বদলাতে পারে।',
+                  )
+                : routing === 'osrm-driving'
+                  ? tr(
+                      'Sorted by estimated driving time (OSRM road routes, no live traffic). A hospital with a listed emergency department, or a tertiary/specialized hospital, gets up to 5 minutes of credit, so it can rank ahead of one only slightly closer — never ahead of one much closer. No ratings are used.',
+                      'আনুমানিক গাড়ির সময় অনুযায়ী সাজানো (OSRM সড়ক রুট, সরাসরি যানজট ছাড়া)। তালিকাভুক্ত জরুরি বিভাগ থাকলে, বা টারশিয়ারি/বিশেষায়িত হাসপাতাল হলে সর্বোচ্চ ৫ মিনিট ছাড় পায়, তাই সামান্য কাছের হাসপাতালের আগে আসতে পারে — অনেক কাছের হাসপাতালের আগে কখনো নয়। কোনো রেটিং ব্যবহার করা হয়নি।',
+                    )
+                  : tr(
+                      'Driving routes are unavailable right now, so this list is sorted by straight-line distance. A hospital with a listed emergency department, or a tertiary/specialized hospital, gets a small credit. No ratings are used.',
+                      'এখন গাড়ির রুট পাওয়া যাচ্ছে না, তাই এই তালিকা সরলরেখার দূরত্ব অনুযায়ী সাজানো। তালিকাভুক্ত জরুরি বিভাগ থাকলে, বা টারশিয়ারি/বিশেষায়িত হাসপাতাল হলে সামান্য ছাড় পায়। কোনো রেটিং ব্যবহার করা হয়নি।',
+                    )}
+            </p>
+          )}
+
           {hospitals.length === 0 ? (
             <Card>
               <p className="text-sm leading-relaxed text-mist-300">
@@ -838,15 +925,22 @@ export function EmergencyMap() {
           ) : (
             <div className="space-y-3">
               {hospitals.map((hospital, index) => (
-                <Card key={hospital.id} className="flex items-start gap-3">
+                <Card
+                  key={hospital.id}
+                  className={`flex items-start gap-3 ${hospital.id === selectedHospital?.id ? 'border-glow-300/50' : ''}`}
+                >
                   <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rosesoft-300/15 font-semibold text-rosesoft-300">
                     {index + 1}
                   </span>
                   <div className="min-w-0 flex-1">
                     <h3 className="font-medium text-mist-100">{hospital.name === 'Hospital (name unavailable)' ? tr('Hospital (name unavailable)', 'হাসপাতাল (নাম পাওয়া যায়নি)') : hospital.name}</h3>
                     <p className="mt-1 text-xs text-mist-500">
-                      {formatDistance(hospital.distanceKm, tr)}
+                      {formatDrive(hospital, tr)}
                       {hospital.emergency ? tr(' · Emergency department listed', ' · জরুরি বিভাগ তালিকাভুক্ত আছে') : ''}
+                      {hospital.tertiary ? tr(' · Tertiary hospital', ' · টারশিয়ারি হাসপাতাল') : ''}
+                      {!hospital.tertiary && hospital.specialized
+                        ? tr(' · Specialized hospital', ' · বিশেষায়িত হাসপাতাল')
+                        : ''}
                     </p>
                     {hospital.address && (
                       <p className="mt-1 text-sm text-mist-500">{hospital.address}</p>
@@ -855,7 +949,7 @@ export function EmergencyMap() {
                       {hospital.phone ? (
                         <a
                           className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
-                          href={`tel:${hospital.phone.replace(/[^\d+]/g, '')}`}
+                          href={telHref(hospital.phone)}
                         >
                           {tr(`Call ${hospital.phone}`, `কল করুন ${hospital.phone}`)}
                         </a>
@@ -864,10 +958,25 @@ export function EmergencyMap() {
                           {tr('Phone number not listed', 'ফোন নম্বর দেওয়া নেই')}
                         </span>
                       )}
+                      {hospital.phone && hospital.phoneSource === 'directory' && (
+                        <span className="inline-flex min-h-11 items-center text-xs text-mist-500">
+                          {tr('(number from official listing)', '(অফিসিয়াল তালিকা থেকে নম্বর)')}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-pressed={hospital.id === selectedHospital?.id}
+                        onClick={() => setSelectedId(hospital.id)}
+                        className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
+                      >
+                        {hospital.id === selectedHospital?.id
+                          ? tr('Route shown on map', 'মানচিত্রে রুট দেখানো হচ্ছে')
+                          : tr('Show route', 'রুট দেখুন')}
+                      </button>
                       {location && (
                         <a
                           className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
-                          href={`https://www.google.com/maps/dir/?api=1&origin=${location.latitude}%2C${location.longitude}&destination=${hospital.latitude}%2C${hospital.longitude}`}
+                          href={googleMapsDirectionsUrl(location, hospital)}
                           target="_blank"
                           rel="noopener noreferrer"
                         >
@@ -893,8 +1002,8 @@ export function EmergencyMap() {
 
       <p className="mt-4 text-xs leading-relaxed text-mist-500">
         {tr(
-          'Hospital listings come from OpenStreetMap and may be incomplete or out of date. Distances are straight-line estimates. For a medical emergency, contact your local emergency number.',
-          'হাসপাতালের তালিকা OpenStreetMap থেকে আসে এবং অসম্পূর্ণ বা পুরনো হতে পারে। দূরত্ব সরলরেখায় আনুমানিক। চিকিৎসা-সংক্রান্ত জরুরি পরিস্থিতিতে আপনার স্থানীয় জরুরি নম্বরে যোগাযোগ করুন।',
+          'Hospital listings come from OpenStreetMap and may be incomplete or out of date; a few well-known hospitals have a phone number added from their official listing where OpenStreetMap has none. Driving times are estimates from the OSRM routing service and do not include live traffic. For a medical emergency, contact your local emergency number.',
+          'হাসপাতালের তালিকা OpenStreetMap থেকে আসে এবং অসম্পূর্ণ বা পুরনো হতে পারে; কয়েকটি পরিচিত হাসপাতালের ক্ষেত্রে OpenStreetMap-এ নম্বর না থাকলে অফিসিয়াল তালিকা থেকে ফোন নম্বর যোগ করা হয়েছে। গাড়ির সময় OSRM রুটিং সেবার আনুমানিক হিসাব, এতে সরাসরি যানজটের তথ্য নেই। চিকিৎসা-সংক্রান্ত জরুরি পরিস্থিতিতে আপনার স্থানীয় জরুরি নম্বরে যোগাযোগ করুন।',
         )}
       </p>
       {/* Extra clearance so the floating Need help button cannot cover the

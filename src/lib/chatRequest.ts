@@ -49,7 +49,10 @@ export function getReplyLimits(
   userText: string,
 ): { promptSuffix: string; maxTokens: number } {
   if (isCrisisMessage(userText)) {
-    return { promptSuffix: CRISIS_PROMPT_SUFFIX, maxTokens: DEFAULT_MAX_TOKENS };
+    return {
+      promptSuffix: CRISIS_PROMPT_SUFFIX,
+      maxTokens: DEFAULT_MAX_TOKENS,
+    };
   }
   if (voiceMode) {
     return { promptSuffix: VOICE_MODE_PROMPT, maxTokens: VOICE_MAX_TOKENS };
@@ -57,14 +60,21 @@ export function getReplyLimits(
   return { promptSuffix: '', maxTokens: DEFAULT_MAX_TOKENS };
 }
 
-/** Most recent messages sent to a keyless (free) model; older ones stay in the UI only. */
-export const HISTORY_WINDOW_KEYLESS = 10;
+/**
+ * Most recent messages sent to a keyless (free) model; older ones stay
+ * in the UI only. The character budget below is the real payload limit,
+ * so the window can cover ~6 exchanges for continuity without making
+ * free-model requests heavier than the budget allows.
+ */
+export const HISTORY_WINDOW_KEYLESS = 12;
 /** Most recent messages sent to the user's own OpenRouter model. */
 export const HISTORY_WINDOW_OWN_KEY = 20;
 /** Longer earlier messages are cut to this many characters for keyless models. */
 export const KEYLESS_MESSAGE_CHAR_CAP = 1500;
 /** Total character budget of a keyless request (system prompt, history and new text). */
 export const KEYLESS_PAYLOAD_CHAR_BUDGET = 14000;
+/** Sampling temperature for keyless models (own-key models keep theirs). */
+export const KEYLESS_TEMPERATURE = 0.7;
 /** How long a reply may take before the chat shows a "still thinking" notice. */
 export const SLOW_REPLY_MS = 6000;
 
@@ -76,6 +86,18 @@ export const SLOW_REPLY_MS = 6000;
  * messages are trimmed and the oldest ones are dropped until the request fits
  * the character budget. The new user message is always last.
  */
+/**
+ * Trims a long message to the cap keeping both ends: the opening sets
+ * the scene, but the actual ask usually sits at the end, so head-only
+ * truncation could cut exactly the part the reply must answer.
+ */
+function trimMiddle(content: string, cap: number): string {
+  if (content.length <= cap) return content;
+  const head = Math.floor(cap * 0.6);
+  const tail = cap - head - 1; // room for the ellipsis
+  return `${content.slice(0, head)}…${content.slice(-tail)}`;
+}
+
 export function buildChatHistory(
   stored: ReadonlyArray<ChatApiMessage>,
   text: string,
@@ -85,15 +107,24 @@ export function buildChatHistory(
   const keyless = provider === 'keyless';
   let history = stored
     .slice(keyless ? -HISTORY_WINDOW_KEYLESS : -HISTORY_WINDOW_OWN_KEY)
+    // Collapse exact consecutive duplicates (e.g. Regenerate saving the
+    // same reply twice): they waste window/budget and can make free
+    // models echo themselves. Stored chat is untouched.
+    .filter(
+      (m, i, all) =>
+        i === 0 ||
+        m.role !== all[i - 1].role ||
+        m.content !== all[i - 1].content,
+    )
     .map((m) => ({
       role: m.role,
-      content:
-        keyless && m.content.length > KEYLESS_MESSAGE_CHAR_CAP
-          ? `${m.content.slice(0, KEYLESS_MESSAGE_CHAR_CAP)}…`
-          : m.content,
+      content: keyless
+        ? trimMiddle(m.content, KEYLESS_MESSAGE_CHAR_CAP)
+        : m.content,
     }));
   if (keyless) {
-    const budget = KEYLESS_PAYLOAD_CHAR_BUDGET - systemPromptLength - text.length;
+    const budget =
+      KEYLESS_PAYLOAD_CHAR_BUDGET - systemPromptLength - text.length;
     while (
       history.length > 0 &&
       history.reduce((sum, m) => sum + m.content.length, 0) > budget
@@ -128,6 +159,9 @@ export function buildKeylessChatRequest(
           model: option.model,
           messages,
           max_tokens: maxTokens,
+          // Steadier than provider defaults (~1.0): calmer, more
+          // consistent supportive replies, less rambling.
+          temperature: KEYLESS_TEMPERATURE,
           ...streaming,
         }),
       },
@@ -142,6 +176,7 @@ export function buildKeylessChatRequest(
         model: option.model || 'openai',
         messages,
         max_tokens: maxTokens,
+        temperature: KEYLESS_TEMPERATURE,
         ...streaming,
       }),
     },
@@ -160,10 +195,20 @@ export function buildChatRequest(
   const streaming = stream ? { stream: true } : {};
   if (provider === 'keyless') {
     if (model.startsWith('llm7:')) {
-      return buildKeylessChatRequest(resolveKeylessModel(model), messages, maxTokens, stream);
+      return buildKeylessChatRequest(
+        resolveKeylessModel(model),
+        messages,
+        maxTokens,
+        stream,
+      );
     }
     if (model.startsWith('pollinations:')) {
-      return buildKeylessChatRequest(resolveKeylessModel(model), messages, maxTokens, stream);
+      return buildKeylessChatRequest(
+        resolveKeylessModel(model),
+        messages,
+        maxTokens,
+        stream,
+      );
     }
     // Preserve direct Pollinations fallback for plain model strings.
     return {
@@ -171,7 +216,13 @@ export function buildChatRequest(
       init: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: 'openai', messages, max_tokens: maxTokens, ...streaming }),
+        body: JSON.stringify({
+          model: 'openai',
+          messages,
+          max_tokens: maxTokens,
+          temperature: KEYLESS_TEMPERATURE,
+          ...streaming,
+        }),
       },
     };
   }
@@ -185,7 +236,12 @@ export function buildChatRequest(
         'HTTP-Referer': origin,
         'X-Title': 'Panic Support Website',
       },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens, ...streaming }),
+      body: JSON.stringify({
+        model,
+        messages,
+        max_tokens: maxTokens,
+        ...streaming,
+      }),
     },
   };
 }

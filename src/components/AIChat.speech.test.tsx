@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AIChat from './AIChat';
+import { resetKeylessHealth } from '../lib/keylessAutoRoute';
 import { addItem } from '../lib/db';
 
 vi.mock('../context/AuthContext', () => ({
@@ -47,6 +48,7 @@ describe('AIChat voice replies', () => {
     vi.stubGlobal('speechSynthesis', synth);
     vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
     localStorage.clear();
+    resetKeylessHealth();
     localStorage.setItem('psw_chat_provider', 'keyless');
     localStorage.setItem('psw_keyless_model', 'local:cbt-coach');
     vi.mocked(addItem).mockClear();

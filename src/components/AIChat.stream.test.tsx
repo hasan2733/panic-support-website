@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AIChat from './AIChat';
+import { resetKeylessHealth } from '../lib/keylessAutoRoute';
 import { addItem } from '../lib/db';
 import { SLOW_REPLY_MS } from '../lib/chatRequest';
 
@@ -83,6 +84,7 @@ describe('AIChat streaming replies', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();
+    resetKeylessHealth();
     localStorage.setItem('psw_chat_provider', 'own-key');
     vi.mocked(addItem).mockClear();
     Element.prototype.scrollIntoView = vi.fn();

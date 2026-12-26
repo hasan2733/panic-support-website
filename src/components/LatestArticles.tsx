@@ -10,14 +10,17 @@
  * Results are cached in localStorage for 12 hours. On error/offline the
  * section shows a calm fallback and the curated library below still works.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card, GhostButton } from './ui';
 import { cleanExternalText, safeHttpsUrl } from '../lib/externalContent';
 import { useLanguage } from '../i18n/LanguageContext';
+import ArticleReader from './ArticleReader';
+import { articleToReaderDocument } from '../data/learning';
 
 const ARTICLE_HOSTS = ['doi.org', 'pubmed.ncbi.nlm.nih.gov', 'europepmc.org'] as const;
 
-const CACHE_KEY = 'psw_latest_articles_v1';
+// v2: cached articles now also keep the full abstract for the in-app reader.
+const CACHE_KEY = 'psw_latest_articles_v2';
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const QUERY =
   '(TITLE:"panic disorder" OR TITLE:"panic attack" OR TITLE:"anxiety disorder" OR TITLE:"anxiety disorders" OR TITLE_ABS:"panic disorder") AND SRC:MED';
@@ -29,6 +32,8 @@ interface Article {
   journal: string;
   date: string;
   summary: string | null;
+  /** Full abstract for the in-app reader; null when Europe PMC has none. */
+  abstract: string | null;
   url: string;
   isPreprint: boolean;
 }
@@ -90,6 +95,7 @@ function toArticle(r: EuropePmcResult): Article | null {
     journal: cleanExternalText(r.journalInfo?.journal?.title, 160),
     date: cleanExternalText(r.firstPublicationDate ?? r.pubYear, 32),
     summary: summariseAbstract(r.abstractText),
+    abstract: r.abstractText ? cleanExternalText(r.abstractText, 8000) || null : null,
     url,
     isPreprint: r.source === 'PPR' || pubTypes.includes('preprint'),
   };
@@ -116,6 +122,7 @@ function readCache(): Article[] | null {
           journal: cleanExternalText(a.journal, 160),
           date: cleanExternalText(a.date, 32),
           summary: a.summary ? cleanExternalText(a.summary, 500) : null,
+          abstract: a.abstract ? cleanExternalText(a.abstract, 8000) || null : null,
           url,
           isPreprint: a.isPreprint === true,
         } satisfies Article;
@@ -130,6 +137,13 @@ export default function LatestArticles() {
   const { tr } = useLanguage();
   const [articles, setArticles] = useState<Article[] | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [readingId, setReadingId] = useState<string | null>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
+
+  const openReader = (id: string) => {
+    setReadingId(id);
+    sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const load = async (force = false) => {
     if (!force) {
@@ -194,12 +208,30 @@ export default function LatestArticles() {
     void load();
   }, []);
 
+  const reading = articles?.find((a) => a.id === readingId) ?? null;
+  if (reading) {
+    return (
+      <div className="mb-10 scroll-mt-24" ref={sectionRef}>
+        <ArticleReader
+          doc={articleToReaderDocument(
+            reading,
+            (articles ?? []).filter((a) => a.id !== reading.id).map((a) => a.abstract),
+          )}
+          onBack={() => {
+            setReadingId(null);
+            sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="mb-10">
+    <div className="mb-10 scroll-mt-24" ref={sectionRef}>
       <p className="mb-4 text-sm leading-relaxed text-mist-500">
         {tr(
-          "Latest panic and anxiety research from Europe PMC / PubMed, with a short summary from each article's abstract. Research summaries only — not personal medical advice.",
-          'Europe PMC / PubMed থেকে প্যানিক ও উদ্বেগ নিয়ে সর্বশেষ গবেষণা, প্রতিটি প্রবন্ধের সারাংশ থেকে ছোট সংক্ষেপসহ। শুধু গবেষণার সংক্ষেপ — ব্যক্তিগত চিকিৎসা পরামর্শ নয়।',
+          "Latest panic and anxiety research from Europe PMC / PubMed, with a short summary from each article's abstract — tap Read here to read the abstract inside the app. Research summaries only — not personal medical advice.",
+          'Europe PMC / PubMed থেকে প্যানিক ও উদ্বেগ নিয়ে সর্বশেষ গবেষণা, প্রতিটি প্রবন্ধের সারাংশ থেকে ছোট সংক্ষেপসহ — সারাংশটি অ্যাপের ভেতরে পড়তে “এখানে পড়ুন” ট্যাপ করুন। শুধু গবেষণার সংক্ষেপ — ব্যক্তিগত চিকিৎসা পরামর্শ নয়।',
         )}
       </p>
 
@@ -258,15 +290,25 @@ export default function LatestArticles() {
                     tr('Abstract unavailable — open the article to read it at the source.', 'সারাংশ পাওয়া যায়নি — উৎসে পড়তে প্রবন্ধটি খুলুন।')
                   )}
                 </p>
-                <a
-                  href={a.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
-                  aria-label={tr(`Read original article: ${a.title}`, `মূল প্রবন্ধটি পড়ুন: ${a.title}`)}
-                >
-                  {tr('Read original article ↗', 'মূল প্রবন্ধটি পড়ুন ↗')}
-                </a>
+                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
+                  <button
+                    type="button"
+                    onClick={() => openReader(a.id)}
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300"
+                    aria-label={tr(`Read here: ${a.title}`, `এখানে পড়ুন: ${a.title}`)}
+                  >
+                    {tr('Read here →', 'এখানে পড়ুন →')}
+                  </button>
+                  <a
+                    href={a.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-11 items-center text-sm text-mist-500 underline decoration-mist-600/40 underline-offset-2 hover:text-glow-300"
+                    aria-label={tr(`Read original article: ${a.title}`, `মূল প্রবন্ধটি পড়ুন: ${a.title}`)}
+                  >
+                    {tr('Original article ↗', 'মূল প্রবন্ধ ↗')}
+                  </a>
+                </div>
               </Card>
             ))}
           </div>

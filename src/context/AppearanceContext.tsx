@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -48,50 +49,128 @@ interface Appearance {
   setFontSize: (fontSize: FontSize) => void;
 }
 
-const STORAGE_KEY = 'psw_appearance';
+export const APPEARANCE_STORAGE_KEY = 'psw_appearance';
+/** Same-tab sync (e.g. a second provider instance); cross-tab uses `storage`. */
+export const APPEARANCE_CHANGED_EVENT = 'psw-appearance-changed';
 const AppearanceContext = createContext<Appearance | null>(null);
 
 function isTheme(value: string | undefined): value is Theme {
   return value !== undefined && (THEMES as readonly string[]).includes(value);
 }
 
+function parseAppearance(
+  raw: string | null,
+): Pick<Appearance, 'theme' | 'fontSize'> | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as { theme?: string; fontSize?: string };
+    if (!value || typeof value !== 'object') return null;
+    return {
+      theme: isTheme(value.theme) ? value.theme : 'day',
+      fontSize:
+        value.fontSize === 'large' || value.fontSize === 'larger'
+          ? value.fontSize
+          : 'normal',
+    };
+  } catch {
+    return null;
+  }
+}
+
 function readAppearance(): Pick<Appearance, 'theme' | 'fontSize'> {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const value = JSON.parse(saved) as { theme?: string; fontSize?: string };
-      return {
-        theme: isTheme(value.theme) ? value.theme : 'day',
-        fontSize:
-          value.fontSize === 'large' || value.fontSize === 'larger'
-            ? value.fontSize
-            : 'normal',
-      };
-    }
+    const saved = parseAppearance(localStorage.getItem(APPEARANCE_STORAGE_KEY));
+    if (saved) return saved;
   } catch {
-    // Invalid or unavailable local preferences fall back to the accessible defaults.
+    // Invalid or unavailable local preferences fall back to the defaults.
   }
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  let prefersDark = false;
+  try {
+    prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  } catch {
+    // No media-query support: the light default is the accessible one.
+  }
   return { theme: prefersDark ? 'night' : 'day', fontSize: 'normal' };
 }
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [appearance, setAppearance] = useState(readAppearance);
 
+  // Apply only. Persisting here (as before) turned the first visit's
+  // OS-derived default into an explicit choice, so a later OS
+  // light/dark change was never followed again; it also resurrected a
+  // value another tab had just cleared. Only an explicit pick writes.
   useEffect(() => {
     document.documentElement.dataset.theme = appearance.theme;
     document.documentElement.dataset.fontSize = appearance.fontSize;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance));
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', THEME_META_COLOR[appearance.theme]);
   }, [appearance]);
 
+  // Single source of truth across tabs/instances: a theme or text-size
+  // change anywhere applies here immediately, without a reload.
+  useEffect(() => {
+    const syncFromStorage = () => {
+      let next: Pick<Appearance, 'theme' | 'fontSize'> | null = null;
+      try {
+        next = parseAppearance(localStorage.getItem(APPEARANCE_STORAGE_KEY));
+      } catch {
+        next = null;
+      }
+      // Cleared/invalid elsewhere: keep showing the current choice
+      // rather than snapping to a default mid-read.
+      if (!next) return;
+      setAppearance((current) =>
+        current.theme === next.theme && current.fontSize === next.fontSize
+          ? current
+          : next,
+      );
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === APPEARANCE_STORAGE_KEY) {
+        syncFromStorage();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(APPEARANCE_CHANGED_EVENT, syncFromStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(APPEARANCE_CHANGED_EVENT, syncFromStorage);
+    };
+  }, []);
+
+  const update = useCallback(
+    (patch: Partial<Pick<Appearance, 'theme' | 'fontSize'>>) => {
+      setAppearance((current) => {
+        const next = { ...current, ...patch };
+        if (
+          next.theme === current.theme &&
+          next.fontSize === current.fontSize
+        ) {
+          return current;
+        }
+        try {
+          localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Storage unavailable (private mode): the in-memory choice
+          // still applies everywhere for this session.
+        }
+        // Notify any other provider instance in this tab. Deferred so
+        // listeners never run inside this state updater.
+        queueMicrotask(() =>
+          window.dispatchEvent(new Event(APPEARANCE_CHANGED_EVENT)),
+        );
+        return next;
+      });
+    },
+    [],
+  );
+
   const value: Appearance = {
     ...appearance,
-    setTheme: (theme) => setAppearance((current) => ({ ...current, theme })),
-    setFontSize: (fontSize) =>
-      setAppearance((current) => ({ ...current, fontSize })),
+    setTheme: (theme) => update({ theme }),
+    setFontSize: (fontSize) => update({ fontSize }),
   };
 
   return (

@@ -249,6 +249,28 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Parallel store (lib/emergencyContacts.ts): plain-JSON record
+    // {version, contacts, hiddenPredefinedIds, updatedAt}. Registered
+    // here so export/import/delete-all/logout cover it; the legacy
+    // psw_emergency_contacts_<scope> plaintext key is separate (below).
+    id: 'emergencyContacts',
+    kind: 'json',
+    key: always('psw_emergency_contacts_v1'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Parallel store (lib/learningProgress.ts): versioned JSON object,
+    // guest keeps the base key (scopedKey convention of that module).
+    id: 'learningProgress',
+    kind: 'json',
+    key: guestBase('psw_learning_progress_v1'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'islamicComfortOptIn',
     kind: 'boolean',
     key: guestBase('psw_islamic_comfort_opt_in'),
@@ -355,6 +377,32 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    id: 'latestArticlesCache',
+    kind: 'device-only',
+    key: () => 'psw_latest_articles_v2',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    // PIN throttling bookkeeping: wiped with the account, kept on
+    // logout so signing out cannot reset the lockout counter.
+    id: 'pinAttempts',
+    kind: 'device-only',
+    key: () => 'psw_pin_attempts',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    id: 'verifyResendAt',
+    kind: 'device-only',
+    key: () => 'psw_verify_resend_at',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',
@@ -371,11 +419,21 @@ export const LEGACY_LOCAL_KEYS = [
   'psw_journal_draft',
   'psw_drama_triangle_reflections',
   'psw_drama_triangle_recent',
+  // Unscoped pre-registry copies: nothing reads them any more, but a
+  // wipe must not leave plaintext contacts/messages behind.
+  'psw_trusted_contacts',
+  'psw_emergency_contacts',
+  'psw_support_messages_enc',
+  'psw_pending_sync',
+  'psw_latest_articles_v1',
 ] as const;
 
 const legacyScopedKeys = (scope: DataScope): string[] => [
   `psw_trusted_contacts_${scopeName(scope)}`,
   `psw_emergency_contacts_${scopeName(scope)}`,
+  // Pre-v1 Drama keys (checkin.dramaReflectionKey format).
+  `psw_drama_triangle_reflections_${scopeName(scope)}`,
+  `psw_drama_triangle_recent_${scopeName(scope)}`,
 ];
 
 /* ------------------------------------------------------------------ */
@@ -396,15 +454,46 @@ function removeKeys(keys: Iterable<string>): void {
  * (the original wipe bug: storage was removed but the in-memory copy
  * was re-uploaded on next load).
  */
+type MemoryCacheClearer = (scope: DataScope) => void | Promise<void>;
+const registeredCacheClearers = new Map<string, MemoryCacheClearer>();
+
+/**
+ * Extension point for new stores (reachOut, games, ...): a module
+ * that keeps an in-memory copy of user data registers its clearer
+ * here (id = its LOCAL_STORES id) so delete-all/logout cannot leave
+ * a RAM copy that resurrects on the next save. Registering the same
+ * id twice replaces the clearer. Returns an unregister function.
+ * Coordinator checklist for a new store: (1) add a LOCAL_STORES entry
+ * with its exact key, (2) register a cache clearer if it caches in
+ * memory, (3) if it is a Firestore collection, also add it to
+ * FIRESTORE_COLLECTIONS *and* firestore.rules isKnownCollection in
+ * the same change — registering a collection the rules deny would
+ * break export/wipe for everyone.
+ */
+export function registerMemoryCacheClearer(
+  id: string,
+  clearer: MemoryCacheClearer,
+): () => void {
+  registeredCacheClearers.set(id, clearer);
+  return () => {
+    if (registeredCacheClearers.get(id) === clearer) {
+      registeredCacheClearers.delete(id);
+    }
+  };
+}
+
 export async function clearMemoryCaches(scope: DataScope): Promise<void> {
-  const [contacts, support, checkins] = await Promise.all([
-    import('./trustedContacts'),
-    import('./supportMessages'),
-    import('./checkinStorage'),
-  ]);
-  contacts.clearTrustedContactsCache(scope);
-  support.clearSupportMessagesCache(scope);
-  checkins.clearCheckInCache(scope);
+  // Each clearer is isolated: one failing dynamic import must not
+  // stop the others (or make a completed key wipe look failed).
+  const jobs: Promise<void>[] = [
+    import('./trustedContacts').then((m) => m.clearTrustedContactsCache(scope)),
+    import('./supportMessages').then((m) => m.clearSupportMessagesCache(scope)),
+    import('./checkinStorage').then((m) => m.clearCheckInCache(scope)),
+    ...[...registeredCacheClearers.values()].map(async (clear) => {
+      await clear(scope);
+    }),
+  ];
+  await Promise.allSettled(jobs);
 }
 
 export interface ClearLocalOptions {
@@ -431,7 +520,8 @@ export async function clearLocalData(
     // while this scope is active.
     if (store.kind === 'active-slot' || store.kind === 'secret-never-export') {
       if (scope === activeScope && k) {
-        keys.push(k.replace(new RegExp(`_${scopeName(scope)}$`), ''));
+        const suffix = `_${scopeName(scope)}`;
+        keys.push(k.endsWith(suffix) ? k.slice(0, -suffix.length) : k);
       }
     }
   }
@@ -469,6 +559,8 @@ export async function clearLocalData(
     window.dispatchEvent(new Event('psw-support-messages-changed'));
     window.dispatchEvent(new Event('psw-checkin-reminder-changed'));
     window.dispatchEvent(new Event('psw-settings-changed'));
+    window.dispatchEvent(new Event('psw-emergency-contacts-changed'));
+    window.dispatchEvent(new Event('psw-learning-progress-changed'));
   } catch {
     /* non-DOM */
   }
@@ -514,7 +606,9 @@ export type ImportRow = Record<string, unknown>;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ROWS = 5000;
-const MAX_STRING = 30000;
+// Aligned with the plans.body schema cap: a smaller cap here made a
+// legitimately exported long safety plan un-importable.
+const MAX_STRING = 100000;
 
 function fail(message: string): never {
   throw new Error(`${message} Nothing was imported.`);
@@ -524,13 +618,18 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 }
 
-function checkNoDangerousKeys(value: unknown, path: string, depth = 0): void {
-  if (depth > 6) fail(`Backup is nested too deeply at ${path}.`);
+function checkNoDangerousKeys(
+  value: unknown,
+  path: string,
+  depth = 0,
+  maxArray = 1000,
+): void {
+  if (depth > 8) fail(`Backup is nested too deeply at ${path}.`);
   if (Array.isArray(value)) {
-    if (value.length > 1000)
+    if (value.length > maxArray)
       fail(`A list in the backup is too large at ${path}.`);
     value.forEach((v, i) =>
-      checkNoDangerousKeys(v, `${path}[${i}]`, depth + 1),
+      checkNoDangerousKeys(v, `${path}[${i}]`, depth + 1, maxArray),
     );
     return;
   }
@@ -542,7 +641,7 @@ function checkNoDangerousKeys(value: unknown, path: string, depth = 0): void {
     if (typeof v === 'string' && v.length > MAX_STRING) {
       fail(`A text field in the backup is too long at ${path}.${k}.`);
     }
-    checkNoDangerousKeys(v, `${path}.${k}`, depth + 1);
+    checkNoDangerousKeys(v, `${path}.${k}`, depth + 1, maxArray);
   }
 }
 
@@ -758,6 +857,18 @@ function checkField(
   }
 }
 
+/** YYYY-MM-DD and a real calendar day (2026-99-99 is not a date). */
+export function isRealDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !DATE_RE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
 function validateRow(collection: string, row: unknown): ImportRow {
   if (!isPlainObject(row)) fail(`A row in "${collection}" is malformed.`);
   checkNoDangerousKeys(row, collection);
@@ -779,7 +890,10 @@ function validateRow(collection: string, row: unknown): ImportRow {
   }
   if (
     'id' in row &&
-    (typeof row.id !== 'string' || !row.id || row.id.includes('/'))
+    (typeof row.id !== 'string' ||
+      !row.id ||
+      row.id.length > 200 ||
+      row.id.includes('/'))
   ) {
     fail(`A row in "${collection}" has an invalid id.`);
   }
@@ -791,10 +905,10 @@ function validateRow(collection: string, row: unknown): ImportRow {
   ) {
     fail(`A row in "${collection}" has an invalid createdAt.`);
   }
-  if (collection === 'dailyCheckins' && !DATE_RE.test(String(row.date))) {
+  if (collection === 'dailyCheckins' && !isRealDate(row.date)) {
     fail('A daily check-in row has an invalid date.');
   }
-  if (collection === 'sleepLogs' && !DATE_RE.test(String(row.date))) {
+  if (collection === 'sleepLogs' && !isRealDate(row.date)) {
     fail('A sleep log row has an invalid date.');
   }
   return row;
@@ -833,6 +947,154 @@ export interface ValidatedBackup {
 }
 
 /**
+ * Shape-check one local-section value against its store kind, so a
+ * malformed local section fails validation *before* anything is
+ * written (previously it could fail mid-import, after the Firestore
+ * section had already been restored, or silently write garbage a
+ * reader then had to survive). Unknown extra fields inside records
+ * are allowed, matching the collection-schema policy.
+ */
+export function validateLocalValue(store: LocalStore, value: unknown): void {
+  const where = `local.${store.id}`;
+  const bad = (): never =>
+    fail(`The "${store.id}" data in the backup is malformed.`);
+  switch (store.kind) {
+    case 'boolean':
+      if (typeof value !== 'boolean') bad();
+      return;
+    case 'string':
+    case 'active-slot':
+      if (typeof value !== 'string' || value.length > 500) bad();
+      return;
+    case 'device-only': {
+      // Device prefs export as their raw stored string.
+      if (typeof value !== 'string' || value.length > 2000) bad();
+      if (
+        (store.id === 'language' || store.id === 'summaryLanguage') &&
+        value !== 'en' &&
+        value !== 'bn'
+      ) {
+        bad();
+      }
+      if (
+        store.id === 'soundGardenMuted' &&
+        value !== 'true' &&
+        value !== 'false'
+      ) {
+        bad();
+      }
+      if (store.id === 'appearance') {
+        try {
+          if (!isPlainObject(JSON.parse(value as string))) bad();
+        } catch {
+          bad();
+        }
+      }
+      return;
+    }
+    case 'encrypted-checkins': {
+      if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
+      for (const row of value as unknown[]) {
+        if (!isPlainObject(row)) bad();
+        const r = row as Record<string, unknown>;
+        if (!isRealDate(r.date)) bad();
+        if (
+          r.sleepHours !== undefined &&
+          (typeof r.sleepHours !== 'number' ||
+            !Number.isFinite(r.sleepHours) ||
+            r.sleepHours < 0 ||
+            r.sleepHours > 24)
+        ) {
+          bad();
+        }
+      }
+      return;
+    }
+    case 'encrypted-contacts':
+    case 'encrypted-support-messages': {
+      if (!Array.isArray(value) || value.length > 1000) bad();
+      const textField = store.kind === 'encrypted-contacts' ? 'name' : 'text';
+      for (const row of value as unknown[]) {
+        if (
+          !isPlainObject(row) ||
+          typeof row.id !== 'string' ||
+          !row.id ||
+          typeof row[textField] !== 'string'
+        ) {
+          bad();
+        }
+      }
+      return;
+    }
+    case 'json': {
+      if (store.id === 'toolbox' || store.id === 'dramaRecent') {
+        if (
+          !Array.isArray(value) ||
+          value.length > 1000 ||
+          value.some((v) => typeof v !== 'string')
+        ) {
+          bad();
+        }
+        return;
+      }
+      if (store.id === 'dramaReflections') {
+        if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
+        for (const row of value as unknown[]) {
+          if (!isPlainObject(row) || typeof row.id !== 'string') bad();
+        }
+        return;
+      }
+      // Object-shaped JSON stores: journalDraft, checkinReminder,
+      // emergencyContacts, learningProgress (and future json stores
+      // default to this; array-shaped ones must be listed above).
+      if (!isPlainObject(value)) bad();
+      if (store.id === 'emergencyContacts') {
+        const v = value as Record<string, unknown>;
+        if (v.contacts !== undefined && !Array.isArray(v.contacts)) bad();
+        if (
+          Array.isArray(v.contacts) &&
+          v.contacts.some(
+            (c) =>
+              !isPlainObject(c) ||
+              typeof c.id !== 'string' ||
+              typeof c.name !== 'string' ||
+              typeof c.phone !== 'string',
+          )
+        ) {
+          bad();
+        }
+        if (
+          v.hiddenPredefinedIds !== undefined &&
+          (!Array.isArray(v.hiddenPredefinedIds) ||
+            v.hiddenPredefinedIds.some((x) => typeof x !== 'string'))
+        ) {
+          bad();
+        }
+      }
+      if (store.id === 'learningProgress') {
+        const v = value as Record<string, unknown>;
+        if (v.docs !== undefined && !isPlainObject(v.docs)) bad();
+      }
+      if (store.id === 'checkinReminder') {
+        const v = value as Record<string, unknown>;
+        if (v.enabled !== undefined && typeof v.enabled !== 'boolean') bad();
+        if (
+          v.time !== undefined &&
+          (typeof v.time !== 'string' ||
+            !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time))
+        ) {
+          bad();
+        }
+      }
+      void where;
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+/**
  * Validate a whole backup file (v1 flat collections, or v2 envelope
  * with `firestore` + `local` sections; the hybrid export also keeps
  * top-level collection keys for older readers). Throws with a calm
@@ -841,6 +1103,21 @@ export interface ValidatedBackup {
 export function validateBackup(data: unknown): ValidatedBackup {
   if (!isPlainObject(data))
     fail('That file is not a panic-support JSON backup.');
+  if (
+    data.schemaVersion !== undefined &&
+    data.schemaVersion !== 1 &&
+    data.schemaVersion !== 2
+  ) {
+    fail(
+      `That backup uses schema version ${String(data.schemaVersion)}, which this version of the app does not understand. Update the app and try again.`,
+    );
+  }
+  if (data.app !== undefined && data.app !== 'panic-support-website') {
+    fail('That file is not a panic-support JSON backup.');
+  }
+  if (data.schemaVersion === 2 && !isPlainObject(data.firestore)) {
+    fail('That backup file is malformed (missing its data section).');
+  }
   const isV2 = data.schemaVersion === 2 && isPlainObject(data.firestore);
   const rawCollections: Record<string, unknown> = isV2
     ? (data.firestore as Record<string, unknown>)
@@ -884,13 +1161,20 @@ export function validateBackup(data: unknown): ValidatedBackup {
       .filter((r): r is ImportRow => r !== null);
   }
   const local: Record<string, unknown> = {};
+  if (data.local !== undefined && !isPlainObject(data.local)) {
+    fail('The on-device section of that backup is malformed.');
+  }
   if (isPlainObject(data.local)) {
-    const known = new Set(
-      LOCAL_STORES.filter((s) => s.exportable).map((s) => s.id),
+    const byId = new Map(
+      LOCAL_STORES.filter((s) => s.exportable).map((s) => [s.id, s]),
     );
     for (const [k, v] of Object.entries(data.local)) {
-      if (!known.has(k)) fail(`Unknown local store "${k}" in backup file.`);
-      checkNoDangerousKeys(v, `local.${k}`);
+      const store = byId.get(k);
+      if (!store) fail(`Unknown local store "${k}" in backup file.`);
+      // Local check-ins can legitimately exceed 1000 rows (years of
+      // daily entries); the per-store shape check caps them at MAX_ROWS.
+      checkNoDangerousKeys(v, `local.${k}`, 0, MAX_ROWS);
+      validateLocalValue(store, v);
       local[k] = v;
     }
   }
@@ -899,7 +1183,12 @@ export function validateBackup(data: unknown): ValidatedBackup {
   }
   return {
     schemaVersion: isV2 ? 2 : 1,
-    exportedAt: typeof data.exportedAt === 'number' ? data.exportedAt : null,
+    exportedAt:
+      typeof data.exportedAt === 'number' &&
+      Number.isFinite(data.exportedAt) &&
+      data.exportedAt > 0
+        ? data.exportedAt
+        : null,
     firestore,
     local,
   };
@@ -930,56 +1219,64 @@ export async function exportLocalData(
   const out: Record<string, unknown> = {};
   for (const store of LOCAL_STORES) {
     if (!store.exportable) continue;
-    switch (store.kind) {
-      case 'encrypted-checkins': {
-        const { readLocalCheckIns } = await import('./checkinStorage');
-        const entries = await readLocalCheckIns(scope);
-        if (entries.length) out[store.id] = entries;
-        break;
-      }
-      case 'encrypted-contacts': {
-        const { readLocalTrustedContacts } = await import('./trustedContacts');
-        const contacts = await readLocalTrustedContacts(scope);
-        if (contacts.length) out[store.id] = contacts;
-        break;
-      }
-      case 'encrypted-support-messages': {
-        const { readLocalCustomSupportMessages } =
-          await import('./supportMessages');
-        const messages = await readLocalCustomSupportMessages(scope);
-        if (messages.length) out[store.id] = messages;
-        break;
-      }
-      case 'active-slot': {
-        // Model lives in the active slot while this scope is active,
-        // otherwise in its per-scope stash.
-        const stash = readRaw(store.key(scope));
-        const slot =
-          scope === activeScope ? readRaw('psw_openrouter_model') : null;
-        const value = slot ?? stash;
-        if (value) out[store.id] = value;
-        break;
-      }
-      case 'json': {
-        const raw = readRaw(store.key(scope));
-        if (raw) {
-          try {
-            out[store.id] = JSON.parse(raw) as unknown;
-          } catch {
-            /* corrupt local value: omit rather than export garbage */
-          }
+    // One corrupt/unreadable store must not fail the whole export:
+    // omit that store, export everything else.
+    try {
+      switch (store.kind) {
+        case 'encrypted-checkins': {
+          const { readLocalCheckIns } = await import('./checkinStorage');
+          const entries = await readLocalCheckIns(scope);
+          if (entries.length) out[store.id] = entries;
+          break;
         }
-        break;
+        case 'encrypted-contacts': {
+          const { readLocalTrustedContacts } =
+            await import('./trustedContacts');
+          const contacts = await readLocalTrustedContacts(scope);
+          if (contacts.length) out[store.id] = contacts;
+          break;
+        }
+        case 'encrypted-support-messages': {
+          const { readLocalCustomSupportMessages } =
+            await import('./supportMessages');
+          const messages = await readLocalCustomSupportMessages(scope);
+          if (messages.length) out[store.id] = messages;
+          break;
+        }
+        case 'active-slot': {
+          // Model lives in the active slot while this scope is active,
+          // otherwise in its per-scope stash.
+          const stash = readRaw(store.key(scope));
+          const slot =
+            scope === activeScope ? readRaw('psw_openrouter_model') : null;
+          const value = slot ?? stash;
+          if (value) out[store.id] = value;
+          break;
+        }
+        case 'json': {
+          const raw = readRaw(store.key(scope));
+          if (raw) {
+            try {
+              out[store.id] = JSON.parse(raw) as unknown;
+            } catch {
+              /* corrupt local value: omit rather than export garbage */
+            }
+          }
+          break;
+        }
+        case 'boolean': {
+          const raw = readRaw(store.key(scope));
+          // checkinLearned is stored as '1', islamicComfort as 'true'.
+          if (raw !== null) out[store.id] = raw === 'true' || raw === '1';
+          break;
+        }
+        default: {
+          const raw = readRaw(store.key(scope));
+          if (raw !== null) out[store.id] = raw;
+        }
       }
-      case 'boolean': {
-        const raw = readRaw(store.key(scope));
-        if (raw !== null) out[store.id] = raw === 'true';
-        break;
-      }
-      default: {
-        const raw = readRaw(store.key(scope));
-        if (raw !== null) out[store.id] = raw;
-      }
+    } catch {
+      /* corrupt store omitted rather than failing the export */
     }
   }
   return out;
@@ -1009,6 +1306,12 @@ export async function importLocalData(
 ): Promise<string[]> {
   const applied: string[] = [];
   const byId = new Map(LOCAL_STORES.map((s) => [s.id, s]));
+  // Validate everything first: a malformed store must not leave a
+  // half-restored local section behind.
+  for (const [id, value] of Object.entries(local)) {
+    const store = byId.get(id);
+    if (store?.exportable) validateLocalValue(store, value);
+  }
   for (const [id, value] of Object.entries(local)) {
     const store = byId.get(id);
     if (!store || !store.exportable) continue;
@@ -1082,8 +1385,77 @@ export async function importLocalData(
         break;
       }
       case 'json': {
-        // Drama reflections merge by entry id; other JSON prefs overwrite.
-        if (id === 'dramaReflections' && Array.isArray(value)) {
+        if (id === 'emergencyContacts' && isRecord(value)) {
+          // Merge own-contacts by id (imported copy wins per contact),
+          // union hidden predefined ids; never drop existing contacts.
+          const raw = readRaw(store.key(scope));
+          let existing: Record<string, unknown> = {};
+          try {
+            const parsed: unknown = raw ? JSON.parse(raw) : {};
+            if (isRecord(parsed)) existing = parsed;
+          } catch {
+            /* start fresh */
+          }
+          const byContactId = new Map<string, unknown>();
+          for (const c of [
+            ...(Array.isArray(existing.contacts) ? existing.contacts : []),
+            ...(Array.isArray(value.contacts) ? value.contacts : []),
+          ]) {
+            if (isRecord(c) && typeof c.id === 'string') {
+              byContactId.set(c.id, c);
+            }
+          }
+          const hidden = new Set<string>([
+            ...(Array.isArray(existing.hiddenPredefinedIds)
+              ? (existing.hiddenPredefinedIds as string[])
+              : []),
+            ...(Array.isArray(value.hiddenPredefinedIds)
+              ? (value.hiddenPredefinedIds as string[])
+              : []),
+          ]);
+          writeRaw(
+            store.key(scope),
+            JSON.stringify({
+              ...existing,
+              ...value,
+              contacts: [...byContactId.values()],
+              hiddenPredefinedIds: [...hidden],
+              updatedAt: Date.now(),
+            }),
+          );
+        } else if (id === 'learningProgress' && isRecord(value)) {
+          // Merge per-document progress; newer updatedAt wins per doc.
+          const raw = readRaw(store.key(scope));
+          let existing: Record<string, unknown> = {};
+          try {
+            const parsed: unknown = raw ? JSON.parse(raw) : {};
+            if (isRecord(parsed)) existing = parsed;
+          } catch {
+            /* start fresh */
+          }
+          const docs: Record<string, unknown> = {
+            ...(isRecord(existing.docs) ? existing.docs : {}),
+          };
+          if (isRecord(value.docs)) {
+            for (const [docId, doc] of Object.entries(value.docs)) {
+              const cur = docs[docId];
+              const curAt =
+                isRecord(cur) && typeof cur.updatedAt === 'number'
+                  ? cur.updatedAt
+                  : 0;
+              const newAt =
+                isRecord(doc) && typeof doc.updatedAt === 'number'
+                  ? doc.updatedAt
+                  : 0;
+              if (!cur || newAt >= curAt) docs[docId] = doc;
+            }
+          }
+          writeRaw(
+            store.key(scope),
+            JSON.stringify({ ...existing, ...value, docs }),
+          );
+        } else if (id === 'dramaReflections' && Array.isArray(value)) {
+          // Drama reflections merge by entry id; other JSON prefs overwrite.
           const raw = readRaw(store.key(scope));
           let existing: Record<string, unknown>[] = [];
           try {
@@ -1110,7 +1482,10 @@ export async function importLocalData(
         break;
       }
       case 'boolean':
-        writeRaw(store.key(scope), String(value === true));
+        writeRaw(
+          store.key(scope),
+          String(value === true || value === 'true' || value === 1),
+        );
         applied.push(id);
         break;
       case 'active-slot':
@@ -1131,6 +1506,8 @@ export async function importLocalData(
     window.dispatchEvent(new Event('psw-contacts-changed'));
     window.dispatchEvent(new Event('psw-support-messages-changed'));
     window.dispatchEvent(new Event('psw-checkin-reminder-changed'));
+    window.dispatchEvent(new Event('psw-emergency-contacts-changed'));
+    window.dispatchEvent(new Event('psw-learning-progress-changed'));
     window.dispatchEvent(new Event(DATA_SCOPE_CHANGED_EVENT));
   } catch {
     /* non-DOM */

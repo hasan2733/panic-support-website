@@ -3,6 +3,7 @@ import {
   DEFAULT_SUPPORT_MESSAGES,
   sanitizeSupportMessages,
   supportMessageLabel,
+  supportMessageSubject,
   supportMessageText,
 } from './supportMessages';
 
@@ -69,6 +70,20 @@ describe('support message Bangla display', () => {
     const tpl = { id: 'm', label: 'Message 2', text: 'hi' };
     expect(supportMessageLabel(tpl, 'bn')).toBe('বার্তা 2');
     expect(supportMessageLabel(tpl, 'en')).toBe('Message 2');
-    expect(supportMessageLabel({ id: 'x', label: 'Mine', text: 'hi' }, 'bn')).toBe('Mine');
+    expect(
+      supportMessageLabel({ id: 'x', label: 'Mine', text: 'hi' }, 'bn'),
+    ).toBe('Mine');
+  });
+
+  it('email subject is shared by mailto and auto-email, EN/BN', () => {
+    expect(supportMessageSubject('Panic wave', 'en')).toBe(
+      'Support check-in: Panic wave',
+    );
+    expect(
+      supportMessageSubject(
+        supportMessageLabel(DEFAULT_SUPPORT_MESSAGES[0], 'bn'),
+        'bn',
+      ),
+    ).toBe('সহায়তার খোঁজ: প্যানিকের ঢেউ');
   });
 });

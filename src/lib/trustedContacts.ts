@@ -38,6 +38,46 @@ export function clearTrustedContactsCache(uid: string | null): void {
   clearedScopes.add(cacheKey);
 }
 
+/**
+ * Practical email validation for outreach (not full RFC 5322): one `@`,
+ * no spaces, a dotted domain with a real-looking TLD, sane lengths.
+ * Used before any mailto / auto-email attempt so a typo'd address is
+ * flagged to the user instead of silently "sent" nowhere.
+ */
+export function isValidEmail(value?: string | null): boolean {
+  if (!value) return false;
+  const email = value.trim();
+  if (!email || email.length > 254 || /\s/.test(email)) return false;
+  const at = email.lastIndexOf('@');
+  if (at <= 0 || at !== email.indexOf('@')) return false;
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  if (
+    !local ||
+    local.length > 64 ||
+    local.startsWith('.') ||
+    local.endsWith('.')
+  ) {
+    return false;
+  }
+  if (!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local)) return false;
+  const labels = domain.split('.');
+  if (labels.length < 2) return false;
+  if (
+    labels.some(
+      (label) =>
+        !label ||
+        label.length > 63 ||
+        label.startsWith('-') ||
+        label.endsWith('-') ||
+        !/^[A-Za-z0-9-]+$/.test(label),
+    )
+  ) {
+    return false;
+  }
+  return /^[A-Za-z]{2,}$/.test(labels[labels.length - 1]);
+}
+
 export function parseLegacyContactsText(value: string): TrustedContact[] {
   return value
     .split(/\r?\n/)
@@ -53,9 +93,7 @@ export function parseLegacyContactsText(value: string): TrustedContact[] {
         email,
       };
     })
-    .filter((c) =>
-      Boolean(c.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email)),
-    );
+    .filter((c) => isValidEmail(c.email));
 }
 
 function isTrustedContactArray(value: unknown): value is TrustedContact[] {

@@ -11,8 +11,15 @@
  * no diagnosis.
  */
 import type {
-  ChatMessage, Episode, ExposureStep, FaithNote, MoodLog, PracticeSession,
-  Reflection, SleepLog, ThoughtRecord,
+  ChatMessage,
+  Episode,
+  ExposureStep,
+  FaithNote,
+  MoodLog,
+  PracticeSession,
+  Reflection,
+  SleepLog,
+  ThoughtRecord,
 } from '../types';
 import type { ReflectionEntry } from '../lib/dramaTriangle';
 import type { Lang } from './types';
@@ -50,7 +57,11 @@ export interface ReportPractice {
   kind: PracticeSession['kind'];
   minutes: number | null;
 }
-export interface ReportExposureAttempt { date: string; before: number; after: number }
+export interface ReportExposureAttempt {
+  date: string;
+  before: number;
+  after: number;
+}
 export interface ReportExposureStep {
   title: string;
   fear: number; // expected fear 0..10
@@ -62,7 +73,41 @@ export interface ReportExposureStep {
   attemptsTotal: number;
 }
 /** Chat is count-only by design: dates and message counts, never content. */
-export interface ReportChatDay { date: string; user: number; assistant: number }
+export interface ReportChatDay {
+  date: string;
+  user: number;
+  assistant: number;
+}
+
+/** One learning-library progress entry (doc read / MCQ round). */
+export interface ReportLearning {
+  date: string;
+  /** Doc/module id or title, as stored; never user free-text. */
+  refId: string;
+  sectionsRead: number | null;
+  mcqRounds: number | null;
+  bestScore: number | null;
+  bestTotal: number | null;
+}
+/** One calm-game round. Games have no own store; rounds arrive via
+ *  practiceSessions (kind/techniqueId) or a future games log. */
+export interface ReportGame {
+  date: string;
+  gameId: string;
+  minutes: number | null;
+}
+/**
+ * Support network is COUNT-ONLY in the report, like chat: how many
+ * trusted/emergency contacts exist and how often the user reached
+ * out — names, phone numbers and emails never enter the report.
+ */
+export interface ReportSupportNetwork {
+  trustedContacts: number;
+  emergencyContacts: number;
+  /** Reach-out dates inside the period (after filterAllData). */
+  reachOutDates: string[];
+  reachOutTotal: number;
+}
 
 export interface AllReportData {
   notes: ReportNote[];
@@ -73,34 +118,80 @@ export interface AllReportData {
   practice: ReportPractice[];
   exposure: ReportExposureStep[];
   chatDays: ReportChatDay[];
+  /** Optional so existing literal constructors keep compiling. */
+  learning?: ReportLearning[];
+  games?: ReportGame[];
+  supportNetwork?: ReportSupportNetwork;
 }
 
 export const emptyAllData = (): AllReportData => ({
-  notes: [], trackerEpisodes: [], sleepLogs: [], moodLogs: [], drama: [],
-  practice: [], exposure: [], chatDays: [],
+  notes: [],
+  trackerEpisodes: [],
+  sleepLogs: [],
+  moodLogs: [],
+  drama: [],
+  practice: [],
+  exposure: [],
+  chatDays: [],
+  learning: [],
+  games: [],
+  supportNetwork: {
+    trustedContacts: 0,
+    emergencyContacts: 0,
+    reachOutDates: [],
+    reachOutTotal: 0,
+  },
 });
 
+/* Corrupt-row guards: stored/imported rows with wrong types degrade
+ * to missing/skipped, never crash the report. */
+const asArray = <T>(v: T[] | undefined | null): T[] =>
+  Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [];
+const asStr = (v: unknown): string => (typeof v === 'string' ? v : '');
+const asStrArr = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+const asNum = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const asDate = (v: unknown): string =>
+  typeof v === 'string' && DATE_RE.test(v) ? v : '';
+
 export const dateKeyOf = (ms: number): string => {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '';
   const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
 
 const joinParts = (parts: [string, string | undefined][]): string =>
-  parts.filter(([, v]) => v && v.trim()).map(([k, v]) => `${k}: ${v!.trim()}`).join(' · ');
+  parts
+    .filter(([, v]) => typeof v === 'string' && v.trim())
+    .map(([k, v]) => `${k}: ${(v as string).trim()}`)
+    .join(' · ');
 
 const THOUGHT_LABELS = {
   en: {
-    situation: 'Situation', thought: 'Thought', next: 'Next',
-    automaticThought: 'Automatic thought', evidenceFor: 'Evidence for',
-    evidenceAgainst: 'Evidence against', alternative: 'Alternative',
-    balancedResponse: 'Balanced response', nextAction: 'Next action',
+    situation: 'Situation',
+    thought: 'Thought',
+    next: 'Next',
+    automaticThought: 'Automatic thought',
+    evidenceFor: 'Evidence for',
+    evidenceAgainst: 'Evidence against',
+    alternative: 'Alternative',
+    balancedResponse: 'Balanced response',
+    nextAction: 'Next action',
   },
   bn: {
-    situation: 'পরিস্থিতি', thought: 'ভাবনা', next: 'পরের ধাপ',
-    automaticThought: 'স্বয়ংক্রিয় ভাবনা', evidenceFor: 'পক্ষে প্রমাণ',
-    evidenceAgainst: 'বিপক্ষে প্রমাণ', alternative: 'বিকল্প ভাবনা',
-    balancedResponse: 'ভারসাম্যপূর্ণ সাড়া', nextAction: 'পরবর্তী পদক্ষেপ',
+    situation: 'পরিস্থিতি',
+    thought: 'ভাবনা',
+    next: 'পরের ধাপ',
+    automaticThought: 'স্বয়ংক্রিয় ভাবনা',
+    evidenceFor: 'পক্ষে প্রমাণ',
+    evidenceAgainst: 'বিপক্ষে প্রমাণ',
+    alternative: 'বিকল্প ভাবনা',
+    balancedResponse: 'ভারসাম্যপূর্ণ সাড়া',
+    nextAction: 'পরবর্তী পদক্ষেপ',
   },
 } as const;
 
@@ -132,23 +223,38 @@ export function localizeThoughtNoteText(text: string, lang: Lang): string {
   return out;
 }
 
-export function thoughtRecordToNote(r: ThoughtRecord, lang: Lang = 'en'): ReportNote {
+export function thoughtRecordToNote(
+  r: ThoughtRecord,
+  lang: Lang = 'en',
+): ReportNote {
   const L = THOUGHT_LABELS[lang];
   const kind: NoteKind = r.entryMode === 'quick' ? 'quick' : 'cbt';
-  const text = kind === 'quick'
-    ? joinParts([[L.situation, r.situation], [L.thought, r.automaticThought], [L.next, r.nextAction]])
-    : joinParts([
-        [L.situation, r.situation], [L.automaticThought, r.automaticThought],
-        [L.evidenceFor, r.evidenceFor], [L.evidenceAgainst, r.evidenceAgainst],
-        [L.alternative, r.alternativeThought], [L.balancedResponse, r.balancedResponse],
-        [L.nextAction, r.nextAction],
-      ]);
+  const text =
+    kind === 'quick'
+      ? joinParts([
+          [L.situation, r.situation],
+          [L.thought, r.automaticThought],
+          [L.next, r.nextAction],
+        ])
+      : joinParts([
+          [L.situation, r.situation],
+          [L.automaticThought, r.automaticThought],
+          [L.evidenceFor, r.evidenceFor],
+          [L.evidenceAgainst, r.evidenceAgainst],
+          [L.alternative, r.alternativeThought],
+          [L.balancedResponse, r.balancedResponse],
+          [L.nextAction, r.nextAction],
+        ]);
   return {
-    date: dateKeyOf(r.createdAt), kind, text,
-    feelings: r.feelings?.length ? r.feelings : undefined,
-    thoughtTags: r.thoughtTags?.length ? r.thoughtTags : undefined,
-    behaviors: r.behaviors?.length ? r.behaviors : undefined,
-    intensity: typeof r.intensity === 'number' ? r.intensity : null,
+    date: dateKeyOf(r.createdAt),
+    kind,
+    text,
+    feelings: asStrArr(r.feelings).length ? asStrArr(r.feelings) : undefined,
+    thoughtTags: asStrArr(r.thoughtTags).length
+      ? asStrArr(r.thoughtTags)
+      : undefined,
+    behaviors: asStrArr(r.behaviors).length ? asStrArr(r.behaviors) : undefined,
+    intensity: asNum(r.intensity),
   };
 }
 
@@ -160,7 +266,7 @@ type EpisodeLike = Episode & {
   localDate?: string;
 };
 
-export function buildAllData(input: {
+export interface BuildAllDataInput {
   thoughtRecords?: ThoughtRecord[];
   episodes?: EpisodeLike[];
   sleepLogs?: SleepLog[];
@@ -172,76 +278,231 @@ export function buildAllData(input: {
   exposureSteps?: (ExposureStep & { id?: string })[];
   /** Only role + timestamp are read; message content never enters the report. */
   chatMessages?: Pick<ChatMessage, 'role' | 'createdAt'>[];
-}, lang: Lang = 'en'): AllReportData {
+  /**
+   * Learning progress: either the lib/learningProgress state object
+   * ({docs: {docId: {readSectionIds, updatedAt, mcq}}}) or a flat
+   * entry list. Only ids/counts/scores are read.
+   */
+  learningProgress?:
+    | { docs?: Record<string, unknown> }
+    | {
+        refId?: string;
+        docId?: string;
+        date?: string;
+        createdAt?: number;
+        updatedAt?: number;
+        sectionsRead?: number;
+        readSectionIds?: string[];
+        mcqRounds?: number;
+        bestScore?: number;
+        bestTotal?: number;
+      }[]
+    | null;
+  /** Calm-game rounds, if a caller logs them separately from practice. */
+  calmGames?: {
+    gameId?: string;
+    techniqueId?: string;
+    date?: string;
+    createdAt?: number;
+    practicedOn?: string;
+    minutes?: number;
+  }[];
+  /**
+   * Support network, count-only: pass the contact lists (only their
+   * lengths are read — names/numbers/emails are never copied) and/or
+   * reach-out timestamps.
+   */
+  trustedContacts?: unknown[];
+  emergencyContacts?: unknown[] | { contacts?: unknown[] } | null;
+  reachOuts?: ({ date?: string; createdAt?: number; at?: number } | number)[];
+}
+
+function learningEntries(
+  input: BuildAllDataInput['learningProgress'],
+): ReportLearning[] {
+  const out: ReportLearning[] = [];
+  const push = (refId: string, raw: Record<string, unknown>) => {
+    const mcq = (raw.mcq ?? {}) as Record<string, unknown>;
+    const date =
+      asDate(raw.date) ||
+      dateKeyOf(asNum(raw.updatedAt) ?? asNum(raw.createdAt) ?? 0);
+    if (!refId || !date) return;
+    out.push({
+      date,
+      refId,
+      sectionsRead:
+        asNum(raw.sectionsRead) ??
+        (Array.isArray(raw.readSectionIds) ? raw.readSectionIds.length : null),
+      mcqRounds: asNum(raw.mcqRounds) ?? asNum(mcq.rounds),
+      bestScore: asNum(raw.bestScore) ?? asNum(mcq.bestScore),
+      bestTotal: asNum(raw.bestTotal) ?? asNum(mcq.bestTotal),
+    });
+  };
+  if (Array.isArray(input)) {
+    for (const e of asArray(input)) {
+      push(asStr(e.refId) || asStr(e.docId), e as Record<string, unknown>);
+    }
+  } else if (input && typeof input === 'object' && input.docs) {
+    for (const [docId, doc] of Object.entries(input.docs)) {
+      if (doc && typeof doc === 'object') {
+        push(docId, doc as Record<string, unknown>);
+      }
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function buildAllData(
+  input: BuildAllDataInput,
+  lang: Lang = 'en',
+): AllReportData {
+  const src = input ?? {};
   const notes: ReportNote[] = [
-    ...(input.thoughtRecords ?? []).map((r) => thoughtRecordToNote(r, lang)),
-    ...(input.faithNotes ?? []).map((n) => ({
-      date: dateKeyOf(n.createdAt), kind: 'faith' as NoteKind, subkind: n.kind, text: n.text,
+    ...asArray(src.thoughtRecords).map((r) => thoughtRecordToNote(r, lang)),
+    ...asArray(src.faithNotes).map((n) => ({
+      date: dateKeyOf(n.createdAt),
+      kind: 'faith' as NoteKind,
+      subkind: asStr(n.kind) || undefined,
+      text: asStr(n.text),
     })),
-    ...(input.reflections ?? []).map((n) => ({
-      date: dateKeyOf(n.createdAt), kind: 'reflection' as NoteKind, subkind: n.kind, text: n.text,
+    ...asArray(src.reflections).map((n) => ({
+      date: dateKeyOf(n.createdAt),
+      kind: 'reflection' as NoteKind,
+      subkind: asStr(n.kind) || undefined,
+      text: asStr(n.text),
     })),
-  ].filter((n) => n.text.trim()).sort((a, b) => a.date.localeCompare(b.date));
+  ]
+    .filter((n) => n.date && n.text.trim())
+    .sort((a, b) => a.date.localeCompare(b.date));
 
   const chatByDate = new Map<string, ReportChatDay>();
-  for (const m of input.chatMessages ?? []) {
+  for (const m of asArray(src.chatMessages)) {
     const date = dateKeyOf(m.createdAt);
+    if (!date) continue;
     const day = chatByDate.get(date) ?? { date, user: 0, assistant: 0 };
     if (m.role === 'user') day.user += 1;
     else if (m.role === 'assistant') day.assistant += 1;
     chatByDate.set(date, day);
   }
 
+  const reachOutDates = (Array.isArray(src.reachOuts) ? src.reachOuts : [])
+    .map((r) =>
+      typeof r === 'number'
+        ? dateKeyOf(r)
+        : asDate(r?.date) ||
+          dateKeyOf(asNum(r?.createdAt) ?? asNum(r?.at) ?? 0),
+    )
+    .filter(Boolean)
+    .sort();
+  const emergencyCount = Array.isArray(src.emergencyContacts)
+    ? src.emergencyContacts.length
+    : Array.isArray(src.emergencyContacts?.contacts)
+      ? src.emergencyContacts.contacts.length
+      : 0;
+
   return {
     notes,
-    trackerEpisodes: (input.episodes ?? []).map((e) => ({
-      id: e.id,
-      date: e.localDate ?? e.linkedCheckinDate ?? dateKeyOf(e.createdAt),
-      linkedCheckinDate: e.linkedCheckinDate,
-      source: e.source,
-      intensity: e.intensity,
-      symptoms: e.symptoms ?? [], context: e.context ?? '',
-      afterwards: e.afterwards ?? '', classification: e.classification,
-      minutesToNormal: e.minutesToNormal ?? null,
-    })).sort((a, b) => a.date.localeCompare(b.date)),
-    sleepLogs: [...(input.sleepLogs ?? [])]
-      .map((s) => ({ date: s.date, hours: s.hours, quality: s.quality }))
+    trackerEpisodes: asArray(src.episodes)
+      .map((e) => ({
+        id: typeof e.id === 'string' ? e.id : undefined,
+        date:
+          asDate(e.localDate) ||
+          asDate(e.linkedCheckinDate) ||
+          dateKeyOf(e.createdAt),
+        linkedCheckinDate: asDate(e.linkedCheckinDate) || undefined,
+        source: asStr(e.source) || undefined,
+        intensity: asNum(e.intensity) ?? 0,
+        symptoms: asStrArr(e.symptoms),
+        context: asStr(e.context),
+        afterwards: asStr(e.afterwards),
+        classification: asStr(e.classification),
+        minutesToNormal: asNum(e.minutesToNormal),
+      }))
+      .filter((e) => e.date)
       .sort((a, b) => a.date.localeCompare(b.date)),
-    moodLogs: (input.moodLogs ?? [])
-      .map((m) => ({ date: dateKeyOf(m.createdAt), mood: m.mood }))
+    sleepLogs: asArray(src.sleepLogs)
+      .map((sl) => ({
+        date: asDate(sl.date),
+        hours: asNum(sl.hours) ?? 0,
+        quality: asStr(sl.quality),
+      }))
+      .filter((sl) => sl.date)
       .sort((a, b) => a.date.localeCompare(b.date)),
-    drama: [...(input.drama ?? [])].sort((a, b) => a.date.localeCompare(b.date)),
-    practice: (input.practiceSessions ?? []).map((s) => ({
-      date: s.practicedOn ?? dateKeyOf(s.createdAt),
-      techniqueId: s.techniqueId,
-      kind: s.kind,
-      minutes: typeof s.minutes === 'number' ? s.minutes : null,
-    })).sort((a, b) => a.date.localeCompare(b.date)),
-    exposure: [...(input.exposureSteps ?? [])]
-      .sort((a, b) => a.order - b.order)
-      .map((s) => ({
-        title: s.title,
-        fear: s.fear,
-        order: s.order,
-        createdDate: dateKeyOf(s.createdAt),
-        attempts: (s.attempts ?? [])
-          .map((a) => ({ date: dateKeyOf(a.at), before: a.before, after: a.after }))
-          .sort((a, b) => a.date.localeCompare(b.date)),
-        attemptsTotal: (s.attempts ?? []).length,
-      })),
-    chatDays: [...chatByDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    moodLogs: asArray(src.moodLogs)
+      .map((m) => ({ date: dateKeyOf(m.createdAt), mood: asStr(m.mood) }))
+      .filter((m) => m.date && m.mood)
+      .sort((a, b) => a.date.localeCompare(b.date)),
+    drama: asArray(src.drama)
+      .filter((d) => asDate(d.date))
+      .sort((a, b) => a.date.localeCompare(b.date)),
+    practice: asArray(src.practiceSessions)
+      .map((ps) => ({
+        date: asDate(ps.practicedOn) || dateKeyOf(ps.createdAt),
+        techniqueId: asStr(ps.techniqueId),
+        kind: ps.kind,
+        minutes: asNum(ps.minutes),
+      }))
+      .filter((ps) => ps.date)
+      .sort((a, b) => a.date.localeCompare(b.date)),
+    exposure: asArray(src.exposureSteps)
+      .sort((a, b) => (asNum(a.order) ?? 0) - (asNum(b.order) ?? 0))
+      .map((st) => {
+        const attempts = asArray(st.attempts)
+          .map((a) => ({
+            date: dateKeyOf(a.at),
+            before: asNum(a.before) ?? 0,
+            after: asNum(a.after) ?? 0,
+          }))
+          .filter((a) => a.date)
+          .sort((a, b) => a.date.localeCompare(b.date));
+        return {
+          title: asStr(st.title),
+          fear: asNum(st.fear) ?? 0,
+          order: asNum(st.order) ?? 0,
+          createdDate: dateKeyOf(st.createdAt),
+          attempts,
+          attemptsTotal: attempts.length,
+        };
+      }),
+    chatDays: [...chatByDate.values()].sort((a, b) =>
+      a.date.localeCompare(b.date),
+    ),
+    learning: learningEntries(src.learningProgress),
+    games: asArray(src.calmGames)
+      .map((g) => ({
+        date:
+          asDate(g.date) ||
+          asDate(g.practicedOn) ||
+          dateKeyOf(g.createdAt ?? 0),
+        gameId: asStr(g.gameId) || asStr(g.techniqueId),
+        minutes: asNum(g.minutes),
+      }))
+      .filter((g) => g.date && g.gameId)
+      .sort((a, b) => a.date.localeCompare(b.date)),
+    supportNetwork: {
+      trustedContacts: Array.isArray(src.trustedContacts)
+        ? src.trustedContacts.length
+        : 0,
+      emergencyContacts: emergencyCount,
+      reachOutDates,
+      reachOutTotal: reachOutDates.length,
+    },
   };
 }
 
 /** Calendar-period filter (inclusive), same window as the report. */
-export function filterAllData(data: AllReportData, start: string, end: string): AllReportData {
+export function filterAllData(
+  data: AllReportData,
+  start: string,
+  end: string,
+): AllReportData {
   const inP = (d: string) => d >= start && d <= end;
   return {
-    notes: data.notes.filter((n) => inP(n.date)),
-    trackerEpisodes: data.trackerEpisodes.filter((e) => inP(e.date)),
-    sleepLogs: data.sleepLogs.filter((s) => inP(s.date)),
-    moodLogs: data.moodLogs.filter((m) => inP(m.date)),
-    drama: data.drama.filter((d) => inP(d.date)),
+    notes: (data.notes ?? []).filter((n) => inP(n.date)),
+    trackerEpisodes: (data.trackerEpisodes ?? []).filter((e) => inP(e.date)),
+    sleepLogs: (data.sleepLogs ?? []).filter((s) => inP(s.date)),
+    moodLogs: (data.moodLogs ?? []).filter((m) => inP(m.date)),
+    drama: (data.drama ?? []).filter((d) => inP(d.date)),
     practice: (data.practice ?? []).filter((p) => inP(p.date)),
     // A ladder step belongs to the period if it was created then or
     // practised then; attempts are narrowed to the period, with the
@@ -250,39 +511,74 @@ export function filterAllData(data: AllReportData, start: string, end: string): 
       .map((s) => ({ ...s, attempts: s.attempts.filter((a) => inP(a.date)) }))
       .filter((s) => inP(s.createdDate) || s.attempts.length > 0),
     chatDays: (data.chatDays ?? []).filter((c) => inP(c.date)),
+    learning: (data.learning ?? []).filter((l) => inP(l.date)),
+    games: (data.games ?? []).filter((g) => inP(g.date)),
+    // Contact counts describe the current network (not period-bound);
+    // reach-out dates are narrowed to the period, total kept honest.
+    supportNetwork: data.supportNetwork
+      ? {
+          ...data.supportNetwork,
+          reachOutDates: data.supportNetwork.reachOutDates.filter(inP),
+        }
+      : undefined,
   };
 }
 
 export const hasAnyData = (d: AllReportData): boolean =>
-  d.notes.length + d.trackerEpisodes.length + d.sleepLogs.length +
-  d.moodLogs.length + d.drama.length + (d.practice?.length ?? 0) +
-  (d.exposure?.length ?? 0) + (d.chatDays?.length ?? 0) > 0;
+  d.notes.length +
+    d.trackerEpisodes.length +
+    d.sleepLogs.length +
+    d.moodLogs.length +
+    d.drama.length +
+    (d.practice?.length ?? 0) +
+    (d.exposure?.length ?? 0) +
+    (d.chatDays?.length ?? 0) +
+    (d.learning?.length ?? 0) +
+    (d.games?.length ?? 0) +
+    (d.supportNetwork?.reachOutDates.length ?? 0) >
+  0;
 
-const STOP = new Set(('situation thought evidence alternative balanced response next action automatic ' +
-  'the and for with that this from have has had was were are is it in on at to of a an i my me we you they he she ' +
-  'ami amar amr tumi tar tara hoy hobe chilo ache nai na ki ke ko kore korbo jonne jonno theke diye niye ' +
-  'আমি আমার তুমি তার তারা হয় হবে ছিল আছে নাই না কি কে করে জন্য থেকে দিয়ে নিয়ে ' +
-  'পরিস্থিতি ভাবনা পরের ধাপ স্বয়ংক্রিয় পক্ষে প্রমাণ বিপক্ষে বিকল্প ভারসাম্যপূর্ণ সাড়া পরবর্তী পদক্ষেপ').split(/\s+/));
+const STOP = new Set(
+  (
+    'situation thought evidence alternative balanced response next action automatic ' +
+    'the and for with that this from have has had was were are is it in on at to of a an i my me we you they he she ' +
+    'ami amar amr tumi tar tara hoy hobe chilo ache nai na ki ke ko kore korbo jonne jonno theke diye niye ' +
+    'আমি আমার তুমি তার তারা হয় হবে ছিল আছে নাই না কি কে করে জন্য থেকে দিয়ে নিয়ে ' +
+    'পরিস্থিতি ভাবনা পরের ধাপ স্বয়ংক্রিয় পক্ষে প্রমাণ বিপক্ষে বিকল্প ভারসাম্যপূর্ণ সাড়া পরবর্তী পদক্ষেপ'
+  ).split(/\s+/),
+);
 
 /** Simple repeated-word counts across notes (honest, no interpretation). */
 export function noteKeywords(notes: ReportNote[], top = 8): [string, number][] {
   const counts = new Map<string, number>();
-  for (const n of notes) {
+  for (const n of asArray(notes)) {
+    if (typeof n.text !== 'string') continue;
     const words = new Set(
-      n.text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/)
+      n.text
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .split(/\s+/)
         .filter((w) => w.length >= 4 && !STOP.has(w)),
     );
     words.forEach((w) => counts.set(w, (counts.get(w) ?? 0) + 1));
   }
-  return [...counts.entries()].filter(([, v]) => v >= 2)
-    .sort((a, b) => b[1] - a[1]).slice(0, top);
+  return [...counts.entries()]
+    .filter(([, v]) => v >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, top);
 }
 
 export function topCounts(values: string[], top = 5): [string, number][] {
   const counts = new Map<string, number>();
-  values.filter(Boolean).forEach((v) => counts.set(v, (counts.get(v) ?? 0) + 1));
+  (Array.isArray(values) ? values : [])
+    .filter((v) => typeof v === 'string' && v)
+    .forEach((v) => counts.set(v, (counts.get(v) ?? 0) + 1));
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, top);
 }
 
-export const mean = (xs: number[]): number | null =>
-  xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+export const mean = (xs: number[]): number | null => {
+  const clean = (Array.isArray(xs) ? xs : []).filter(
+    (x) => typeof x === 'number' && Number.isFinite(x),
+  );
+  return clean.length ? clean.reduce((a, b) => a + b, 0) / clean.length : null;
+};

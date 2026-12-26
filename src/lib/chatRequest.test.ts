@@ -21,7 +21,13 @@ const KEY = 'sk-or-test-secret-key';
 
 describe('buildChatRequest provider separation', () => {
   it('keyless request contains no own key anywhere', () => {
-    const req = buildChatRequest('keyless', KEY, 'some/model', messages, 'https://example.app');
+    const req = buildChatRequest(
+      'keyless',
+      KEY,
+      'some/model',
+      messages,
+      'https://example.app',
+    );
     expect(req.url).toBe('https://text.pollinations.ai/openai');
     expect(req.url).not.toContain(KEY);
     expect(JSON.stringify(req.init.headers)).not.toContain(KEY);
@@ -31,7 +37,13 @@ describe('buildChatRequest provider separation', () => {
 
   it('routes llm7 keyless models to api.llm7.io without any own key', () => {
     const llm7Option = KEYLESS_MODELS.find((m) => m.backend === 'llm7')!;
-    const req = buildChatRequest('keyless', KEY, llm7Option.id, messages, 'https://example.app');
+    const req = buildChatRequest(
+      'keyless',
+      KEY,
+      llm7Option.id,
+      messages,
+      'https://example.app',
+    );
     expect(req.url).toBe('https://api.llm7.io/v1/chat/completions');
     expect(JSON.stringify(req.init.headers)).not.toContain(KEY);
     expect(String(req.init.body)).toContain(llm7Option.model);
@@ -39,14 +51,22 @@ describe('buildChatRequest provider separation', () => {
   });
 
   it('buildKeylessChatRequest routes pollinations models properly', () => {
-    const pollOption = KEYLESS_MODELS.find((m) => m.backend === 'pollinations')!;
+    const pollOption = KEYLESS_MODELS.find(
+      (m) => m.backend === 'pollinations',
+    )!;
     const req = buildKeylessChatRequest(pollOption, messages);
     expect(req.url).toBe('https://text.pollinations.ai/openai');
     expect(String(req.init.body)).toContain(pollOption.model);
   });
 
   it('own-key request sends the key only to OpenRouter, prompt in body', () => {
-    const req = buildChatRequest('own-key', KEY, 'some/model', messages, 'https://example.app');
+    const req = buildChatRequest(
+      'own-key',
+      KEY,
+      'some/model',
+      messages,
+      'https://example.app',
+    );
     expect(req.url).toBe('https://openrouter.ai/api/v1/chat/completions');
     expect(req.url).not.toContain('hello');
     expect(req.url).not.toContain(KEY);
@@ -112,16 +132,40 @@ describe('voice mode reply limits', () => {
   });
 
   it('a present crisis clause still triggers after a past one', () => {
-    expect(
-      isCrisisMessage('আগে মরে যেতে চাইতাম, আর আজ আবার মরতে চাই'),
-    ).toBe(true);
+    expect(isCrisisMessage('আগে মরে যেতে চাইতাম, আর আজ আবার মরতে চাই')).toBe(
+      true,
+    );
+  });
+
+  it('sets a steady temperature for keyless models only', () => {
+    for (const option of KEYLESS_MODELS.filter((m) => m.backend !== 'local')) {
+      const req = buildKeylessChatRequest(option, messages);
+      expect(JSON.parse(String(req.init.body)).temperature).toBe(0.7);
+    }
+    const own = buildChatRequest('own-key', KEY, 'm', messages, 'https://x');
+    expect(JSON.parse(String(own.init.body))).not.toHaveProperty('temperature');
   });
 
   it('passes max_tokens through to every provider request', () => {
-    const own = buildChatRequest('own-key', KEY, 'm', messages, 'https://x', VOICE_MAX_TOKENS);
+    const own = buildChatRequest(
+      'own-key',
+      KEY,
+      'm',
+      messages,
+      'https://x',
+      VOICE_MAX_TOKENS,
+    );
     expect(String(own.init.body)).toContain(`"max_tokens":${VOICE_MAX_TOKENS}`);
-    const keyless = buildChatRequest('keyless', KEY, 'x', messages, 'https://x');
-    expect(String(keyless.init.body)).toContain(`"max_tokens":${DEFAULT_MAX_TOKENS}`);
+    const keyless = buildChatRequest(
+      'keyless',
+      KEY,
+      'x',
+      messages,
+      'https://x',
+    );
+    expect(String(keyless.init.body)).toContain(
+      `"max_tokens":${DEFAULT_MAX_TOKENS}`,
+    );
   });
 });
 
@@ -137,12 +181,20 @@ describe('buildChatHistory', () => {
     expect(history).toHaveLength(HISTORY_WINDOW_KEYLESS + 1);
     expect(history[0].content).toBe(`x${30 - HISTORY_WINDOW_KEYLESS}`);
     expect(history[history.length - 2].content).toBe('x29');
-    expect(history[history.length - 1]).toEqual({ role: 'user', content: 'new' });
+    expect(history[history.length - 1]).toEqual({
+      role: 'user',
+      content: 'new',
+    });
   });
 
   it('uses the larger window for the own-key provider and does not trim messages', () => {
     const long = 'y'.repeat(KEYLESS_MESSAGE_CHAR_CAP + 500);
-    const history = buildChatHistory([...stored(30), { role: 'user', content: long }], 'new', 'own-key', 100);
+    const history = buildChatHistory(
+      [...stored(30), { role: 'user', content: long }],
+      'new',
+      'own-key',
+      100,
+    );
     expect(history).toHaveLength(HISTORY_WINDOW_OWN_KEY + 1);
     expect(history[history.length - 2].content).toBe(long);
   });
@@ -161,12 +213,46 @@ describe('buildChatHistory', () => {
     ]);
   });
 
-  it('trims long earlier messages for keyless models only', () => {
-    const long = 'z'.repeat(KEYLESS_MESSAGE_CHAR_CAP + 10);
-    const keyless = buildChatHistory([{ role: 'user', content: long }], 'new', 'keyless', 100);
-    expect(keyless[0].content).toBe(`${'z'.repeat(KEYLESS_MESSAGE_CHAR_CAP)}…`);
-    const ownKey = buildChatHistory([{ role: 'user', content: long }], 'new', 'own-key', 100);
+  it('trims long earlier messages for keyless models only, keeping both ends', () => {
+    const long = `START${'z'.repeat(KEYLESS_MESSAGE_CHAR_CAP)}END-ASK`;
+    const keyless = buildChatHistory(
+      [{ role: 'user', content: long }],
+      'new',
+      'keyless',
+      100,
+    );
+    expect(keyless[0].content.length).toBe(KEYLESS_MESSAGE_CHAR_CAP);
+    expect(keyless[0].content.startsWith('START')).toBe(true);
+    // The ask at the end survives trimming.
+    expect(keyless[0].content.endsWith('END-ASK')).toBe(true);
+    expect(keyless[0].content).toContain('…');
+    const ownKey = buildChatHistory(
+      [{ role: 'user', content: long }],
+      'new',
+      'own-key',
+      100,
+    );
     expect(ownKey[0].content).toBe(long);
+  });
+
+  it('collapses exact consecutive duplicates (regenerated replies)', () => {
+    const history = buildChatHistory(
+      [
+        { role: 'user', content: 'help' },
+        { role: 'assistant', content: 'same reply' },
+        { role: 'assistant', content: 'same reply' },
+        { role: 'user', content: 'thanks' },
+      ],
+      'new',
+      'keyless',
+      100,
+    );
+    expect(history.map((m) => m.content)).toEqual([
+      'help',
+      'same reply',
+      'thanks',
+      'new',
+    ]);
   });
 
   it('drops the oldest keyless messages until the request fits the budget', () => {
@@ -176,8 +262,12 @@ describe('buildChatHistory', () => {
       content: `${i}${block}`.slice(0, KEYLESS_MESSAGE_CHAR_CAP),
     }));
     const history = buildChatHistory(messages, 'new', 'keyless', 2000);
-    const sent = history.slice(0, -1).reduce((sum, m) => sum + m.content.length, 0);
-    expect(sent).toBeLessThanOrEqual(KEYLESS_PAYLOAD_CHAR_BUDGET - 2000 - 'new'.length);
+    const sent = history
+      .slice(0, -1)
+      .reduce((sum, m) => sum + m.content.length, 0);
+    expect(sent).toBeLessThanOrEqual(
+      KEYLESS_PAYLOAD_CHAR_BUDGET - 2000 - 'new'.length,
+    );
     expect(history.length).toBeLessThan(messages.length + 1);
     // The newest messages are the ones kept.
     expect(history[history.length - 2].content).toBe(messages[9].content);

@@ -56,6 +56,42 @@ describe('readChatStream', () => {
     await expect(result).resolves.toBe('আমি আছি। ধীরে শ্বাস নিন।');
   });
 
+  it('reads content-parts arrays and completions-style text', async () => {
+    const parts = `data: ${JSON.stringify({
+      choices: [
+        {
+          delta: {
+            content: [
+              { type: 'text', text: 'Part ' },
+              { type: 'text', text: 'reply' },
+            ],
+          },
+          finish_reason: 'stop',
+        },
+      ],
+    })}\n\n`;
+    await expect(read(streamOf(parts)).result).resolves.toBe('Part reply');
+
+    const plain = `data: ${JSON.stringify({
+      choices: [{ text: 'Plain reply', finish_reason: 'stop' }],
+    })}\n\n`;
+    await expect(read(streamOf(plain)).result).resolves.toBe('Plain reply');
+  });
+
+  it('never surfaces reasoning as the reply', async () => {
+    const reasoningOnly = `data: ${JSON.stringify({
+      choices: [
+        {
+          delta: { reasoning_content: 'thinking about the answer…' },
+          finish_reason: 'stop',
+        },
+      ],
+    })}\n\ndata: [DONE]\n\n`;
+    await expect(read(streamOf(reasoningOnly)).result).rejects.toBeInstanceOf(
+      ChatStreamError,
+    );
+  });
+
   it('accepts CRLF, comments, empty deltas and a finish reason without [DONE]', async () => {
     const { result } = read(
       streamOf(

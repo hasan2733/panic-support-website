@@ -1,0 +1,268 @@
+/**
+ * Learning progress store — reader sections read, MCQ scores and the
+ * reader font size, kept on this device per account scope.
+ *
+ * The shape is a plain versioned JSON object so it is export-friendly:
+ * `serializeLearningProgress` returns exactly what an export file should
+ * embed, and `parseLearningProgress` validates an imported copy back.
+ * (Registering this store in lib/dataStores' LOCAL_STORES is a separate
+ * integration step; this module intentionally does not edit that file.)
+ *
+ * Every save dispatches LEARNING_PROGRESS_EVENT on window so the library
+ * list and an open reader stay in sync without prop drilling; other tabs
+ * are covered by the native `storage` event (see subscribe helper).
+ */
+import { getActiveDataScope, scopedKey } from './dataStores';
+
+export const LEARNING_PROGRESS_KEY = 'psw_learning_progress_v1';
+export const LEARNING_PROGRESS_EVENT = 'psw-learning-progress-changed';
+
+export const FONT_SCALES = [0.9, 1, 1.15, 1.3] as const;
+export type FontScale = (typeof FONT_SCALES)[number];
+
+export interface DocProgress {
+  readSectionIds: string[];
+  lastSectionId?: string;
+  updatedAt: number;
+  mcq: {
+    rounds: number;
+    lastScore: number;
+    lastTotal: number;
+    bestScore: number;
+    bestTotal: number;
+    correctTotal: number;
+    questionsTotal: number;
+    lastPlayedAt?: number;
+  };
+}
+
+export interface LearningProgress {
+  version: 1;
+  fontScale: FontScale;
+  docs: Record<string, DocProgress>;
+}
+
+export function emptyLearningProgress(): LearningProgress {
+  return { version: 1, fontScale: 1, docs: {} };
+}
+
+function emptyDoc(now: number): DocProgress {
+  return {
+    readSectionIds: [],
+    updatedAt: now,
+    mcq: {
+      rounds: 0,
+      lastScore: 0,
+      lastTotal: 0,
+      bestScore: 0,
+      bestTotal: 0,
+      correctTotal: 0,
+      questionsTotal: 0,
+    },
+  };
+}
+
+const clampInt = (value: unknown, min: number, max: number): number => {
+  const n =
+    typeof value === 'number' && Number.isFinite(value) ? Math.floor(value) : 0;
+  return Math.min(max, Math.max(min, n));
+};
+
+const cleanId = (value: unknown): string | null =>
+  typeof value === 'string' && value.length > 0 && value.length <= 200
+    ? value
+    : null;
+
+/** Validates unknown data (storage, import) into a safe progress object. */
+export function parseLearningProgress(raw: unknown): LearningProgress {
+  const out = emptyLearningProgress();
+  if (!raw || typeof raw !== 'object') return out;
+  const data = raw as Record<string, unknown>;
+  if ((FONT_SCALES as readonly number[]).includes(data.fontScale as number)) {
+    out.fontScale = data.fontScale as FontScale;
+  }
+  if (!data.docs || typeof data.docs !== 'object') return out;
+  for (const [docId, value] of Object.entries(
+    data.docs as Record<string, unknown>,
+  )) {
+    if (!cleanId(docId) || !value || typeof value !== 'object') continue;
+    const doc = value as Record<string, unknown>;
+    const mcqRaw =
+      doc.mcq && typeof doc.mcq === 'object'
+        ? (doc.mcq as Record<string, unknown>)
+        : {};
+    const readSectionIds = Array.isArray(doc.readSectionIds)
+      ? [
+          ...new Set(
+            doc.readSectionIds
+              .map(cleanId)
+              .filter((x): x is string => Boolean(x)),
+          ),
+        ].slice(0, 100)
+      : [];
+    out.docs[docId] = {
+      readSectionIds,
+      lastSectionId: cleanId(doc.lastSectionId) ?? undefined,
+      updatedAt: clampInt(doc.updatedAt, 0, Number.MAX_SAFE_INTEGER),
+      mcq: {
+        rounds: clampInt(mcqRaw.rounds, 0, 100000),
+        lastScore: clampInt(mcqRaw.lastScore, 0, 1000),
+        lastTotal: clampInt(mcqRaw.lastTotal, 0, 1000),
+        bestScore: clampInt(mcqRaw.bestScore, 0, 1000),
+        bestTotal: clampInt(mcqRaw.bestTotal, 0, 1000),
+        correctTotal: clampInt(mcqRaw.correctTotal, 0, 1000000),
+        questionsTotal: clampInt(mcqRaw.questionsTotal, 0, 1000000),
+        lastPlayedAt:
+          typeof mcqRaw.lastPlayedAt === 'number' &&
+          Number.isFinite(mcqRaw.lastPlayedAt)
+            ? mcqRaw.lastPlayedAt
+            : undefined,
+      },
+    };
+  }
+  return out;
+}
+
+/** Export-friendly plain object (deep copy; safe to JSON.stringify). */
+export function serializeLearningProgress(
+  progress: LearningProgress,
+): LearningProgress {
+  return parseLearningProgress(JSON.parse(JSON.stringify(progress)) as unknown);
+}
+
+export function learningProgressStorageKey(): string {
+  return scopedKey(LEARNING_PROGRESS_KEY, getActiveDataScope());
+}
+
+export function loadLearningProgress(): LearningProgress {
+  try {
+    const raw = localStorage.getItem(learningProgressStorageKey());
+    return raw
+      ? parseLearningProgress(JSON.parse(raw) as unknown)
+      : emptyLearningProgress();
+  } catch {
+    return emptyLearningProgress();
+  }
+}
+
+export function saveLearningProgress(progress: LearningProgress): void {
+  try {
+    localStorage.setItem(
+      learningProgressStorageKey(),
+      JSON.stringify(serializeLearningProgress(progress)),
+    );
+  } catch {
+    /* storage unavailable: progress simply will not persist */
+  }
+  try {
+    window.dispatchEvent(new Event(LEARNING_PROGRESS_EVENT));
+  } catch {
+    /* non-DOM environment */
+  }
+}
+
+/** Calls `onChange` on saves in this tab and on `storage` from other tabs. */
+export function subscribeLearningProgress(onChange: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === learningProgressStorageKey())
+      onChange();
+  };
+  window.addEventListener(LEARNING_PROGRESS_EVENT, onChange);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(LEARNING_PROGRESS_EVENT, onChange);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+/* ------------------------- pure updates ------------------------- */
+
+export function setFontScale(
+  progress: LearningProgress,
+  fontScale: FontScale,
+): LearningProgress {
+  return { ...progress, fontScale };
+}
+
+export function stepFontScale(
+  progress: LearningProgress,
+  direction: 1 | -1,
+): LearningProgress {
+  const index = FONT_SCALES.indexOf(progress.fontScale);
+  const next = Math.min(FONT_SCALES.length - 1, Math.max(0, index + direction));
+  return setFontScale(progress, FONT_SCALES[next]);
+}
+
+export function markSectionRead(
+  progress: LearningProgress,
+  docId: string,
+  sectionId: string,
+  read = true,
+  now = Date.now(),
+): LearningProgress {
+  const doc = progress.docs[docId] ?? emptyDoc(now);
+  const readSectionIds = read
+    ? [...new Set([...doc.readSectionIds, sectionId])]
+    : doc.readSectionIds.filter((id) => id !== sectionId);
+  return {
+    ...progress,
+    docs: {
+      ...progress.docs,
+      [docId]: {
+        ...doc,
+        readSectionIds,
+        lastSectionId: sectionId,
+        updatedAt: now,
+      },
+    },
+  };
+}
+
+export function recordMcqResult(
+  progress: LearningProgress,
+  docId: string,
+  score: number,
+  total: number,
+  now = Date.now(),
+): LearningProgress {
+  const safeTotal = clampInt(total, 0, 1000);
+  const safeScore = Math.min(safeTotal, clampInt(score, 0, 1000));
+  if (safeTotal === 0) return progress;
+  const doc = progress.docs[docId] ?? emptyDoc(now);
+  const bestRatio = doc.mcq.bestTotal
+    ? doc.mcq.bestScore / doc.mcq.bestTotal
+    : -1;
+  const isBest = safeScore / safeTotal >= bestRatio;
+  return {
+    ...progress,
+    docs: {
+      ...progress.docs,
+      [docId]: {
+        ...doc,
+        updatedAt: now,
+        mcq: {
+          rounds: doc.mcq.rounds + 1,
+          lastScore: safeScore,
+          lastTotal: safeTotal,
+          bestScore: isBest ? safeScore : doc.mcq.bestScore,
+          bestTotal: isBest ? safeTotal : doc.mcq.bestTotal,
+          correctTotal: doc.mcq.correctTotal + safeScore,
+          questionsTotal: doc.mcq.questionsTotal + safeTotal,
+          lastPlayedAt: now,
+        },
+      },
+    },
+  };
+}
+
+/** Percent of a document's sections marked read (0–100, rounded). */
+export function docProgressPercent(
+  progress: LearningProgress,
+  docId: string,
+  sectionIds: readonly string[],
+): number {
+  if (sectionIds.length === 0) return 0;
+  const read = new Set(progress.docs[docId]?.readSectionIds ?? []);
+  const done = sectionIds.filter((id) => read.has(id)).length;
+  return Math.round((done / sectionIds.length) * 100);
+}

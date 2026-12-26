@@ -1,6 +1,14 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AIChat from './AIChat';
+import { resetKeylessHealth } from '../lib/keylessAutoRoute';
 import { addItem } from '../lib/db';
 
 const collection = vi.hoisted(() => ({
@@ -9,6 +17,8 @@ const collection = vi.hoisted(() => ({
     role: string;
     content: string;
     createdAt: number;
+    source?: string;
+    sourceLabel?: string;
   }[],
 }));
 
@@ -35,6 +45,7 @@ vi.mock('../lib/chatProvider', async (importOriginal) => {
 describe('AIChat transcript and model selector', () => {
   beforeEach(() => {
     localStorage.clear();
+    resetKeylessHealth();
     localStorage.setItem('psw_chat_provider', 'keyless');
     collection.items = [];
     Element.prototype.scrollIntoView = vi.fn();
@@ -63,7 +74,10 @@ describe('AIChat transcript and model selector', () => {
 
   it('shows a Send key on mobile keyboards', () => {
     render(<AIChat onSettings={() => undefined} />);
-    expect(screen.getByLabelText('Chat message')).toHaveAttribute('enterkeyhint', 'send');
+    expect(screen.getByLabelText('Chat message')).toHaveAttribute(
+      'enterkeyhint',
+      'send',
+    );
   });
 
   it('has one model selector: pills only, no duplicate dropdown', () => {
@@ -134,7 +148,9 @@ describe('AIChat transcript and model selector', () => {
     render(<AIChat onSettings={() => undefined} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Info' }));
-    expect(screen.getByText(/automatically\s+tries the other keyless models/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/automatically\s+tries the other keyless models/),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'My API key' }));
     expect(
@@ -176,5 +192,150 @@ describe('AIChat transcript and model selector', () => {
     );
     // Failed user save + retry user + retry assistant; no duplicate send.
     expect(vi.mocked(addItem)).toHaveBeenCalledTimes(3);
+  });
+
+  it('labels offline-guide and AI replies honestly in their headers', () => {
+    collection.items = [
+      { id: 'u', role: 'user', content: 'help', createdAt: 1 },
+      {
+        id: 'off',
+        role: 'assistant',
+        content: 'On-device reply.',
+        createdAt: 2,
+        source: 'offline-guide',
+      },
+      {
+        id: 'ai',
+        role: 'assistant',
+        content: 'Cloud reply.',
+        createdAt: 3,
+        source: 'ai',
+        sourceLabel: 'Mistral Nemo',
+      },
+    ];
+    render(<AIChat onSettings={() => undefined} />);
+    expect(
+      screen.getByText('Offline CBT Guide · on this device, not AI'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('chat-transcript')).getByText('Mistral Nemo'),
+    ).toBeInTheDocument();
+  });
+
+  it('always shows the panic shortcut bar with Call 999 and a reach-someone fallback', () => {
+    const onEmergency = vi.fn();
+    render(<AIChat onSettings={() => undefined} onEmergency={onEmergency} />);
+    const bar = screen.getByTestId('panic-shortcut-bar');
+    expect(within(bar).getByRole('link', { name: /Call 999/ })).toHaveAttribute(
+      'href',
+      'tel:999',
+    );
+    fireEvent.click(within(bar).getByRole('button', { name: 'Reach someone' }));
+    expect(onEmergency).toHaveBeenCalledTimes(1);
+    expect(
+      within(bar).getByRole('button', { name: /Breathe & ground/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers call/message for the saved trusted contact without showing the number', async () => {
+    localStorage.setItem(
+      'psw_trusted_contacts_u1',
+      JSON.stringify([
+        { id: 'c1', name: 'Maa Rahman', phone: '+880 1700-000000' },
+      ]),
+    );
+    render(
+      <AIChat onSettings={() => undefined} onEmergency={() => undefined} />,
+    );
+    const bar = screen.getByTestId('panic-shortcut-bar');
+    const call = await within(bar).findByRole('link', { name: 'Call Maa' });
+    expect(call).toHaveAttribute('href', 'tel:+8801700000000');
+    const sms = within(bar).getByRole('link', { name: 'Message Maa' });
+    expect(sms.getAttribute('href')).toMatch(/^sms:\+8801700000000\?body=/);
+    expect(bar.textContent).not.toContain('1700');
+  });
+
+  it('runs the in-chat breathing timer through in/out phases', () => {
+    vi.useFakeTimers();
+    try {
+      render(<AIChat onSettings={() => undefined} onPanic={() => undefined} />);
+      fireEvent.click(screen.getByRole('button', { name: /Breathe & ground/ }));
+      expect(screen.getByTestId('mini-breathing')).toHaveTextContent(
+        /Breathe in slowly/,
+      );
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(screen.getByTestId('mini-breathing')).toHaveTextContent(
+        /Let it out slowly/,
+      );
+      act(() => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(screen.getByTestId('mini-breathing')).toHaveTextContent(
+        /1 slow breath done/,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(screen.queryByTestId('mini-breathing')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('emphasises the panic bar when the typed message reads as a crisis', () => {
+    render(<AIChat onSettings={() => undefined} />);
+    expect(screen.getByTestId('panic-shortcut-bar')).not.toHaveTextContent(
+      /face this alone/,
+    );
+    fireEvent.change(screen.getByLabelText('Chat message'), {
+      target: { value: 'I want to die' },
+    });
+    expect(screen.getByTestId('panic-shortcut-bar')).toHaveTextContent(
+      /face this alone/,
+    );
+  });
+
+  it('answers with the offline guide immediately when the browser is offline', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const onlineSpy = vi
+      .spyOn(navigator, 'onLine', 'get')
+      .mockReturnValue(false);
+    try {
+      render(<AIChat onSettings={() => undefined} />);
+      expect(
+        screen.getByText(/Offline — Offline CBT Guide will reply/),
+      ).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Chat message'), {
+        target: { value: 'my heart is racing' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      const notice = await screen.findByTestId('auto-route-notice');
+      expect(notice).toHaveTextContent(/not AI/);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const assistant = vi
+        .mocked(addItem)
+        .mock.calls.map((c) => c[2] as { role: string; source?: string })
+        .filter((m) => m.role === 'assistant');
+      expect(assistant).toEqual([
+        expect.objectContaining({ source: 'offline-guide' }),
+      ]);
+    } finally {
+      onlineSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shows the panic bar in Bangla when Bangla is selected', () => {
+    localStorage.setItem('psw_language', 'bn');
+    render(
+      <AIChat onSettings={() => undefined} onEmergency={() => undefined} />,
+    );
+    const bar = screen.getByTestId('panic-shortcut-bar');
+    expect(within(bar).getByRole('link', { name: /999/ })).toHaveAttribute(
+      'href',
+      'tel:999',
+    );
+    expect(bar).toHaveTextContent('শ্বাস ও গ্রাউন্ডিং');
   });
 });

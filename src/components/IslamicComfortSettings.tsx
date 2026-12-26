@@ -2,13 +2,31 @@
  * Settings toggle for the opt-in Islamic comfort content (issue #125).
  * The choice stays on this device only — it is not synced or shared.
  */
-import { useIslamicComfort } from '../context/IslamicComfortContext';
+import { useEffect } from 'react';
+import {
+  islamicComfortStorageKey,
+  readIslamicComfortOptIn,
+  useIslamicComfort,
+} from '../context/IslamicComfortContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Card, Switch } from './ui';
 
 export default function IslamicComfortSettings() {
   const { optedIn, setOptedIn } = useIslamicComfort();
   const { tr } = useLanguage();
+
+  // Cross-tab sync: toggling in another tab applies here (and, via
+  // the context, everywhere) immediately. The context itself only
+  // listens for account-scope changes, so mirror the stored choice.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === islamicComfortStorageKey()) {
+        setOptedIn(readIslamicComfortOptIn());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [setOptedIn]);
 
   return (
     <Card>
