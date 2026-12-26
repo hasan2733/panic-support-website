@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import TabBar from './TabBar';
 import type { MoreView, TabId } from '../types';
 
-function Harness() {
+function Harness({ guest = false }: { guest?: boolean }) {
   const [tab, setTab] = useState<TabId>('more');
   const [moreView, setMoreView] = useState<MoreView>('settings');
   const [moreOpen, setMoreOpen] = useState(false);
@@ -21,6 +21,7 @@ function Harness() {
       }}
       navExpanded
       onNavToggle={() => {}}
+      guest={guest}
     />
   );
 }
@@ -36,12 +37,11 @@ describe('TabBar mobile More menu', () => {
     render(<Harness />);
     const more = screen.getByRole('button', { name: /More/ });
     fireEvent.click(more);
-    // Two Settings buttons exist (desktop sidebar + mobile menu); the
-    // mobile one carries the hint text.
-    const settings = screen.getByRole('button', { name: /Settings.*Appearance/ });
+    // Two Settings buttons exist; the mobile More sheet renders first in the DOM.
+    const settings = screen.getAllByRole('button', { name: 'Settings' })[0];
     expect(settings).toHaveAttribute('aria-current', 'page');
     expect(settings).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: /Daily check-in.*Time/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Daily check-in' })[0]);
     expect(more).toHaveFocus();
   });
 
@@ -52,5 +52,20 @@ describe('TabBar mobile More menu', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     expect(more).toHaveFocus();
+  });
+});
+
+describe('TabBar guest mode', () => {
+  it('shows no visible Sign in pill, but keeps accessible names', () => {
+    render(<Harness guest />);
+    // No nav row carries a visible "Sign in" badge.
+    expect(screen.queryByText('Sign in')).not.toBeInTheDocument();
+    // Account-only entries still announce that they need sign-in.
+    expect(
+      screen.getAllByRole('button', { name: 'Notes — sign in to use' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole('button', { name: 'Episode tracker — sign in to use' }).length,
+    ).toBeGreaterThan(0);
   });
 });
