@@ -48,8 +48,12 @@ const T = {
 };
 
 function Sec({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  return (<section className="report-section"><h2>{n}. {title}</h2>{children}</section>);
+  const headingId = `report-sec-${n}`;
+  return (<section className="report-section" aria-labelledby={headingId}><h2 id={headingId}>{n}. {title}</h2>{children}</section>);
 }
+
+const cssString = (value: string) =>
+  value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r|\n/g, ' ');
 
 const NOTE_LIST_CAP = 200;
 const EPISODE_LIST_CAP = 100;
@@ -100,13 +104,17 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   };
   const shownNotes = extra.notes.slice(-NOTE_LIST_CAP);
   const shownEpisodes = unified.all.slice(-EPISODE_LIST_CAP);
-  // Print footer follows the settings language (English by default).
-  const footerCss = `@media print{@page{@bottom-center{content:"${t.footer.replace(/"/g, '')}" counter(page) " / " counter(pages);font-size:9pt;color:#64748b;font-family:"Noto Sans Bengali",system-ui,sans-serif}}}`;
-  return (<article className="report" lang={bn ? 'bn' : 'en'}>
+  // Print footer follows the settings language and carries date range + privacy note (#390).
+  const footerPrefix = bn
+    ? `${start} → ${end} · ব্যক্তিগত (চিকিৎসা পরামর্শ নয়) · Panic Support — `
+    : `${start} → ${end} · Private (not medical advice) · Panic Support — `;
+  const footerLabel = cssString(`${footerPrefix}${t.footer.replace(/^Panic Support — /, '')}`);
+  const footerCss = `@media print{@page{@bottom-center{content:"${footerLabel}" counter(page) " / " counter(pages);font-size:8.5pt;color:#475569;font-family:"Noto Sans Bengali",system-ui,sans-serif}}}`;
+  return (<article className="report" lang={bn ? 'bn' : 'en'} aria-labelledby="report-title">
     <style>{footerCss}</style>
     <header className="report-cover">
       {demo && <p className="demo-banner">{t.demo}</p>}
-      <h1>{t.title}</h1>
+      <h1 id="report-title">{t.title}</h1>
       <p>{{ week: bn ? 'সাপ্তাহিক' : 'Weekly', month: bn ? 'মাসিক' : 'Monthly', year: bn ? 'বার্ষিক' : 'Yearly' }[period]} · {start} → {end} · {t.logged(d.daysLogged, d.daysInPeriod)}</p>
       {status === 'guest' && <p>{t.guestNote}</p>}
       <p className="disclaimer">{t.disclaimer}</p>
@@ -137,10 +145,14 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
         ? `গড় ঘুম ${round1(d.sleepMean ?? sleepLogMean) ?? '–'} ঘণ্টা (${d.sleepDays} দিনের চেক-ইন, ${extra.sleepLogs.length}টি ঘুমের লগ)। ঘুম আলাদাভাবে রাখা হয় — এটি সরে থাকা (Withdrawal) নয়। অসম্পূর্ণ ডিফল্ট (৭ ঘণ্টা) প্রকৃত ঘুম হিসেবে গোনা হয় না।`
         : `Average sleep ${round1(d.sleepMean ?? sleepLogMean) ?? '–'} hours (${d.sleepDays} check-in days, ${extra.sleepLogs.length} sleep-log entries). Sleep is tracked separately — it is not Withdrawal. An untouched 7-hour default is not counted as real sleep.`}</p>
       {qualityCounts.length || d.sleepQualityMean != null
-        ? <table><tbody>
-            {qualityCounts.map(([k, v]) => <tr key={k}><td>{bn ? 'ঘুমের মান' : 'Sleep quality'}: {sleepQualityLabel(k, lang)}</td><td>{v} {bn ? 'বার' : 'times'}</td></tr>)}
-            {d.sleepQualityMean != null && <tr><td>{bn ? 'ঘুমের মান (চেক-ইন গড়)' : 'Sleep quality (check-in average)'}</td><td>{round1(d.sleepQualityMean)}/10 ({d.sleepQualityDays} {bn ? 'দিন' : 'days'})</td></tr>}
-          </tbody></table>
+        ? <table>
+            <caption className="report-sr-only">{bn ? 'ঘুমের মানের সারসংক্ষেপ' : 'Sleep quality summary'}</caption>
+            <thead><tr><th scope="col">{bn ? 'বিভাগ' : 'Measure'}</th><th scope="col">{bn ? 'মান' : 'Value'}</th></tr></thead>
+            <tbody>
+              {qualityCounts.map(([k, v]) => <tr key={k}><th scope="row">{bn ? 'ঘুমের মান' : 'Sleep quality'}: {sleepQualityLabel(k, lang)}</th><td>{v} {bn ? 'বার' : 'times'}</td></tr>)}
+              {d.sleepQualityMean != null && <tr><th scope="row">{bn ? 'ঘুমের মান (চেক-ইন গড়)' : 'Sleep quality (check-in average)'}</th><td>{round1(d.sleepQualityMean)}/10 ({d.sleepQualityDays} {bn ? 'দিন' : 'days'})</td></tr>}
+            </tbody>
+          </table>
         : <p>{bn ? 'ঘুমের মান লগ হয়নি এই সময়ে।' : 'Sleep quality was not logged this period.'}</p>}
       <TrendDots data={data} window={win} pick={(c) => c.sleepHours} color="#7fb3c8" label={bn ? 'ঘুম (ঘণ্টা)' : 'Sleep hours'} unit={bn ? ' ঘণ্টা' : 'h'} lang={lang} />
     </Sec>
@@ -148,7 +160,11 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <Sec n={8} title={t.s[7]}>
       {d.timeDays > 0 ? <>
         <StackedDays data={data} labels={t.modes} lang={lang} />
-        <table><tbody>{TIME_MODES.map((m) => <tr key={m}><td>{t.modes[m]}</td><td>{round1(d.timeAvgHours[m]) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}/{bn ? 'দিন' : 'day'}</td><td>{round1(d.timePct[m]) ?? '–'}% {bn ? 'জেগে থাকা সময়' : 'waking'}</td></tr>)}</tbody></table>
+        <table>
+          <caption className="report-sr-only">{bn ? 'সময়-বিন্যাসের দৈনিক গড়' : 'Average daily time structuring'}</caption>
+          <thead><tr><th scope="col">{bn ? 'ধরন' : 'Mode'}</th><th scope="col">{bn ? 'দৈনিক গড়' : 'Daily average'}</th><th scope="col">{bn ? 'শতাংশ' : 'Share of waking hours'}</th></tr></thead>
+          <tbody>{TIME_MODES.map((m) => <tr key={m}><th scope="row">{t.modes[m]}</th><td>{round1(d.timeAvgHours[m]) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}/{bn ? 'দিন' : 'day'}</td><td>{round1(d.timePct[m]) ?? '–'}% {bn ? 'জেগে থাকা সময়' : 'waking'}</td></tr>)}</tbody>
+        </table>
         <p>{bn ? `${d.timeDays} দিনের সময়-বিন্যাস থেকে গড়; সব-শূন্য (অসম্পূর্ণ) দিন বাদ দেওয়া হয়েছে।` : `Averages from ${d.timeDays} days with a time split; all-zero (unfilled) days are excluded.`}</p>
       </> : <p>{t.noData}</p>}
     </Sec>
@@ -171,10 +187,13 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
       <p>{bn ? 'এপিসোড ট্র্যাকার' : 'Episode tracker'}: {extra.trackerEpisodes.length} {bn ? 'এন্ট্রি' : 'entries'}
         {extra.trackerEpisodes.length ? ` · ${bn ? 'লক্ষণ' : 'symptoms'}: ${labelCounts(topCounts(extra.trackerEpisodes.filter((e) => e.classification === 'yes').flatMap((e) => e.symptoms)), (k) => (bn ? symptomBn(k) : k)).map(([k, v]) => `${k} (${v})`).join(', ') || '–'}` : ''}</p>
       {shownEpisodes.length
-        ? <table><thead><tr><th>{bn ? 'তারিখ' : 'Date'}</th><th>{bn ? 'ধরন' : 'Class'}</th><th>{bn ? 'তীব্রতা' : 'Intensity'}</th><th>{bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}</th><th>{bn ? 'পরে' : 'Afterwards'}</th></tr></thead>
-          <tbody>{shownEpisodes.map((e, i) => <tr key={i}><td>{e.date}</td><td>{classificationLabel(e.classification, lang)}</td><td>{e.intensity ?? '–'}/10</td>
-            <td>{[...e.symptoms.map((x) => (bn ? symptomBn(x) : x)), e.context].filter(Boolean).join(', ') || '–'}{e.whatHelped ? ` · ${bn ? 'সাহায্য করেছে' : 'helped'}: ${e.whatHelped}` : ''}</td>
-            <td>{e.afterwards || '–'}{e.minutesToNormal != null ? ` · ${e.minutesToNormal} ${bn ? 'মিনিট' : 'min'}` : ''}</td></tr>)}</tbody></table>
+        ? <table>
+            <caption className="report-sr-only">{bn ? 'প্যানিক ও সম্পর্কিত এপিসোডের তালিকা' : 'Logged episodes summary'}</caption>
+            <thead><tr><th scope="col">{bn ? 'তারিখ' : 'Date'}</th><th scope="col">{bn ? 'ধরন' : 'Class'}</th><th scope="col">{bn ? 'তীব্রতা' : 'Intensity'}</th><th scope="col">{bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}</th><th scope="col">{bn ? 'পরে' : 'Afterwards'}</th></tr></thead>
+            <tbody>{shownEpisodes.map((e, i) => <tr key={i}><th scope="row">{e.date}</th><td>{classificationLabel(e.classification, lang)}</td><td>{e.intensity ?? '–'}/10</td>
+              <td>{[...e.symptoms.map((x) => (bn ? symptomBn(x) : x)), e.context].filter(Boolean).join(', ') || '–'}{e.whatHelped ? ` · ${bn ? 'সাহায্য করেছে' : 'helped'}: ${e.whatHelped}` : ''}</td>
+              <td>{e.afterwards || '–'}{e.minutesToNormal != null ? ` · ${e.minutesToNormal} ${bn ? 'মিনিট' : 'min'}` : ''}</td></tr>)}</tbody>
+          </table>
         : <p>{t.noData}</p>}
       {unified.all.length > shownEpisodes.length && <p>{bn ? `সর্বশেষ ${shownEpisodes.length}টি দেখানো হয়েছে, মোট ${unified.all.length}টির মধ্যে।` : `Showing the latest ${shownEpisodes.length} of ${unified.all.length} episodes.`}</p>}
     </Sec>
@@ -182,27 +201,37 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <Sec n={11} title={t.s[10]}>
       {practice.length
         ? <><p>{practice.length} {bn ? 'অনুশীলন সেশন' : 'practice sessions'} · {practice.reduce((a, p) => a + (p.minutes ?? 0), 0)} {bn ? 'মিনিট মোট' : 'minutes total'} · {labelCounts(topCounts(practice.map((p) => p.kind)), (k) => practiceKindLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
-          <table><tbody>{topCounts(practice.map((p) => p.techniqueId), 8).map(([k, v]) => <tr key={k}><td>{techniqueLabel(k, lang)}</td><td>{v}×</td></tr>)}</tbody></table></>
+          <table>
+            <caption className="report-sr-only">{bn ? 'অনুশীলনের কৌশল অনুযায়ী সংখ্যা' : 'Practice sessions by technique'}</caption>
+            <thead><tr><th scope="col">{bn ? 'কৌশল' : 'Technique'}</th><th scope="col">{bn ? 'বার' : 'Sessions'}</th></tr></thead>
+            <tbody>{topCounts(practice.map((p) => p.techniqueId), 8).map(([k, v]) => <tr key={k}><th scope="row">{techniqueLabel(k, lang)}</th><td>{v}×</td></tr>)}</tbody>
+          </table></>
         : <p>{bn ? 'এই সময়ে কোনো অনুশীলন সেশন লগ হয়নি।' : 'No practice sessions logged this period.'}</p>}
       {exposure.length
-        ? <table><thead><tr><th>{bn ? 'এক্সপোজার ধাপ' : 'Exposure step'}</th><th>{bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}</th><th>{bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}</th><th>{bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}</th></tr></thead>
-          <tbody>{exposure.map((s, i) => { const last = s.attempts[s.attempts.length - 1]; return <tr key={i}><td>{s.title}</td><td>{s.fear}/10</td><td>{s.attempts.length}{s.attemptsTotal !== s.attempts.length ? ` (${bn ? 'মোট' : 'total'} ${s.attemptsTotal})` : ''}</td><td>{last ? `${last.date}: ${last.before} → ${last.after}` : '–'}</td></tr>; })}</tbody></table>
+        ? <table>
+            <caption className="report-sr-only">{bn ? 'এক্সপোজার ধাপ ও চেষ্টা' : 'Exposure ladder steps and attempts'}</caption>
+            <thead><tr><th scope="col">{bn ? 'এক্সপোজার ধাপ' : 'Exposure step'}</th><th scope="col">{bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}</th><th scope="col">{bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}</th><th scope="col">{bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}</th></tr></thead>
+            <tbody>{exposure.map((s, i) => { const last = s.attempts[s.attempts.length - 1]; return <tr key={i}><th scope="row">{s.title}</th><td>{s.fear}/10</td><td>{s.attempts.length}{s.attemptsTotal !== s.attempts.length ? ` (${bn ? 'মোট' : 'total'} ${s.attemptsTotal})` : ''}</td><td>{last ? `${last.date}: ${last.before} → ${last.after}` : '–'}</td></tr>; })}</tbody>
+          </table>
         : <p>{bn ? 'কোনো এক্সপোজার ধাপ নেই।' : 'No exposure-ladder steps.'}</p>}
     </Sec>
 
     <Sec n={12} title={t.s[11]}>
       {keywords.length ? <p>{bn ? 'বারবার আসা শব্দ (শুধু হিসাব)' : 'Repeated words (counts only)'}: {keywords.map(([k, v]) => `"${k}" (${v})`).join(', ')}</p> : null}
-      {shownNotes.length || notes.length ? [
-        ...shownNotes.map((n) => ({ date: n.date, node: <p key={`n-${n.date}-${n.kind}-${n.text.slice(0, 24)}`}><strong>{n.date} · {kindLabel(n.kind, n.subkind)}</strong>{n.feelings?.length ? ` · ${n.feelings.join(', ')}` : ''}{n.intensity != null ? ` · ${n.intensity}/10` : ''}{n.thoughtTags?.length ? ` · ${bn ? 'ট্যাগ' : 'tags'}: ${n.thoughtTags.join(', ')}` : ''}{n.behaviors?.length ? ` · ${bn ? 'আচরণ' : 'behaviours'}: ${n.behaviors.join(', ')}` : ''}<br />{n.kind === 'cbt' || n.kind === 'quick' ? localizeThoughtNoteText(n.text, lang) : n.text}</p> })),
-        ...notes.map((c) => ({ date: c.date, node: <p key={`c-${c.date}`}><strong>{c.date} · {bn ? 'চেক-ইন' : 'Check-in'}</strong><br />{c.note}</p> })),
-      ].sort((a, b) => a.date.localeCompare(b.date)).map((x) => x.node)
-        : <p>{bn ? 'এই সময়ে কোনো নোট নেই।' : 'No notes in this period.'}</p>}
+      {shownNotes.length || notes.length ? (
+        <ol className="report-list">
+          {[
+            ...shownNotes.map((n) => ({ date: n.date, key: `n-${n.date}-${n.kind}-${n.text.slice(0, 24)}`, node: <p><strong>{n.date} · {kindLabel(n.kind, n.subkind)}</strong>{n.feelings?.length ? ` · ${n.feelings.join(', ')}` : ''}{n.intensity != null ? ` · ${n.intensity}/10` : ''}{n.thoughtTags?.length ? ` · ${bn ? 'ট্যাগ' : 'tags'}: ${n.thoughtTags.join(', ')}` : ''}{n.behaviors?.length ? ` · ${bn ? 'আচরণ' : 'behaviours'}: ${n.behaviors.join(', ')}` : ''}<br />{n.kind === 'cbt' || n.kind === 'quick' ? localizeThoughtNoteText(n.text, lang) : n.text}</p> })),
+            ...notes.map((c) => ({ date: c.date, key: `c-${c.date}`, node: <p><strong>{c.date} · {bn ? 'চেক-ইন' : 'Check-in'}</strong><br />{c.note}</p> })),
+          ].sort((a, b) => a.date.localeCompare(b.date)).map((x) => <li key={x.key}>{x.node}</li>)}
+        </ol>
+      ) : <p>{bn ? 'এই সময়ে কোনো নোট নেই।' : 'No notes in this period.'}</p>}
       {extra.notes.length > shownNotes.length && <p>{bn ? `সর্বশেষ ${shownNotes.length}টি নোট দেখানো হয়েছে, মোট ${extra.notes.length}টির মধ্যে; হিসাব ও থিমে সব নোটই আছে।` : `Showing the latest ${shownNotes.length} of ${extra.notes.length} notes; counts and themes include all of them.`}</p>}
     </Sec>
 
     <Sec n={13} title={t.s[12]}>
       {extra.drama.length ? <><p>{extra.drama.length} {bn ? 'অনুশীলন' : 'practices'} · {extra.drama.filter((x) => x.exited).length} {bn ? 'বার প্রাপ্তবয়স্ক সাড়ায় বেরিয়ে এসেছেন' : 'Adult exits'} · {bn ? 'ভূমিকা' : 'roles'}: {labelCounts(topCounts(extra.drama.map((x) => x.enteredAs)), (k) => dramaRoleLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
-      {extra.drama.map((x, i) => <p key={i}>{x.date} · {dramaRoleLabel(x.enteredAs, lang)} → {x.path.map((r) => dramaRoleLabel(r, lang)).join(' → ')}{x.exited ? (bn ? ' · বেরিয়ে এসেছেন ✓' : ' · exit ✓') : ''}{x.trigger ? ` · ${x.trigger}` : ''}</p>)}</> : <p>{bn ? 'এই সময়ে Drama Triangle অনুশীলন নেই।' : 'No Drama Triangle practice in this period.'}</p>}
+      <ul className="report-list">{extra.drama.map((x, i) => <li key={i}><p>{x.date} · {dramaRoleLabel(x.enteredAs, lang)} → {x.path.map((r) => dramaRoleLabel(r, lang)).join(' → ')}{x.exited ? (bn ? ' · বেরিয়ে এসেছেন ✓' : ' · exit ✓') : ''}{x.trigger ? ` · ${x.trigger}` : ''}</p></li>)}</ul></> : <p>{bn ? 'এই সময়ে Drama Triangle অনুশীলন নেই।' : 'No Drama Triangle practice in this period.'}</p>}
     </Sec>
 
     <Sec n={14} title={t.s[13]}>

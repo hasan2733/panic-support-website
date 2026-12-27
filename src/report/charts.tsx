@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { DailyCheckin, Lang, TimeMode } from './types';
 import { TIME_MODES } from './types';
 import { hasRealTime, mean } from './aggregate';
@@ -61,6 +62,7 @@ export function TrendDots({ data, pick, color, label, window, unit, lang = 'en' 
   unit?: string;
   lang?: Lang;
 }) {
+  const baseId = useId();
   const bn = lang === 'bn';
   const w = 640, h = 132, pad = 30;
   const { points, start, end, monthly } = trendPoints(data, pick, window);
@@ -71,14 +73,30 @@ export function TrendDots({ data, pick, color, label, window, unit, lang = 'en' 
   const x = (date: string) => pad + ((dayMs(date) - t0) / (t1 - t0)) * (w - pad * 2);
   const y = (v: number) => h - pad - (v / maxV) * (h - pad * 2);
   const grid = [0, maxV / 2, maxV];
-  return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} style={{ width: '100%' }}>
-    {grid.map((g) => <g key={g}><line x1={pad} x2={w - pad} y1={y(g)} y2={y(g)} stroke="#e2e8f0" /><text x={2} y={y(g) + 4} fontSize="10" fill="#64748b">{Number.isInteger(g) ? g : g.toFixed(1)}</text></g>)}
-    {points.length > 1 && <polyline fill="none" stroke={color} strokeWidth="2" points={points.map((p) => `${x(p.date)},${y(p.value)}`).join(' ')} />}
-    {points.map((p) => <circle key={p.label} cx={x(p.date)} cy={y(p.value)} r="3.5" fill={color}><title>{p.label}: {Math.round(p.value * 10) / 10}{unit ?? ''}{monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}</title></circle>)}
-    <text x={pad} y={h - 6} fontSize="10" fill="#64748b">{start}</text>
-    <text x={w - pad} y={h - 6} fontSize="10" fill="#64748b" textAnchor="end">{end}</text>
-    <text x={w / 2} y={12} fontSize="11" fontWeight="600" fill="#334155" textAnchor="middle">{label}{monthly ? (bn ? ' · মাসিক' : ' · monthly') : ''}</text>
-  </svg>);
+  const titleId = `${baseId}-title`;
+  const descId = `${baseId}-desc`;
+  const vals = points.map((p) => p.value);
+  const minVal = Math.round(Math.min(...vals) * 10) / 10;
+  const maxVal = Math.round(Math.max(...vals) * 10) / 10;
+  const lastPoint = points[points.length - 1];
+  const lastVal = Math.round(lastPoint.value * 10) / 10;
+  const u = unit ?? '';
+  const summary = bn
+    ? `${label}: ${start} থেকে ${end} পর্যন্ত ${points.length}টি ${monthly ? 'মাসিক গড়' : 'তথ্যবিন্দু'}; সর্বনিম্ন ${minVal}${u}, সর্বোচ্চ ${maxVal}${u}, সর্বশেষ (${lastPoint.label}) ${lastVal}${u}।`
+    : `${label}: ${points.length} ${monthly ? 'monthly average' : 'data'} point${points.length === 1 ? '' : 's'} from ${start} to ${end}; range ${minVal}${u} to ${maxVal}${u}, latest (${lastPoint.label}) ${lastVal}${u}.`;
+  return (<figure className="report-figure">
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-labelledby={`${titleId} ${descId}`} style={{ width: '100%' }}>
+      <title id={titleId}>{label}</title>
+      <desc id={descId}>{summary}</desc>
+      {grid.map((g) => <g key={g}><line x1={pad} x2={w - pad} y1={y(g)} y2={y(g)} stroke="#e2e8f0" /><text x={2} y={y(g) + 4} fontSize="10" fill="#64748b">{Number.isInteger(g) ? g : g.toFixed(1)}</text></g>)}
+      {points.length > 1 && <polyline fill="none" stroke={color} strokeWidth="2" points={points.map((p) => `${x(p.date)},${y(p.value)}`).join(' ')} />}
+      {points.map((p) => <circle key={p.label} cx={x(p.date)} cy={y(p.value)} r="3.5" fill={color}><title>{p.label}: {Math.round(p.value * 10) / 10}{unit ?? ''}{monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}</title></circle>)}
+      <text x={pad} y={h - 6} fontSize="10" fill="#64748b">{start}</text>
+      <text x={w - pad} y={h - 6} fontSize="10" fill="#64748b" textAnchor="end">{end}</text>
+      <text x={w / 2} y={12} fontSize="11" fontWeight="600" fill="#334155" textAnchor="middle">{label}{monthly ? (bn ? ' · মাসিক' : ' · monthly') : ''}</text>
+    </svg>
+    <figcaption className="report-chart-summary">{summary}</figcaption>
+  </figure>);
 }
 
 interface StackRow { label: string; shares: Record<TimeMode, number>; hours: Record<TimeMode, number> }
@@ -111,12 +129,27 @@ export function stackedRows(data: DailyCheckin[]): StackRow[] {
 }
 
 export function StackedDays({ data, labels, lang = 'en' }: { data: DailyCheckin[]; labels: Record<TimeMode, string>; lang?: Lang }) {
+  const baseId = useId();
   const bn = lang === 'bn';
   const rows = stackedRows(data);
   if (!rows.length) return null;
   const w = 640, rowH = 18, h = rows.length * rowH + 8;
-  return (<div>
-    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={bn ? 'প্রতিদিনের সময়-বিন্যাস' : 'Time structuring per day'} style={{ width: '100%' }}>
+  const chartLabel = bn ? 'প্রতিদিনের সময়-বিন্যাস' : 'Time structuring per day';
+  const titleId = `${baseId}-title`;
+  const descId = `${baseId}-desc`;
+  const topMode = [...TIME_MODES].sort(
+    (a, b) =>
+      (mean(rows.map((r) => r.shares[b])) ?? 0) -
+      (mean(rows.map((r) => r.shares[a])) ?? 0),
+  )[0];
+  const topPct = Math.round((mean(rows.map((r) => r.shares[topMode])) ?? 0) * 100);
+  const summary = bn
+    ? `${rows.length}টি সারি (${rows[0].label} থেকে ${rows[rows.length - 1].label}); গড়ে সবচেয়ে বেশি সময়: ${labels[topMode]} (${topPct}%)।`
+    : `${rows.length} row${rows.length === 1 ? '' : 's'} (${rows[0].label} to ${rows[rows.length - 1].label}); largest average share: ${labels[topMode]} (${topPct}%).`;
+  return (<figure className="report-figure">
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-labelledby={`${titleId} ${descId}`} style={{ width: '100%' }}>
+      <title id={titleId}>{chartLabel}</title>
+      <desc id={descId}>{summary}</desc>
       {rows.map((row, i) => {
         let x = 86;
         const totalShare = TIME_MODES.reduce((a, m) => a + row.shares[m], 0) || 1;
@@ -125,22 +158,38 @@ export function StackedDays({ data, labels, lang = 'en' }: { data: DailyCheckin[
         </g>);
       })}
     </svg>
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12 }}>
-      {TIME_MODES.map((m) => <span key={m}><span style={{ display: 'inline-block', width: 10, height: 10, background: MODE_COLORS[m], borderRadius: 2, marginRight: 4 }} />{labels[m]}</span>)}
-    </div></div>);
+    <ul className="report-legend" aria-label={bn ? 'সময়-বিন্যাসের রঙ নির্দেশিকা' : 'Time structuring legend'}>
+      {TIME_MODES.map((m) => <li key={m}><span aria-hidden="true" style={{ display: 'inline-block', width: 10, height: 10, background: MODE_COLORS[m], borderRadius: 2, marginRight: 4 }} />{labels[m]}</li>)}
+    </ul>
+    <figcaption className="report-chart-summary">{summary}</figcaption>
+  </figure>);
 }
 
 export function EgogramBars({ means, ghost, labels, lang = 'en' }: { means: Record<string, number | null>; ghost?: Record<string, number | null>; labels: Record<string, string>; lang?: Lang }) {
+  const baseId = useId();
+  const bn = lang === 'bn';
   const states = ['CP', 'NP', 'A', 'FC', 'AC']; const w = 640, h = 190, bw = 72;
-  return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={lang === 'bn' ? 'ইগোগ্রাম' : 'Egogram'} style={{ width: '100%' }}>
-    {states.map((s, i) => { const x = 70 + i * 112; const v = means[s] ?? 0; const g = ghost?.[s];
-      return (<g key={s}>
-        {g != null && <rect x={x - 6} y={150 - (g / 4) * 120} width={bw + 12} height={(g / 4) * 120} fill="none" stroke="#94a3b8" strokeDasharray="4 3" />}
-        <rect x={x} y={150 - (v / 4) * 120} width={bw} height={(v / 4) * 120} rx="6" fill="#2f7f76" />
-        <text x={x + bw / 2} y={142 - (v / 4) * 120} textAnchor="middle" fontSize="13" fontWeight="bold" fill="#134e4a">{means[s]?.toFixed(1) ?? '–'}</text>
-        <text x={x + bw / 2} y={168} textAnchor="middle" fontSize="12" fill="#334155">{s}</text>
-        <text x={x + bw / 2} y={184} textAnchor="middle" fontSize="10" fill="#64748b">{labels[s]}</text>
-      </g>); })}
-    <line x1={40} x2={w - 20} y1={150} y2={150} stroke="#cbd5e1" />
-  </svg>);
+  const chartLabel = bn ? 'ইগোগ্রাম' : 'Egogram';
+  const titleId = `${baseId}-title`;
+  const descId = `${baseId}-desc`;
+  const summaryParts = states.map((s) => `${s}: ${means[s] != null ? means[s]!.toFixed(1) : '–'}/4`);
+  const summary = bn
+    ? `ইগো-স্টেট গড় শক্তি (০–৪): ${summaryParts.join(', ')}।`
+    : `Ego-state average energy (0–4): ${summaryParts.join(', ')}.`;
+  return (<figure className="report-figure">
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-labelledby={`${titleId} ${descId}`} style={{ width: '100%' }}>
+      <title id={titleId}>{chartLabel}</title>
+      <desc id={descId}>{summary}</desc>
+      {states.map((s, i) => { const x = 70 + i * 112; const v = means[s] ?? 0; const g = ghost?.[s];
+        return (<g key={s}>
+          {g != null && <rect x={x - 6} y={150 - (g / 4) * 120} width={bw + 12} height={(g / 4) * 120} fill="none" stroke="#94a3b8" strokeDasharray="4 3" />}
+          <rect x={x} y={150 - (v / 4) * 120} width={bw} height={(v / 4) * 120} rx="6" fill="#2f7f76" />
+          <text x={x + bw / 2} y={142 - (v / 4) * 120} textAnchor="middle" fontSize="13" fontWeight="bold" fill="#134e4a">{means[s]?.toFixed(1) ?? '–'}</text>
+          <text x={x + bw / 2} y={168} textAnchor="middle" fontSize="12" fill="#334155">{s}</text>
+          <text x={x + bw / 2} y={184} textAnchor="middle" fontSize="10" fill="#64748b">{labels[s]}</text>
+        </g>); })}
+      <line x1={40} x2={w - 20} y1={150} y2={150} stroke="#cbd5e1" />
+    </svg>
+    <figcaption className="report-chart-summary">{summary}</figcaption>
+  </figure>);
 }
