@@ -3,7 +3,7 @@
  * Trusted relatives/friends contacts, data export, delete-all, and sign out.
  */
 import { clearLocalFeatureData } from '../lib/checkin';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { THEMES, useAppearance, type Theme } from '../context/AppearanceContext';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
@@ -61,6 +61,7 @@ import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
 import PinLockSettings from './PinLockSettings';
 import EmergencyContacts from './EmergencyContacts';
+const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
 import {
   DEFAULT_REMINDER,
   REMINDER_CHANGED_EVENT,
@@ -2572,6 +2573,10 @@ export default function Settings({
             title={tr('Data & account', 'ডেটা ও অ্যাকাউন্ট')}
           />
           {/* Data controls */}
+          <Suspense fallback={null}>
+            <ClinicianSharePanel />
+          </Suspense>
+
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Your data', 'আপনার ডেটা')}</h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
