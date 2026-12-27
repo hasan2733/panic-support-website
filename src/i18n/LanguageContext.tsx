@@ -21,10 +21,15 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { formatMessage } from './icu';
 // NOTE: lib/db (Firestore) is imported dynamically below, only when
 // signed in, so it stays out of the first-screen entry chunk (#123).
 
 export type Language = 'en' | 'bn';
+
+/** Ready for future RTL locales; current supported locales (en, bn) are LTR. */
+export const directionForLanguage = (language: Language): 'ltr' | 'rtl' =>
+  language === 'en' || language === 'bn' ? 'ltr' : 'rtl';
 
 export const LANGUAGE_STORAGE_KEY = 'psw_language';
 
@@ -992,13 +997,8 @@ export function translate(
   vars?: Record<string, string | number>,
 ): string {
   // Untranslated strings fall back to English, never to a raw key.
-  let text = STRINGS[language][key] ?? en[key] ?? key;
-  if (vars) {
-    for (const [name, value] of Object.entries(vars)) {
-      text = text.split(`{${name}}`).join(String(value));
-    }
-  }
-  return text;
+  const text = STRINGS[language][key] ?? en[key] ?? key;
+  return formatMessage(text, vars, language);
 }
 
 interface LanguageValue {
@@ -1039,6 +1039,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language === 'bn' ? 'bn' : 'en';
+    document.documentElement.dir = directionForLanguage(language);
     document.documentElement.dataset.language = language;
   }, [language]);
 

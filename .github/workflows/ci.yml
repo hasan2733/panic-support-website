@@ -29,6 +29,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Check i18n parity
+        run: npm run check:i18n
+
       # Separate typecheck step: fails fast with a clear log line on type
       # errors, before the bundler runs. tsconfig already sets noEmit.
       - name: Typecheck
