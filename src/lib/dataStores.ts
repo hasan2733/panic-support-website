@@ -393,6 +393,17 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Care-partner one-pager draft (lib/shareCard.ts): device-local
+    // only, never uploaded; guest keeps the base key, signed-in
+    // copies are `<base>_<uid>` so accounts never see each other's.
+    id: 'carePartnerCard',
+    kind: 'json',
+    key: guestBase('psw_care_partner_card'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'chatProvider',
     kind: 'string',
     key: guestBase('psw_chat_provider'),

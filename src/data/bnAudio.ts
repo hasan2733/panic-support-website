@@ -2,7 +2,9 @@
  * Pre-generated Bangla audio (public/audio/bn/), one MP3 per paragraph/step
  * so playback + transcript highlighting stay in sync on any device — no
  * device Bangla TTS voice needed. Generated at dev time with the free
- * edge-tts bn-BD-NabanitaNeural voice; nothing is sent anywhere at runtime.
+ * edge-tts bn-BD-NabanitaNeural voice (meditation paused -10%/-2Hz,
+technique/Learning -6%/-2Hz, loudness-normalized); English meditation
+ * paragraphs use en-US-JennyNeural paused -8%/-2Hz under public/audio/en/. nothing is sent anywhere at runtime.
  * Files are stored base64-encoded (.mp3.b64) because the repo push route
  * used here is text-only; resolveBnAudioSrc decodes to a blob URL once
  * and caches it. Regenerate with scripts/generate-bn-audio.py.
@@ -11,6 +13,10 @@ const pad = (idx: number) => String(idx).padStart(2, '0');
 
 export function bnMeditationAudioSrc(meditationId: string, paragraphIdx: number): string {
   return `/audio/bn/meditations/${meditationId}/${pad(paragraphIdx)}.mp3.b64`;
+}
+
+export function enMeditationAudioSrc(meditationId: string, paragraphIdx: number): string {
+  return `/audio/en/meditations/${meditationId}/${pad(paragraphIdx)}.mp3.b64`;
 }
 
 export function bnTechniqueAudioSrc(techniqueId: string, stepIdx: number): string {

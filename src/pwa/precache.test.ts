@@ -160,6 +160,10 @@ describe('offline-first gaps: css, audio runtime cache, navigation', () => {
   it('SW runtime-caches played audio only, bounded, and times out navigation to cache', () => {
     const sw = buildServiceWorkerSource(selectPrecacheAssets(bundle));
     expect(sw).toContain("const AUDIO_CACHE = 'psw-audio-v1'");
+    // Report fonts: runtime-cached cache-first, never precached.
+    expect(sw).toContain("const FONT_CACHE = 'psw-fonts-v1'");
+    expect(sw).toContain(String.raw`/^\/fonts\/[^/]+\.ttf$/`);
+    expect(selectPrecacheAssets(bundle).join(' ')).not.toMatch(/fonts|\.ttf/);
     expect(sw).toContain('AUDIO_CACHE_LIMIT = 80');
     expect(sw).toContain(String.raw`/^\/audio\//`);
     expect(sw).toContain('NAVIGATION_TIMEOUT_MS = 3500');

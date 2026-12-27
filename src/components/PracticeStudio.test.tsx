@@ -44,7 +44,7 @@ describe('practice Timer', () => {
 describe('SyncedMeditationCard transcript visibility', () => {
   it('hides the transcript until audio plays or the user toggles Show transcript', () => {
     const m = MEDITATIONS[0];
-    const { container } = render(
+    render(
       <SyncedMeditationCard
         meditation={m}
         todayCount={0}
@@ -61,13 +61,15 @@ describe('SyncedMeditationCard transcript visibility', () => {
       'false',
     );
 
-    const audio = container.querySelector('audio')!;
-    fireEvent.play(audio);
+    // English now uses the same per-paragraph MP3 player as Bangla.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    fireEvent.click(screen.getByRole('button', { name: /Play/ }));
     expect(screen.getByText(/Now speaking · Part 1/)).toBeInTheDocument();
     expect(screen.getAllByText(m.transcript[0]).length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.ended(audio);
+    fireEvent.click(screen.getByRole('button', { name: /Stop/ }));
     expect(screen.queryByText(/Now speaking/)).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });
 

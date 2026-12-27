@@ -61,6 +61,7 @@ import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
 import PinLockSettings from './PinLockSettings';
 import EmergencyContacts from './EmergencyContacts';
+import ShareCards from './ShareCards';
 import {
   DEFAULT_REMINDER,
   REMINDER_CHANGED_EVENT,
@@ -2566,6 +2567,10 @@ export default function Settings({
               </p>
             )}
           </Card>
+
+          {/* F31/F39 free alternatives: local summary + care-partner
+              cards (print/copy/download), no share-link backend. */}
+          <ShareCards uid={uid} plan={currentPlan()} trustedList={trustedList} />
 
           <SettingsSectionHeading
             id="settings-data"

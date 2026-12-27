@@ -33,6 +33,7 @@ import {
   fmtDateTime,
 } from './ui';
 import { IconJournal } from './icons';
+import LocalSearchPanel from './LocalSearchPanel';
 
 // [English, Bangla] pairs: English is the stored value, Bangla the label
 // shown in Bangla mode (also for entries saved earlier in English).
@@ -786,6 +787,7 @@ function ThoughtJournalScope() {
           >
             {tr('Previous entries', 'আগের লেখা')}
           </SectionTitle>
+          <LocalSearchPanel thoughtRecords={items} />
           {items.length > 0 && (
             <div className="mb-4 space-y-3">
               <Field label={tr('Search notes', 'নোট খুঁজুন')} className="!mb-0">

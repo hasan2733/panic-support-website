@@ -79,6 +79,20 @@ export const SAFETY_PLAN_CRISIS_LINE: Record<SafetyPlanLang, string> = {
   bn: 'সরাসরি বিপদে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা)। কান পেতে রই: 09612-119911, প্রতিদিন বিকেল ৩টা–রাত ৩টা (২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)।',
 };
 
+/** Crisis lines as separate rows for share cards: 999 first, Kaan Pete
+ * Roi with its real hours (not 24/7, not free). */
+export function safetyPlanCrisisLines(lang: SafetyPlanLang): string[] {
+  return lang === 'bn'
+    ? [
+        'জরুরি বিপদে আগে 999 নম্বরে কল করুন (দিনরাত খোলা, ফ্রি)।',
+        'কথা বলার জন্য কান পেতে রই: 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা; ২৪ ঘণ্টা নয়, সাধারণ কল খরচ হতে পারে)।',
+      ]
+    : [
+        'In immediate danger, call 999 first (free, open day and night).',
+        'To talk to someone, Kaan Pete Roi: 09612-119911 (daily 3pm–3am; not 24/7, a normal call charge may apply).',
+      ];
+}
+
 const SECTIONS: {
   label: string;
   labelBn: string;

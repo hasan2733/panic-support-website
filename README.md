@@ -87,7 +87,7 @@ Free-only by design: no paid APIs, no new runtime dependencies for the features 
 - Adaptive ranking is hand-written heuristics, not clinical evidence; three techniques have inline steps only (no dedicated full tool yet).
 - Safety classification is phrase-based: a novel phrasing can be missed (the system prompt still carries the 999/Kaan Pete Roi facts as a backstop), and the output guard works sentence by sentence.
 - Offline audio covers clips already played on that device (bounded cache), not the whole library; the Firestore chunk is still precached with Panic Mode.
-- **Pending, not in this release:** personal panic-pattern intelligence (episode visualisations with sample-size/uncertainty labelling) and coping-effectiveness tracking are tracked as issues and will land separately — current episode/report pattern cards are unchanged.
+- Pattern intelligence and coping-effectiveness views use only the user's own self-reported records, show sample sizes/uncertainty, and describe patterns — they are not medical conclusions or clinical effectiveness evidence.
 
 ## Tech stack
 

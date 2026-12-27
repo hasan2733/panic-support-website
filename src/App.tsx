@@ -70,6 +70,7 @@ const EmergencyMap = lazy(() =>
 );
 const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
+const SharePacketViewer = lazy(() => import('./components/SharePacketViewer'));
 const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
 
 function LoadingFallback() {
@@ -100,6 +101,14 @@ function wantsPanicDeepLink(): boolean {
       new URLSearchParams(window.location.search).get('panic') === '1' ||
       window.location.hash === '#panic'
     );
+  } catch {
+    return false;
+  }
+}
+
+function isShareLocation(): boolean {
+  try {
+    return window.location.hash.startsWith('#share=');
   } catch {
     return false;
   }
@@ -141,6 +150,7 @@ function Shell() {
   } | null>(null);
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
+  const [shareRoute, setShareRoute] = useState(() => isShareLocation());
   // Optional device PIN lock (#80): locked on fresh load until unlocked
   // for this tab session. Guest calm tools stay reachable while locked.
   const [pinLocked, setPinLocked] = useState(
@@ -191,7 +201,11 @@ function Shell() {
   }, [user, pinLocked, panicOpen, guestPanicOpen, showEmergencyAlert]);
 
   useEffect(() => {
-    const syncRoute = () => { setAdminRoute(isAdminLocation()); setAboutRoute(isAboutLocation()); };
+    const syncRoute = () => {
+      setAdminRoute(isAdminLocation());
+      setAboutRoute(isAboutLocation());
+      setShareRoute(isShareLocation());
+    };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
     return () => {
@@ -404,6 +418,26 @@ function Shell() {
           </button>
         </div>
         {guestPanicOverlay}
+      </>
+    );
+  }
+
+  if (shareRoute) {
+    return (
+      <>
+        <AppHeader variant="public" />
+        <OfflineNotice />
+        <ErrorBoundary>
+          <Suspense fallback={<LoadingFallback />}>
+            <SharePacketViewer
+              onExit={() => {
+                window.history.pushState({}, '', '/');
+                setShareRoute(false);
+                window.scrollTo({ top: 0 });
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       </>
     );
   }

@@ -46,12 +46,18 @@ export function isValidIsoDate(value: string): boolean {
 }
 
 export function hasRequiredProvenance(
-  p: Partial<ProvenanceMetadata> | null | undefined,
-): p is ProvenanceMetadata {
+  p:
+    | (Omit<Partial<ProvenanceMetadata>, 'sourceName'> & {
+        sourceName?: string | { en: string; bn: string };
+      })
+    | null
+    | undefined,
+): boolean {
   if (!p) return false;
   return Boolean(
-    typeof p.sourceName === 'string' &&
-      p.sourceName.trim().length > 0 &&
+    (typeof p.sourceName === 'string'
+      ? p.sourceName.trim().length > 0
+      : Boolean(p.sourceName?.en.trim() && p.sourceName?.bn.trim())) &&
       typeof p.sourceUrl === 'string' &&
       /^https?:\/\/.+/.test(p.sourceUrl.trim()) &&
       typeof p.verifiedBy === 'string' &&
@@ -198,7 +204,7 @@ export function buildVerifiedCatalog(
     id: string;
     name: { en: string };
     phone: string;
-    sourceName: string;
+    sourceName: string | { en: string; bn: string };
     sourceUrl: string;
     verifiedOn: string;
     verifiedBy: string;
@@ -221,7 +227,7 @@ export function buildVerifiedCatalog(
     entryId: h.id,
     name: h.name.en,
     phone: h.phone,
-    sourceName: h.sourceName,
+    sourceName: typeof h.sourceName === 'string' ? h.sourceName : h.sourceName.en,
     sourceUrl: h.sourceUrl,
     verifiedOn: h.verifiedOn,
     verifiedBy: h.verifiedBy,

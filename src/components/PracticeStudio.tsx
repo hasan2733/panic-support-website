@@ -12,6 +12,7 @@ import { MEDITATIONS, type Meditation } from '../data/meditations';
 import { MEDITATIONS_BN } from '../data/meditationsBn';
 import {
   bnMeditationAudioSrc,
+  enMeditationAudioSrc,
   bnTechniqueAudioSrc,
   primeAudioElement,
   resolveBnAudioSrc,
@@ -79,12 +80,8 @@ function SyncedMeditationCard({
   onSavePractice: () => void;
 }) {
   const { tr, language } = useLanguage();
-  const audioRef = useRef<HTMLAudioElement>(null);
   const transcriptListRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLButtonElement>(null);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(m.durationSeconds);
-  const [playing, setPlaying] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
   const [autoFollow, setAutoFollow] = useState(true);
   // Bangla mode: pre-generated Bangla MP3 per paragraph (public/audio/bn/),
@@ -116,7 +113,6 @@ function SyncedMeditationCard({
   };
 
   const playBnMp3From = (startIdx: number) => {
-    if (!bn) return;
     const audio = bnAudioRef.current;
     if (!audio) return;
     const generation = ++generationRef.current;
@@ -134,7 +130,7 @@ function SyncedMeditationCard({
     audio.onended = () => {
       if (generation !== generationRef.current) return;
       if (awaitingRealSrc) return;
-      if (startIdx + 1 >= bn.transcript.length) {
+      if (startIdx + 1 >= transcript.length) {
         setTtsStatus('idle');
         setTtsIdx(0);
         setShowTranscript(false);
@@ -150,14 +146,14 @@ function SyncedMeditationCard({
       if (generation !== generationRef.current) return;
       if (awaitingRealSrc) return;
       // MP3 missing/unreachable: fall back to device Bangla voice if any.
-      if (pickVoice(window.speechSynthesis?.getVoices() ?? [], 'bn-BD')) {
+      if (bn && pickVoice(window.speechSynthesis?.getVoices() ?? [], 'bn-BD')) {
         speakBnFrom(startIdx);
       } else {
         setBnAudioError(true);
         setTtsStatus('idle');
       }
     };
-    resolveBnAudioSrc(bnMeditationAudioSrc(m.id, startIdx))
+    resolveBnAudioSrc(bn ? bnMeditationAudioSrc(m.id, startIdx) : enMeditationAudioSrc(m.id, startIdx))
       .then((url) => {
         if (generation !== generationRef.current) return;
         awaitingRealSrc = false;
@@ -216,8 +212,8 @@ function SyncedMeditationCard({
     speakSentence(startIdx, splitSentences(bn.transcript[startIdx] ?? ''), 0);
   };
 
-  const activeIdx = bn ? ttsIdx : activeCueIndex(m.cues, currentTime);
-  const isPlaying = bn ? ttsStatus === 'playing' : playing;
+  const activeIdx = ttsIdx;
+  const isPlaying = ttsStatus === 'playing';
   const showLiveSync = isPlaying || ttsStatus === 'paused' || showTranscript;
 
   useEffect(() => {
@@ -236,18 +232,7 @@ function SyncedMeditationCard({
     }
   }, [activeIdx, isPlaying, autoFollow, showTranscript]);
 
-  const jumpToCue = (idx: number) => {
-    if (bn) {
-      playBnFrom(idx);
-      return;
-    }
-    const audio = audioRef.current;
-    const target = m.cues[idx] ?? 0;
-    setCurrentTime(target);
-    if (!audio) return;
-    audio.currentTime = target;
-    void audio.play().catch(() => {});
-  };
+  const jumpToCue = (idx: number) => playBnFrom(idx);
 
   return (
     <Card className="flex flex-col">
@@ -255,7 +240,7 @@ function SyncedMeditationCard({
         <div>
           <h3 lang={bn ? 'bn' : undefined} className={`font-semibold text-mist-100 ${bn ? 'font-bengali' : ''}`}>{title}</h3>
           <p className="text-xs text-mist-600">
-            {tr(`${m.minutes} min`, `${m.minutes} মিনিট`)}{bn ? ` · ${ttsIdx + 1}/${transcript.length}` : ` · ${fmtClock(currentTime)} / ${fmtClock(duration)}`}
+            {tr(`${m.minutes} min`, `${m.minutes} মিনিট`)}{` · ${ttsIdx + 1}/${transcript.length}`}
           </p>
         </div>
         <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] font-medium text-glow-300">
@@ -270,13 +255,13 @@ function SyncedMeditationCard({
 
       <p lang={bn ? 'bn' : undefined} className={`mb-3 text-sm leading-relaxed text-mist-500 ${bn ? 'font-bengali' : ''}`}>{description}</p>
 
-      {bn ? (
+      {(
         <div className="mb-3">
           <audio ref={bnAudioRef} preload="none" className="hidden" aria-hidden="true" />
           {bnAudioError && (
             <p className="mb-2 text-sm leading-relaxed text-mist-300" role="note">
               {tr(
-                'Bangla audio could not load just now. The full Bangla transcript is below — please check your connection and try Play again.',
+                'Audio could not load just now. The full transcript is below — please check your connection and try Play again.',
                 'বাংলা অডিও এখন লোড করা যায়নি। পুরো বাংলা ট্রান্সক্রিপ্ট নিচে আছে — সংযোগ দেখে আবার চালান চাপুন।',
               )}
             </p>
@@ -320,31 +305,6 @@ function SyncedMeditationCard({
             <div className="h-full rounded-full bg-glow-400" style={{ width: `${((ttsIdx + 1) / transcript.length) * 100}%` }} />
           </div>
         </div>
-      ) : (
-        <audio
-          ref={audioRef}
-          controls
-          preload="metadata"
-          src={m.audioSrc}
-          onLoadedMetadata={(e) => {
-            if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
-              setDuration(e.currentTarget.duration);
-            }
-          }}
-          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-          onPlay={() => {
-            setPlaying(true);
-            setShowTranscript(true);
-          }}
-          onPause={() => setPlaying(false)}
-          onEnded={() => {
-            setPlaying(false);
-            setShowTranscript(false);
-            setCurrentTime(0);
-            onSavePractice();
-          }}
-          className="mb-3 w-full"
-        />
       )}
 
       {/* Live Currently-Spoken Caption — shown only while playing or when transcript is expanded */}

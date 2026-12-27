@@ -38,13 +38,6 @@ import { Card, Field, GhostButton, PrimaryButton, SectionTitle } from './ui';
 const inputClass =
   'w-full min-h-12 rounded-2xl border border-night-600/70 bg-night-900/60 px-4 py-3 text-base text-mist-50 placeholder:text-mist-400 focus:border-glow-400/60 focus:outline-none';
 
-function sourceHost(sourceUrl: string): string {
-  try {
-    return new URL(sourceUrl).hostname.replace(/^www\./, '');
-  } catch {
-    return sourceUrl;
-  }
-}
 
 const callLinkClass =
   'inline-flex min-h-12 shrink-0 items-center justify-center rounded-full bg-glow-400 px-5 py-3 font-semibold text-on-accent hover:bg-glow-300 active:scale-[0.99] transition-transform';
@@ -111,9 +104,9 @@ function HelplineRow({
                   href={helpline.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center underline"
+                  className="inline-flex min-h-11 items-center underline decoration-mist-500 underline-offset-2 hover:text-mist-100"
                 >
-                  {sourceHost(helpline.sourceUrl)}
+                  {helpline.sourceName[language]}
                 </a>
                 {isHelplineStale(helpline.verifiedOn) &&
                   tr(
