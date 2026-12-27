@@ -140,7 +140,7 @@ service cloud.firestore {
         'thoughtRecords', 'episodes', 'reflections', 'practiceSessions',
         'favorites', 'faithNotes', 'chatMessages', 'plans', 'copingCards',
         'moodLogs', 'sleepLogs', 'settings', 'exposureSteps', 'dailyCheckins',
-        'routineItems', 'routineLog'
+        'routineItems', 'routineLog', 'copingFeedback'
       ];
     }
     function validCreatedAt(data) {
@@ -257,6 +257,47 @@ service cloud.firestore {
           && validStringField(data, 'snoozedUntil', 40)
         ));
     }
+    // Coping feedback ratings: owner-only like every users/{uid}
+    // collection (admin/moderator get no read path). Exact entry
+    // shape only — no free-text note field can ever be stored.
+    // id/source are optional for older/imported rows; when id is
+    // present it must equal the document id (deterministic docs).
+    function validDistress(data, field) {
+      return data[field] == null
+        || (data[field] is int && data[field] >= 0 && data[field] <= 10);
+    }
+    function validCopingFeedback(collection, document, data) {
+      return collection != 'copingFeedback' || (
+        document.size() <= 128
+        && data.keys().hasOnly([
+          'id', 'techniqueId', 'kind', 'distressBefore', 'distressAfter',
+          'helpful', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'techniqueId', 'kind', 'distressBefore', 'distressAfter',
+          'helpful', 'createdAt', 'updatedAt'
+        ])
+        && (!('id' in data) || data.id == document)
+        && data.techniqueId is string
+        && data.techniqueId.matches('^[a-z0-9][a-z0-9-]{0,63}$')
+        && data.kind in ['technique', 'meditation']
+        && validDistress(data, 'distressBefore')
+        && validDistress(data, 'distressAfter')
+        && (data.helpful == null
+          || data.helpful in ['yes', 'somewhat', 'no'])
+        && (!('source' in data)
+          || data.source in ['practice', 'panic-adaptive', 'panic', 'manual'])
+        // Panic Mode helped taps asked no rating: distress must be
+        // null and the answer yes/no, never an invented rating.
+        && (!('source' in data) || data.source != 'panic-adaptive' || (
+          data.distressBefore == null
+          && data.distressAfter == null
+          && data.helpful in ['yes', 'no']
+        ))
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt
+      );
+    }
     function isValidStatInt(val) {
       return val is int && val >= 0 && val <= 100000;
     }
@@ -372,7 +413,8 @@ service cloud.firestore {
         && validFixedDoc(collection, document, request.resource.data)
         && validCopingCard(collection, document, request.resource.data)
         && validSettings(collection, document, request.resource.data)
-        && validRoutine(collection, request.resource.data);
+        && validRoutine(collection, request.resource.data)
+        && validCopingFeedback(collection, document, request.resource.data);
     }
 
     match /adminUsers/{userId} {

@@ -21,6 +21,9 @@ describe('OfflineNotice', () => {
     expect(screen.getByRole('status')).not.toHaveTextContent(
       /safety plan on this device.*still work/i,
     );
+    const call = screen.getByRole('link', { name: /Call 999/ });
+    expect(call).toHaveAttribute('href', 'tel:999');
+    expect(call.className).toContain('min-h-11');
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss offline notice' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     fireEvent(window, new Event('online'));

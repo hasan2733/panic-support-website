@@ -1,28 +1,41 @@
 /**
- * Coping feedback — the single canonical "did this help?" store,
- * AES-GCM encrypted at rest, local-only.
+ * Coping feedback entries, AES-GCM encrypted at rest, local-first
+ * with signed-in cloud sync.
  *
- * Holds before/after distress ratings + "was it helpful?" per
- * technique or meditation (lib/copingEffectiveness.ts), including
- * Panic Mode's adaptive helped/didn't-help taps (source
- * 'panic-adaptive', distress null) and any migrated legacy counts
- * from the pre-unification adaptive store. Deliberately NOT synced
- * to Firestore: guests and offline use need local-first storage,
- * and the export/import backup is the portability path. Registered
- * in dataStores (exportable, cleared on wipe, retained on logout
- * like check-ins so signing back in does not lose ratings). No
- * free-text note is stored — only ids, 0–10 ratings and the
- * helpful answer. Guest entries stay in the guest scope; they are
- * never adopted into an account automatically.
+ * Before/after distress ratings + "was it helpful?" per technique
+ * or meditation (lib/copingEffectiveness.ts), including Panic Mode
+ * helped taps (source 'panic-adaptive') and post-exercise ratings
+ * (source 'panic'). Guests keep entries encrypted on this device
+ * only; signed-in entries also sync to
+ * users/{uid}/copingFeedback/{entry.id} through the shared
+ * pending-sync queue (the routine-lite pattern from lib/routine.ts,
+ * reduced to one collection), so they follow the account across
+ * devices and are covered by export/delete-all. Guest entries are
+ * never adopted into an account automatically — export/import is
+ * the explicit transfer path. No free-text note is stored.
  *
- * Callers pass the scope explicitly. A rendering that must not use
- * personal data (PIN-locked / verify-email) simply never calls
- * these functions — no read, no write, no migration.
+ * The encrypted store value is the v2 state
+ * ({version, entries, legacyCounts}); v1 bare-array values parse
+ * forward. legacyCounts (pre-unification adaptive counts) are
+ * local-only and are preserved across every entries write/merge,
+ * never synced as fabricated entries.
+ *
+ * Sync code reaches Firestore only through a dynamic import('./db')
+ * so it never enters the panic/entry chunks: Panic Mode capture
+ * calls addCopingEntry, and the queue/flush happens off that path.
+ *
+ * Pre-unification adaptive counts migrate in from the old
+ * plain-JSON key on read (see migrateLegacyAdaptiveFeedback);
+ * callers that must not use personal data (PIN-locked /
+ * verify-email) simply never call these functions.
  */
 import { alwaysScopedKey, scopedKey, type DataScope } from './dataStores';
 import { createEncryptedObjectStore } from './encryptedObjectStore';
+import type { PendingSyncOp } from './checkinStorage';
 import {
+  dropPreWipeCopingEntries,
   emptyCopingFeedbackState,
+  mergeCopingEntries,
   mergeLegacyCounts,
   parseCopingEntries,
   parseCopingFeedbackState,
@@ -224,8 +237,8 @@ export const writeCopingFeedbackState = (
 /**
  * Replace the entries, keeping the legacy counts already in the
  * store unless replacements are passed. Callers replacing from an
- * async read (import) pass the merged counts explicitly so a
- * not-yet-hydrated cache cannot drop them.
+ * async read (import, sync merge) pass the merged counts
+ * explicitly so a not-yet-hydrated cache cannot drop them.
  */
 export const writeCopingFeedback = (
   entries: CopingEntry[],
@@ -282,10 +295,13 @@ function newEntryId(): string {
 }
 
 /**
- * Append one entry. Awaits hydration (and legacy migration)
- * first: appending to the empty placeholder served while
- * decryption is pending would overwrite the stored entries.
- * Returns the saved entry, or null if invalid.
+ * Append one entry. Awaits hydration (and legacy
+ * migration) first: appending to the empty
+ * placeholder served while decryption is pending would overwrite
+ * the stored entries. Signed-in scopes queue a cloud replace
+ * (fire-and-forget; the local encrypted write is the save, sync
+ * retries from the queue). Guests never queue. Returns the saved
+ * entry, or null if invalid.
  */
 export async function addCopingEntry(
   scope: DataScope,
@@ -309,10 +325,24 @@ export async function addCopingEntry(
     scope,
   );
   await store.flush(scope);
+  if (scope) {
+    void queueCopingOps(scope, [
+      {
+        collection: COPING_FEEDBACK_COLLECTION,
+        docId: entry.id,
+        kind: 'replace',
+        data: entry as unknown as Record<string, unknown>,
+      },
+    ]).catch(() => undefined);
+  }
   return entry;
 }
 
-/** Delete one entry by id (after hydration, like add). */
+/**
+ * Delete one entry by id (after hydration, like add). Signed-in
+ * scopes queue a cloud delete + tombstone so a stale copy on
+ * another device cannot resurrect it; guests stay local.
+ */
 export async function deleteCopingEntry(
   scope: DataScope,
   id: string,
@@ -327,4 +357,299 @@ export async function deleteCopingEntry(
     scope,
   );
   await store.flush(scope);
+  if (scope) {
+    void queueCopingOps(scope, [
+      { collection: COPING_FEEDBACK_COLLECTION, docId: id, kind: 'delete' },
+    ]).catch(() => undefined);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Cloud sync (signed-in only; guests never leave the device)          */
+/* ------------------------------------------------------------------ */
+
+export const COPING_FEEDBACK_COLLECTION = 'copingFeedback';
+const DELETED_COPING_DOC = 'deletedCopingFeedback';
+
+type SyncOp = Omit<PendingSyncOp, 'id' | 'queuedAt' | 'attempts' | 'nonce'>;
+
+async function writeOpToCloud(uid: string, op: PendingSyncOp): Promise<void> {
+  const db = await import('./db');
+  if (op.kind === 'delete') await db.deleteItem(uid, op.collection, op.docId);
+  else if (op.kind === 'replace') {
+    await db.replaceUserDoc(uid, op.collection, op.docId, op.data ?? {});
+  } else await db.setUserDoc(uid, op.collection, op.docId, op.data ?? {});
+}
+
+/**
+ * Enqueue ops (coalesced per document by the shared pending-sync
+ * queue), maintain delete tombstones, then try to flush
+ * immediately. Failures stay queued for mount/reconnect retry —
+ * local data is already saved either way.
+ */
+const queueChains = new Map<string, Promise<number>>();
+
+export function queueCopingOps(uid: string, ops: SyncOp[]): Promise<number> {
+  // Serialize: rapid writes (add → delete) each enqueue
+  // fire-and-forget; unserialized read-modify-write of the queue
+  // would let an earlier replace overwrite a later delete.
+  const chain = (queueChains.get(uid) ?? Promise.resolve(0)).then(() =>
+    queueCopingOpsInner(uid, ops),
+  );
+  queueChains.set(uid, chain);
+  return chain;
+}
+
+async function queueCopingOpsInner(
+  uid: string,
+  ops: SyncOp[],
+): Promise<number> {
+  const { enqueuePendingSync, mutatePendingSync, processPendingSync } =
+    await import('./checkinStorage');
+  let tombstones: Record<string, number> | null = null;
+  await mutatePendingSync(uid, (state) => {
+    const next = { ...(state.deletedCopingIds ?? {}) };
+    let changed = false;
+    for (const op of ops) {
+      if (op.collection !== COPING_FEEDBACK_COLLECTION) continue;
+      if (op.kind === 'delete') {
+        next[op.docId] = Date.now();
+        changed = true;
+      } else {
+        const updatedAt =
+          typeof op.data?.updatedAt === 'number' ? op.data.updatedAt : 0;
+        if (next[op.docId] !== undefined && updatedAt > next[op.docId]) {
+          delete next[op.docId];
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      state.deletedCopingIds = next;
+      tombstones = next;
+    }
+  });
+  if (tombstones) {
+    ops = [
+      ...ops,
+      {
+        collection: 'settings',
+        docId: DELETED_COPING_DOC,
+        // Replace, not merge: pruned tombstone ids must actually
+        // leave the cloud doc, not survive in the nested map.
+        kind: 'replace',
+        data: { ids: tombstones, updatedAt: Date.now() },
+      },
+    ];
+  }
+  await enqueuePendingSync(uid, ops);
+  return processPendingSync(uid, (op) => writeOpToCloud(uid, op));
+}
+
+/** Flush the shared pending-sync queue (coping + check-in ops). */
+export async function flushCopingSync(uid: string): Promise<number> {
+  const { processPendingSync } = await import('./checkinStorage');
+  return processPendingSync(uid, (op) => writeOpToCloud(uid, op));
+}
+
+const syncInFlight = new Map<string, Promise<CopingSyncResult>>();
+
+export interface CopingSyncResult {
+  /** Cloud fetch succeeded (false = offline / rules not published). */
+  ok: boolean;
+  /** Ops still queued after the attempt. */
+  remaining: number;
+  /** Ops parked after permanent cloud rejection (not retrying). */
+  quarantined: number;
+}
+
+/**
+ * Full signed-in sync: flush queued writes, pull the account's
+ * copingFeedback, merge by id (newer wins, local wins ties, delete
+ * tombstones win over stale copies), push anything the cloud is
+ * missing, delete cloud overflow beyond the local cap, and save
+ * the merged result (legacyCounts preserved) to the encrypted
+ * local cache. Guest-scope rows are NEVER adopted into an account
+ * (shared-device privacy); guest export/restore is the explicit
+ * transfer path. Any failure (offline, permission-denied because
+ * new rules are not published yet) leaves local data fully usable
+ * and ops queued.
+ */
+export function syncCopingFeedbackWithCloud(
+  uid: string,
+): Promise<CopingSyncResult> {
+  const existing = syncInFlight.get(uid);
+  if (existing) return existing;
+  const job = (async (): Promise<CopingSyncResult> => {
+    const snapshot = await readCopingFeedbackStateAsync(uid);
+    const { readPendingSync } = await import('./checkinStorage');
+    const pending = await readPendingSync(uid);
+    let tombstones: Record<string, number> = {
+      ...(pending.deletedCopingIds ?? {}),
+    };
+
+    let cloudEntries: CopingEntry[] | null = null;
+    let wipedAt = 0;
+    try {
+      const db = await import('./db');
+      // Generation first: queued pre-wipe ops must be pruned by the
+      // flush below, not pushed back into the wiped account.
+      try {
+        const pre = await db.getUserDoc<{ wipedAt?: number }>(
+          uid,
+          'settings',
+          'dataTombstones',
+        );
+        if (typeof pre?.wipedAt === 'number' && pre.wipedAt > 0) {
+          wipedAt = pre.wipedAt;
+          const { rememberWipedAt } = await import('./checkinStorage');
+          rememberWipedAt(uid, wipedAt);
+        }
+      } catch {
+        /* flush + row guard below still apply */
+      }
+      await flushCopingSync(uid);
+      const [rawEntries, remoteTombstones, dataTombstones] =
+        await Promise.all([
+          db.listUserDocs(uid, COPING_FEEDBACK_COLLECTION),
+          db.getUserDoc<{ ids?: Record<string, number> }>(
+            uid,
+            'settings',
+            DELETED_COPING_DOC,
+          ),
+          db.getUserDoc<{ wipedAt?: number }>(
+            uid,
+            'settings',
+            'dataTombstones',
+          ),
+        ]);
+      cloudEntries = parseCopingEntries(rawEntries);
+      if (typeof dataTombstones?.wipedAt === 'number') {
+        wipedAt = dataTombstones.wipedAt;
+      }
+      for (const [id, at] of Object.entries(remoteTombstones?.ids ?? {})) {
+        if (typeof at === 'number') {
+          tombstones[id] = Math.max(tombstones[id] ?? 0, at);
+        }
+      }
+    } catch {
+      /* offline / rules unpublished: local + queue carry on */
+    }
+
+    if (cloudEntries === null) {
+      // Pull failed: queue NO diff ops and never rewrite the remote
+      // tombstone doc from local state alone. Pushing local rows /
+      // local-only tombstones now could resurrect ratings deleted
+      // (or wiped) on another device, because the next sync flushes
+      // the queue before it pulls. Already-queued add/delete ops
+      // stay queued; the next successful pull merges and diffs.
+      const pendingNow = await readPendingSync(uid);
+      return {
+        ok: false,
+        remaining: pendingNow.queue.length,
+        quarantined: pendingNow.deadLetter?.length ?? 0,
+      };
+    }
+
+    // Race guard: re-read local state + tombstones after the pull.
+    // Anything added/deleted while sync was awaiting must win over
+    // the snapshot taken at sync start. Entries present in the
+    // snapshot but gone from fresh state were deleted during the
+    // pull: tombstone them and filter their cloud copies out so
+    // they cannot resurrect.
+    const [fresh, pendingNow] = await Promise.all([
+      readCopingFeedbackStateAsync(uid),
+      readPendingSync(uid),
+    ]);
+    for (const [id, at] of Object.entries(pendingNow.deletedCopingIds ?? {})) {
+      tombstones[id] = Math.max(tombstones[id] ?? 0, at);
+    }
+    const freshIds = new Set(fresh.entries.map((e) => e.id));
+    const deletedDuringPull = new Set(
+      snapshot.entries.filter((e) => !freshIds.has(e.id)).map((e) => e.id),
+    );
+    for (const id of deletedDuringPull) {
+      tombstones[id] = Math.max(tombstones[id] ?? 0, Date.now());
+    }
+    const cloudAll = cloudEntries;
+    if (cloudEntries) {
+      cloudEntries = cloudEntries.filter((e) => !deletedDuringPull.has(e.id));
+    }
+    // Wipe guard only when the pull succeeded: offline, "not in
+    // cloud" proves nothing and local rows must carry on.
+    const guarded =
+      cloudEntries !== null
+        ? dropPreWipeCopingEntries(
+            fresh.entries,
+            new Set(cloudEntries.map((e) => e.id)),
+            wipedAt,
+          )
+        : fresh.entries;
+    const merged = mergeCopingEntries(guarded, cloudEntries ?? [], tombstones);
+    // Surviving entries clear their (older) tombstone.
+    for (const entry of merged) delete tombstones[entry.id];
+
+    // Preserve legacyCounts and the rest of the v2 state shape.
+    writeCopingFeedbackState(
+      { version: 2, entries: merged, legacyCounts: fresh.legacyCounts },
+      uid,
+    );
+    await flushCopingFeedbackWrites(uid);
+
+    const ops: SyncOp[] = [];
+    const cloudById = new Map((cloudEntries ?? []).map((e) => [e.id, e]));
+    for (const entry of merged) {
+      const cloud = cloudById.get(entry.id);
+      if (!cloud || JSON.stringify(cloud) !== JSON.stringify(entry)) {
+        ops.push({
+          collection: COPING_FEEDBACK_COLLECTION,
+          docId: entry.id,
+          kind: 'replace',
+          data: entry as unknown as Record<string, unknown>,
+        });
+      }
+    }
+    if (cloudAll) {
+      const mergedIds = new Set(merged.map((e) => e.id));
+      for (const entry of cloudAll) {
+        if (!mergedIds.has(entry.id)) {
+          ops.push({
+            collection: COPING_FEEDBACK_COLLECTION,
+            docId: entry.id,
+            kind: 'delete',
+          });
+        }
+      }
+    }
+    const { mutatePendingSync } = await import('./checkinStorage');
+    await mutatePendingSync(uid, (state) => {
+      // Merge with tombstones recorded during the sync instead of
+      // overwriting them with this sync's snapshot.
+      const mergedTombstones = { ...tombstones };
+      for (const [id, at] of Object.entries(state.deletedCopingIds ?? {})) {
+        mergedTombstones[id] = Math.max(mergedTombstones[id] ?? 0, at);
+      }
+      for (const entry of merged) {
+        if ((mergedTombstones[entry.id] ?? 0) < entry.updatedAt) {
+          delete mergedTombstones[entry.id];
+        }
+      }
+      state.deletedCopingIds = mergedTombstones;
+      tombstones = mergedTombstones;
+    });
+    ops.push({
+      collection: 'settings',
+      docId: DELETED_COPING_DOC,
+      kind: 'replace',
+      data: { ids: tombstones, updatedAt: Date.now() },
+    });
+    const remaining = await queueCopingOps(uid, ops);
+    const quarantined = (await readPendingSync(uid)).deadLetter?.length ?? 0;
+    return { ok: cloudEntries !== null, remaining, quarantined };
+  })();
+  syncInFlight.set(uid, job);
+  void job.finally(() => {
+    if (syncInFlight.get(uid) === job) syncInFlight.delete(uid);
+  });
+  return job;
 }

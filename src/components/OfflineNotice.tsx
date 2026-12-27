@@ -19,9 +19,15 @@ export default function OfflineNotice() {
   return (
     <div
       role="status"
-      className="mx-4 mt-3 flex items-start gap-3 rounded-2xl border border-glow-400/30 bg-night-900/80 px-4 py-3 text-sm leading-relaxed text-mist-300 sm:mx-6 lg:mx-8"
+      className="mx-4 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-glow-400/30 bg-night-900/80 px-4 py-2 text-sm leading-relaxed text-mist-300 sm:mx-6 lg:mx-8"
     >
-      <p className="flex-1">{t('offline.body')}</p>
+      <p className="min-w-0 flex-1 basis-56">{t('offline.body')}</p>
+      <a
+        href="tel:999"
+        className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-red-600 px-4 font-semibold text-white"
+      >
+        {t('error.call999')}
+      </a>
       <button
         type="button"
         aria-label={t('offline.dismiss')}

@@ -15,6 +15,15 @@ const bundle: Record<string, BundleEntryLike> = {
     imports: ['assets/shared-ccc.js'],
   },
   'assets/shared-ccc.js': { type: 'chunk', fileName: 'assets/shared-ccc.js' },
+  'assets/AdaptivePanic-ggg.js': {
+    type: 'chunk', fileName: 'assets/AdaptivePanic-ggg.js',
+    facadeModuleId: '/src/components/AdaptivePanic.tsx',
+    imports: ['assets/shared-ccc.js'],
+  },
+  'assets/PanicCopingCapture-hhh.js': {
+    type: 'chunk', fileName: 'assets/PanicCopingCapture-hhh.js',
+    facadeModuleId: '/src/components/PanicCopingCapture.tsx',
+  },
   'assets/AIChat-ddd.js': {
     type: 'chunk', fileName: 'assets/AIChat-ddd.js',
     facadeModuleId: '/src/components/AIChat.tsx',
@@ -29,6 +38,9 @@ describe('PWA precache selection', () => {
     expect(assets).toContain('/assets/index-aaa.js');
     expect(assets).toContain('/assets/PanicMode-bbb.js');
     expect(assets).toContain('/assets/shared-ccc.js');
+    // Lazy PanicMode children must work offline too.
+    expect(assets).toContain('/assets/AdaptivePanic-ggg.js');
+    expect(assets).toContain('/assets/PanicCopingCapture-hhh.js');
     expect(assets).toContain('/assets/index-eee.css');
     expect(assets).toContain('/manifest.webmanifest');
     expect(assets).toContain('/icon-192.png');

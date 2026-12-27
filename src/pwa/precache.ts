@@ -13,6 +13,7 @@ export interface BundleEntryLike {
   facadeModuleId?: string | null;
   isEntry?: boolean;
   imports?: string[];
+  dynamicImports?: string[];
   moduleIds?: string[];
   viteMetadata?: { importedCss?: Set<string> | string[] };
 }
@@ -39,8 +40,16 @@ export function selectPrecacheAssets(
       id.replace(/\\/g, '/').endsWith('/src/components/PanicMode.tsx'),
     ) ||
     /(^|\/)PanicMode-[^/]+\.js$/.test(e.fileName);
+  // PanicMode lazy-loads AdaptivePanic ("For me now") and
+  // PanicCopingCapture; dynamic imports are not in `imports`, so seed
+  // them explicitly or offline Calm space blanks on those tools.
+  const isPanicChild = (e: BundleEntryLike) =>
+    /\/src\/components\/(AdaptivePanic|PanicCopingCapture)\.tsx$/.test(
+      (e.facadeModuleId ?? '').replace(/\\/g, '/'),
+    ) ||
+    /(^|\/)(AdaptivePanic|PanicCopingCapture)-[^/]+\.js$/.test(e.fileName);
   const seeds = entries.filter(
-    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e)),
+    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e) || isPanicChild(e)),
   );
   if (!seeds.some(isPanic)) {
     throw new Error('PWA precache: PanicMode chunk not found in bundle');

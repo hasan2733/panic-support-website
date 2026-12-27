@@ -1,5 +1,15 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFakeIndexedDb } from '../test/fakeIndexedDb';
+
+// Signed-in writes queue cloud sync; keep Firestore out of this
+// store test (sync behaviour itself is covered in copingSync.test).
+vi.mock('./db', () => ({
+  deleteItem: async () => undefined,
+  replaceUserDoc: async () => undefined,
+  setUserDoc: async () => undefined,
+  listUserDocs: async () => [],
+  getUserDoc: async () => null,
+}));
 import {
   addCopingEntry,
   clearCopingFeedbackCache,

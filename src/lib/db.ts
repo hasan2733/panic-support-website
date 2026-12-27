@@ -135,10 +135,32 @@ export interface ExportV2 {
 
 async function exportFirestore(
   uid: string,
-): Promise<Record<string, ImportRow[]>> {
+): Promise<{ data: Record<string, ImportRow[]>; failedCollections: string[] }> {
   const out: Record<string, ImportRow[]> = {};
+  const failedCollections: string[] = [];
   for (const col of USER_COLLECTIONS) {
-    const snap = await getDocs(query(userCol(uid, col)));
+    let snap;
+    try {
+      snap = await getDocs(query(userCol(uid, col)));
+    } catch (err) {
+      // Pre-publish sequencing: until the copingFeedback rules are
+      // published, reading that one collection is permission-denied.
+      // Tolerate ONLY that (reported via exportWarnings, and the
+      // local encrypted copy still exports) so a backup is never
+      // blocked by it. Wipe gets no such tolerance: delete-all must
+      // fail loudly rather than claim success. Publish
+      // firestore.rules before/with this release either way.
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      if (col === 'copingFeedback' && code.includes('permission-denied')) {
+        failedCollections.push(col);
+        out[col] = [];
+        continue;
+      }
+      throw err;
+    }
     out[col] = snap.docs
       .filter((d) => !(col === 'settings' && d.id === 'dataTombstones'))
       .map((d) => {
@@ -148,7 +170,7 @@ async function exportFirestore(
         return data;
       });
   }
-  return out;
+  return { data: out, failedCollections };
 }
 
 /**
@@ -158,8 +180,13 @@ async function exportFirestore(
  * keep working. Guest scope (uid null) exports local stores only.
  */
 export async function exportUserDataV2(uid: string | null): Promise<ExportV2> {
-  const firestore = uid ? await exportFirestore(uid) : {};
+  const { data: firestore, failedCollections } = uid
+    ? await exportFirestore(uid)
+    : { data: {}, failedCollections: [] as string[] };
   const { data: local, failedStores } = await exportLocalDataWithReport(uid);
+  for (const col of failedCollections) {
+    if (!failedStores.includes(col)) failedStores.push(col);
+  }
   // Caps honesty (P1-6): import accepts at most 100,000 cloud rows
   // (and per-store local caps). An export beyond that must say so
   // instead of producing a backup that cannot be restored.
@@ -329,6 +356,29 @@ async function importFirestore(
       deletedCheckinDates[date] = Math.max(deletedCheckinDates[date] ?? 0, at);
     }
   }
+  // Coping ratings deleted on any device stay deleted unless the
+  // backup row is newer than the tombstone.
+  let deletedCopingIds: Record<string, number> = {};
+  try {
+    const docData = await getUserDoc<{ ids?: Record<string, number> }>(
+      uid,
+      'settings',
+      'deletedCopingFeedback',
+    );
+    if (docData?.ids) deletedCopingIds = { ...docData.ids };
+  } catch {
+    /* best effort */
+  }
+  const backupDeletedCoping = (collections.settings ?? []).find(
+    (r) => r.id === 'deletedCopingFeedback',
+  ) as { ids?: Record<string, number> } | undefined;
+  if (backupDeletedCoping?.ids) {
+    for (const [tid, at] of Object.entries(backupDeletedCoping.ids)) {
+      if (typeof at === 'number') {
+        deletedCopingIds[tid] = Math.max(deletedCopingIds[tid] ?? 0, at);
+      }
+    }
+  }
 
   const counts: Record<string, number> = {};
   let skippedDeleted = 0;
@@ -370,7 +420,10 @@ async function importFirestore(
           rowTimestamp(row) <= tombstones.wipedAt) ||
         (col === 'dailyCheckins' &&
           typeof row.date === 'string' &&
-          (deletedCheckinDates[row.date] ?? 0) > rowTimestamp(row));
+          (deletedCheckinDates[row.date] ?? 0) > rowTimestamp(row)) ||
+        (col === 'copingFeedback' &&
+          (deletedCopingIds[id] ?? 0) >= rowTimestamp(row) &&
+          (deletedCopingIds[id] ?? 0) > 0);
       if (wasDeleted && !opts.allowResurrectDeleted) {
         skippedDeleted += 1;
         continue;
@@ -383,9 +436,18 @@ async function importFirestore(
       }
       // Keep-newer: an existing record edited after the backup row
       // wins. Timestamp-less rows never overwrite an existing doc.
+      // Tombstone docs are exempt: they union below, so an older
+      // backup's deletions must merge in, not be skipped wholesale.
       const existing = existingById.get(id);
+      const isTombstoneDocEarly =
+        col === 'settings' &&
+        (id === 'deletedCheckins' ||
+          id === 'deletedEpisodes' ||
+          id === 'deletedRoutine' ||
+          id === 'deletedCopingFeedback');
       if (
         existing &&
+        !isTombstoneDocEarly &&
         (rowTimestamp(existing) > rowTimestamp(row) ||
           (rowTimestamp(row) === 0 && rowTimestamp(existing) === 0))
       ) {
@@ -434,6 +496,43 @@ async function importFirestore(
             ? fields.createdAt
             : Date.now();
       }
+      if (col === 'copingFeedback') {
+        // Exact rules shape (hasOnly): strip unknown keys so an
+        // extra field in a backup cannot poison the whole batch,
+        // repair updatedAt, and default the optional fields the
+        // way sanitizeCopingEntry does.
+        const allowed = [
+          'techniqueId',
+          'kind',
+          'distressBefore',
+          'distressAfter',
+          'helpful',
+          'source',
+          'createdAt',
+          'updatedAt',
+        ] as const;
+        for (const key of Object.keys(fields)) {
+          if (!(allowed as readonly string[]).includes(key)) {
+            delete fields[key];
+          }
+        }
+        fields.id = id;
+        if (fields.distressBefore === undefined) fields.distressBefore = null;
+        if (fields.distressAfter === undefined) fields.distressAfter = null;
+        if (fields.helpful === undefined) fields.helpful = null;
+        if (fields.source === undefined) fields.source = 'practice';
+        const created =
+          typeof fields.createdAt === 'number' && fields.createdAt > 0
+            ? fields.createdAt
+            : Date.now();
+        fields.createdAt = created;
+        if (
+          typeof fields.updatedAt !== 'number' ||
+          fields.updatedAt < created
+        ) {
+          fields.updatedAt = created;
+        }
+      }
       // Tombstone docs: union with the current maps (a restore must
       // not clear deletions made after the backup) and replace, so
       // nested keys actually reflect the union (P1-4).
@@ -441,7 +540,8 @@ async function importFirestore(
         col === 'settings' &&
         (id === 'deletedCheckins' ||
           id === 'deletedEpisodes' ||
-          id === 'deletedRoutine');
+          id === 'deletedRoutine' ||
+          id === 'deletedCopingFeedback');
       if (isTombstoneDoc && existing) {
         for (const mapField of ['dates', 'ids'] as const) {
           const cur = existing[mapField];

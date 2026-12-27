@@ -679,3 +679,95 @@ describe('parallel stores + robustness (area 7 audit)', () => {
     expect([...unregistered].sort()).toEqual([]);
   });
 });
+
+describe('copingFeedback registry + backup validation', () => {
+  const row = {
+    id: 'entry-1',
+    techniqueId: 'grounding-54321',
+    kind: 'technique',
+    distressBefore: null,
+    distressAfter: null,
+    helpful: 'yes',
+    source: 'panic-adaptive',
+    createdAt: 1000,
+    updatedAt: 1000,
+  };
+
+  it('copingFeedback is a known Firestore collection (export/wipe cover it)', async () => {
+    const { FIRESTORE_COLLECTIONS } = await import('./dataStores');
+    expect(FIRESTORE_COLLECTIONS).toContain('copingFeedback');
+    const local = LOCAL_STORES.find((s) => s.id === 'copingFeedback');
+    expect(local).toMatchObject({ clearOnWipe: true, clearOnLogout: false });
+  });
+
+  it('validateBackup accepts exact coping rows and rejects poison shapes', () => {
+    const ok = validateBackup({
+      schemaVersion: 2,
+      app: 'panic-support-website',
+      exportedAt: 2000,
+      firestore: { copingFeedback: [row] },
+      local: {},
+    });
+    expect(ok.firestore.copingFeedback).toHaveLength(1);
+    const badRows: Record<string, unknown>[] = [
+      { ...row, techniqueId: 'Bad Id!' },
+      { ...row, kind: 'game' },
+      { ...row, source: 'spy' },
+      { ...row, helpful: 'maybe' },
+      { ...row, distressBefore: 11, source: 'practice' },
+      { ...row, distressAfter: 5.5, source: 'practice' },
+      { ...row, distressBefore: 5 }, // panic-adaptive must be null
+      { ...row, helpful: 'somewhat' }, // panic-adaptive yes/no only
+      { ...row, updatedAt: 500 }, // before createdAt
+    ];
+    for (const bad of badRows) {
+      expect(() =>
+        validateBackup({
+          schemaVersion: 2,
+          app: 'panic-support-website',
+          exportedAt: 2000,
+          firestore: { copingFeedback: [bad] },
+          local: {},
+        }),
+      ).toThrow();
+    }
+  });
+
+  it('validateBackup accepts v2 local coping state and v1 array', () => {
+    for (const local of [
+      { copingFeedback: [row] },
+      {
+        copingFeedback: {
+          version: 2,
+          entries: [row],
+          legacyCounts: { 'slow-breathing': { helped: 2, notHelped: 0 } },
+        },
+      },
+    ]) {
+      expect(() =>
+        validateBackup({
+          schemaVersion: 2,
+          app: 'panic-support-website',
+          exportedAt: 2000,
+          firestore: {},
+          local,
+        }),
+      ).not.toThrow();
+    }
+    expect(() =>
+      validateBackup({
+        schemaVersion: 2,
+        app: 'panic-support-website',
+        exportedAt: 2000,
+        firestore: {},
+        local: {
+          copingFeedback: {
+            version: 2,
+            entries: [row],
+            legacyCounts: { 'Bad Id': { helped: 1 } },
+          },
+        },
+      }),
+    ).toThrow();
+  });
+});

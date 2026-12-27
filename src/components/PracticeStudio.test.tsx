@@ -1,7 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MEDITATIONS } from '../data/meditations';
-import { SyncedMeditationCard, Timer } from './PracticeStudio';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
+import { clearCopingFeedbackCache } from '../lib/copingFeedback';
+import PracticeStudio, { SyncedMeditationCard, Timer } from './PracticeStudio';
 
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../hooks/useCollection', () => ({
@@ -9,6 +11,7 @@ vi.mock('../hooks/useCollection', () => ({
 }));
 vi.mock('../lib/db', () => ({ addItem: vi.fn(), updateItem: vi.fn(), deleteItem: vi.fn() }));
 vi.mock('./CalmGames', () => ({ default: () => null }));
+vi.mock('./DramaTriangleGame', () => ({ default: () => null }));
 
 describe('practice Timer', () => {
   afterEach(() => vi.useRealTimers());
@@ -176,5 +179,84 @@ describe('SyncedMeditationCard Bangla mode', () => {
       expect(bn.title).toMatch(/[\u0980-\u09FF]/);
       for (const line of bn.transcript) expect(line).toMatch(/[\u0980-\u09FF]/);
     }
+  });
+});
+
+describe('PracticeStudio pre-rating carry', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    clearCopingFeedbackCache(null);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const renderStudio = () =>
+    render(
+      <LanguageProvider>
+        <PracticeStudio />
+      </LanguageProvider>,
+    );
+
+  const preRateFirstMeditation = (value: number) => {
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /Rate how you feel before/ })[0],
+    );
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: `Distress before you start (0–10): ${value} of 10`,
+      }),
+    );
+    expect(screen.getByText(`Before: ${value}`)).toBeInTheDocument();
+  };
+
+  const completeFirstMeditation = () => {
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Record practice session' })[0],
+    );
+    return screen.getByRole('region', { name: /Rate Calm Breathing/ });
+  };
+
+  it('fresh pre-rating is carried into the capture prompt', () => {
+    renderStudio();
+    preRateFirstMeditation(7);
+    const prompt = completeFirstMeditation();
+    expect(within(prompt).getByText(/you rated this at the start/)).toBeInTheDocument();
+    expect(
+      within(prompt).getByRole('button', {
+        name: /you rated this at the start \(0–10\): 7 of 10/,
+      }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('expired pre-rating (over 20 minutes) stays retrospective', () => {
+    renderStudio();
+    preRateFirstMeditation(7);
+    const realNow = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(realNow + 21 * 60_000);
+    const prompt = completeFirstMeditation();
+    expect(
+      within(prompt).queryByText(/you rated this at the start/),
+    ).not.toBeInTheDocument();
+    expect(
+      within(prompt).getByRole('button', {
+        name: 'Distress before you started (0–10): 7 of 10',
+      }),
+    ).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('skip does not re-carry the pre-rating on the next completion', () => {
+    renderStudio();
+    preRateFirstMeditation(7);
+    const prompt = completeFirstMeditation();
+    fireEvent.click(within(prompt).getByRole('button', { name: 'Skip' }));
+    const again = completeFirstMeditation();
+    expect(
+      within(again).queryByText(/you rated this at the start/),
+    ).not.toBeInTheDocument();
+    expect(
+      within(again).getByRole('button', {
+        name: 'Distress before you started (0–10): 7 of 10',
+      }),
+    ).toHaveAttribute('aria-pressed', 'false');
   });
 });

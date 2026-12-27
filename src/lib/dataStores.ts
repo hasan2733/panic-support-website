@@ -126,6 +126,10 @@ export const FIRESTORE_COLLECTIONS = [
   // the account database; guests keep encrypted local copies only.
   'routineItems',
   'routineLog',
+  // Coping feedback ratings (lib/copingFeedback.ts): signed-in sync
+  // to the account database; guests keep encrypted local copies
+  // only. Listed here so export/delete-all cover the cloud rows.
+  'copingFeedback',
   // Account-synced settings docs (trusted contacts, support messages,
   // language, motivational prefs, tombstones, opt-in synced API key).
   // Included so export/delete-all cover them; the API key value itself
@@ -380,14 +384,13 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
-    // Coping feedback (lib/copingFeedback.ts): the single canonical
-    // "did this help?" store — before/after distress ratings plus
-    // Panic Mode adaptive helped taps and migrated legacy counts,
-    // AES-GCM encrypted, local-only (never synced; export/import is
-    // the portability path). Retained on logout like check-ins so
-    // signing back in does not lose ratings; guest entries stay in
-    // the guest scope. (The pre-unification plain-JSON adaptive
-    // counts key is migration-read only; see clearLocalData.)
+    // Coping feedback (lib/copingFeedback.ts): before/after distress
+    // ratings, AES-GCM encrypted local cache; signed-in entries also
+    // sync to users/{uid}/copingFeedback. Retained on logout like
+    // check-ins so signing back in does not lose ratings or queued
+    // writes; guest entries stay in the guest scope, device-only.
+    // (The pre-unification plain-JSON adaptive counts key is
+    // migration-read only; see clearLocalData.)
     id: 'copingFeedback',
     kind: 'encrypted-coping-feedback',
     key: always('psw_coping_feedback'),
@@ -1168,6 +1171,24 @@ const COLLECTION_SCHEMAS: Record<
     },
     optional: { snoozedUntil: { type: 'string' } },
   },
+  copingFeedback: {
+    required: {
+      techniqueId: { type: 'string', max: 64 },
+      kind: { type: 'string', enum: ['technique', 'meditation'] },
+    },
+    optional: {
+      // Null is allowed (schema check skips null); the explicit
+      // validateRow branch enforces int 0-10 / null exactly.
+      distressBefore: { type: 'number', min: 0, max: 10 },
+      distressAfter: { type: 'number', min: 0, max: 10 },
+      helpful: { type: 'string', enum: ['yes', 'somewhat', 'no'] },
+      source: {
+        type: 'string',
+        enum: ['practice', 'panic-adaptive', 'panic', 'manual'],
+      },
+      updatedAt: { type: 'number', min: 0 },
+    },
+  },
   settings: {
     required: {},
     optional: { updatedAt: { type: 'number', min: 0 } },
@@ -1342,6 +1363,66 @@ function validateRow(collection: string, row: unknown): ImportRow {
       )
     ) {
       fail('A routine item row has invalid days.');
+    }
+  }
+  if (collection === 'copingFeedback') {
+    // Exact entry shape (mirrors firestore.rules validCopingFeedback):
+    // a poison row here would be rules-denied on sync/import and
+    // could poison the pending-sync queue.
+    if (
+      typeof row.techniqueId !== 'string' ||
+      !/^[a-z0-9][a-z0-9-]{0,63}$/.test(row.techniqueId)
+    ) {
+      fail('A coping feedback row has an invalid techniqueId.');
+    }
+    if (row.kind !== 'technique' && row.kind !== 'meditation') {
+      fail('A coping feedback row has an invalid kind.');
+    }
+    for (const field of ['distressBefore', 'distressAfter'] as const) {
+      const v = row[field];
+      if (
+        v !== undefined &&
+        v !== null &&
+        !(typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10)
+      ) {
+        fail('A coping feedback row has an invalid distress rating.');
+      }
+    }
+    if (
+      row.helpful !== undefined &&
+      row.helpful !== null &&
+      row.helpful !== 'yes' &&
+      row.helpful !== 'somewhat' &&
+      row.helpful !== 'no'
+    ) {
+      fail('A coping feedback row has an invalid helpful answer.');
+    }
+    if (
+      row.source !== undefined &&
+      row.source !== 'practice' &&
+      row.source !== 'panic-adaptive' &&
+      row.source !== 'panic' &&
+      row.source !== 'manual'
+    ) {
+      fail('A coping feedback row has an invalid source.');
+    }
+    if (
+      row.source === 'panic-adaptive' &&
+      ((row.distressBefore ?? null) !== null ||
+        (row.distressAfter ?? null) !== null ||
+        (row.helpful !== 'yes' && row.helpful !== 'no'))
+    ) {
+      fail('A panic-adaptive coping row must have null distress and a yes/no answer.');
+    }
+    if (typeof row.id === 'string' && row.id.length > 128) {
+      fail('A coping feedback row has an invalid id.');
+    }
+    if (
+      typeof row.createdAt === 'number' &&
+      typeof row.updatedAt === 'number' &&
+      row.updatedAt < row.createdAt
+    ) {
+      fail('A coping feedback row has updatedAt before createdAt.');
     }
   }
   if (collection === 'settings') {
@@ -1613,6 +1694,7 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
           r.source !== undefined &&
           r.source !== 'practice' &&
           r.source !== 'panic-adaptive' &&
+          r.source !== 'panic' &&
           r.source !== 'manual'
         ) {
           bad();
@@ -2223,7 +2305,10 @@ export async function importLocalData(
         // array; validateLocalValue already shape-checked it.
         // Merge entries by id through the encrypted store (newer
         // updatedAt wins) and legacy counts by max, so re-import
-        // is idempotent. Sanitising drops unknown fields.
+        // is idempotent. Sanitising drops unknown fields. Rows a
+        // delete tombstone covers are skipped (a backup made
+        // before a delete must not resurrect the rating), and
+        // signed-in imports queue cloud upserts for what landed.
         const coping = await import('./copingFeedback');
         const {
           mergeLegacyCounts,
@@ -2232,17 +2317,47 @@ export async function importLocalData(
         } = await import('./copingEffectiveness');
         const imported = parseCopingFeedbackState(value);
         const existing = await coping.readCopingFeedbackStateAsync(scope);
+        let tombstones: Record<string, number> = {};
+        if (scope) {
+          try {
+            const { readPendingSync } = await import('./checkinStorage');
+            tombstones = {
+              ...((await readPendingSync(scope)).deletedCopingIds ?? {}),
+            };
+          } catch {
+            /* local tombstones best-effort */
+          }
+          try {
+            const { getUserDoc } = await import('./db');
+            const remote = await getUserDoc<{ ids?: Record<string, number> }>(
+              scope,
+              'settings',
+              'deletedCopingFeedback',
+            );
+            for (const [tid, at] of Object.entries(remote?.ids ?? {})) {
+              if (typeof at === 'number') {
+                tombstones[tid] = Math.max(tombstones[tid] ?? 0, at);
+              }
+            }
+          } catch {
+            /* cloud tombstones best-effort; sync merge still guards */
+          }
+        }
         const merged = new Map(existing.entries.map((e) => [e.id, e]));
+        const landed: typeof imported.entries = [];
         for (const entry of imported.entries) {
+          if ((tombstones[entry.id] ?? 0) >= entry.updatedAt) continue;
           const cur = merged.get(entry.id);
           if (!cur || entry.updatedAt >= cur.updatedAt) {
             merged.set(entry.id, entry);
+            landed.push(entry);
           }
         }
+        const nextEntries = parseCopingEntries([...merged.values()]);
         coping.writeCopingFeedbackState(
           {
             version: 2,
-            entries: parseCopingEntries([...merged.values()]),
+            entries: nextEntries,
             legacyCounts: mergeLegacyCounts(
               existing.legacyCounts,
               imported.legacyCounts,
@@ -2251,6 +2366,20 @@ export async function importLocalData(
           scope,
         );
         await coping.flushCopingFeedbackWrites(scope);
+        if (scope && landed.length) {
+          const landedIds = new Set(nextEntries.map((e) => e.id));
+          const ops = landed
+            .filter((e) => landedIds.has(e.id))
+            .map((entry) => ({
+              collection: coping.COPING_FEEDBACK_COLLECTION,
+              docId: entry.id,
+              kind: 'replace' as const,
+              data: entry as unknown as Record<string, unknown>,
+            }));
+          if (ops.length) {
+            void coping.queueCopingOps(scope, ops).catch(() => undefined);
+          }
+        }
         applied.push(id);
         break;
       }

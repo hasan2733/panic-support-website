@@ -274,6 +274,9 @@ export interface PendingSyncState {
   /** routineItemId → deletedAt: medicine/routine tombstones, same
    *  purpose as deletedCheckinDates (lib/routine.ts). */
   deletedRoutineIds?: Record<string, number>;
+  /** copingEntryId → deletedAt: coping-feedback tombstones
+   *  (lib/copingFeedback.ts), same purpose as deletedRoutineIds. */
+  deletedCopingIds?: Record<string, number>;
   /** Ops the server permanently rejected (rules/shape), moved aside
    *  so one poisoned op cannot block the whole queue forever. The
    *  payload is kept (same encrypted file, wiped with it) and the UI
@@ -375,12 +378,27 @@ async function writePendingSyncRaw(
   const cacheKey = uid ?? 'guest';
   const generation = expectedGeneration ?? generationOf(cacheKey);
   if (generationOf(cacheKey) !== generation) return; // wiped meanwhile
+  // Cap coping tombstones to the newest ~2000 so a long-lived
+  // account's queue file cannot grow without bound; dropping the
+  // oldest only weakens the no-resurrection guard for those ids.
+  if (state.deletedCopingIds) {
+    const ids = Object.entries(state.deletedCopingIds);
+    if (ids.length > 2000) {
+      state = {
+        ...state,
+        deletedCopingIds: Object.fromEntries(
+          ids.sort((a, b) => b[1] - a[1]).slice(0, 2000),
+        ),
+      };
+    }
+  }
   syncMemoryCache.set(cacheKey, cloneSyncState(state));
   try {
     if (
       state.queue.length === 0 &&
       Object.keys(state.deletedCheckinDates).length === 0 &&
       Object.keys(state.deletedRoutineIds ?? {}).length === 0 &&
+      Object.keys(state.deletedCopingIds ?? {}).length === 0 &&
       (state.deadLetter?.length ?? 0) === 0
     ) {
       localStorage.removeItem(syncStorageKey(uid));
@@ -631,6 +649,7 @@ const WIPE_EXEMPT_DOCS = new Set([
   'settings/deletedCheckins',
   'settings/deletedEpisodes',
   'settings/deletedRoutine',
+  'settings/deletedCopingFeedback',
   'settings/dataTombstones',
 ]);
 

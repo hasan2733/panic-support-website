@@ -81,6 +81,7 @@ describe("App", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
     localStorage.clear();
+    sessionStorage.clear();
     __resetActiveDataScopeForTests();
     clearRoutineCache(null);
     clearRoutineCache("user-a");
@@ -379,6 +380,7 @@ describe("App offline-first Calm space access", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
     localStorage.clear();
+    sessionStorage.clear();
     __resetActiveDataScopeForTests();
     setAuthState(); // loading: auth has not resolved (slow/offline start)
   });
@@ -401,5 +403,15 @@ describe("App offline-first Calm space access", () => {
       await screen.findByRole("dialog", {}, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(window.location.search).toBe("");
+    expect(sessionStorage.getItem("psw_panic_intent")).toBe("1");
+  });
+
+  it("reload with saved panic intent reopens Calm space (offline)", async () => {
+    sessionStorage.setItem("psw_panic_intent", "1");
+    render(<App />);
+    expect(
+      await screen.findByRole("dialog", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Call 999/ })).toBeInTheDocument();
   });
 });

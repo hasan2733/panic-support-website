@@ -220,6 +220,30 @@ describe('AdaptivePanic', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/next time/);
   });
 
+  it('does not re-ask for a technique settled by the coping capture, and reports answers', () => {
+    const onFeedbackGiven = vi.fn();
+    wrap(
+      <AdaptivePanic
+        canUsePersonalData
+        suppressedFeedbackIds={new Set(['grounding-54321'])}
+        onFeedbackGiven={onFeedbackGiven}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Panicky' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Show suggestions for me' }),
+    );
+    // First card is grounding — already rated via capture, no prompt.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Start this' })[0]);
+    expect(screen.queryByText(/Did this help/)).not.toBeInTheDocument();
+    // Another technique still asks, and answering reports it so the
+    // capture prompt stays suppressed for that id too.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Start this' })[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Helped' }));
+    expect(onFeedbackGiven).toHaveBeenCalledTimes(1);
+    expect(onFeedbackGiven).not.toHaveBeenCalledWith('grounding-54321');
+  });
+
   it('renders in Bangla when the language is Bangla', () => {
     localStorage.setItem('psw_language', 'bn');
     wrap(<AdaptivePanic />);

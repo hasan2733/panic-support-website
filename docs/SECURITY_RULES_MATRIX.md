@@ -8,4 +8,9 @@
 | moderators/{email} | admin or own verified email | admin only, schema | admin only |
 | everything else | deny | deny | deny |
 
+Known user collections include `copingFeedback` (coping ratings,
+exact-shape validator, no free-text field; owner+verified only,
+admin/moderator have no read path). Publish firestore.rules
+before/with any client release that syncs a new collection.
+
 Tests: tests/firestore-rules.ts via `npm run test:rules` (emulator, demo project).

@@ -57,6 +57,7 @@ const KNOWN_COLLECTIONS = [
   'exposureSteps',
   'routineItems',
   'routineLog',
+  'copingFeedback',
 ] as const;
 
 /** A minimal valid document for a collection (fixed-shape docs differ). */
@@ -87,6 +88,19 @@ function validDoc(col: string): Record<string, unknown> {
       scheduledFor: '2026-12-27T08:00',
       status: 'taken',
       at: '2026-12-27T08:05:00.000Z',
+    };
+  }
+  if (col === 'copingFeedback') {
+    return {
+      id: 'doc1',
+      techniqueId: 'grounding-54321',
+      kind: 'technique',
+      distressBefore: null,
+      distressAfter: null,
+      helpful: 'yes',
+      source: 'panic-adaptive',
+      createdAt: 1,
+      updatedAt: 1,
     };
   }
   return { text: 'hello', createdAt: 1 };
@@ -390,6 +404,126 @@ describe('users/{uid}/{collection}/{document}', () => {
       );
       await assertFails(deleteDoc(userDoc(other, ALICE, 'routineItems', 'doc1')));
     }
+  });
+
+  it('coping feedback is owner-only: anon, unverified, other, admin and real moderator cannot reach it', async () => {
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(
+        userDoc(aliceDb, ALICE, 'copingFeedback', 'doc1'),
+        validDoc('copingFeedback'),
+      ),
+    );
+    // Seed a real (unexpired, content-scoped) moderator grant.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', 'mod@example.com'), {
+        email: 'mod@example.com',
+        uid: 'mod-uid',
+        displayName: 'Mod',
+        appointedBy: 'admin',
+        appointedAt: 3,
+        expiresAt: Timestamp.fromMillis(Date.now() + 86_400_000),
+        scopes: ['content'],
+      });
+    });
+    const modDb = dbOf(
+      testEnv.authenticatedContext('mod-uid', {
+        email: 'mod@example.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    const admin = dbOf(
+      testEnv.authenticatedContext('admin', {
+        email: 'hasan.tng33@gmail.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    const unverifiedDb = dbOf(
+      testEnv.authenticatedContext(ALICE, {
+        email: 'alice@example.com',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    for (const other of [anonDb, unverifiedDb, verifiedDb(BOB), admin, modDb]) {
+      await assertFails(
+        getDoc(userDoc(other, ALICE, 'copingFeedback', 'doc1')),
+      );
+      await assertFails(
+        getDocs(collection(other, 'users', ALICE, 'copingFeedback')),
+      );
+      await assertFails(
+        setDoc(
+          userDoc(other, ALICE, 'copingFeedback', 'doc2'),
+          { ...validDoc('copingFeedback'), id: 'doc2' },
+        ),
+      );
+      await assertFails(
+        deleteDoc(userDoc(other, ALICE, 'copingFeedback', 'doc1')),
+      );
+    }
+  });
+
+  it('invalid coping feedback shapes are denied, valid variants allowed', async () => {
+    const db = verifiedDb(ALICE);
+    const good = validDoc('copingFeedback');
+    // id/source optional (older/imported rows).
+    const { id: _id, source: _src, ...noIdSource } = good;
+    await assertSucceeds(
+      setDoc(userDoc(db, ALICE, 'copingFeedback', 'legacy'), {
+        ...noIdSource,
+        distressBefore: 8,
+        distressAfter: 5,
+      }),
+    );
+    // Panic rating with real distress values.
+    await assertSucceeds(
+      setDoc(userDoc(db, ALICE, 'copingFeedback', 'panic1'), {
+        ...good,
+        id: 'panic1',
+        techniqueId: 'slow-breathing',
+        distressBefore: 9,
+        distressAfter: 4,
+        helpful: 'somewhat',
+        source: 'panic',
+      }),
+    );
+    const bad: [string, Record<string, unknown>][] = [
+      ['a', { ...good, id: 'a', note: 'free text' }],
+      ['b', { ...good, id: 'b', kind: 'game' }],
+      ['c', { ...good, id: 'c', helpful: 'maybe' }],
+      ['d', { ...good, id: 'd', source: 'spy' }],
+      ['e', { ...good, id: 'e', techniqueId: 'Bad Id!' }],
+      ['f', { ...good, id: 'f', source: 'practice', distressBefore: -1 }],
+      ['g', { ...good, id: 'g', source: 'practice', distressAfter: 11 }],
+      ['h', { ...good, id: 'h', source: 'practice', distressBefore: 5.5 }],
+      ['i', { ...good, id: 'i', source: 'practice', distressBefore: '5' }],
+      ['j', { ...good, id: 'not-j' }],
+      // panic-adaptive must carry null distress + yes/no only.
+      ['k', { ...good, id: 'k', distressBefore: 5 }],
+      ['l', { ...good, id: 'l', helpful: 'somewhat' }],
+      ['m', { ...good, id: 'm', helpful: null }],
+      ['n', { ...good, id: 'n', createdAt: 0 }],
+      ['o', { ...good, id: 'o', createdAt: 10, updatedAt: 5 }],
+      // Partial merge-create: missing required fields.
+      ['p', { techniqueId: 'box-breathing', kind: 'technique' }],
+    ];
+    for (const [id, data] of bad) {
+      await assertFails(
+        setDoc(userDoc(db, ALICE, 'copingFeedback', id), data),
+      );
+    }
+    // Document id over 128 chars.
+    const longId = 'x'.repeat(129);
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'copingFeedback', longId), {
+        ...good,
+        id: longId,
+      }),
+    );
   });
 
   it('invalid medicine/routine shapes are denied', async () => {

@@ -3,6 +3,8 @@ import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 
 /** In-memory Firestore stand-in: path -> document data. */
 const store = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+/** Collection paths whose getDocs should throw permission-denied. */
+const failPaths = vi.hoisted(() => new Set<string>());
 
 vi.mock('./firestore', () => ({ db: {} }));
 vi.mock('./rateLimit', () => ({
@@ -46,6 +48,11 @@ vi.mock('firebase/firestore', () => {
     query: (colRef: unknown) => colRef,
     orderBy: () => ({}),
     getDocs: async (colRef: { path: string }) => {
+      if (failPaths.has(colRef.path)) {
+        throw Object.assign(new Error('permission-denied'), {
+          code: 'firestore/permission-denied',
+        });
+      }
       const prefix = `${colRef.path}/`;
       const docs = [...store.entries()]
         .filter(
@@ -126,6 +133,7 @@ describe('export v2 / import / wipe', () => {
   beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     store.clear();
+    failPaths.clear();
     localStorage.clear();
     __resetActiveDataScopeForTests();
   });
@@ -386,6 +394,7 @@ describe('import keep-newer (P0-3)', () => {
   beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     store.clear();
+    failPaths.clear();
     localStorage.clear();
     __resetActiveDataScopeForTests();
   });
@@ -487,4 +496,110 @@ describe('import keep-newer (P0-3)', () => {
     );
     expect(localStorage.getItem('psw_toolbox_user-a')).toBe('["chat"]');
   });
+  it('export + wipe cover copingFeedback cloud rows and tombstones', async () => {
+    seed('users/user-a/copingFeedback/entry-1', {
+      id: 'entry-1',
+      techniqueId: 'grounding-54321',
+      kind: 'technique',
+      distressBefore: null,
+      distressAfter: null,
+      helpful: 'yes',
+      source: 'panic-adaptive',
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    seed('users/user-a/settings/deletedCopingFeedback', {
+      ids: { 'entry-0': 900 },
+      updatedAt: 900,
+    });
+    const data = await exportUserDataV2('user-a');
+    expect(data.firestore.copingFeedback).toHaveLength(1);
+    expect(data.firestore.copingFeedback[0].techniqueId).toBe(
+      'grounding-54321',
+    );
+    await wipeUserData('user-a');
+    expect(store.has('users/user-a/copingFeedback/entry-1')).toBe(false);
+    expect(store.has('users/user-a/settings/deletedCopingFeedback')).toBe(
+      false,
+    );
+    // Only the wipe generation marker remains.
+    expect(store.has('users/user-a/settings/dataTombstones')).toBe(true);
+  });
+
+  it('export tolerates pre-publish copingFeedback permission-denied with a warning; wipe does not', async () => {
+    seed('users/user-a/episodes/e1', {
+      symptoms: [],
+      intensity: 5,
+      classification: 'no',
+      createdAt: 100,
+    });
+    failPaths.add('users/user-a/copingFeedback');
+    const data = await exportUserDataV2('user-a');
+    expect(data.firestore.episodes).toHaveLength(1);
+    expect(data.firestore.copingFeedback).toEqual([]);
+    expect(data.exportWarnings).toContain('copingFeedback');
+    // Wipe must fail loudly, never claim success.
+    await expect(wipeUserData('user-a')).rejects.toThrow('permission-denied');
+  });
+
+  it('import repairs coping rows, strips unknown keys, unions tombstones, skips deleted', async () => {
+    seed('users/user-a/settings/deletedCopingFeedback', {
+      ids: { gone: 5000, kept: 100 },
+      updatedAt: 5000,
+    });
+    const result = await importUserDataV2('user-a', {
+      schemaVersion: 2,
+      exportedAt: 6000,
+      firestore: {
+        copingFeedback: [
+          {
+            id: 'gone',
+            techniqueId: 'box-breathing',
+            kind: 'technique',
+            distressBefore: 8,
+            distressAfter: 5,
+            helpful: 'yes',
+            source: 'practice',
+            createdAt: 1000,
+            updatedAt: 1000,
+          },
+          {
+            id: 'kept',
+            techniqueId: 'slow-breathing',
+            kind: 'technique',
+            // distress/helpful/source missing: repaired to null/practice;
+            // updatedAt missing: repaired to createdAt; note stripped.
+            note: 'free text must not survive',
+            createdAt: 2000,
+          },
+        ],
+        settings: [
+          {
+            id: 'deletedCopingFeedback',
+            ids: { gone: 4000, other: 3000 },
+            updatedAt: 4000,
+          },
+        ],
+      },
+      local: {},
+    });
+    expect(result.skippedDeleted).toBe(1);
+    expect(store.has('users/user-a/copingFeedback/gone')).toBe(false);
+    expect(store.get('users/user-a/copingFeedback/kept')).toEqual({
+      id: 'kept',
+      techniqueId: 'slow-breathing',
+      kind: 'technique',
+      distressBefore: null,
+      distressAfter: null,
+      helpful: null,
+      source: 'practice',
+      createdAt: 2000,
+      updatedAt: 2000,
+    });
+    // Tombstone union: neither side's deletions are cleared.
+    expect(
+      store.get('users/user-a/settings/deletedCopingFeedback')?.ids,
+    ).toEqual({ gone: 5000, kept: 100, other: 3000 });
+  });
+
 });

@@ -183,6 +183,8 @@ export default function AdaptivePanic({
   scope = null,
   onOpenTool,
   hideMobileTopEmergency = false,
+  suppressedFeedbackIds,
+  onFeedbackGiven,
 }: {
   preferNonBreathing?: boolean;
   /**
@@ -203,6 +205,14 @@ export default function AdaptivePanic({
   onOpenTool?: (tool: PanicToolTab) => void;
   /** Hide the top 999 button below `sm:` when a parent card already shows one. */
   hideMobileTopEmergency?: boolean;
+  /**
+   * Technique ids already settled by the post-exercise coping
+   * capture in this Panic Mode mount — never ask "Did this help?"
+   * again for them.
+   */
+  suppressedFeedbackIds?: ReadonlySet<string>;
+  /** Report an answered helped tap so the capture stays suppressed too. */
+  onFeedbackGiven?: (techniqueId: string) => void;
 }) {
   const { tr } = useLanguage();
   const [feeling, setFeeling] = useState<Feeling | undefined>();
@@ -217,7 +227,7 @@ export default function AdaptivePanic({
     const { state } = readCopingFeedbackState(scope);
     return deriveAdaptiveFeedback(state.entries, state.legacyCounts);
   });
-  const [thankedId, setThankedId] = useState<string | null>(null);
+  const [thankedIds, setThankedIds] = useState<ReadonlySet<string>>(new Set());
   // Frozen ranking: once shown, feedback taps and chip changes never
   // re-rank under the user, so the started card (and its thank-you)
   // cannot vanish. "Update suggestions" re-ranks explicitly and pins
@@ -296,7 +306,8 @@ export default function AdaptivePanic({
         /* storage unavailable: feedback lasts until the page closes */
       });
     }
-    setThankedId(techniqueId);
+    setThankedIds((prev) => new Set(prev).add(techniqueId));
+    onFeedbackGiven?.(techniqueId);
   };
 
   return (
@@ -522,7 +533,7 @@ export default function AdaptivePanic({
                     )}
                   </div>
                   {started &&
-                    (thankedId === technique.id ? (
+                    (thankedIds.has(technique.id) ? (
                       <p role="status" className="mt-3 text-sm text-glow-300">
                         {canUsePersonalData
                           ? tr(
@@ -534,7 +545,7 @@ export default function AdaptivePanic({
                               'ধন্যবাদ। এই ভিউতে এই ট্যাপ সংরক্ষণ করা হয় না।',
                             )}
                       </p>
-                    ) : (
+                    ) : suppressedFeedbackIds?.has(technique.id) ? null : (
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <span className="text-sm text-mist-500">
                           {tr('Did this help?', 'এটি কি কাজে লেগেছে?')}

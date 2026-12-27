@@ -1,6 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LanguageProvider } from '../i18n/LanguageContext';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
+import {
+  clearCopingFeedbackCache,
+  readCopingFeedbackAsync,
+} from '../lib/copingFeedback';
 import PanicMode from './PanicMode';
 
 const mocks = vi.hoisted(() => ({
@@ -219,5 +225,138 @@ describe('PanicMode offline indicator + PIN-lock privacy', () => {
     expect(dup.className).toContain('sm:flex');
     const primary = screen.getByRole('link', { name: /Call 999/ });
     expect(primary.className).not.toContain('hidden');
+  });
+});
+
+describe('PanicMode coping capture', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    mocks.user = null;
+    mocks.getUserDoc.mockReset().mockResolvedValue(null);
+    mocks.setUserDoc.mockReset();
+    clearCopingFeedbackCache(null);
+    clearCopingFeedbackCache('owner-1');
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const finishGrounding = () => {
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+  };
+
+  it('guest: capture appears after grounding with 999 still present; Not now saves nothing and never re-prompts', async () => {
+    render(<PanicMode guest onClose={() => {}} />);
+    finishGrounding();
+    expect(
+      await screen.findByText('If you want, note how this felt'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Call 999/ })).toHaveAttribute(
+      'href',
+      'tel:999',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText('If you want, note how this felt'),
+      ).not.toBeInTheDocument(),
+    );
+    expect(await readCopingFeedbackAsync(null)).toEqual([]);
+    // Repeat completion in the same mount: no second prompt.
+    fireEvent.click(screen.getByRole('button', { name: 'Do it again' }));
+    finishGrounding();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      screen.queryByText('If you want, note how this felt'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('guest: saving writes a panic-source grounding entry to the guest scope', async () => {
+    render(<PanicMode guest onClose={() => {}} />);
+    finishGrounding();
+    await screen.findByText('If you want, note how this felt');
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Distress before you started (0–10): 9 of 10',
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Distress now, after (0–10): 4 of 10' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    await waitFor(async () =>
+      expect(await readCopingFeedbackAsync(null)).toHaveLength(1),
+    );
+    const [saved] = await readCopingFeedbackAsync(null);
+    expect(saved).toMatchObject({
+      techniqueId: 'grounding-54321',
+      kind: 'technique',
+      distressBefore: 9,
+      distressAfter: 4,
+      helpful: 'yes',
+      source: 'panic',
+    });
+  });
+
+  it('PIN-lock style rendering (user present, guest shell) hides capture entirely', async () => {
+    mocks.user = { uid: 'owner-1' };
+    render(<PanicMode guest allowPersonalCard={false} onClose={() => {}} />);
+    finishGrounding();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      screen.queryByText('If you want, note how this felt'),
+    ).not.toBeInTheDocument();
+    expect(await readCopingFeedbackAsync(null)).toEqual([]);
+    expect(await readCopingFeedbackAsync('owner-1')).toEqual([]);
+  });
+
+  it('calm 4-6 breathing stopped after 30s prompts; box pattern never does', async () => {
+    render(<PanicMode guest onClose={() => {}} />);
+    const realNow = Date.now();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(realNow);
+    // Box first: no capture even after 31s.
+    fireEvent.click(screen.getByRole('button', { name: 'Box 4–4–4–4' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Start breathing guide' }),
+    );
+    nowSpy.mockReturnValue(realNow + 31_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      screen.queryByText('If you want, note how this felt'),
+    ).not.toBeInTheDocument();
+    // Calm 4-6 for 31s: capture appears.
+    fireEvent.click(screen.getByRole('button', { name: 'Calm 4–6' }));
+    nowSpy.mockReturnValue(realNow + 40_000);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Start breathing guide' }),
+    );
+    nowSpy.mockReturnValue(realNow + 71_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(
+      await screen.findByText('If you want, note how this felt'),
+    ).toBeInTheDocument();
+  });
+
+  it('Bangla capture copy', async () => {
+    localStorage.setItem('psw_language', 'bn');
+    render(
+      <LanguageProvider>
+        <PanicMode guest onClose={() => {}} />
+      </LanguageProvider>,
+    );
+    // Grounding walkthrough buttons are Bangla in bn mode.
+    for (let i = 0; i < 4; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'পরেরটি' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'শেষ করুন' }));
+    expect(
+      await screen.findByText('চাইলে, কেমন লেগেছে লিখে রাখুন'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'এখন নয়' })).toBeInTheDocument();
+    expect(screen.getByText(/শুধু এই ডিভাইসে এনক্রিপ্ট/)).toBeInTheDocument();
   });
 });

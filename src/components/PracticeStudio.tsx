@@ -34,6 +34,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import {
   CopingCapturePrompt,
   CopingEffectivenessDashboard,
+  CopingPreRating,
 } from './CopingEffectiveness';
 import type { CopingKind } from '../lib/copingEffectiveness';
 
@@ -72,12 +73,17 @@ function SyncedMeditationCard({
   totalCount,
   history,
   onSavePractice,
+  preRating = null,
+  onPreRatingChange,
 }: {
   meditation: Meditation;
   todayCount: number;
   totalCount: number;
   history: [string, number][];
   onSavePractice: () => void;
+  /** Optional in-memory before rating (never persisted alone). */
+  preRating?: number | null;
+  onPreRatingChange?: (v: number | null) => void;
 }) {
   const { tr, language } = useLanguage();
   const transcriptListRef = useRef<HTMLDivElement>(null);
@@ -254,6 +260,10 @@ function SyncedMeditationCard({
       </div>
 
       <p lang={bn ? 'bn' : undefined} className={`mb-3 text-sm leading-relaxed text-mist-500 ${bn ? 'font-bengali' : ''}`}>{description}</p>
+
+      {onPreRatingChange && (
+        <CopingPreRating value={preRating} onChange={onPreRatingChange} />
+      )}
 
       {(
         <div className="mb-3">
@@ -530,6 +540,8 @@ function TechniqueCard({
   lastDate,
   history,
   onSavePractice,
+  preRating = null,
+  onPreRatingChange,
 }: {
   technique: Technique;
   todayCount: number;
@@ -537,6 +549,9 @@ function TechniqueCard({
   lastDate?: string;
   history: [string, number][];
   onSavePractice: () => void;
+  /** Optional in-memory before rating (never persisted alone). */
+  preRating?: number | null;
+  onPreRatingChange?: (v: number | null) => void;
 }) {
   const { tr, language } = useLanguage();
   const bn = language === 'bn';
@@ -698,6 +713,10 @@ function TechniqueCard({
         <span>{tr(`Total: ${totalCount}`, `মোট: ${totalCount}`)}</span>
         {lastDate && <span>{tr(`Last: ${lastDate}`, `শেষ: ${lastDate}`)}</span>}
       </div>
+
+      {onPreRatingChange && (
+        <CopingPreRating value={preRating} onChange={onPreRatingChange} />
+      )}
 
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <button
@@ -940,13 +959,32 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
   const [filter, setFilter] = useState<TechniqueCategory | 'all'>('all');
   const [search, setSearch] = useState('');
   const [trackingError, setTrackingError] = useState('');
-  // Optional before/after rating prompt after a completion (local
-  // encrypted store, works for guests too; never blocks practice).
+  // Optional before/after rating prompt after a completion
+  // (encrypted store, works for guests too; signed-in syncs;
+  // never blocks practice).
   const [capture, setCapture] = useState<{
     techniqueId: string;
     kind: CopingKind;
+    initialBefore: number | null;
+    seq: number;
   } | null>(null);
   const [captureNotice, setCaptureNotice] = useState('');
+  const captureSeq = useRef(0);
+  // Optional before ratings given at the start, in memory only —
+  // never persisted alone. Consumed (fresh within 20 minutes) by
+  // the next completion of that technique/meditation; skipping
+  // the capture prompt does not re-carry the value.
+  const [preRatings, setPreRatings] = useState<
+    Record<string, { value: number; at: number }>
+  >({});
+  const setPreRating = (kind: CopingKind, id: string, v: number | null) => {
+    setPreRatings((prev) => {
+      const next = { ...prev };
+      if (v === null) delete next[`${kind}:${id}`];
+      else next[`${kind}:${id}`] = { value: v, at: Date.now() };
+      return next;
+    });
+  };
 
   const query = search.trim();
   const normalizedQuery = query.toLowerCase();
@@ -1030,7 +1068,27 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
   ) => {
     void savePractice(techniqueId, kind, minutes);
     setCaptureNotice('');
-    setCapture({ techniqueId, kind });
+    // Consume a fresh pre-rating (20-minute TTL) into the capture
+    // prompt; expired/absent stays retrospective. Either way the
+    // map entry is deleted, so a skip never re-carries it.
+    const key = `${kind}:${techniqueId}`;
+    const pre = preRatings[key];
+    if (pre) {
+      setPreRatings((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+    const fresh =
+      pre && Date.now() - pre.at <= 20 * 60_000 ? pre.value : null;
+    captureSeq.current += 1;
+    setCapture({
+      techniqueId,
+      kind,
+      initialBefore: fresh,
+      seq: captureSeq.current,
+    });
   };
 
   const countToday = (techniqueId: string): number =>
@@ -1072,8 +1130,8 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
       {!uid && (
         <p className="mb-4 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100">
           {tr(
-            'Guest mode: breathing, grounding, guided audio and calm games all work without an account. Practice counts and history save only when you sign in; your optional before/after ratings save encrypted on this device, even as a guest.',
-            'অতিথি মোড: শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গাইডেড অডিও এবং শান্ত করার খেলা অ্যাকাউন্ট ছাড়াই কাজ করে। অনুশীলনের সংখ্যা ও ইতিহাস শুধু সাইন ইন করলেই সংরক্ষিত হয়; আপনার ঐচ্ছিক আগে/পরের রেটিং অতিথি হিসেবেও এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত হয়।',
+            'Guest mode: breathing, grounding, guided audio and calm games all work without an account. Practice counts and history save only when you sign in; your optional before/after ratings save encrypted on this device only as a guest (signed in, they also sync to your account).',
+            'অতিথি মোড: শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গাইডেড অডিও এবং শান্ত করার খেলা অ্যাকাউন্ট ছাড়াই কাজ করে। অনুশীলনের সংখ্যা ও ইতিহাস শুধু সাইন ইন করলেই সংরক্ষিত হয়; আপনার ঐচ্ছিক আগে/পরের রেটিং অতিথি হিসেবে শুধু এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত হয় (সাইন ইন থাকলে অ্যাকাউন্টেও সিঙ্ক হয়)।',
           )}
         </p>
       )}
@@ -1200,21 +1258,30 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
                   onSavePractice={() =>
                     completePractice(m.id, 'meditation', m.minutes)
                   }
+                  preRating={preRatings[`meditation:${m.id}`]?.value ?? null}
+                  onPreRatingChange={(v) => setPreRating('meditation', m.id, v)}
                 />
                 {capture?.kind === 'meditation' &&
                   capture.techniqueId === m.id && (
                     <CopingCapturePrompt
+                      key={capture.seq}
                       scope={uid}
                       techniqueId={m.id}
                       kind="meditation"
+                      initialBefore={capture.initialBefore}
                       onDone={(result) => {
                         setCapture(null);
                         setCaptureNotice(
                           result === 'saved'
-                            ? tr(
-                                'Rating saved on this device. See “What tends to help you” below.',
-                                'রেটিংটি এই ডিভাইসে সংরক্ষিত হয়েছে। নিচে “কী আপনাকে সাহায্য করে বলে মনে হয়” দেখুন।',
-                              )
+                            ? uid
+                              ? tr(
+                                  'Rating saved — encrypted on this device and syncing to your account. See “What tends to help you” below.',
+                                  'রেটিং সংরক্ষিত হয়েছে — এই ডিভাইসে এনক্রিপ্ট করা এবং আপনার অ্যাকাউন্টে সিঙ্ক হচ্ছে। নিচে “কী আপনাকে সাহায্য করে বলে মনে হয়” দেখুন।',
+                                )
+                              : tr(
+                                  'Rating saved on this device only. See “What tends to help you” below.',
+                                  'রেটিংটি শুধু এই ডিভাইসে সংরক্ষিত হয়েছে। নিচে “কী আপনাকে সাহায্য করে বলে মনে হয়” দেখুন।',
+                                )
                             : '',
                         );
                       }}
@@ -1243,21 +1310,30 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
                   onSavePractice={() =>
                     completePractice(t.id, 'technique', t.minutes)
                   }
+                  preRating={preRatings[`technique:${t.id}`]?.value ?? null}
+                  onPreRatingChange={(v) => setPreRating('technique', t.id, v)}
                 />
                 {capture?.kind === 'technique' &&
                   capture.techniqueId === t.id && (
                     <CopingCapturePrompt
+                      key={capture.seq}
                       scope={uid}
                       techniqueId={t.id}
                       kind="technique"
+                      initialBefore={capture.initialBefore}
                       onDone={(result) => {
                         setCapture(null);
                         setCaptureNotice(
                           result === 'saved'
-                            ? tr(
-                                'Rating saved on this device. See “What tends to help you” below.',
-                                'রেটিংটি এই ডিভাইসে সংরক্ষিত হয়েছে। নিচে “কী আপনাকে সাহায্য করে বলে মনে হয়” দেখুন।',
-                              )
+                            ? uid
+                              ? tr(
+                                  'Rating saved — encrypted on this device and syncing to your account. See “What tends to help you” below.',
+                                  'রেটিং সংরক্ষিত হয়েছে — এই ডিভাইসে এনক্রিপ্ট করা এবং আপনার অ্যাকাউন্টে সিঙ্ক হচ্ছে। নিচে “কী আপনাকে সাহায্য করে বলে মনে হয়” দেখুন।',
+                                )
+                              : tr(
+                                  'Rating saved on this device only. See “What tends to help you” below.',
+                                  'রেটিংটি শুধু এই ডিভাইসে সংরক্ষিত হয়েছে। নিচে “কী আপনাকে সাহায্য করে বলে মনে হয়” দেখুন।',
+                                )
                             : '',
                         );
                       }}

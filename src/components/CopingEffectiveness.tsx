@@ -9,6 +9,10 @@
  * carries its counts, and nothing is ranked below 3 entries that
  * are both paired-rated and helpful-answered. Panic Mode helped
  * taps (no distress rating) never raise that gate.
+ *
+ * Storage copy is scope-aware: guest ratings stay encrypted on
+ * this device only; signed-in ratings are encrypted on the device
+ * and sync to the account (lib/copingFeedback.ts).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -54,11 +58,19 @@ const ADAPTIVE_TECHNIQUE_NAMES: Record<string, [string, string]> = {
   'let-it-be': ['Let it be, for a minute', 'এক মিনিট থাকতে দিন'],
 };
 
+/** Panic Mode canonical ids (not in the practice catalogue). */
+const PANIC_TECHNIQUE_NAMES: Record<string, [string, string]> = {
+  'grounding-54321': ['5-4-3-2-1 grounding', '৫-৪-৩-২-১ গ্রাউন্ডিং'],
+  'slow-breathing': ['Slow breathing', 'ধীর শ্বাস'],
+};
+
 function copingName(
   techniqueId: string,
   kind: CopingKind,
   language: string,
 ): string {
+  const panicName = PANIC_TECHNIQUE_NAMES[techniqueId];
+  if (panicName) return language === 'bn' ? panicName[1] : panicName[0];
   if (kind === 'meditation') {
     if (language === 'bn' && MEDITATIONS_BN[techniqueId])
       return MEDITATIONS_BN[techniqueId].title;
@@ -80,7 +92,7 @@ const fmt1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
 /* Rating inputs (shared by capture prompt + manual log)               */
 /* ------------------------------------------------------------------ */
 
-function DistressSelector({
+export function DistressSelector({
   label,
   value,
   onChange,
@@ -126,7 +138,7 @@ function DistressSelector({
   );
 }
 
-function HelpfulSelector({
+export function HelpfulSelector({
   value,
   onChange,
 }: {
@@ -172,6 +184,7 @@ function RatingFields({
   setBefore,
   setAfter,
   setHelpful,
+  beforeLabel,
 }: {
   before: number | null;
   after: number | null;
@@ -179,15 +192,16 @@ function RatingFields({
   setBefore: (v: number | null) => void;
   setAfter: (v: number | null) => void;
   setHelpful: (v: HelpfulAnswer | null) => void;
+  beforeLabel?: string;
 }) {
   const { tr } = useLanguage();
   return (
     <div className="grid gap-4">
       <DistressSelector
-        label={tr(
-          'Distress before you started (0–10)',
-          'শুরু করার আগে অস্বস্তি (0–10)',
-        )}
+        label={
+          beforeLabel ??
+          tr('Distress before you started (0–10)', 'শুরু করার আগে অস্বস্তি (0–10)')
+        }
         value={before}
         onChange={setBefore}
       />
@@ -202,6 +216,92 @@ function RatingFields({
 }
 
 /* ------------------------------------------------------------------ */
+/* Optional pre-rating before starting — collapsed, never blocks       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Collapsed optional "rate before you start" row for a practice
+ * card. The value lives only in the parent's in-memory map (never
+ * persisted alone); on completion it is carried into the capture
+ * prompt as the before rating. Start handlers are not hooked.
+ */
+export function CopingPreRating({
+  value,
+  onChange,
+}: {
+  value: number | null;
+  onChange: (v: number | null) => void;
+}) {
+  const { tr } = useLanguage();
+  const [open, setOpen] = useState(false);
+  if (value !== null && !open) {
+    return (
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={tr(
+            `Before rating ${value} of 10 — tap to change`,
+            `আগের রেটিং 10-এর মধ্যে ${value} — বদলাতে চাপুন`,
+          )}
+          className="inline-flex min-h-11 items-center rounded-full border border-glow-400/50 bg-glow-500/15 px-3.5 text-xs font-semibold text-glow-300"
+        >
+          {tr(`Before: ${value}`, `আগে: ${value}`)}
+        </button>
+        <button
+          type="button"
+          onClick={() => onChange(null)}
+          aria-label={tr('Clear before rating', 'আগের রেটিং মুছে ফেলুন')}
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-night-700/60 text-sm text-mist-300 hover:text-mist-100"
+        >
+          ×
+        </button>
+      </div>
+    );
+  }
+  if (!open) {
+    return (
+      <div className="mb-3">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-expanded={false}
+          className="inline-flex min-h-11 items-center rounded-full border border-night-700/60 px-3.5 text-xs font-medium text-mist-300 hover:border-glow-400/40 hover:text-mist-100"
+        >
+          {tr(
+            'Rate how you feel before (optional)',
+            'শুরুর আগে কেমন লাগছে রেট করুন (ঐচ্ছিক)',
+          )}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="mb-3 rounded-2xl border border-night-700/50 bg-night-950/40 p-3">
+      <DistressSelector
+        label={tr(
+          'Distress before you start (0–10)',
+          'শুরু করার আগে অস্বস্তি (0–10)',
+        )}
+        value={value}
+        onChange={(v) => {
+          onChange(v);
+          if (v !== null) setOpen(false);
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        aria-expanded={true}
+        className="mt-1 inline-flex min-h-11 items-center px-2 text-xs font-medium text-mist-300 hover:text-mist-100"
+      >
+        {tr('Close', 'বন্ধ করুন')}
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Capture prompt after a completion — optional, never blocks          */
 /* ------------------------------------------------------------------ */
 
@@ -210,15 +310,23 @@ export function CopingCapturePrompt({
   techniqueId,
   kind,
   onDone,
+  initialBefore = null,
 }: {
   scope: DataScope;
   techniqueId: string;
   kind: CopingKind;
   onDone: (result: 'saved' | 'skipped') => void;
+  /**
+   * A before rating the user actually gave at the start (pre-rating
+   * row). Editable/clearable here; absent means the before rating
+   * is retrospective, as the label then says.
+   */
+  initialBefore?: number | null;
 }) {
   const { tr, language } = useLanguage();
-  // Start unselected: a prefilled value would invent a fake change.
-  const [before, setBefore] = useState<number | null>(null);
+  // Unselected unless the user rated before starting: a prefilled
+  // value they never gave would invent a fake change.
+  const [before, setBefore] = useState<number | null>(initialBefore);
   const [after, setAfter] = useState<number | null>(null);
   const [helpful, setHelpful] = useState<HelpfulAnswer | null>(null);
   const [saving, setSaving] = useState(false);
@@ -257,10 +365,15 @@ export function CopingCapturePrompt({
           {tr(`How was ${name}?`, `${name} কেমন ছিল?`)}
         </h3>
         <p className="mb-4 mt-1 text-sm leading-relaxed text-mist-500">
-          {tr(
-            'Optional, and only for you: rate how you felt before you started and how you feel now. It saves encrypted on this device — guest mode included — and you can skip it.',
-            'ঐচ্ছিক, এবং শুধু আপনার জন্য: শুরু করার আগে কেমন লেগেছিল আর এখন কেমন লাগছে তা রেট করুন। এটি এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত হয় — অতিথি মোডেও — আর আপনি এড়িয়ে যেতে পারেন।',
-          )}
+          {scope
+            ? tr(
+                'Optional, and only for you: rate how you felt before you started and how you feel now. It saves encrypted on this device and syncs to your account, and you can skip it.',
+                'ঐচ্ছিক, এবং শুধু আপনার জন্য: শুরু করার আগে কেমন লেগেছিল আর এখন কেমন লাগছে তা রেট করুন। এটি এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত হয় এবং আপনার অ্যাকাউন্টে সিঙ্ক হয়, আর আপনি এড়িয়ে যেতে পারেন।',
+              )
+            : tr(
+                'Optional, and only for you: rate how you felt before you started and how you feel now. As a guest it saves encrypted on this device only, and you can skip it.',
+                'ঐচ্ছিক, এবং শুধু আপনার জন্য: শুরু করার আগে কেমন লেগেছিল আর এখন কেমন লাগছে তা রেট করুন। অতিথি হিসেবে এটি শুধু এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত হয়, আর আপনি এড়িয়ে যেতে পারেন।',
+              )}
         </p>
         <RatingFields
           before={before}
@@ -269,6 +382,14 @@ export function CopingCapturePrompt({
           setBefore={setBefore}
           setAfter={setAfter}
           setHelpful={setHelpful}
+          beforeLabel={
+            initialBefore !== null
+              ? tr(
+                  'Distress before you started — you rated this at the start (0–10)',
+                  'শুরু করার আগে অস্বস্তি — আপনি শুরুতে এটি রেট করেছিলেন (0–10)',
+                )
+              : undefined
+          }
         />
         {error && (
           <p role="alert" className="mt-3 text-sm text-rosesoft-300">
@@ -451,7 +572,15 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
       setAfter(null);
       setHelpful(null);
       setNotice(
-        tr('Rating saved on this device.', 'রেটিংটি এই ডিভাইসে সংরক্ষিত হয়েছে।'),
+        scope
+          ? tr(
+              'Rating saved — encrypted on this device and syncing to your account.',
+              'রেটিং সংরক্ষিত হয়েছে — এই ডিভাইসে এনক্রিপ্ট করা এবং আপনার অ্যাকাউন্টে সিঙ্ক হচ্ছে।',
+            )
+          : tr(
+              'Rating saved on this device only.',
+              'রেটিংটি শুধু এই ডিভাইসে সংরক্ষিত হয়েছে।',
+            ),
       );
     } catch {
       setNotice(
@@ -490,10 +619,17 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
   return (
     <div className="mt-10">
       <SectionTitle
-        sub={tr(
-          'Your own before/after ratings, saved encrypted on this device only. Guest ratings stay in guest mode; use export/import in Settings to move them.',
-          'আপনার নিজের আগে/পরের রেটিং, শুধু এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত। অতিথির রেটিং অতিথি মোডেই থাকে; সরাতে সেটিংসে রপ্তানি/আমদানি ব্যবহার করুন।',
-        )}
+        sub={
+          scope
+            ? tr(
+                'Your own before/after ratings, encrypted on this device and synced to your account, so they follow you across devices.',
+                'আপনার নিজের আগে/পরের রেটিং, এই ডিভাইসে এনক্রিপ্ট করা এবং আপনার অ্যাকাউন্টে সিঙ্ক করা, তাই সব ডিভাইসে আপনার সঙ্গে থাকে।',
+              )
+            : tr(
+                'Your own before/after ratings, saved encrypted on this device only. Guest ratings stay in guest mode; use export/import in Settings to move them.',
+                'আপনার নিজের আগে/পরের রেটিং, শুধু এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত। অতিথির রেটিং অতিথি মোডেই থাকে; সরাতে সেটিংসে রপ্তানি/আমদানি ব্যবহার করুন।',
+              )
+        }
       >
         {tr('What tends to help you', 'কী আপনাকে সাহায্য করে বলে মনে হয়')}
       </SectionTitle>
@@ -579,10 +715,15 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
           {tr('Log a rating yourself', 'নিজে একটি রেটিং লিখুন')}
         </h3>
         <p className="mb-4 mt-1 text-sm leading-relaxed text-mist-500">
-          {tr(
-            'For practice outside this screen — for example after Panic mode or on paper. Ratings are optional and stay on this device.',
-            'এই স্ক্রিনের বাইরের অনুশীলনের জন্য — যেমন প্যানিক মোডের পর বা কাগজে। রেটিং ঐচ্ছিক এবং এই ডিভাইসেই থাকে।',
-          )}
+          {scope
+            ? tr(
+                'For practice outside this screen — for example after Panic mode or on paper. Ratings are optional, encrypted on this device and synced to your account.',
+                'এই স্ক্রিনের বাইরের অনুশীলনের জন্য — যেমন প্যানিক মোডের পর বা কাগজে। রেটিং ঐচ্ছিক, এই ডিভাইসে এনক্রিপ্ট করা এবং আপনার অ্যাকাউন্টে সিঙ্ক করা।',
+              )
+            : tr(
+                'For practice outside this screen — for example after Panic mode or on paper. Ratings are optional and stay on this device only.',
+                'এই স্ক্রিনের বাইরের অনুশীলনের জন্য — যেমন প্যানিক মোডের পর বা কাগজে। রেটিং ঐচ্ছিক এবং শুধু এই ডিভাইসেই থাকে।',
+              )}
         </p>
         <label className="mb-4 block text-sm font-medium text-mist-100">
           {tr('Technique or meditation', 'কৌশল বা মেডিটেশন')}

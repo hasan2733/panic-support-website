@@ -17,11 +17,26 @@ const STEPS = [
 
 type Status = 'ready' | 'running' | 'paused' | 'finished';
 
-export default function TimedGroundingExercise({ onClose }: { onClose: () => void }) {
+export default function TimedGroundingExercise({
+  onClose,
+  onFinished,
+}: {
+  onClose: () => void;
+  /** Fired once when the 60 seconds complete (optional capture). */
+  onFinished?: () => void;
+}) {
   const { tr } = useLanguage();
   const [status, setStatus] = useState<Status>('ready');
   const [remaining, setRemaining] = useState(60);
   const deadline = useRef<number | null>(null);
+  const finishedFired = useRef(false);
+
+  useEffect(() => {
+    if (status === 'finished' && !finishedFired.current) {
+      finishedFired.current = true;
+      onFinished?.();
+    }
+  }, [status, onFinished]);
 
   useEffect(() => {
     if (status !== 'running') return;
@@ -37,6 +52,7 @@ export default function TimedGroundingExercise({ onClose }: { onClose: () => voi
   }, [status]);
 
   const start = () => {
+    finishedFired.current = false;
     setRemaining(60);
     deadline.current = Date.now() + 60_000;
     setStatus('running');

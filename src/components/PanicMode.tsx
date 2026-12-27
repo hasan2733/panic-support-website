@@ -10,6 +10,10 @@ import type { CopingCard } from '../types';
 import CalmGames from './CalmGames';
 import EmergencyContacts from './EmergencyContacts';
 import TimedGroundingExercise from './TimedGroundingExercise';
+
+// Optional post-exercise rating, lazy so the panic chunk stays
+// within budget; it only loads after an exercise completes.
+const PanicCopingCapture = lazy(() => import('./PanicCopingCapture'));
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
@@ -77,12 +81,18 @@ const BREATH_PATTERNS = [
 type Phase = 'in' | 'hold' | 'out' | 'rest';
 const PHASE_ORDER: readonly Phase[] = ['in', 'hold', 'out', 'rest'];
 
-function BreathingGuide() {
+function BreathingGuide({
+  onCalmFinished,
+}: {
+  /** Calm 4-6 pattern stopped after running at least 30 seconds. */
+  onCalmFinished?: () => void;
+} = {}) {
   const { t } = useLanguage();
   const [running, setRunning] = useState(false);
   const [patternId, setPatternId] = useState<'calm' | 'box' | 'relax'>('calm');
   const [phase, setPhase] = useState<Phase>('in');
   const timer = useRef<number | null>(null);
+  const startedAt = useRef<number | null>(null);
 
   const pattern =
     BREATH_PATTERNS.find((p) => p.id === patternId) ?? BREATH_PATTERNS[0];
@@ -135,9 +145,15 @@ function BreathingGuide() {
   }, [running, phase, pattern]);
 
   const stop = () => {
+    const ranMs =
+      startedAt.current !== null ? Date.now() - startedAt.current : 0;
+    startedAt.current = null;
     setRunning(false);
     setPhase('in');
     if (timer.current) window.clearTimeout(timer.current);
+    // Only the calm 4-6 pattern maps to the slow-breathing rating;
+    // box / 4-7-8 never prompt (no honest id for them here).
+    if (patternId === 'calm' && ranMs >= 30_000) onCalmFinished?.();
   };
 
   if (!running) {
@@ -165,6 +181,7 @@ function BreathingGuide() {
         <button
           onClick={() => {
             setPhase('in');
+            startedAt.current = Date.now();
             setRunning(true);
           }}
           className="min-h-14 rounded-full border border-glow-400/35 bg-glow-400/15 px-8 text-base font-medium text-glow-300 hover:bg-glow-400/25"
@@ -221,7 +238,11 @@ function BreathingGuide() {
   );
 }
 
-function GroundingWalkthrough() {
+function GroundingWalkthrough({
+  onFinished,
+}: {
+  onFinished?: () => void;
+} = {}) {
   const { t } = useLanguage();
   const [stepIdx, setStepIdx] = useState(0);
   const [tapped, setTapped] = useState<number[]>([]);
@@ -236,8 +257,10 @@ function GroundingWalkthrough() {
 
   const goNext = () => {
     setTapped([]);
-    if (stepIdx === GROUNDING_STEPS.length - 1) setDone(true);
-    else setStepIdx(stepIdx + 1);
+    if (stepIdx === GROUNDING_STEPS.length - 1) {
+      setDone(true);
+      onFinished?.();
+    } else setStepIdx(stepIdx + 1);
   };
 
   if (done) {
@@ -384,6 +407,39 @@ export default function PanicMode({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useModalDialog(dialogRef, onClose, closeButtonRef);
+
+  // Optional post-exercise coping rating. Privacy gate: a true
+  // guest (no user) may save to the guest scope; a signed-in user
+  // only in the normal opted-in shell. PIN-lock / verify-email /
+  // guest renderings with a user present hide capture entirely and
+  // never touch the store. Scope is derived here, never from
+  // getActiveDataScope().
+  const copingScope = canUsePersonalCard && user ? user.uid : null;
+  // One prompt per technique id per mount: Save or "Not now" both
+  // settle it, and a repeat completion never re-prompts.
+  const promptedTechniques = useRef<Set<string>>(new Set());
+  const [pendingCapture, setPendingCapture] = useState<
+    'grounding-54321' | 'slow-breathing' | null
+  >(null);
+  const requestCapture = (id: 'grounding-54321' | 'slow-breathing') => {
+    if (!canUseLocalPersonalData) return;
+    if (promptedTechniques.current.has(id)) return;
+    setPendingCapture((current) => current ?? id);
+  };
+  const captureDone = (id: 'grounding-54321' | 'slow-breathing') => {
+    promptedTechniques.current.add(id);
+    setPendingCapture(null);
+  };
+  const renderCapture = (id: 'grounding-54321' | 'slow-breathing') =>
+    canUseLocalPersonalData && pendingCapture === id ? (
+      <Suspense fallback={null}>
+        <PanicCopingCapture
+          scope={copingScope}
+          techniqueId={id}
+          onDone={() => captureDone(id)}
+        />
+      </Suspense>
+    ) : null;
 
   useEffect(() => {
     // Never keep a previous context's card in state: reset to the default
@@ -631,6 +687,10 @@ export default function PanicMode({
                   scope={canUsePersonalCard && user ? user.uid : null}
                   onOpenTool={(tool) => setFocusTool(tool)}
                   hideMobileTopEmergency
+                  suppressedFeedbackIds={promptedTechniques.current}
+                  onFeedbackGiven={(id) =>
+                    promptedTechniques.current.add(id)
+                  }
                 />
               </Suspense>
             </Card>
@@ -681,7 +741,10 @@ export default function PanicMode({
                   'নিরাপদ জায়গায় বসুন বা শুয়ে পড়ুন; গাড়ি চালানোর সময় কখনো করবেন না। ব্যথা, মাথা ঘোরা, বুকে ব্যথা, শ্বাসকষ্ট বা অজ্ঞান ভাব হলে থামুন — উদ্বেগজনক লক্ষণ থাকলে প্রথমে 999-এ কল করুন বা জরুরি চিকিৎসা নিন।',
                 )}
               </p>
-              <BreathingGuide />
+              <BreathingGuide
+                onCalmFinished={() => requestCapture('slow-breathing')}
+              />
+              {renderCapture('slow-breathing')}
             </Card>
           )}
 
@@ -718,12 +781,16 @@ export default function PanicMode({
                 ))}
               </div>
               {groundingMode === 'pace' ? (
-                <GroundingWalkthrough />
+                <GroundingWalkthrough
+                  onFinished={() => requestCapture('grounding-54321')}
+                />
               ) : (
                 <TimedGroundingExercise
                   onClose={() => setGroundingMode('pace')}
+                  onFinished={() => requestCapture('grounding-54321')}
                 />
               )}
+              {renderCapture('grounding-54321')}
             </Card>
           )}
 

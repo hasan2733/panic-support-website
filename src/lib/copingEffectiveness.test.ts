@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dropPreWipeCopingEntries,
+  mergeCopingEntries,
   mergeLegacyCounts,
   parseCopingEntries,
   parseCopingFeedbackState,
@@ -322,5 +324,81 @@ describe('sanitize / parse', () => {
       entries: [],
       legacyCounts: {},
     });
+  });
+});
+
+describe('source + v2 state + sync merge helpers', () => {
+  it('sanitize defaults missing/unknown source to practice, keeps known sources', () => {
+    const base = entry();
+    const { source: _s, ...noSource } = base;
+    expect(sanitizeCopingEntry(noSource)?.source).toBe('practice');
+    expect(sanitizeCopingEntry({ ...base, source: 'bogus' })?.source).toBe(
+      'practice',
+    );
+    for (const source of ['panic-adaptive', 'panic', 'manual'] as const) {
+      expect(sanitizeCopingEntry({ ...base, source })?.source).toBe(source);
+    }
+  });
+
+  it('parses v1 bare array and v2 state, dropping unknown fields', () => {
+    const e = entry();
+    expect(parseCopingFeedbackState([e])).toEqual({
+      version: 2,
+      entries: [e],
+      legacyCounts: {},
+    });
+    expect(
+      parseCopingFeedbackState({
+        version: 2,
+        entries: [e],
+        legacyCounts: { 'slow-breathing': { helped: 3, notHelped: 1 } },
+        extra: 'drop me',
+      }),
+    ).toEqual({
+      version: 2,
+      entries: [e],
+      legacyCounts: { 'slow-breathing': { helped: 3, notHelped: 1 } },
+    });
+    expect(parseCopingFeedbackState('junk')).toEqual({
+      version: 2,
+      entries: [],
+      legacyCounts: {},
+    });
+  });
+
+  it('merge: newer wins, local wins ties, tombstone >= updatedAt drops, capped', () => {
+    const local = [
+      entry({ id: 'a', distressAfter: 2, updatedAt: 200 }),
+      entry({ id: 'b', distressAfter: 4, updatedAt: 100 }),
+      entry({ id: 'c', updatedAt: 100 }),
+    ];
+    const cloud = [
+      entry({ id: 'a', distressAfter: 9, updatedAt: 150 }),
+      entry({ id: 'b', distressAfter: 7, updatedAt: 100 }),
+      entry({ id: 'd', updatedAt: 100 }),
+    ];
+    const merged = mergeCopingEntries(local, cloud, { c: 100, d: 99 });
+    expect(merged.map((e) => e.id).sort()).toEqual(['a', 'b', 'd']);
+    expect(merged.find((e) => e.id === 'a')?.distressAfter).toBe(2);
+    // Tie: local copy wins.
+    expect(merged.find((e) => e.id === 'b')?.distressAfter).toBe(4);
+    const many = Array.from({ length: 1005 }, (_, i) =>
+      entry({ id: `m${i}`, createdAt: 1000 + i, updatedAt: 1000 + i }),
+    );
+    expect(mergeCopingEntries(many, [])).toHaveLength(1000);
+  });
+
+  it('dropPreWipe keeps cloud-present and post-wipe entries only', () => {
+    const entries = [
+      entry({ id: 'old-gone', updatedAt: 100 }),
+      entry({ id: 'old-in-cloud', updatedAt: 100 }),
+      entry({ id: 'new', updatedAt: 300 }),
+    ];
+    expect(
+      dropPreWipeCopingEntries(entries, new Set(['old-in-cloud']), 200).map(
+        (e) => e.id,
+      ),
+    ).toEqual(['old-in-cloud', 'new']);
+    expect(dropPreWipeCopingEntries(entries, new Set(), 0)).toHaveLength(3);
   });
 });

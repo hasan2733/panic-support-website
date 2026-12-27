@@ -106,6 +106,12 @@ function wantsPanicDeepLink(): boolean {
   }
 }
 
+const PANIC_INTENT_KEY = 'psw_panic_intent';
+
+function readPanicIntent(): boolean {
+  try { return sessionStorage.getItem(PANIC_INTENT_KEY) === '1'; } catch { return false; }
+}
+
 function isShareLocation(): boolean {
   try {
     return window.location.hash.startsWith('#share=');
@@ -126,7 +132,7 @@ function Shell() {
   const [screenAnnouncement, setScreenAnnouncement] = useState('');
   const mainRef = useRef<HTMLElement>(null);
   const prevScreenRef = useRef<string | null>(null);
-  const [guestPanicOpen, setGuestPanicOpen] = useState(wantsPanicDeepLink);
+  const [guestPanicOpen, setGuestPanicOpen] = useState(() => wantsPanicDeepLink() || readPanicIntent());
   // Guest mode: the full shell without an account (Panic Mode,
   // breathing/grounding, games, helplines, hospitals, learning, chat,
   // local contacts, basic settings). Account-only screens show a
@@ -164,6 +170,16 @@ function Shell() {
     if (url.hash === '#panic') url.hash = '';
     window.history.replaceState({}, '', url);
   }, []);
+
+  // Reload (incl. offline) while Calm space is open returns to Calm
+  // space, not Home: the deep-link param is cleaned above, so persist
+  // the intent for this tab session only. Closing clears it.
+  useEffect(() => {
+    try {
+      if (guestPanicOpen) sessionStorage.setItem(PANIC_INTENT_KEY, '1');
+      else sessionStorage.removeItem(PANIC_INTENT_KEY);
+    } catch { /* private mode: deep link still works for this load */ }
+  }, [guestPanicOpen]);
 
   useEffect(() => {
     const onLockNow = () => setPinLocked(hasPin());
@@ -322,6 +338,34 @@ function Shell() {
     const run = () => {
       void import('./lib/routine')
         .then((m) => m.syncRoutineWithCloud(uid))
+        .then(({ remaining }) => {
+          if (remaining > 0) {
+            window.clearTimeout(retryTimer);
+            retryTimer = window.setTimeout(run, 15000);
+          }
+        })
+        .catch(() => {});
+    };
+    run();
+    window.addEventListener('online', run);
+    return () => {
+      window.removeEventListener('online', run);
+      window.clearTimeout(retryTimer);
+    };
+  }, [user]);
+
+  // Signed-in coping-feedback sync: pull the account copy and
+  // flush queued rating writes; retry on reconnect. Guest ratings
+  // are never adopted into the account (see lib/copingFeedback).
+  // Failure (offline / rules not published yet) keeps the encrypted
+  // local ratings working and the queue retrying.
+  useEffect(() => {
+    if (!user || needsEmailVerification(user)) return;
+    const uid = user.uid;
+    let retryTimer: number | undefined;
+    const run = () => {
+      void import('./lib/copingFeedback')
+        .then((m) => m.syncCopingFeedbackWithCloud(uid))
         .then(({ remaining }) => {
           if (remaining > 0) {
             window.clearTimeout(retryTimer);

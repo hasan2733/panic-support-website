@@ -21,9 +21,14 @@
 
 export type CopingKind = 'technique' | 'meditation';
 export type HelpfulAnswer = 'yes' | 'somewhat' | 'no';
-/** Where an entry was recorded. Rows written before this field
- *  existed default to 'practice'. */
-export type CopingSource = 'practice' | 'panic-adaptive' | 'manual';
+/**
+ * Where an entry was recorded. Rows written before this field
+ * existed (or with an unknown value) default to 'practice'.
+ * 'panic-adaptive' = Panic Mode helped/didn't-help taps (helpful
+ * yes/no, distress null — no rating was asked, none is invented);
+ * 'panic' = the optional rating after a Panic Mode exercise.
+ */
+export type CopingSource = 'practice' | 'panic-adaptive' | 'panic' | 'manual';
 
 export interface CopingEntry {
   id: string;
@@ -44,7 +49,8 @@ export interface CopingEntry {
  * ratings. Migrated counts live here verbatim — never expanded
  * into fabricated entries, which would inflate helpful-answer
  * counts and recency. Adaptive ranking adds them to the
- * entry-derived counts; dashboard means/gates ignore them.
+ * entry-derived counts; they are local-only (never synced as
+ * entries) and dashboard means/gates ignore them.
  * Unmapped technique ids are kept as-is, never dropped/renamed.
  */
 export interface LegacyHelpfulCounts {
@@ -108,7 +114,9 @@ export function sanitizeCopingEntry(value: unknown): CopingEntry | null {
         ? r.helpful
         : null,
     source:
-      r.source === 'panic-adaptive' || r.source === 'manual'
+      r.source === 'panic-adaptive' ||
+      r.source === 'panic' ||
+      r.source === 'manual'
         ? r.source
         : 'practice',
     createdAt,
@@ -200,6 +208,51 @@ export function parseCopingFeedbackState(value: unknown): CopingFeedbackState {
     entries: parseCopingEntries(r.entries),
     legacyCounts: sanitizeLegacyCounts(r.legacyCounts),
   };
+}
+
+/**
+ * Merge local + cloud entries for signed-in sync: newer updatedAt
+ * wins per id, local wins ties (it is the copy this device just
+ * wrote), a delete tombstone at/after an entry's updatedAt drops
+ * it, newest first, capped at MAX_COPING_ENTRIES.
+ */
+export function mergeCopingEntries(
+  local: readonly CopingEntry[],
+  cloud: readonly CopingEntry[],
+  tombstones: Record<string, number> = {},
+): CopingEntry[] {
+  const byId = new Map<string, CopingEntry>();
+  for (const raw of cloud) {
+    const entry = sanitizeCopingEntry(raw);
+    if (entry) byId.set(entry.id, entry);
+  }
+  for (const raw of local) {
+    const entry = sanitizeCopingEntry(raw);
+    if (!entry) continue;
+    const cur = byId.get(entry.id);
+    if (!cur || entry.updatedAt >= cur.updatedAt) byId.set(entry.id, entry);
+  }
+  return [...byId.values()]
+    .filter((e) => (tombstones[e.id] ?? 0) < e.updatedAt)
+    .sort((a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt)
+    .slice(0, MAX_COPING_ENTRIES);
+}
+
+/**
+ * Second-device wipe guard (mirrors dropPreWipeRoutineRows): local
+ * entries last touched at/before a delete-all wipe
+ * (settings/dataTombstones.wipedAt) that are no longer in the
+ * cloud were deleted by that wipe — drop them instead of pushing
+ * them back. Entries still in the cloud (recreated / re-imported
+ * after the wipe) and entries touched after it are kept.
+ */
+export function dropPreWipeCopingEntries(
+  entries: readonly CopingEntry[],
+  cloudIds: ReadonlySet<string>,
+  wipedAt: number,
+): CopingEntry[] {
+  if (!wipedAt || wipedAt <= 0) return [...entries];
+  return entries.filter((e) => cloudIds.has(e.id) || e.updatedAt > wipedAt);
 }
 
 export interface TechniqueFeedbackSummary {

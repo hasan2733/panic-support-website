@@ -6,11 +6,14 @@ import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import {
   CopingCapturePrompt,
   CopingEffectivenessDashboard,
+  CopingPreRating,
 } from './CopingEffectiveness';
 import {
   addCopingEntry,
   clearCopingFeedbackCache,
+  flushCopingFeedbackWrites,
   readCopingFeedbackAsync,
+  writeCopingFeedback,
 } from '../lib/copingFeedback';
 
 vi.mock('../context/AuthContext', async (importOriginal) => {
@@ -239,5 +242,174 @@ describe('CopingCapturePrompt', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     expect(onDone).toHaveBeenCalledWith('skipped');
     expect(await readCopingFeedbackAsync(null)).toEqual([]);
+  });
+});
+
+describe('scope-aware copy + panic technique names', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    clearCopingFeedbackCache(null);
+    clearCopingFeedbackCache('user-a');
+  });
+
+  it('signed-in dashboard says encrypted + synced; adaptive ids get real names', async () => {
+    writeCopingFeedback(
+      [
+        {
+          id: 'e1',
+          techniqueId: 'grounding-54321',
+          kind: 'technique',
+          distressBefore: null,
+          distressAfter: null,
+          helpful: 'yes',
+          source: 'panic-adaptive',
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+        {
+          id: 'e2',
+          techniqueId: 'slow-breathing',
+          kind: 'technique',
+          distressBefore: 9,
+          distressAfter: 4,
+          helpful: 'yes',
+          source: 'panic',
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+      'user-a',
+    );
+    await flushCopingFeedbackWrites('user-a');
+    wrap(<CopingEffectivenessDashboard scope="user-a" />);
+    expect(
+      (await screen.findAllByText(/encrypted on this device and synced to your account/))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText('5-4-3-2-1 grounding').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Slow breathing').length).toBeGreaterThan(0);
+    expect(screen.queryByText('A practice')).not.toBeInTheDocument();
+  });
+
+  it('guest dashboard says device only', () => {
+    wrap(<CopingEffectivenessDashboard scope={null} />);
+    expect(
+      screen.getByText(/saved encrypted on this device only/),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('CopingPreRating', () => {
+  it('collapsed row opens selector, pick becomes a clearable chip', () => {
+    const onChange = vi.fn();
+    const { rerender } = wrap(<CopingPreRating value={null} onChange={onChange} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: /Rate how you feel before/ }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Distress before you start (0–10): 7 of 10',
+      }),
+    );
+    expect(onChange).toHaveBeenCalledWith(7);
+    rerender(
+      <AuthProvider>
+        <LanguageProvider>
+          <CopingPreRating value={7} onChange={onChange} />
+        </LanguageProvider>
+      </AuthProvider>,
+    );
+    expect(screen.getByText('Before: 7')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Clear before rating' }),
+    );
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+});
+
+describe('CopingCapturePrompt initialBefore', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    clearCopingFeedbackCache(null);
+  });
+
+  it('carried before rating is labelled rated-at-start, editable, and saves edited value', async () => {
+    const onDone = vi.fn();
+    wrap(
+      <CopingCapturePrompt
+        scope={null}
+        techniqueId="box-breathing"
+        kind="technique"
+        initialBefore={7}
+        onDone={onDone}
+      />,
+    );
+    expect(
+      screen.getByText(/you rated this at the start/),
+    ).toBeInTheDocument();
+    const before7 = screen.getByRole('button', {
+      name: /you rated this at the start \(0–10\): 7 of 10/,
+    });
+    expect(before7).toHaveAttribute('aria-pressed', 'true');
+    // Edit 7 -> 6, add after + helpful, save.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /you rated this at the start \(0–10\): 6 of 10/,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Distress now, after (0–10): 3 of 10' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('saved'));
+    const entries = await readCopingFeedbackAsync(null);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      distressBefore: 6,
+      distressAfter: 3,
+      helpful: 'yes',
+      source: 'practice',
+    });
+  });
+
+  it('carried before rating can be cleared back to unanswered', async () => {
+    const onDone = vi.fn();
+    wrap(
+      <CopingCapturePrompt
+        scope={null}
+        techniqueId="box-breathing"
+        kind="technique"
+        initialBefore={7}
+        onDone={onDone}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /you rated this at the start \(0–10\): 7 of 10/,
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('saved'));
+    const entries = await readCopingFeedbackAsync(null);
+    expect(entries[0].distressBefore).toBeNull();
+  });
+
+  it('Bangla carried-before label and guest copy', () => {
+    localStorage.setItem('psw_language', 'bn');
+    wrap(
+      <CopingCapturePrompt
+        scope={null}
+        techniqueId="box-breathing"
+        kind="technique"
+        initialBefore={5}
+        onDone={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/আপনি শুরুতে এটি রেট করেছিলেন/)).toBeInTheDocument();
+    expect(screen.getByText(/শুধু এই ডিভাইসে এনক্রিপ্ট/)).toBeInTheDocument();
   });
 });
