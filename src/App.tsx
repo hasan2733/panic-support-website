@@ -12,7 +12,7 @@ import TabBar from './components/TabBar';
 import { AppearanceProvider } from './context/AppearanceContext';
 import { IslamicComfortProvider } from './context/IslamicComfortContext';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
-import { IconHeart, IconHelp } from './components/icons';
+import AppHeader from './components/AppHeader';
 import { LogoMark, SkeletonCard } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
@@ -58,7 +58,7 @@ const AboutPage = lazy(() => import('./components/AboutPage'));
 function LoadingFallback() {
   const { tr } = useLanguage();
   return (
-    <div role="status" aria-label={tr('Loading', 'লোড হচ্ছে')} className="mx-auto max-w-3xl px-4 pt-10">
+    <div role="status" aria-label={tr('Loading', 'লোড হচ্ছে')} className="mx-auto max-w-3xl px-4 pt-10 lg:max-w-5xl xl:max-w-6xl">
       <div className="mb-6 flex items-center gap-3">
         <LogoMark size="md" />
         <p className="text-mist-500 text-sm">{tr('Settling into your space…', 'আপনার জায়গায় গুছিয়ে নেওয়া হচ্ছে…')}</p>
@@ -216,6 +216,7 @@ function Shell() {
   if (aboutRoute) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <ErrorBoundary>
         <Suspense fallback={<LoadingFallback />}>
@@ -257,6 +258,7 @@ function Shell() {
   if (!user && !isGuest) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <AuthScreen
           startupError={authError}
@@ -290,6 +292,7 @@ function Shell() {
   if (needsEmailVerification(user)) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <VerifyEmailScreen onGuestHelp={() => setGuestPanicOpen(true)} />
         <AppFooter />
@@ -313,6 +316,7 @@ function Shell() {
   if (user && pinLocked) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <PinLockScreen
           onUnlock={() => {
@@ -411,7 +415,6 @@ function Shell() {
             onMore={goMore}
             onPanic={openPanic}
             onEmergency={() => setShowEmergencyAlert(true)}
-            onSignIn={() => setAuthOpen(true)}
           />
         );
       case 'journal':
@@ -449,7 +452,7 @@ function Shell() {
 
   return (
     <div
-      className={`transition-[padding] ${navExpanded ? 'lg:pl-64' : 'lg:pl-20'} ${
+      className={`transition-[padding] ${navExpanded ? 'lg:pl-64 xl:pl-72' : 'lg:pl-20'} ${
         onChatScreen
           ? // Chat is a viewport-height app shell: the transcript and the
             // side rail scroll inside it, so the page itself must not scroll
@@ -474,37 +477,18 @@ function Shell() {
       >
         {t('nav.skipToMain')}
       </a>
-      {!onChatScreen && (
-        <div className="sticky top-0 z-30 border-b border-night-700/60 bg-night-950/85 backdrop-blur-md lg:hidden">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
-            <span className="flex items-center gap-2">
-              <LogoMark size="sm" />
-              <span className="font-display text-sm font-semibold text-mist-50">
-                Panic Support
-              </span>
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openPanic}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-semibold text-glow-300"
-              >
-                <IconHelp className="h-3.5 w-3.5" />
-                {t('nav.calmSpace')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowEmergencyAlert(true)}
-                aria-label={t('nav.reachRelative')}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/15 px-3 text-xs font-semibold text-rosesoft-300"
-              >
-                <IconHeart className="h-3.5 w-3.5" />
-                {t('app.reachOut')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Sticky header on every screen (desktop included): current
+          screen title plus Bangla/English and day/night toggles.
+          Inside the lg:pl-* shell padding, so it spans the content
+          area beside the floating sidebar, not over it. On the chat
+          shell it is a flex child and the transcript shrinks. */}
+      <AppHeader
+        title={titleKey ? t(titleKey) : null}
+        guest={isGuest}
+        onSignIn={() => setAuthOpen(true)}
+        onPanic={openPanic}
+        onEmergency={() => setShowEmergencyAlert(true)}
+      />
 
       <OfflineNotice />
       {/* Polite screen-change announcement (EN/BN via t()); focus itself

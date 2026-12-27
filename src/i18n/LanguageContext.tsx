@@ -36,17 +36,12 @@ const en = {
   'nav.chat': 'Chat',
   'nav.more': 'More',
   'nav.checkin': 'Daily check-in',
-  'nav.checkinHint': 'Time, inner voices, patterns — 2 minutes',
   'dash.cardCheckinTitle': 'Daily check-in',
   'dash.cardCheckinBody': 'Where your time went, five inner voices, your patterns — 2 minutes each evening.',
   'nav.episodes': 'Episode tracker',
   'nav.faith': 'Faith corner',
   'nav.hospitals': 'Nearby hospitals',
   'nav.settings': 'Settings',
-  'nav.episodesHint': 'A calm record of what passed',
-  'nav.faithHint': 'Optional space for reflection',
-  'nav.hospitalsHint': 'Find hospitals near you',
-  'nav.settingsHint': 'Appearance, profile, and safety',
   'nav.navigation': 'Navigation',
   'nav.skipToMain': 'Skip to main content',
   'nav.collapse': 'Collapse navigation',
@@ -58,6 +53,9 @@ const en = {
   'nav.reachRelative': 'Reach relative or friend',
   'nav.reachHint': 'Call, WhatsApp, SMS, or email support',
   'app.reachOut': 'Reach out',
+  'header.language': 'Language',
+  'header.toNight': 'Switch to night theme',
+  'header.toDay': 'Switch to day theme',
 
   'auth.tagline': 'Private · Calm · Yours',
   'auth.subtitle':
@@ -114,8 +112,6 @@ const en = {
   'dash.goodMorning': 'Good morning',
   'dash.goodAfternoon': 'Good afternoon',
   'dash.goodEvening': 'Good evening',
-  'dash.sub':
-    'Everything you need for panic waves, anxiety, or heavy low-energy days is right here.',
   'dash.cardNotesTitle': 'Notes: feel, think, behave',
   'dash.cardNotesBody': '30-second checkboxes & prompts or full CBT records.',
   'dash.cardPracticeTitle': 'Practice & synced audio',
@@ -188,8 +184,6 @@ const en = {
   'dash.smallStepNote':
     'Doing one meaningful thing, even with some anxiety present, is how confidence grows.',
 
-  'dash.calmNowBody':
-    'Breathing, grounding, and calm games — one tap, nothing to decide.',
   'dash.progressEmptyTitle': 'Your progress will grow here',
   'dash.progressEmptyBody':
     'Practices, notes, and gentle streaks will appear here as you use your space. There is nothing to catch up on — start with one small, kind step.',
@@ -197,8 +191,6 @@ const en = {
   'dash.quoteIslamic': 'Islamic',
   'dash.quoteFaithLink': 'Open full Faith & Quotes space →',
   'dash.today': 'Today',
-  'dash.todaySub':
-    'Where today stands, at a glance. Tap any tile to fill it in.',
   'dash.todayMood': 'Mood',
   'dash.todayCheckin': 'Daily check-in',
   'dash.todaySleep': 'Sleep',
@@ -224,8 +216,6 @@ const en = {
   'dash.goPractice': 'Open practice',
   'dash.goCheckin': 'Open daily check-in',
   'dash.pattern': 'Your last 7 days',
-  'dash.patternSub':
-    'Gentle signals from the last week — not scores, just patterns.',
   'dash.weekActive': 'Active days',
   'dash.weekCheckins': 'Check-ins',
   'dash.weekSleepAvg': 'Avg sleep',
@@ -238,7 +228,6 @@ const en = {
   'dash.welcomeCta': "Do today's check-in",
   'dash.moodGuest':
     "Mood faces save to an account. As a guest, today's check-in keeps your mood on this device.",
-  'dash.toolboxSub': 'Your pinned shortcuts, one tap away.',
   'theme.legend': 'Theme',
   'theme.day': 'Day — light and fresh',
   'theme.night': 'Night — low-light colours',
@@ -519,16 +508,11 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.more': 'আরও',
   'nav.episodes': 'এপিসোড ট্র্যাকার',
   'nav.checkin': 'দৈনিক চেক-ইন',
-  'nav.checkinHint': 'সময়, ভেতরের কণ্ঠ, প্যাটার্ন — ২ মিনিট',
   'dash.cardCheckinTitle': 'দৈনিক চেক-ইন',
   'dash.cardCheckinBody': 'সময় কোথায় গেছে, পাঁচটি ভেতরের কণ্ঠ, আপনার প্যাটার্ন — প্রতি সন্ধ্যায় ২ মিনিট।',
   'nav.faith': 'বিশ্বাস ও উক্তি',
   'nav.hospitals': 'কাছের হাসপাতাল',
   'nav.settings': 'সেটিংস',
-  'nav.episodesHint': 'যা পেরিয়ে গেছে তার শান্ত রেকর্ড',
-  'nav.faithHint': 'ভাবনার জন্য ঐচ্ছিক জায়গা',
-  'nav.hospitalsHint': 'আপনার কাছের হাসপাতাল খুঁজুন',
-  'nav.settingsHint': 'থিম, প্রোফাইল ও নিরাপত্তা',
   'nav.navigation': 'নেভিগেশন',
   'nav.skipToMain': 'মূল বিষয়বস্তুতে যান',
   'nav.collapse': 'নেভিগেশন ছোট করুন',
@@ -540,6 +524,9 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.reachRelative': 'আত্মীয় বা বন্ধুর সঙ্গে যোগাযোগ করুন',
   'nav.reachHint': 'কল, WhatsApp, SMS বা ইমেইলে সহায়তা',
   'app.reachOut': 'সাহায্য চান',
+  'header.language': 'ভাষা',
+  'header.toNight': 'রাতের থিমে যান',
+  'header.toDay': 'দিনের থিমে যান',
 
   'auth.tagline': 'একান্ত · শান্ত · শুধু আপনার',
   'auth.subtitle':
@@ -596,8 +583,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.goodMorning': 'শুভ সকাল',
   'dash.goodAfternoon': 'শুভ বিকেল',
   'dash.goodEvening': 'শুভ সন্ধ্যা',
-  'dash.sub':
-    'প্যানিকের ঢেউ, উদ্বেগ, কিংবা মন ভারী আর শক্তি কম থাকা দিনে যা দরকার, সব এখানেই আছে।',
   'dash.cardNotesTitle': 'নোট: অনুভূতি, চিন্তা, আচরণ',
   'dash.cardNotesBody': '30 সেকেন্ডের ছোট চেকবক্স ও প্রশ্ন, অথবা পুরো CBT রেকর্ড।',
   'dash.cardPracticeTitle': 'অনুশীলন ও সিঙ্ক করা অডিও',
@@ -667,8 +652,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.smallStepNote':
     'উদ্বেগ থাকলেও একটি অর্থপূর্ণ কাজ করাই আত্মবিশ্বাস বাড়ার উপায়।',
 
-  'dash.calmNowBody':
-    'শ্বাসের ব্যায়াম, গ্রাউন্ডিং আর মন শান্ত করার খেলা — এক ট্যাপেই, কিছু বাছতে হবে না।',
   'dash.progressEmptyTitle': 'আপনার অগ্রগতি এখানেই বাড়বে',
   'dash.progressEmptyBody':
     'আপনার জায়গাটি ব্যবহারের সঙ্গে সঙ্গে অনুশীলন, নোট ও মৃদু ধারাবাহিকতা এখানে দেখা যাবে। পিছিয়ে থাকার কিছু নেই — একটি ছোট, সদয় পদক্ষেপ দিয়ে শুরু করুন।',
@@ -676,7 +659,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.quoteIslamic': 'ইসলামিক',
   'dash.quoteFaithLink': 'পূর্ণ বিশ্বাস ও উক্তির জায়গা খুলুন →',
   'dash.today': 'আজ',
-  'dash.todaySub': 'আজ কোথায় আছেন, এক নজরে। পূরণ করতে যেকোনো টাইলে ট্যাপ করুন।',
   'dash.todayMood': 'মেজাজ',
   'dash.todayCheckin': 'দৈনিক চেক-ইন',
   'dash.todaySleep': 'ঘুম',
@@ -701,7 +683,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.goPractice': 'অনুশীলন খুলুন',
   'dash.goCheckin': 'দৈনিক চেক-ইন খুলুন',
   'dash.pattern': 'আপনার গত ৭ দিন',
-  'dash.patternSub': 'গত সপ্তাহের মৃদু ইঙ্গিত — স্কোর নয়, শুধু ধাঁচ।',
   'dash.weekActive': 'সক্রিয় দিন',
   'dash.weekCheckins': 'চেক-ইন',
   'dash.weekSleepAvg': 'গড় ঘুম',
@@ -714,7 +695,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.welcomeCta': 'আজকের চেক-ইন করুন',
   'dash.moodGuest':
     'মেজাজের মুখ অ্যাকাউন্টে সংরক্ষিত হয়। অতিথি হিসেবে আজকের চেক-ইন আপনার মেজাজ এই ডিভাইসেই রাখে।',
-  'dash.toolboxSub': 'আপনার পিন করা শর্টকাট, এক ট্যাপ দূরে।',
   'theme.legend': 'থিম',
   'theme.day': 'দিন — হালকা ও সতেজ',
   'theme.night': 'রাত — কম আলোর রঙ',

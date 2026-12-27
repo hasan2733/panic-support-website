@@ -54,6 +54,7 @@ import {
 import { Card, LoadErrorNotice, SafetyNote, Screen, SectionTitle } from './ui';
 import {
   IconBook,
+  IconCalendarCheck,
   IconChart,
   IconChat,
   IconCheck,
@@ -64,6 +65,7 @@ import {
   IconHelp,
   IconJournal,
   IconLeaf,
+  IconMoon,
   IconMood,
 } from './icons';
 import ProgressTrendChart from './ProgressTrendChart';
@@ -86,18 +88,13 @@ export default function Dashboard({
   onMore,
   onPanic,
   onEmergency,
-  onSignIn,
 }: {
   onTab: (t: TabId) => void;
   onMore?: (v: Exclude<MoreView, null>) => void;
   onPanic: () => void;
   onEmergency?: () => void;
-  /** Guest state: where the visible Sign-in button should go. */
-  onSignIn?: () => void;
 }) {
-  const { user, logOut } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState('');
+  const { user } = useAuth();
   const { t, language, tr } = useLanguage();
   const uid = user?.uid ?? null;
   const {
@@ -176,32 +173,7 @@ export default function Dashboard({
   const displayName =
     user?.displayName || user?.email?.split('@')[0] || tr('Friend', 'বন্ধু');
 
-  const handleSignOut = async () => {
-    if (signingOut) return;
-    setSigningOut(true);
-    setSignOutError('');
-    try {
-      await logOut();
-    } catch {
-      setSigningOut(false);
-      setSignOutError(
-        tr(
-          'Sign-out did not finish. Check your connection and try again.',
-          'সাইন আউট শেষ হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।',
-        ),
-      );
-    }
-  };
-
-  const handleSignIn = () => {
-    if (onSignIn) {
-      onSignIn();
-      return;
-    }
-    // No explicit route wired (the app shell gates on `user`): clear
-    // any stale session so the sign-in screen is what shows next.
-    void handleSignOut();
-  };
+  // Account actions live in Settings / header profile, not the hero.
 
   // Auto-updating hourly quote state
   const [quoteMode, setQuoteMode] = useState<'motivational' | 'islamic'>(
@@ -372,10 +344,12 @@ export default function Dashboard({
     label: string;
     value: string;
     done: boolean;
+    Icon: ComponentType<{ className?: string }>;
     action?: () => void;
   }[] = [
     {
       id: 'mood',
+      Icon: IconMood,
       label: t('dash.todayMood'),
       value: moodValue,
       done: summary.todayMood !== null,
@@ -383,6 +357,7 @@ export default function Dashboard({
     },
     {
       id: 'checkin',
+      Icon: IconCalendarCheck,
       label: t('dash.todayCheckin'),
       value: summary.checkinDoneToday ? t('dash.done') : t('dash.notYet'),
       done: summary.checkinDoneToday,
@@ -390,6 +365,7 @@ export default function Dashboard({
     },
     {
       id: 'sleep',
+      Icon: IconMoon,
       label: t('dash.todaySleep'),
       value: summary.sleepToday
         ? t('dash.sleepValue', {
@@ -402,6 +378,7 @@ export default function Dashboard({
     },
     {
       id: 'practice',
+      Icon: IconLeaf,
       label: t('dash.todayPractice'),
       value:
         summary.practicesToday > 0
@@ -471,58 +448,29 @@ export default function Dashboard({
 
   return (
     <Screen>
-      <div className="mx-auto max-w-3xl space-y-8">
-        {/* Hero: greeting, calm-now, reach-out, mood faces. */}
+      <div className="mx-auto max-w-3xl space-y-8 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-[88rem]">
+        {/* Hero: greeting + crisis actions + mood, full width. */}
         <header className="card-surface rise-in rounded-[2rem] bg-glow-500/10 p-6 sm:p-8">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-glow-400">
-              {greeting}
-            </p>
-            {/* Visible account action: sign out when signed in,
-                sign in as a guest — never buried in Settings only. */}
-            {user ? (
-              <button
-                type="button"
-                onClick={() => void handleSignOut()}
-                disabled={signingOut}
-                aria-label={
-                  user.email
-                    ? tr(
-                        `Sign out (${user.email})`,
-                        `সাইন আউট করুন (${user.email})`,
-                      )
-                    : tr('Sign out', 'সাইন আউট করুন')
-                }
-                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-night-700/70 bg-night-950/40 px-4 text-sm font-semibold text-mist-100 hover:border-glow-400/40 hover:text-mist-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {signingOut
-                  ? tr('Signing out…', 'সাইন আউট হচ্ছে…')
-                  : tr('Sign out', 'সাইন আউট করুন')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSignIn}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-glow-400/40 bg-glow-400/15 px-4 text-sm font-semibold text-glow-300 hover:bg-glow-400/25"
-              >
-                {tr('Sign in', 'সাইন ইন করুন')}
-              </button>
-            )}
+          <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,1fr)] lg:gap-10">
+          <div>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-glow-400">
+                {greeting}
+              </p>
+              <h1 className="mt-2 font-display text-[2rem] font-medium leading-[1.12] text-mist-50 sm:text-[2.5rem]">
+                {displayName}
+              </h1>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {summary.streak > 0 && !loadError && (
+                <span className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-glow-500/15 px-4 text-sm font-semibold text-glow-300">
+                  <IconLeaf className="h-4 w-4" />
+                  {summary.streak} · {t('dash.metricStreak')}
+                </span>
+              )}
+            </div>
           </div>
-          {signOutError && (
-            <p
-              role="alert"
-              className="mb-2 text-xs leading-relaxed text-rosesoft-300"
-            >
-              {signOutError}
-            </p>
-          )}
-          <h1 className="font-display text-[2rem] font-medium leading-[1.12] text-mist-50 sm:text-[2.5rem]">
-            {displayName}
-          </h1>
-          <p className="mt-2 max-w-[56ch] text-sm leading-relaxed text-mist-300">
-            {t('dash.sub')}
-          </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
             <button
               type="button"
@@ -543,13 +491,11 @@ export default function Dashboard({
               </button>
             )}
           </div>
-          <p className="mt-3 text-sm leading-relaxed text-mist-300">
-            {t('dash.calmNowBody')}
-          </p>
 
+          </div>
           <div
             ref={moodCardRef}
-            className="mt-7 scroll-mt-6 border-t border-night-700/50 pt-5"
+            className="scroll-mt-6 rounded-3xl border border-night-700/50 bg-night-950/30 p-5"
           >
             <h2
               id="mood-scale-question"
@@ -598,75 +544,87 @@ export default function Dashboard({
               </p>
             )}
           </div>
+          </div>
         </header>
 
-        <LoadErrorNotice message={loadError} />
-
-        {/* Today strip: real state, one tap to fill each tile in. */}
+        {/* Today: full-width stat-card row, real state only. */}
         <section aria-labelledby="dash-today-heading">
-          <SectionTitle sub={t('dash.todaySub')}>
-            <span id="dash-today-heading">{t('dash.today')}</span>
-          </SectionTitle>
-          {loading ? (
-            <div
-              aria-busy="true"
-              className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2
+              id="dash-today-heading"
+              className="font-display text-xl text-mist-50"
             >
-              {todayTiles.map((tile) => (
-                <div
-                  key={tile.id}
-                  className="card-surface min-h-[5.5rem] rounded-3xl p-4"
-                >
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-mist-300">
-                    {tile.label}
-                  </div>
-                  <div className="mt-2 text-sm text-mist-300">
-                    {t('dash.loadingToday')}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {todayTiles.map((tile) => {
-                const content = (
-                  <>
-                    <span className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-mist-300">
+              {t('dash.today')}
+            </h2>
+            <button
+              type="button"
+              onClick={() => onTab('practice')}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-glow-400/35 bg-glow-400/15 px-4 text-sm font-semibold text-glow-300 hover:bg-glow-400/25"
+            >
+              <IconLeaf className="h-4 w-4" />
+              {t('dash.goPractice')}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {todayTiles.map((tile, index) => {
+              const TileIcon = tile.Icon;
+              const tint =
+                index % 2 === 0 ? 'bg-glow-500/12' : 'bg-rosesoft-300/10';
+              const content = (
+                <>
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-mist-300">
                       {tile.label}
-                      {tile.done && (
-                        <IconCheck className="h-4 w-4 shrink-0 text-glow-300" />
-                      )}
                     </span>
-                    <span
-                      className={`mt-2 block text-base font-semibold leading-snug ${
-                        tile.done ? 'text-mist-50' : 'text-mist-300'
-                      }`}
-                    >
-                      {loadError ? '—' : tile.value}
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-night-950/30 text-glow-300">
+                      <TileIcon className="h-5 w-5" />
                     </span>
-                  </>
-                );
-                const className =
-                  'card-surface block min-h-[5.5rem] w-full rounded-3xl p-4 text-left';
-                return tile.action ? (
-                  <button
-                    key={tile.id}
-                    type="button"
-                    onClick={tile.action}
-                    aria-label={`${tile.label}: ${tile.value}`}
-                    className={`${className} transition-colors hover:border-glow-400/40`}
+                  </span>
+                  <span
+                    className={`mt-3 block truncate font-display text-2xl leading-tight ${
+                      tile.done ? 'text-mist-50' : 'text-mist-300'
+                    }`}
                   >
-                    {content}
-                  </button>
-                ) : (
-                  <div key={tile.id} className={className}>
-                    {content}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                    {loading
+                      ? t('dash.loadingToday')
+                      : loadError
+                        ? '—'
+                        : tile.value}
+                  </span>
+                  <span className="mt-1 flex items-center gap-1 text-xs text-mist-300">
+                    {tile.done && !loading && (
+                      <IconCheck className="h-3.5 w-3.5 text-glow-300" />
+                    )}
+                    {loading
+                      ? ' '
+                      : tile.done
+                        ? t('dash.done')
+                        : tr('Tap to add', 'যোগ করতে ট্যাপ করুন')}
+                  </span>
+                </>
+              );
+              const className = `card-surface block min-h-[7.5rem] w-full rounded-3xl p-4 text-left ${tint}`;
+              return tile.action ? (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={tile.action}
+                  aria-label={`${tile.label}: ${tile.value}`}
+                  aria-busy={loading || undefined}
+                  className={`${className} transition-colors hover:border-glow-400/40`}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div key={tile.id} className={className}>
+                  {content}
+                </div>
+              );
+            })}
+          </div>
         </section>
+
+        <LoadErrorNotice message={loadError} />
 
         {/* One gentle next step (welcome card for new / guest users). */}
         <section aria-labelledby="dash-next-heading">
@@ -764,7 +722,7 @@ export default function Dashboard({
 
         {/* Last 7 days: metrics, day dots, trend, sleep. */}
         <section aria-labelledby="dash-pattern-heading">
-          <SectionTitle sub={t('dash.patternSub')}>
+          <SectionTitle>
             <span id="dash-pattern-heading">{t('dash.pattern')}</span>
           </SectionTitle>
           {loading ? (
@@ -862,9 +820,6 @@ export default function Dashboard({
         {/* Toolbox: the sole shortcut block. */}
         <section aria-label={t('dash.toolbox')}>
           <Card>
-            <p className="mb-3 text-sm leading-relaxed text-mist-300">
-              {t('dash.toolboxSub')}
-            </p>
             <Toolbox tools={tools} />
           </Card>
         </section>
