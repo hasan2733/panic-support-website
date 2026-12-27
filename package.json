@@ -32,6 +32,7 @@
   "scripts": {
     "build": "tsc -b && vite build",
     "check:bundle": "node scripts/check-bundle-size.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "dev": "vite",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{json,md,html,ts}\"",

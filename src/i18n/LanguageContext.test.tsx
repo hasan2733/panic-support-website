@@ -56,6 +56,7 @@ describe('Bangla / English toggle (#78)', () => {
     expect(screen.getByText('শুধু এই মুহূর্তটা পার করুন।')).toBeInTheDocument();
     expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('bn');
     expect(document.documentElement.lang).toBe('bn');
+    expect(document.documentElement.dir).toBe('ltr');
 
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(screen.getByText('Home')).toBeInTheDocument();

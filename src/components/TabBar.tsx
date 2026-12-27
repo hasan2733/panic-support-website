@@ -219,7 +219,7 @@ export default function TabBar({
             ref={morePanelRef}
             id={morePanelId}
             aria-label={tr('More navigation', 'আরও নেভিগেশন')}
-            className={`absolute left-3 right-3 card-surface rounded-3xl p-2 ${compact ? 'bottom-[calc(4.1rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))]'}`}
+            className={`absolute inset-x-3 card-surface rounded-3xl p-2 ${compact ? 'bottom-[calc(4.1rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))]'}`}
             onClick={(event) => event.stopPropagation()}
           >
             {MORE_ITEMS.map((item, index) => {
@@ -236,7 +236,7 @@ export default function TabBar({
                       ? tr(`${t(item.labelKey)} — sign in to use`, `${t(item.labelKey)} — ব্যবহার করতে সাইন ইন করুন`)
                       : undefined
                   }
-                  className={`flex min-h-12 w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-mist-50 ${
+                  className={`flex min-h-12 w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-start text-mist-50 ${
                     itemActive ? 'bg-glow-500/20' : 'hover:bg-night-850'
                   }`}
                 >
@@ -263,7 +263,7 @@ export default function TabBar({
 
       <aside
         aria-label={tr('Main navigation', 'প্রধান নেভিগেশন')}
-        className={`fixed left-4 top-4 bottom-4 z-40 hidden flex-col card-surface rounded-[1.7rem] p-2 transition-[width] lg:flex ${
+        className={`fixed start-4 top-4 bottom-4 z-40 hidden flex-col card-surface rounded-[1.7rem] p-2 transition-[width] lg:flex ${
           navExpanded ? 'w-60 xl:w-64' : 'w-[4.5rem]'
         }`}
       >
@@ -294,7 +294,7 @@ export default function TabBar({
                 type="button"
                 onClick={onPanic}
                 title={t('nav.calmSpace')}
-                className={`flex min-h-11 w-full items-center gap-2.5 rounded-2xl border border-glow-400/40 bg-glow-500/20 px-3 text-left text-xs font-semibold text-glow-300 hover:bg-glow-500/30 ${
+                className={`flex min-h-11 w-full items-center gap-2.5 rounded-2xl border border-glow-400/40 bg-glow-500/20 px-3 text-start text-xs font-semibold text-glow-300 hover:bg-glow-500/30 ${
                   navExpanded ? '' : 'justify-center px-0'
                 }`}
               >
@@ -327,7 +327,7 @@ export default function TabBar({
 
       <nav
         aria-label={tr('Mobile navigation', 'মোবাইল নেভিগেশন')}
-        className={`fixed left-3 right-3 z-40 lg:hidden ${compact ? 'bottom-2 [@media(max-height:600px)]:hidden' : 'bottom-3'}`}
+        className={`fixed inset-x-3 z-40 lg:hidden ${compact ? 'bottom-2 [@media(max-height:600px)]:hidden' : 'bottom-3'}`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <div className={`mx-auto max-w-5xl card-surface rounded-[1.7rem] px-1.5 ${compact ? 'py-0' : 'py-1.5'}`}>
