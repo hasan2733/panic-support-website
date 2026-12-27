@@ -151,7 +151,119 @@ export interface SiteContentItem {
   reference: string;
   sourceUrl: string;
   published: boolean;
+  /** Optional monotonically increasing revision number for rollback/conflict checks. */
+  version?: number;
   createdAt: number;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export type AuditAction =
+  | 'content.create'
+  | 'content.update'
+  | 'content.publish'
+  | 'content.unpublish'
+  | 'content.delete'
+  | 'content.rollback'
+  | 'moderator.appoint'
+  | 'moderator.remove'
+  | 'directory.review_approve'
+  | 'directory.review_reject';
+
+export type AuditTargetType = 'siteContent' | 'moderator' | 'directoryReview';
+
+export interface AuditDiffField {
+  field: string;
+  before: string;
+  after: string;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  actorUid: string;
+  actorRole: 'admin' | 'moderator';
+  /** SHA-256 hex digest of normalized actor email (never raw email). */
+  actorEmailHash: string;
+  action: AuditAction;
+  targetType: AuditTargetType;
+  targetId: string;
+  targetLabel: string;
+  timestamp: number;
+  version?: number;
+  diffSummary: AuditDiffField[];
+}
+
+export interface SiteContentSnapshot {
+  section: SiteContentSection;
+  title: string;
+  subtitle: string;
+  body: string;
+  titleBn?: string;
+  subtitleBn?: string;
+  bodyBn?: string;
+  faithPath?: 'islam' | 'hinduism' | 'christianity' | 'secular';
+  reference: string;
+  sourceUrl: string;
+  published: boolean;
+}
+
+export interface SiteContentVersion {
+  id: string;
+  version: number;
+  snapshot: SiteContentSnapshot;
+  savedAt: number;
+  savedBy: string;
+  savedByRole: 'admin' | 'moderator';
+  savedByEmailHash: string;
+  reason: 'create' | 'update' | 'publish' | 'unpublish' | 'rollback' | 'baseline';
+  restoredFromVersion?: number;
+}
+
+export type VerificationMethod =
+  | 'official-website'
+  | 'official-list'
+  | 'published-report'
+  | 'direct-call';
+
+export type DirectoryEntryKind = 'helpline' | 'hospital';
+
+export interface DirectorySnapshot {
+  name: string;
+  phone: string;
+  sourceName: string;
+  sourceUrl: string;
+  verifiedOn: string;
+  verifiedBy: string;
+  verificationMethod: VerificationMethod;
+}
+
+export interface DirectoryReviewEntry {
+  id: string;
+  entryKind: DirectoryEntryKind;
+  entryId: string;
+  entryLabel: string;
+  reason: 'stale' | 'osm-diff' | 'manual-flag';
+  status: 'pending' | 'approved' | 'rejected';
+  verifiedSnapshot: DirectorySnapshot;
+  proposedSnapshot: DirectorySnapshot;
+  diffFields: AuditDiffField[];
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+  createdBy: string;
+  reviewedBy: string;
+  reviewedAt: number;
+}
+
+export interface DirectoryProvenanceOverride {
+  entryKind: DirectoryEntryKind;
+  entryId: string;
+  phone: string;
+  sourceName: string;
+  sourceUrl: string;
+  verifiedOn: string;
+  verifiedBy: string;
+  verificationMethod: VerificationMethod;
   updatedAt: number;
   updatedBy: string;
 }

@@ -18,6 +18,8 @@
  * is labelled straight-line in the UI, never presented as a road route.
  */
 
+import type { VerificationMethod } from '../types';
+
 export interface GeoPoint {
   latitude: number;
   longitude: number;
@@ -142,28 +144,46 @@ export function googleMapsDirectionsUrl(
 export const DIRECTORY_VERIFIED_ON = '2026-12-26';
 
 export interface DirectoryEntry {
+  /** Stable identifier for provenance overrides and the review queue. */
+  id: string;
   /** Lowercase name fragments (English and Bangla) that identify it. */
   match: string[];
   phone?: string;
   tertiary?: boolean;
   specialized?: boolean;
-  /** Where the phone/type was verified. */
+  /** Where the phone/type was verified (display text or URL). */
   source: string;
+  /** Structured provenance metadata (#383). */
+  sourceName: string;
+  sourceUrl: string;
+  verifiedBy: string;
+  verifiedOn: string;
+  verificationMethod: VerificationMethod;
 }
 
+const DIRECTORY_VERIFIED_BY = 'maintainer-manual-check';
 const DGHS_TERTIARY_LIST =
   'DGHS "Tertiary level hospital" list, hospitaldghs.gov.bd (checked 2026-12-26)';
+const DGHS_TERTIARY_NAME = 'DGHS Tertiary Level Hospital List';
+const DGHS_TERTIARY_URL = 'https://hospitaldghs.gov.bd';
 
 export const VERIFIED_DIRECTORY: DirectoryEntry[] = [
   {
+    id: 'dmch',
     // Source: dmch.gov.bd lists 02-55165001 (also UK govt medical
     // facilities list for Bangladesh); DGHS tertiary list for type.
     match: ['dhaka medical college', 'dmch', 'ঢাকা মেডিকেল কলেজ'],
     phone: '02-55165001',
     tertiary: true,
     source: 'https://dmch.gov.bd',
+    sourceName: 'Dhaka Medical College Hospital',
+    sourceUrl: 'https://dmch.gov.bd',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'bmu-bsmmu',
     // Source: Bangladesh Medical University (formerly BSMMU) official
     // contact page, bmu.ac.bd — telephone exchange +88-02-55165761.
     match: [
@@ -177,16 +197,28 @@ export const VERIFIED_DIRECTORY: DirectoryEntry[] = [
     tertiary: true,
     specialized: true,
     source: 'https://bmu.ac.bd',
+    sourceName: 'Bangladesh Medical University (formerly BSMMU)',
+    sourceUrl: 'https://bmu.ac.bd',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'square-dhaka',
     // Source: squarehospital.com — "For appointment, emergency, billing
     // & information: 10616"; site describes a tertiary care hospital.
     match: ['square hospital', 'স্কয়ার হাসপাতাল'],
     phone: '10616',
     tertiary: true,
     source: 'https://www.squarehospital.com',
+    sourceName: 'Square Hospitals Ltd.',
+    sourceUrl: 'https://www.squarehospital.com',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'evercare-dhaka',
     // Source: evercarebd.com — hotline 10678, "super-specialty tertiary
     // care hospital". Apollo Hospitals Dhaka is its former name.
     match: [
@@ -198,24 +230,42 @@ export const VERIFIED_DIRECTORY: DirectoryEntry[] = [
     tertiary: true,
     specialized: true,
     source: 'https://www.evercarebd.com/en/dhaka',
+    sourceName: 'Evercare Hospital Dhaka',
+    sourceUrl: 'https://www.evercarebd.com/en/dhaka',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'united-continental-dhaka',
     // Source: uhlbd.com / continental.health — 24/7 hotline 10666.
     // United Hospital was renamed Continental Hospital PLC in 2026.
     match: ['united hospital', 'continental hospital', 'ইউনাইটেড হাসপাতাল'],
     phone: '10666',
     tertiary: true,
     source: 'https://uhlbd.com',
+    sourceName: 'United / Continental Hospital Dhaka',
+    sourceUrl: 'https://uhlbd.com',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'labaid-dhaka',
     // Source: labaid.com.bd — group hotline 10606; LABAID Specialized
     // Hospital describes itself as a tertiary care hospital.
     match: ['labaid', 'ল্যাবএইড'],
     phone: '10606',
     tertiary: true,
     source: 'https://www.labaid.com.bd',
+    sourceName: 'LABAID Specialized Hospital',
+    sourceUrl: 'https://www.labaid.com.bd',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'ibn-sina-specialized',
     // Source: ibnsinatrust.com contact page — Ibn Sina Specialized
     // Hospital, Dhanmondi: information & doctor serial 09610009630.
     // Listed before the generic Ibn Sina entry so it wins for that name.
@@ -223,46 +273,82 @@ export const VERIFIED_DIRECTORY: DirectoryEntry[] = [
     phone: '09610009630',
     specialized: true,
     source: 'https://ibnsinatrust.com/contact.php',
+    sourceName: 'Ibn Sina Trust (Specialized Hospital)',
+    sourceUrl: 'https://ibnsinatrust.com/contact.php',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'ibn-sina-general',
     // Source: ibnsinatrust.com — Ibn Sina Trust general hotline 10615.
     match: ['ibn sina', 'ইবনে সিনা'],
     phone: '10615',
     source: 'https://ibnsinatrust.com/contact.php',
+    sourceName: 'Ibn Sina Trust hotline',
+    sourceUrl: 'https://ibnsinatrust.com/contact.php',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'kurmitola-general',
     // Source: kgh.gov.bd — information centre 02-55062388 (24 hours).
     match: ['kurmitola', 'কুর্মিটোলা'],
     phone: '02-55062388',
     tertiary: true,
     source: 'https://kgh.gov.bd',
+    sourceName: 'Kurmitola General Hospital',
+    sourceUrl: 'https://kgh.gov.bd',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'mugda-medical',
     // Source: mumc.gov.bd contact page — phone 02-222253223.
     match: ['mugda medical', 'মুগদা মেডিকেল'],
     phone: '02-222253223',
     tertiary: true,
     source: 'https://mumc.gov.bd',
+    sourceName: 'Mugda Medical College Hospital',
+    sourceUrl: 'https://mumc.gov.bd',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'suhrawardy-medical',
     // Source: shsmch.gov.bd about page — 02-55026708; site calls it a
     // tertiary level hospital.
     match: ['suhrawardy medical', 'সোহরাওয়ার্দী মেডিকেল'],
     phone: '02-55026708',
     tertiary: true,
     source: 'https://shsmch.gov.bd/about-us/',
+    sourceName: 'Shaheed Suhrawardy Medical College Hospital',
+    sourceUrl: 'https://shsmch.gov.bd/about-us/',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
+    id: 'holy-family',
     // Source: holyfamily.com.bd — hospital phone 02-41031875; described
     // as a tertiary hospital.
     match: ['holy family', 'হলি ফ্যামিলি'],
     phone: '02-41031875',
     tertiary: true,
     source: 'https://holyfamily.com.bd',
+    sourceName: 'Holy Family Red Crescent Medical College Hospital',
+    sourceUrl: 'https://holyfamily.com.bd',
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   // Divisional government medical college hospitals: phone + tertiary
   // type from the DGHS tertiary-level list (see DGHS_TERTIARY_LIST).
   {
+    id: 'chattogram-medical',
     match: [
       'chittagong medical college',
       'chattogram medical college',
@@ -271,38 +357,74 @@ export const VERIFIED_DIRECTORY: DirectoryEntry[] = [
     phone: '031-630179',
     tertiary: true,
     source: DGHS_TERTIARY_LIST,
+    sourceName: DGHS_TERTIARY_NAME,
+    sourceUrl: DGHS_TERTIARY_URL,
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
+    id: 'rajshahi-medical',
     match: ['rajshahi medical college', 'রাজশাহী মেডিকেল কলেজ'],
     phone: '0721-775651',
     tertiary: true,
     source: DGHS_TERTIARY_LIST,
+    sourceName: DGHS_TERTIARY_NAME,
+    sourceUrl: DGHS_TERTIARY_URL,
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
+    id: 'khulna-medical',
     match: ['khulna medical college', 'খুলনা মেডিকেল কলেজ'],
     phone: '041-762601',
     tertiary: true,
     source: DGHS_TERTIARY_LIST,
+    sourceName: DGHS_TERTIARY_NAME,
+    sourceUrl: DGHS_TERTIARY_URL,
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
+    id: 'sylhet-osmani',
     match: ['sylhet m a g osmani', 'sylhet mag osmani', 'সিলেট এম এ জি ওসমানী'],
     phone: '0821-714613',
     tertiary: true,
     source: DGHS_TERTIARY_LIST,
+    sourceName: DGHS_TERTIARY_NAME,
+    sourceUrl: DGHS_TERTIARY_URL,
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
+    id: 'rangpur-medical',
     match: ['rangpur medical college', 'রংপুর মেডিকেল কলেজ'],
     phone: '0521-63630',
     tertiary: true,
     source: DGHS_TERTIARY_LIST,
+    sourceName: DGHS_TERTIARY_NAME,
+    sourceUrl: DGHS_TERTIARY_URL,
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
+    id: 'mymensingh-medical',
     match: ['mymensingh medical college', 'ময়মনসিংহ মেডিকেল কলেজ'],
     phone: '091-66061',
     tertiary: true,
     source: DGHS_TERTIARY_LIST,
+    sourceName: DGHS_TERTIARY_NAME,
+    sourceUrl: DGHS_TERTIARY_URL,
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
+    id: 'mitford-ssmc',
     // DGHS list prints no area code for these two, so no phone is added
     // rather than guessing one; only the verified tertiary type is used.
     match: [
@@ -312,8 +434,14 @@ export const VERIFIED_DIRECTORY: DirectoryEntry[] = [
     ],
     tertiary: true,
     source: DGHS_TERTIARY_LIST,
+    sourceName: DGHS_TERTIARY_NAME,
+    sourceUrl: DGHS_TERTIARY_URL,
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
+    id: 'sher-e-bangla-medical',
     match: [
       'sher-e-bangla medical college',
       'sher e bangla medical college',
@@ -321,6 +449,11 @@ export const VERIFIED_DIRECTORY: DirectoryEntry[] = [
     ],
     tertiary: true,
     source: DGHS_TERTIARY_LIST,
+    sourceName: DGHS_TERTIARY_NAME,
+    sourceUrl: DGHS_TERTIARY_URL,
+    verifiedBy: DIRECTORY_VERIFIED_BY,
+    verifiedOn: DIRECTORY_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
 ];
 

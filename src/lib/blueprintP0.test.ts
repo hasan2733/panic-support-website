@@ -28,6 +28,12 @@ import {
 } from './pinLock';
 import { isHelplineStale } from './emergencyContacts';
 
+const batchMocks = vi.hoisted(() => ({
+  set: vi.fn(),
+  delete: vi.fn(),
+  commit: vi.fn(),
+}));
+
 const firestoreMocks = vi.hoisted(() => ({
   Timestamp: {
     fromMillis: vi.fn((ms: number) => ({
@@ -43,7 +49,10 @@ const firestoreMocks = vi.hoisted(() => ({
   getDocs: vi.fn(),
   orderBy: vi.fn((...args: unknown[]) => ({ kind: 'orderBy', args })),
   query: vi.fn((...args: unknown[]) => ({ kind: 'query', args })),
+  runTransaction: vi.fn(),
   setDoc: vi.fn(),
+  where: vi.fn((...args: unknown[]) => ({ kind: 'where', args })),
+  writeBatch: vi.fn(() => batchMocks),
 }));
 vi.mock('firebase/firestore', () => firestoreMocks);
 vi.mock('./firestore', () => ({ db: { kind: 'db' } }));
@@ -165,14 +174,14 @@ describe('F19 moderator expiry + scope', () => {
       new Error('Missing or insufficient permissions.'),
       { code: 'permission-denied' },
     );
-    firestoreMocks.setDoc.mockRejectedValue(denied);
+    batchMocks.commit.mockRejectedValue(denied);
     // Fails loudly (rules-not-published) instead of writing a grant
     // with no expiry/scopes.
     await expect(
       appointModerator('mod@example.com', 'admin-uid'),
     ).rejects.toBe(denied);
-    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
-    const written = firestoreMocks.setDoc.mock.calls[0][1];
+    expect(batchMocks.commit).toHaveBeenCalledTimes(1);
+    const written = batchMocks.set.mock.calls[0][1];
     expect(written).toHaveProperty('expiresAt');
     expect(written.scopes).toEqual(['content']);
   });

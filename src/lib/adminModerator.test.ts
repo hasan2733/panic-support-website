@@ -14,6 +14,12 @@ import {
   normalizeEmail,
 } from './admin';
 
+const batchMocks = vi.hoisted(() => ({
+  set: vi.fn(),
+  delete: vi.fn(),
+  commit: vi.fn(),
+}));
+
 const firestoreMocks = vi.hoisted(() => ({
   collection: vi.fn((...args: unknown[]) => ({ kind: 'collection', args })),
   deleteDoc: vi.fn(),
@@ -25,7 +31,10 @@ const firestoreMocks = vi.hoisted(() => ({
   getDocs: vi.fn(),
   orderBy: vi.fn((...args: unknown[]) => ({ kind: 'orderBy', args })),
   query: vi.fn((...args: unknown[]) => ({ kind: 'query', args })),
+  runTransaction: vi.fn(),
   setDoc: vi.fn(),
+  where: vi.fn((...args: unknown[]) => ({ kind: 'where', args })),
+  writeBatch: vi.fn(() => batchMocks),
 }));
 
 vi.mock('firebase/firestore', () => firestoreMocks);
@@ -174,7 +183,7 @@ describe('listModerators', () => {
 describe('appointModerator', () => {
   it('writes moderators/{normalizedEmail} and returns the entry', async () => {
     firestoreMocks.getDoc.mockResolvedValue({ exists: () => false });
-    firestoreMocks.setDoc.mockResolvedValue(undefined);
+    batchMocks.commit.mockResolvedValue(undefined);
     const entry = await appointModerator('  Mod@Example.com ', 'admin-uid', {
       uid: ' mod-uid ',
       displayName: '  Mod Name ',
@@ -192,7 +201,7 @@ describe('appointModerator', () => {
       'moderators',
       'mod@example.com',
     );
-    expect(firestoreMocks.setDoc).toHaveBeenCalledWith(
+    expect(batchMocks.set).toHaveBeenCalledWith(
       { kind: 'doc', args: [{ kind: 'db' }, 'moderators', 'mod@example.com'] },
       expect.objectContaining({
         email: 'mod@example.com',
@@ -200,11 +209,21 @@ describe('appointModerator', () => {
         expiresAt: expect.objectContaining({ kind: 'timestamp' }),
       }),
     );
+    // Also writes exactly one immutable audit entry atomically
+    expect(batchMocks.set).toHaveBeenCalledWith(
+      expect.objectContaining({ args: [{ kind: 'db' }, 'adminAuditLog', expect.any(String)] }),
+      expect.objectContaining({
+        action: 'moderator.appoint',
+        actorRole: 'admin',
+        actorUid: 'admin-uid',
+      }),
+    );
+    expect(batchMocks.commit).toHaveBeenCalledTimes(1);
   });
 
   it('defaults uid/displayName to empty strings', async () => {
     firestoreMocks.getDoc.mockResolvedValue({ exists: () => false });
-    firestoreMocks.setDoc.mockResolvedValue(undefined);
+    batchMocks.commit.mockResolvedValue(undefined);
     const entry = await appointModerator('mod@example.com', 'admin-uid');
     expect(entry.uid).toBe('');
     expect(entry.displayName).toBe('');

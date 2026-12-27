@@ -22,7 +22,9 @@ import {
   getDocs,
   orderBy,
   query,
+  runTransaction,
   where,
+  writeBatch,
   setDoc,
 } from 'firebase/firestore';
 import { db } from './firestore';
@@ -39,13 +41,80 @@ import {
   sanitizeHttpUrl,
   type AdminRole,
 } from './admin';
+import {
+  computeContentDiff,
+  detectContentConflict,
+  hashActorEmail,
+  inferContentAction,
+  toSiteContentSnapshot,
+  truncateDiffValue,
+  versionReasonFromAction,
+} from './adminAudit';
+import {
+  buildOverrideKey,
+  computeDirectoryDiff,
+  isValidIsoDate,
+} from './directoryProvenance';
 import type {
+  AdminAuditEntry,
   AdminUserDirectoryEntry,
   AdminUserStats,
+  AuditAction,
+  AuditDiffField,
+  AuditTargetType,
+  DirectoryEntryKind,
+  DirectoryReviewEntry,
+  DirectorySnapshot,
   ModeratorEntry,
   SiteContentItem,
   SiteContentSection,
+  SiteContentSnapshot,
+  SiteContentVersion,
 } from '../types';
+
+export interface AuditActor {
+  uid: string;
+  role: 'admin' | 'moderator';
+  email: string;
+}
+
+function buildAuditEntryPayload(
+  id: string,
+  actor: AuditActor,
+  actorEmailHash: string,
+  action: AuditAction,
+  targetType: AuditTargetType,
+  targetId: string,
+  targetLabel: string,
+  diffSummary: AuditDiffField[],
+  timestamp: number,
+  version?: number,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    actorUid: actor.uid,
+    actorRole: actor.role,
+    actorEmailHash,
+    action,
+    targetType,
+    targetId: targetId.slice(0, 200),
+    targetLabel: truncateDiffValue(targetLabel).slice(0, 160),
+    timestamp,
+    diffSummary: diffSummary.slice(0, 15).map((d) => ({
+      field: d.field.slice(0, 40),
+      before: truncateDiffValue(d.before),
+      after: truncateDiffValue(d.after),
+    })),
+  };
+  if (typeof version === 'number' && version > 0) {
+    payload.version = version;
+  }
+  void id;
+  return payload;
+}
+
+function makeAuditId(action: AuditAction, now: number): string {
+  return `${action.replace(/\./g, '-')}-${now}-${Math.random().toString(36).slice(2, 7)}`;
+}
 
 const SYNC_COOLDOWN_MS = 180_000;
 const recentSyncMap = new Map<string, number>();
@@ -183,6 +252,7 @@ export async function listSiteContent(
       reference: raw.reference ?? '',
       sourceUrl: raw.sourceUrl ?? '',
       published: Boolean(raw.published),
+      version: typeof raw.version === 'number' && raw.version > 0 ? raw.version : undefined,
       createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
       updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
       updatedBy: raw.updatedBy ?? '',
@@ -195,6 +265,11 @@ export async function listSiteContent(
 export async function saveSiteContentItem(
   adminUid: string,
   draft: SiteContentDraft,
+  opts?: {
+    actorRole?: 'admin' | 'moderator';
+    actorEmail?: string;
+    expectedUpdatedAt?: number;
+  },
 ): Promise<SiteContentItem> {
   const title = draft.title.trim().slice(0, 160);
   const body = draft.body.trim().slice(0, 5000);
@@ -208,9 +283,17 @@ export async function saveSiteContentItem(
   }
 
   const now = Date.now();
+  const isCreate = !draft.id;
   const id =
     draft.id ||
     `${draft.section}-${now}-${Math.random().toString(36).slice(2, 6)}`;
+  const actor: AuditActor = {
+    uid: adminUid,
+    role: opts?.actorRole ?? 'admin',
+    email: opts?.actorEmail ?? '',
+  };
+  const actorEmailHash = await hashActorEmail(actor.email);
+
   const payload: Record<string, unknown> = {
     section: draft.section,
     title,
@@ -234,12 +317,427 @@ export async function saveSiteContentItem(
   if (bodyBn) payload.bodyBn = bodyBn;
   if (draft.faithPath) payload.faithPath = draft.faithPath;
 
-  await setDoc(doc(db, 'siteContent', id), payload);
-  return { id, ...payload } as SiteContentItem;
+  const contentRef = doc(db, 'siteContent', id);
+  const afterSnap = toSiteContentSnapshot(payload as Partial<SiteContentItem>);
+
+  const savedVersion = await runTransaction(db, async (tx) => {
+    const existingDoc = await tx.get(contentRef);
+    const existingData = existingDoc.exists()
+      ? (existingDoc.data() as Partial<SiteContentItem>)
+      : null;
+
+    if (
+      existingData &&
+      detectContentConflict(existingData.updatedAt, opts?.expectedUpdatedAt)
+    ) {
+      throw new Error('conflict');
+    }
+
+    const beforeSnap = existingData ? toSiteContentSnapshot(existingData) : null;
+    const prevVersion =
+      existingData && typeof existingData.version === 'number' && existingData.version > 0
+        ? existingData.version
+        : 0;
+    const nextVersion = existingData ? (prevVersion > 0 ? prevVersion + 1 : 2) : 1;
+
+    // Preserve immutable baseline for legacy docs that predate version history.
+    if (existingData && prevVersion === 0) {
+      tx.set(doc(db, 'siteContent', id, 'versions', 'v1'), {
+        version: 1,
+        snapshot: beforeSnap,
+        savedAt: existingData.updatedAt || existingData.createdAt || now,
+        savedBy: existingData.updatedBy || adminUid,
+        savedByRole: 'admin',
+        savedByEmailHash: 'legacy',
+        reason: 'baseline',
+      });
+    }
+
+    const finalCreatedAt =
+      existingData && typeof existingData.createdAt === 'number' && existingData.createdAt > 0
+        ? existingData.createdAt
+        : (payload.createdAt as number);
+    const action = inferContentAction(isCreate && !existingData, beforeSnap, afterSnap);
+    const diffSummary = computeContentDiff(beforeSnap, afterSnap);
+
+    tx.set(contentRef, {
+      ...payload,
+      createdAt: finalCreatedAt,
+      version: nextVersion,
+    });
+    tx.set(doc(db, 'siteContent', id, 'versions', `v${nextVersion}`), {
+      version: nextVersion,
+      snapshot: afterSnap,
+      savedAt: now,
+      savedBy: adminUid,
+      savedByRole: actor.role,
+      savedByEmailHash: actorEmailHash,
+      reason: versionReasonFromAction(action),
+    });
+    const auditId = makeAuditId(action, now);
+    tx.set(
+      doc(db, 'adminAuditLog', auditId),
+      buildAuditEntryPayload(
+        auditId,
+        actor,
+        actorEmailHash,
+        action,
+        'siteContent',
+        id,
+        title,
+        diffSummary,
+        now,
+        nextVersion,
+      ),
+    );
+    payload.createdAt = finalCreatedAt;
+    return nextVersion;
+  });
+
+  return { id, ...payload, version: savedVersion } as SiteContentItem;
 }
 
-export async function deleteSiteContentItem(id: string): Promise<void> {
-  await deleteDoc(doc(db, 'siteContent', id));
+export async function listSiteContentVersions(
+  contentId: string,
+): Promise<SiteContentVersion[]> {
+  const snap = await getDocs(collection(db, 'siteContent', contentId, 'versions'));
+  return snap.docs
+    .map((d) => {
+      const raw = d.data() as Partial<SiteContentVersion>;
+      return {
+        id: d.id,
+        version: typeof raw.version === 'number' ? raw.version : 0,
+        snapshot: (raw.snapshot ?? {}) as SiteContentSnapshot,
+        savedAt: typeof raw.savedAt === 'number' ? raw.savedAt : 0,
+        savedBy: raw.savedBy ?? '',
+        savedByRole:
+          raw.savedByRole === 'moderator'
+            ? ('moderator' as const)
+            : ('admin' as const),
+        savedByEmailHash: raw.savedByEmailHash ?? '',
+        reason: raw.reason ?? 'update',
+        restoredFromVersion:
+          typeof raw.restoredFromVersion === 'number'
+            ? raw.restoredFromVersion
+            : undefined,
+      };
+    })
+    .sort((a, b) => b.version - a.version || b.savedAt - a.savedAt);
+}
+
+export async function rollbackSiteContentVersion(
+  actor: AuditActor,
+  contentId: string,
+  targetVersion: SiteContentVersion,
+  expectedUpdatedAt: number,
+): Promise<SiteContentItem> {
+  const now = Date.now();
+  const actorEmailHash = await hashActorEmail(actor.email);
+  const contentRef = doc(db, 'siteContent', contentId);
+
+  return runTransaction(db, async (tx) => {
+    const existingDoc = await tx.get(contentRef);
+    if (!existingDoc.exists()) {
+      throw new Error('not-found');
+    }
+    const current = existingDoc.data() as Partial<SiteContentItem>;
+    if (detectContentConflict(current.updatedAt, expectedUpdatedAt)) {
+      throw new Error('conflict');
+    }
+    const beforeSnap = toSiteContentSnapshot(current);
+    const restoredSnap = toSiteContentSnapshot(targetVersion.snapshot);
+    const prevVersion =
+      typeof current.version === 'number' && current.version > 0 ? current.version : 1;
+    const nextVersion = prevVersion + 1;
+    const createdAt =
+      typeof current.createdAt === 'number' && current.createdAt > 0 ? current.createdAt : now;
+
+    const restoredDoc: Record<string, unknown> = {
+      section: restoredSnap.section,
+      title: restoredSnap.title,
+      subtitle: restoredSnap.subtitle,
+      body: restoredSnap.body,
+      reference: restoredSnap.reference,
+      sourceUrl: sanitizeHttpUrl(restoredSnap.sourceUrl).slice(0, 500),
+      published: Boolean(restoredSnap.published),
+      version: nextVersion,
+      createdAt,
+      updatedAt: now,
+      updatedBy: actor.uid,
+    };
+    if (restoredSnap.titleBn) restoredDoc.titleBn = restoredSnap.titleBn;
+    if (restoredSnap.subtitleBn) restoredDoc.subtitleBn = restoredSnap.subtitleBn;
+    if (restoredSnap.bodyBn) restoredDoc.bodyBn = restoredSnap.bodyBn;
+    if (restoredSnap.faithPath) restoredDoc.faithPath = restoredSnap.faithPath;
+
+    const diffSummary = computeContentDiff(beforeSnap, restoredSnap);
+    tx.set(contentRef, restoredDoc);
+    tx.set(doc(db, 'siteContent', contentId, 'versions', `v${nextVersion}`), {
+      version: nextVersion,
+      snapshot: restoredSnap,
+      savedAt: now,
+      savedBy: actor.uid,
+      savedByRole: actor.role,
+      savedByEmailHash: actorEmailHash,
+      reason: 'rollback',
+      restoredFromVersion: targetVersion.version,
+    });
+    const auditId = makeAuditId('content.rollback', now);
+    tx.set(
+      doc(db, 'adminAuditLog', auditId),
+      buildAuditEntryPayload(
+        auditId,
+        actor,
+        actorEmailHash,
+        'content.rollback',
+        'siteContent',
+        contentId,
+        restoredSnap.title,
+        diffSummary,
+        now,
+        nextVersion,
+      ),
+    );
+    return { id: contentId, ...restoredDoc } as SiteContentItem;
+  });
+}
+
+export async function deleteSiteContentItem(
+  id: string,
+  actor?: AuditActor,
+): Promise<void> {
+  if (!actor) {
+    await deleteDoc(doc(db, 'siteContent', id));
+    return;
+  }
+  const now = Date.now();
+  const actorEmailHash = await hashActorEmail(actor.email);
+  const contentRef = doc(db, 'siteContent', id);
+  await runTransaction(db, async (tx) => {
+    const existingDoc = await tx.get(contentRef);
+    const existingData = existingDoc.exists()
+      ? (existingDoc.data() as Partial<SiteContentItem>)
+      : null;
+    const beforeSnap = existingData ? toSiteContentSnapshot(existingData) : null;
+    tx.delete(contentRef);
+    const auditId = makeAuditId('content.delete', now);
+    tx.set(
+      doc(db, 'adminAuditLog', auditId),
+      buildAuditEntryPayload(
+        auditId,
+        actor,
+        actorEmailHash,
+        'content.delete',
+        'siteContent',
+        id,
+        existingData?.title ?? id,
+        computeContentDiff(beforeSnap, null),
+        now,
+      ),
+    );
+  });
+}
+
+export async function listAuditLog(
+  role: AdminRole,
+  actorUid: string,
+): Promise<AdminAuditEntry[]> {
+  if (role === 'none') return [];
+  const q =
+    role === 'admin'
+      ? collection(db, 'adminAuditLog')
+      : query(collection(db, 'adminAuditLog'), where('actorUid', '==', actorUid));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => {
+      const raw = d.data() as Partial<AdminAuditEntry>;
+      return {
+        id: d.id,
+        actorUid: raw.actorUid ?? '',
+        actorRole:
+          raw.actorRole === 'moderator'
+            ? ('moderator' as const)
+            : ('admin' as const),
+        actorEmailHash: raw.actorEmailHash ?? '',
+        action: (raw.action ?? 'content.update') as AuditAction,
+        targetType: (raw.targetType ?? 'siteContent') as AuditTargetType,
+        targetId: raw.targetId ?? '',
+        targetLabel: raw.targetLabel ?? '',
+        timestamp: typeof raw.timestamp === 'number' ? raw.timestamp : 0,
+        version: typeof raw.version === 'number' ? raw.version : undefined,
+        diffSummary: Array.isArray(raw.diffSummary) ? raw.diffSummary : [],
+      };
+    })
+    .sort((a, b) => b.timestamp - a.timestamp);
+}
+
+export async function listDirectoryReviews(): Promise<DirectoryReviewEntry[]> {
+  const snap = await getDocs(collection(db, 'directoryReviews'));
+  return snap.docs
+    .map((d) => {
+      const raw = d.data() as Partial<DirectoryReviewEntry>;
+      return {
+        id: d.id,
+        entryKind: (raw.entryKind ?? 'helpline') as DirectoryEntryKind,
+        entryId: raw.entryId ?? d.id,
+        entryLabel: raw.entryLabel ?? d.id,
+        reason: raw.reason ?? 'stale',
+        status: raw.status ?? 'pending',
+        verifiedSnapshot: raw.verifiedSnapshot as DirectorySnapshot,
+        proposedSnapshot: raw.proposedSnapshot as DirectorySnapshot,
+        diffFields: Array.isArray(raw.diffFields) ? raw.diffFields : [],
+        note: raw.note ?? '',
+        createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
+        updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+        createdBy: raw.createdBy ?? '',
+        reviewedBy: raw.reviewedBy ?? '',
+        reviewedAt: typeof raw.reviewedAt === 'number' ? raw.reviewedAt : 0,
+      };
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export interface DirectoryReviewDraft {
+  id: string;
+  entryKind: DirectoryEntryKind;
+  entryId: string;
+  entryLabel: string;
+  reason: 'stale' | 'osm-diff' | 'manual-flag';
+  verifiedSnapshot: DirectorySnapshot;
+  proposedSnapshot: DirectorySnapshot;
+  note?: string;
+}
+
+export async function createDirectoryReview(
+  actor: AuditActor,
+  draft: DirectoryReviewDraft,
+): Promise<DirectoryReviewEntry> {
+  const now = Date.now();
+  const diffFields = computeDirectoryDiff(
+    draft.verifiedSnapshot,
+    draft.proposedSnapshot,
+  );
+  const entry: DirectoryReviewEntry = {
+    id: draft.id,
+    entryKind: draft.entryKind,
+    entryId: draft.entryId,
+    entryLabel: draft.entryLabel.trim().slice(0, 160),
+    reason: draft.reason,
+    status: 'pending',
+    verifiedSnapshot: draft.verifiedSnapshot,
+    proposedSnapshot: draft.proposedSnapshot,
+    diffFields,
+    note: (draft.note ?? '').trim().slice(0, 1000),
+    createdAt: now,
+    updatedAt: now,
+    createdBy: actor.uid,
+    reviewedBy: '',
+    reviewedAt: 0,
+  };
+  await setDoc(doc(db, 'directoryReviews', draft.id), {
+    entryKind: entry.entryKind,
+    entryId: entry.entryId,
+    entryLabel: entry.entryLabel,
+    reason: entry.reason,
+    status: entry.status,
+    verifiedSnapshot: entry.verifiedSnapshot,
+    proposedSnapshot: entry.proposedSnapshot,
+    diffFields: entry.diffFields,
+    note: entry.note,
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt,
+    createdBy: entry.createdBy,
+    reviewedBy: entry.reviewedBy,
+    reviewedAt: entry.reviewedAt,
+  });
+  return entry;
+}
+
+export async function resolveDirectoryReview(
+  actor: AuditActor,
+  reviewId: string,
+  decision: 'approved' | 'rejected',
+  note: string,
+): Promise<DirectoryReviewEntry> {
+  const now = Date.now();
+  const actorEmailHash = await hashActorEmail(actor.email);
+  const reviewRef = doc(db, 'directoryReviews', reviewId);
+
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(reviewRef);
+    if (!snap.exists()) throw new Error('not-found');
+    const current = snap.data() as Omit<DirectoryReviewEntry, 'id'>;
+    if (current.status !== 'pending') {
+      throw new Error('conflict');
+    }
+    const cleanNote = note.trim().slice(0, 1000);
+    const updated: DirectoryReviewEntry = {
+      id: reviewId,
+      ...current,
+      status: decision,
+      note: cleanNote || current.note,
+      updatedAt: now,
+      reviewedBy: actor.uid,
+      reviewedAt: now,
+    };
+    tx.set(reviewRef, {
+      entryKind: updated.entryKind,
+      entryId: updated.entryId,
+      entryLabel: updated.entryLabel,
+      reason: updated.reason,
+      status: updated.status,
+      verifiedSnapshot: updated.verifiedSnapshot,
+      proposedSnapshot: updated.proposedSnapshot,
+      diffFields: updated.diffFields,
+      note: updated.note,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+      createdBy: updated.createdBy,
+      reviewedBy: updated.reviewedBy,
+      reviewedAt: updated.reviewedAt,
+    });
+
+    if (decision === 'approved') {
+      const prop = updated.proposedSnapshot;
+      const verifiedOn = isValidIsoDate(prop.verifiedOn)
+        ? prop.verifiedOn
+        : new Date(now).toISOString().slice(0, 10);
+      const overrideKey = buildOverrideKey(updated.entryKind, updated.entryId);
+      tx.set(doc(db, 'directoryOverrides', overrideKey), {
+        entryKind: updated.entryKind,
+        entryId: updated.entryId,
+        phone: prop.phone.trim().slice(0, 40),
+        sourceName: prop.sourceName.trim().slice(0, 200),
+        sourceUrl: sanitizeHttpUrl(prop.sourceUrl).slice(0, 500),
+        verifiedOn,
+        verifiedBy: prop.verifiedBy.trim().slice(0, 120) || 'maintainer-manual-check',
+        verificationMethod: prop.verificationMethod,
+        updatedAt: now,
+        updatedBy: actor.uid,
+      });
+    }
+
+    const action: AuditAction =
+      decision === 'approved'
+        ? 'directory.review_approve'
+        : 'directory.review_reject';
+    const auditId = makeAuditId(action, now);
+    tx.set(
+      doc(db, 'adminAuditLog', auditId),
+      buildAuditEntryPayload(
+        auditId,
+        actor,
+        actorEmailHash,
+        action,
+        'directoryReview',
+        reviewId,
+        updated.entryLabel,
+        updated.diffFields,
+        now,
+      ),
+    );
+    return updated;
+  });
 }
 
 /**
@@ -305,6 +803,7 @@ export async function appointModerator(
     ttlDays?: number;
     /** Granted scopes (default `['content']`, the only scope today). */
     scopes?: string[];
+    actorEmail?: string;
   },
 ): Promise<ModeratorEntry> {
   const normalized = normalizeEmail(email);
@@ -341,25 +840,73 @@ export async function appointModerator(
     expiresAt: now + ttlDays * 86_400_000,
     scopes,
   };
-  // expiresAt is stored as a Timestamp so firestore.rules can compare
-  // it with request.time; the returned entry keeps epoch ms. No legacy
-  // no-expiry fallback: if the published rules reject this shape, the
-  // appointment fails loudly (rules-not-published banner) instead of
-  // silently creating a grant that never expires.
-  await setDoc(ref, {
+  const actorEmailHash = await hashActorEmail(opts?.actorEmail ?? ADMIN_EMAIL);
+  const targetEmailHash = await hashActorEmail(normalized);
+  const batch = writeBatch(db);
+  batch.set(ref, {
     ...entry,
     expiresAt: Timestamp.fromMillis(entry.expiresAt),
   });
+  const auditId = makeAuditId('moderator.appoint', now);
+  batch.set(
+    doc(db, 'adminAuditLog', auditId),
+    buildAuditEntryPayload(
+      auditId,
+      { uid: appointedBy, role: 'admin', email: opts?.actorEmail ?? ADMIN_EMAIL },
+      actorEmailHash,
+      'moderator.appoint',
+      'moderator',
+      targetEmailHash,
+      entry.displayName || targetEmailHash.slice(0, 12),
+      [
+        { field: 'scopes', before: '', after: scopes.join(', ') },
+        {
+          field: 'expiresAt',
+          before: '',
+          after: new Date(entry.expiresAt).toISOString().slice(0, 10),
+        },
+      ],
+      now,
+    ),
+  );
+  await batch.commit();
   return entry;
 }
 
 /** Remove a moderator by email (case/whitespace-insensitive). Admin-only. */
-export async function removeModerator(email: string): Promise<void> {
+export async function removeModerator(
+  email: string,
+  actor?: AuditActor,
+): Promise<void> {
   const normalized = normalizeEmail(email);
   if (!isValidModeratorEmail(normalized)) {
     throw new Error('invalid-email');
   }
-  await deleteDoc(doc(db, 'moderators', normalized));
+  if (!actor) {
+    await deleteDoc(doc(db, 'moderators', normalized));
+    return;
+  }
+  const now = Date.now();
+  const actorEmailHash = await hashActorEmail(actor.email);
+  const targetEmailHash = await hashActorEmail(normalized);
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'moderators', normalized));
+  const auditId = makeAuditId('moderator.remove', now);
+  batch.set(
+    doc(db, 'adminAuditLog', auditId),
+    buildAuditEntryPayload(
+      auditId,
+      actor,
+      actorEmailHash,
+      'moderator.remove',
+      'moderator',
+      targetEmailHash,
+      targetEmailHash.slice(0, 12),
+      [{ field: 'scopes', before: MODERATOR_SCOPE_CONTENT, after: '' }],
+      now,
+    ),
+  );
+  await batch.commit();
 }
 
 /**

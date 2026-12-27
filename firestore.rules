@@ -311,8 +311,9 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'section', 'title', 'subtitle', 'body', 'titleBn', 'subtitleBn',
           'bodyBn', 'faithPath', 'reference',
-          'sourceUrl', 'published', 'createdAt', 'updatedAt', 'updatedBy'
+          'sourceUrl', 'published', 'version', 'createdAt', 'updatedAt', 'updatedBy'
         ])
+        && (!('version' in data) || (data.version is int && data.version >= 1 && data.version <= 100000))
         && (!('titleBn' in data) || (data.titleBn is string && data.titleBn.size() <= 160))
         && (!('subtitleBn' in data) || (data.subtitleBn is string && data.subtitleBn.size() <= 200))
         && (!('bodyBn' in data) || (data.bodyBn is string && data.bodyBn.size() <= 5000))
@@ -396,6 +397,178 @@ service cloud.firestore {
         && isValidSiteContent(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isAdmin() || isModerator();
+    }
+
+    function isValidAuditEntry(data) {
+      return data.keys().hasOnly([
+          'actorUid', 'actorRole', 'actorEmailHash', 'action',
+          'targetType', 'targetId', 'targetLabel', 'timestamp',
+          'version', 'diffSummary'
+        ])
+        && data.keys().hasAll([
+          'actorUid', 'actorRole', 'actorEmailHash', 'action',
+          'targetType', 'targetId', 'targetLabel', 'timestamp',
+          'diffSummary'
+        ])
+        && data.actorUid is string && data.actorUid == request.auth.uid
+        && ((isAdmin() && data.actorRole == 'admin')
+          || (!isAdmin() && isModerator() && data.actorRole == 'moderator'))
+        && data.actorEmailHash is string && data.actorEmailHash.size() >= 1 && data.actorEmailHash.size() <= 128
+        && data.action in [
+          'content.create', 'content.update', 'content.publish',
+          'content.unpublish', 'content.delete', 'content.rollback',
+          'moderator.appoint', 'moderator.remove',
+          'directory.review_approve', 'directory.review_reject'
+        ]
+        && (isAdmin() || !(data.action in ['moderator.appoint', 'moderator.remove']))
+        && data.targetType in ['siteContent', 'moderator', 'directoryReview']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 200
+        && data.targetLabel is string && data.targetLabel.size() <= 160
+        && data.timestamp is number && data.timestamp > 0
+        && (!('version' in data) || (data.version is int && data.version >= 1 && data.version <= 100000))
+        && data.diffSummary is list && data.diffSummary.size() <= 15;
+    }
+    function isValidSiteContentSnapshot(snap) {
+      return snap is map
+        && snap.keys().hasOnly([
+          'section', 'title', 'subtitle', 'body', 'titleBn', 'subtitleBn',
+          'bodyBn', 'faithPath', 'reference', 'sourceUrl', 'published'
+        ])
+        && snap.keys().hasAll([
+          'section', 'title', 'subtitle', 'body', 'reference', 'sourceUrl', 'published'
+        ])
+        && snap.section in ['practice', 'learning', 'faith', 'motivational', 'general']
+        && snap.title is string && snap.title.size() >= 1 && snap.title.size() <= 160
+        && snap.subtitle is string && snap.subtitle.size() <= 200
+        && snap.body is string && snap.body.size() >= 1 && snap.body.size() <= 5000
+        && (!('titleBn' in snap) || (snap.titleBn is string && snap.titleBn.size() <= 160))
+        && (!('subtitleBn' in snap) || (snap.subtitleBn is string && snap.subtitleBn.size() <= 200))
+        && (!('bodyBn' in snap) || (snap.bodyBn is string && snap.bodyBn.size() <= 5000))
+        && (!('faithPath' in snap) || snap.faithPath in ['islam', 'hinduism', 'christianity', 'secular'])
+        && snap.reference is string && snap.reference.size() <= 200
+        && snap.sourceUrl is string && snap.sourceUrl.size() <= 500
+        && (snap.sourceUrl == '' || snap.sourceUrl.matches('^https?://.*'))
+        && snap.published is bool;
+    }
+    function isValidSiteContentVersion(data) {
+      return data.keys().hasOnly([
+          'version', 'snapshot', 'savedAt', 'savedBy',
+          'savedByRole', 'savedByEmailHash', 'reason', 'restoredFromVersion'
+        ])
+        && data.keys().hasAll([
+          'version', 'snapshot', 'savedAt', 'savedBy',
+          'savedByRole', 'savedByEmailHash', 'reason'
+        ])
+        && data.version is int && data.version >= 1 && data.version <= 100000
+        && isValidSiteContentSnapshot(data.snapshot)
+        && data.savedAt is number && data.savedAt > 0
+        && data.savedBy is string && data.savedBy == request.auth.uid
+        && data.savedByRole in ['admin', 'moderator']
+        && data.savedByEmailHash is string && data.savedByEmailHash.size() >= 1 && data.savedByEmailHash.size() <= 128
+        && data.reason in ['create', 'update', 'publish', 'unpublish', 'rollback', 'baseline']
+        && (!('restoredFromVersion' in data) || (data.restoredFromVersion is int && data.restoredFromVersion >= 1));
+    }
+    function isValidDirectorySnapshot(snap) {
+      return snap is map
+        && snap.keys().hasOnly([
+          'name', 'phone', 'sourceName', 'sourceUrl',
+          'verifiedOn', 'verifiedBy', 'verificationMethod'
+        ])
+        && snap.keys().hasAll([
+          'name', 'phone', 'sourceName', 'sourceUrl',
+          'verifiedOn', 'verifiedBy', 'verificationMethod'
+        ])
+        && snap.name is string && snap.name.size() <= 160
+        && snap.phone is string && snap.phone.size() <= 40
+        && snap.sourceName is string && snap.sourceName.size() <= 200
+        && snap.sourceUrl is string && snap.sourceUrl.size() <= 500
+        && (snap.sourceUrl == '' || snap.sourceUrl.matches('^https?://.*'))
+        && snap.verifiedOn is string && snap.verifiedOn.size() <= 20
+        && snap.verifiedBy is string && snap.verifiedBy.size() <= 120
+        && snap.verificationMethod in ['official-website', 'official-list', 'published-report', 'direct-call'];
+    }
+    function isValidDirectoryReview(data) {
+      return data.keys().hasOnly([
+          'entryKind', 'entryId', 'entryLabel', 'reason', 'status',
+          'verifiedSnapshot', 'proposedSnapshot', 'diffFields', 'note',
+          'createdAt', 'updatedAt', 'createdBy', 'reviewedBy', 'reviewedAt'
+        ])
+        && data.keys().hasAll([
+          'entryKind', 'entryId', 'entryLabel', 'reason', 'status',
+          'verifiedSnapshot', 'proposedSnapshot', 'diffFields', 'note',
+          'createdAt', 'updatedAt', 'createdBy', 'reviewedBy', 'reviewedAt'
+        ])
+        && data.entryKind in ['helpline', 'hospital']
+        && data.entryId is string && data.entryId.size() >= 1 && data.entryId.size() <= 120
+        && data.entryLabel is string && data.entryLabel.size() <= 160
+        && data.reason in ['stale', 'osm-diff', 'manual-flag']
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidDirectorySnapshot(data.verifiedSnapshot)
+        && isValidDirectorySnapshot(data.proposedSnapshot)
+        && data.diffFields is list && data.diffFields.size() <= 15
+        && data.note is string && data.note.size() <= 1000
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt > 0
+        && data.createdBy is string && data.createdBy.size() <= 128
+        && data.reviewedBy is string && data.reviewedBy.size() <= 128
+        && data.reviewedAt is number && data.reviewedAt >= 0;
+    }
+    function isValidDirectoryOverride(data) {
+      return data.keys().hasOnly([
+          'entryKind', 'entryId', 'phone', 'sourceName', 'sourceUrl',
+          'verifiedOn', 'verifiedBy', 'verificationMethod', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'entryKind', 'entryId', 'phone', 'sourceName', 'sourceUrl',
+          'verifiedOn', 'verifiedBy', 'verificationMethod', 'updatedAt', 'updatedBy'
+        ])
+        && data.entryKind in ['helpline', 'hospital']
+        && data.entryId is string && data.entryId.size() >= 1 && data.entryId.size() <= 120
+        && data.phone is string && data.phone.size() <= 40
+        && data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 200
+        && data.sourceUrl is string && data.sourceUrl.size() <= 500
+        && (data.sourceUrl == '' || data.sourceUrl.matches('^https?://.*'))
+        && data.verifiedOn is string && data.verifiedOn.size() == 10
+        && data.verifiedBy is string && data.verifiedBy.size() >= 1 && data.verifiedBy.size() <= 120
+        && data.verificationMethod in ['official-website', 'official-list', 'published-report', 'direct-call']
+        && data.updatedAt is number && data.updatedAt > 0
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    match /siteContent/{contentId}/versions/{versionId} {
+      allow read: if isAdmin() || isModerator();
+      allow create: if (isAdmin() || isModerator())
+        && isValidSiteContentVersion(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /adminAuditLog/{entryId} {
+      // Append-only: nobody (not even admin) can edit or delete audit records.
+      // Moderators read only their own actions; admin reads all.
+      allow read: if isAdmin()
+        || (isModerator() && resource.data.actorUid == request.auth.uid);
+      allow create: if (isAdmin() || isModerator())
+        && isValidAuditEntry(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /directoryReviews/{reviewId} {
+      allow read: if isAdmin() || isModerator();
+      allow create: if (isAdmin() || isModerator())
+        && isValidDirectoryReview(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if (isAdmin() || isModerator())
+        && isValidDirectoryReview(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if isAdmin();
+    }
+
+    match /directoryOverrides/{entryKey} {
+      allow read: if isAdmin() || isModerator() || isVerifiedUser();
+      allow create, update: if (isAdmin() || isModerator())
+        && isValidDirectoryOverride(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     match /moderators/{email} {

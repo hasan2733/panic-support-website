@@ -3,6 +3,7 @@ import { Card, PageHeader, PrimaryButton, Screen } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import { IconGround } from './icons';
 import { HospitalMap } from './HospitalMap';
+import { isProvenanceStale } from '../lib/directoryProvenance';
 import {
   dedupeHospitals,
   fetchModeRoute,
@@ -1046,6 +1047,15 @@ export function EmergencyMap() {
                           ) : (
                             <span>{hospital.phoneSourceDetail}</span>
                           )}
+                          {hospital.phoneVerifiedOn &&
+                            isProvenanceStale(hospital.phoneVerifiedOn) && (
+                              <span className="text-rosesoft-300">
+                                {tr(
+                                  ' · This listing may be out of date — call 999 if unreachable',
+                                  ' · এই তালিকা পুরনো হতে পারে — না পেলে 999-এ কল করুন',
+                                )}
+                              </span>
+                            )}
                         </span>
                       )}
                       {hospital.phone && hospital.phoneSource === 'osm' && (

@@ -13,6 +13,8 @@
  * 999 if a line is closed or unanswered.
  */
 
+import type { VerificationMethod } from '../types';
+
 export type HelplineCategory =
   | 'emergency'
   | 'emotional-support'
@@ -41,12 +43,19 @@ export interface Helpline {
   hours: LocalizedText;
   /** Honest cost label; never claim "free" without a source. */
   cost: LocalizedText;
+  /** Human-readable source name/organization. */
+  sourceName: string;
   sourceUrl: string;
+  /** Who verified this entry (human review marker, not invented names). */
+  verifiedBy: string;
   /** ISO date the number/hours/cost were last checked against sourceUrl. */
   verifiedOn: string;
+  /** How this entry was verified. */
+  verificationMethod: VerificationMethod;
 }
 
 export const HELPLINES_VERIFIED_ON = '2026-12-26';
+const HELPLINES_VERIFIED_BY = 'maintainer-manual-check';
 
 export const PREDEFINED_HELPLINES: readonly Helpline[] = [
   {
@@ -68,9 +77,12 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     },
     hours: { en: '24 hours, every day', bn: 'প্রতিদিন ২৪ ঘণ্টা' },
     cost: { en: 'Free (toll-free)', bn: 'ফ্রি (টোল-ফ্রি)' },
+    sourceName: 'Bangladesh Government emergency listing (Sylhet portal)',
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
+    verifiedBy: HELPLINES_VERIFIED_BY,
     verifiedOn: HELPLINES_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
     // Kaan Pete Roi, Bangladesh's emotional-support and suicide
@@ -95,9 +107,12 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       en: 'Your operator may charge its normal call rate',
       bn: 'আপনার অপারেটর স্বাভাবিক কল রেট নিতে পারে',
     },
+    sourceName: 'The Daily Star (Kaan Pete Roi feature)',
     sourceUrl:
       'https://www.thedailystar.net/life-living/news/suicide-prevention-helpline-kaan-pete-roi-10-years-and-counting-3612786',
+    verifiedBy: HELPLINES_VERIFIED_BY,
     verifiedOn: HELPLINES_VERIFIED_ON,
+    verificationMethod: 'published-report',
   },
   {
     // Moner Bondhu's own site describes a 24/7 hotline with trained
@@ -122,8 +137,11 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       en: 'Counselling may be paid — ask the cost first; normal call charges may apply',
       bn: 'কাউন্সেলিংয়ে টাকা লাগতে পারে — আগে খরচ জেনে নিন; স্বাভাবিক কল চার্জ প্রযোজ্য হতে পারে',
     },
+    sourceName: 'Moner Bondhu official website',
     sourceUrl: 'https://monerbondhu.com/',
+    verifiedBy: HELPLINES_VERIFIED_BY,
     verifiedOn: HELPLINES_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
   {
     // Shastho Batayon 16263 (DGHS): doctors by phone, including
@@ -147,8 +165,11 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       en: 'Recent reports say free; an older government listing showed a per-minute charge — check before a long call',
       bn: 'সাম্প্রতিক খবরে ফ্রি বলা হয়েছে; পুরোনো সরকারি তালিকায় মিনিটপ্রতি চার্জ ছিল — লম্বা কলের আগে জেনে নিন',
     },
+    sourceName: 'bdnews24.com (DGHS 16263 report)',
     sourceUrl: 'https://bdnews24.com/health/imgu0p6zxc',
+    verifiedBy: HELPLINES_VERIFIED_BY,
     verifiedOn: HELPLINES_VERIFIED_ON,
+    verificationMethod: 'published-report',
   },
   {
     // National Helpline Centre for Violence Against Women and
@@ -169,9 +190,12 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     },
     hours: { en: '24 hours, every day', bn: 'প্রতিদিন ২৪ ঘণ্টা' },
     cost: { en: 'Free (toll-free)', bn: 'ফ্রি (টোল-ফ্রি)' },
+    sourceName: 'Bangladesh Government emergency listing (Sylhet portal)',
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
+    verifiedBy: HELPLINES_VERIFIED_BY,
     verifiedOn: HELPLINES_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
     // Child Helpline 1098, Department of Social Services: 24-hour
@@ -189,9 +213,12 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     },
     hours: { en: '24 hours, every day', bn: 'প্রতিদিন ২৪ ঘণ্টা' },
     cost: { en: 'Free (toll-free)', bn: 'ফ্রি (টোল-ফ্রি)' },
+    sourceName: 'Bangladesh Government emergency listing (Sylhet portal)',
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
+    verifiedBy: HELPLINES_VERIFIED_BY,
     verifiedOn: HELPLINES_VERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
     // National Institute of Mental Health (NIMH), Dhaka: the number
@@ -220,8 +247,11 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       en: 'Normal call charges may apply',
       bn: 'স্বাভাবিক কল চার্জ প্রযোজ্য হতে পারে',
     },
+    sourceName: 'NIMH Dhaka official website',
     sourceUrl: 'https://nimh.gov.bd/',
+    verifiedBy: HELPLINES_VERIFIED_BY,
     verifiedOn: HELPLINES_VERIFIED_ON,
+    verificationMethod: 'official-website',
   },
 ];
 

@@ -27,21 +27,34 @@ import {
 } from '../lib/admin';
 import {
   appointModerator,
+  createDirectoryReview,
   deleteAdminUserSummary,
   deleteSiteContentItem,
   listAdminUsers,
+  listAuditLog,
+  listDirectoryReviews,
   listModerators,
   listSiteContent,
+  listSiteContentVersions,
   removeModerator,
   resolveAdminRole,
+  resolveDirectoryReview,
+  rollbackSiteContentVersion,
   saveSiteContentItem,
   syncOwnDirectorySummary,
+  type DirectoryReviewDraft,
 } from '../lib/adminSync';
+import { AUDIT_FIELD_LABELS, computeContentDiff, toSiteContentSnapshot } from '../lib/adminAudit';
+import { AdminAuditTab } from './AdminAuditTab';
+import { AdminDirectoryReviewTab } from './AdminDirectoryReviewTab';
 import type {
+  AdminAuditEntry,
   AdminUserDirectoryEntry,
+  DirectoryReviewEntry,
   ModeratorEntry,
   SiteContentItem,
   SiteContentSection,
+  SiteContentVersion,
 } from '../types';
 import {
   Card,
@@ -56,7 +69,7 @@ import {
 } from './ui';
 import { IconCheck, IconSearch } from './icons';
 
-type AdminTab = 'overview' | 'users' | 'content' | 'moderators';
+type AdminTab = 'overview' | 'users' | 'content' | 'moderators' | 'audit' | 'directory';
 type UserSort = 'recent' | 'name';
 type ContentStatusFilter = 'all' | 'published' | 'draft';
 
@@ -157,6 +170,18 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   const [saveError, setSaveError] = useState('');
   const [saveStatus, setSaveStatus] = useState('');
   const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
+  const [editingUpdatedAt, setEditingUpdatedAt] = useState<number | undefined>(undefined);
+
+  // Version history, audit log, and directory review state (#382 / #383)
+  const [auditEntries, setAuditEntries] = useState<AdminAuditEntry[]>([]);
+  const [historyForId, setHistoryForId] = useState<string | null>(null);
+  const [versionsById, setVersionsById] = useState<Record<string, SiteContentVersion[]>>({});
+  const [historyBusyId, setHistoryBusyId] = useState<string | null>(null);
+  const [confirmRollbackKey, setConfirmRollbackKey] = useState<string | null>(null);
+  const [directoryReviews, setDirectoryReviews] = useState<DirectoryReviewEntry[]>([]);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewStatus, setReviewStatus] = useState('');
 
   // Resolve admin/moderator role. The sync owner-admin check above already
   // grants the full console, so a permission-denied moderator lookup (new
@@ -220,12 +245,16 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
       await syncOwnDirectorySummary(user, true);
       // Directory is admin-only (F32/F19): moderators never fetch it,
       // so a moderator session cannot see member identity/activity.
-      const [userList, contentList] = await Promise.all([
+      const [userList, contentList, auditList, reviewList] = await Promise.all([
         mayViewDirectory ? listAdminUsers() : Promise.resolve([]),
         listSiteContent(false),
+        listAuditLog(effectiveRole, user.uid).catch(() => []),
+        listDirectoryReviews().catch(() => []),
       ]);
       setUsers(userList);
       setContent(contentList);
+      setAuditEntries(auditList);
+      setDirectoryReviews(reviewList);
     } catch (error) {
       setLoadError(
         error instanceof Error
@@ -248,7 +277,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
         }
       }
     }
-  }, [authorized, user, mayManageModerators, mayViewDirectory, refreshModerators]);
+  }, [authorized, user, effectiveRole, mayManageModerators, mayViewDirectory, refreshModerators]);
 
   useEffect(() => {
     void fetchAdminData();
@@ -330,6 +359,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   const resetEditor = () => {
     setEditingId(null);
     setEditingCreatedAt(undefined);
+    setEditingUpdatedAt(undefined);
     setTitle('');
     setTitleBn('');
     setSubtitle('');
@@ -346,6 +376,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   const startEditNote = (item: SiteContentItem) => {
     setEditingId(item.id);
     setEditingCreatedAt(item.createdAt);
+    setEditingUpdatedAt(item.updatedAt);
     setSection(item.section);
     setTitle(item.title);
     setTitleBn(item.titleBn ?? '');
@@ -368,22 +399,31 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     setSaveError('');
     setSaveStatus('');
     setSaveBusy(true);
+    const actorRole = effectiveRole === 'admin' ? 'admin' : 'moderator';
     try {
-      const saved = await saveSiteContentItem(user.uid, {
-        id: editingId ?? undefined,
-        createdAt: editingCreatedAt,
-        section,
-        title,
-        titleBn,
-        subtitle,
-        subtitleBn,
-        body,
-        bodyBn,
-        faithPath,
-        reference,
-        sourceUrl,
-        published,
-      });
+      const saved = await saveSiteContentItem(
+        user.uid,
+        {
+          id: editingId ?? undefined,
+          createdAt: editingCreatedAt,
+          section,
+          title,
+          titleBn,
+          subtitle,
+          subtitleBn,
+          body,
+          bodyBn,
+          faithPath,
+          reference,
+          sourceUrl,
+          published,
+        },
+        {
+          actorRole,
+          actorEmail: user.email ?? '',
+          expectedUpdatedAt: editingId ? editingUpdatedAt : undefined,
+        },
+      );
       setContent((prev) => {
         const exists = prev.some((p) => p.id === saved.id);
         const next = exists
@@ -391,13 +431,28 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
           : [saved, ...prev];
         return next.sort((a, b) => b.updatedAt - a.updatedAt);
       });
+      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      if (historyForId === saved.id) {
+        void listSiteContentVersions(saved.id)
+          .then((list) => setVersionsById((prev) => ({ ...prev, [saved.id]: list })))
+          .catch(() => {});
+      }
       setSaveStatus(editingId ? 'Note updated live.' : 'Note added live.');
       resetEditor();
       window.setTimeout(() => setSaveStatus(''), 3000);
     } catch (err) {
-      setSaveError(
-        err instanceof Error ? err.message : 'Could not save this note right now.',
-      );
+      if (err instanceof Error && err.message === 'conflict') {
+        setSaveError(
+          tr(
+            'Conflict detected: another editor updated this note while you were editing. Refresh data before saving.',
+            'দ্বন্দ্ব শনাক্ত হয়েছে: আপনি সম্পাদনার সময় অন্য কেউ এই নোট পরিবর্তন করেছেন। সংরক্ষণের আগে ডেটা রিফ্রেশ করুন।',
+          ),
+        );
+      } else {
+        setSaveError(
+          err instanceof Error ? err.message : 'Could not save this note right now.',
+        );
+      }
     } finally {
       setSaveBusy(false);
     }
@@ -407,16 +462,29 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     if (!user) return;
     setSaveError('');
     try {
-      const updated = await saveSiteContentItem(user.uid, {
-        ...item,
-        published: !item.published,
-      });
+      const updated = await saveSiteContentItem(
+        user.uid,
+        { ...item, published: !item.published },
+        {
+          actorRole: effectiveRole === 'admin' ? 'admin' : 'moderator',
+          actorEmail: user.email ?? '',
+          expectedUpdatedAt: item.updatedAt,
+        },
+      );
       setContent((prev) =>
         prev.map((entry) => (entry.id === updated.id ? updated : entry)),
       );
+      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
     } catch (err) {
       setSaveError(
-        err instanceof Error ? err.message : 'Could not update note visibility.',
+        err instanceof Error && err.message === 'conflict'
+          ? tr(
+              'Conflict detected: refresh before changing publish status.',
+              'দ্বন্দ্ব শনাক্ত হয়েছে: প্রকাশনার অবস্থা বদলানোর আগে রিফ্রেশ করুন।',
+            )
+          : err instanceof Error
+            ? err.message
+            : 'Could not update note visibility.',
       );
     }
   };
@@ -424,16 +492,178 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   const removeNote = async (id: string) => {
     setSaveError('');
     try {
-      await deleteSiteContentItem(id);
+      await deleteSiteContentItem(
+        id,
+        user
+          ? {
+              uid: user.uid,
+              role: effectiveRole === 'admin' ? 'admin' : 'moderator',
+              email: user.email ?? '',
+            }
+          : undefined,
+      );
       setContent((prev) => prev.filter((item) => item.id !== id));
       if (editingId === id) resetEditor();
+      if (historyForId === id) setHistoryForId(null);
       setConfirmDeleteNoteId(null);
+      if (user) {
+        void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      }
       setSaveStatus('Note deleted.');
       window.setTimeout(() => setSaveStatus(''), 3000);
     } catch (err) {
       setSaveError(
         err instanceof Error ? err.message : 'Could not delete this note.',
       );
+    }
+  };
+
+  const toggleNoteHistory = async (item: SiteContentItem) => {
+    if (historyForId === item.id) {
+      setHistoryForId(null);
+      setConfirmRollbackKey(null);
+      return;
+    }
+    setHistoryForId(item.id);
+    setConfirmRollbackKey(null);
+    setHistoryBusyId(item.id);
+    try {
+      const list = await listSiteContentVersions(item.id);
+      setVersionsById((prev) => ({ ...prev, [item.id]: list }));
+    } catch {
+      setSaveError(
+        tr('Could not load version history.', 'সংস্করণের ইতিহাস লোড করা যায়নি।'),
+      );
+    } finally {
+      setHistoryBusyId(null);
+    }
+  };
+
+  const handleRollbackVersion = async (
+    item: SiteContentItem,
+    target: SiteContentVersion,
+  ) => {
+    if (!user) return;
+    setSaveError('');
+    setSaveStatus('');
+    setHistoryBusyId(item.id);
+    try {
+      const restored = await rollbackSiteContentVersion(
+        {
+          uid: user.uid,
+          role: effectiveRole === 'admin' ? 'admin' : 'moderator',
+          email: user.email ?? '',
+        },
+        item.id,
+        target,
+        item.updatedAt,
+      );
+      setContent((prev) =>
+        prev
+          .map((entry) => (entry.id === restored.id ? restored : entry))
+          .sort((a, b) => b.updatedAt - a.updatedAt),
+      );
+      setConfirmRollbackKey(null);
+      const [updatedVersions, updatedAudit] = await Promise.all([
+        listSiteContentVersions(item.id),
+        listAuditLog(effectiveRole, user.uid),
+      ]);
+      setVersionsById((prev) => ({ ...prev, [item.id]: updatedVersions }));
+      setAuditEntries(updatedAudit);
+      setSaveStatus(
+        tr(
+          `Restored from version v${target.version}.`,
+          `সংস্করণ v${target.version} থেকে ফিরিয়ে আনা হয়েছে।`,
+        ),
+      );
+      window.setTimeout(() => setSaveStatus(''), 3000);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error && err.message === 'conflict'
+          ? tr(
+              'Conflict detected: this note was edited elsewhere. Refresh before rolling back.',
+              'দ্বন্দ্ব শনাক্ত হয়েছে: নোটটি অন্যত্র পরিবর্তন করা হয়েছে। রোলব্যাক করার আগে রিফ্রেশ করুন।',
+            )
+          : err instanceof Error
+            ? err.message
+            : tr('Could not restore version.', 'সংস্করণ ফিরিয়ে আনা যায়নি।'),
+      );
+    } finally {
+      setHistoryBusyId(null);
+    }
+  };
+
+  const handleCreateReview = async (draft: DirectoryReviewDraft) => {
+    if (!user || reviewBusy) return;
+    setReviewBusy(true);
+    setReviewError('');
+    setReviewStatus('');
+    try {
+      const created = await createDirectoryReview(
+        {
+          uid: user.uid,
+          role: effectiveRole === 'admin' ? 'admin' : 'moderator',
+          email: user.email ?? '',
+        },
+        draft,
+      );
+      setDirectoryReviews((prev) => [
+        created,
+        ...prev.filter((r) => r.id !== created.id),
+      ]);
+      setReviewStatus(
+        tr('Added to the review queue.', 'যাচাই সারিতে যুক্ত হয়েছে।'),
+      );
+    } catch (err) {
+      setReviewError(
+        err instanceof Error
+          ? err.message
+          : tr('Could not queue review.', 'যাচাই সারিতে যোগ করা যায়নি।'),
+      );
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const handleResolveReview = async (
+    reviewId: string,
+    decision: 'approved' | 'rejected',
+    note: string,
+  ) => {
+    if (!user || reviewBusy) return;
+    setReviewBusy(true);
+    setReviewError('');
+    setReviewStatus('');
+    try {
+      const resolved = await resolveDirectoryReview(
+        {
+          uid: user.uid,
+          role: effectiveRole === 'admin' ? 'admin' : 'moderator',
+          email: user.email ?? '',
+        },
+        reviewId,
+        decision,
+        note,
+      );
+      setDirectoryReviews((prev) =>
+        prev.map((r) => (r.id === resolved.id ? resolved : r)),
+      );
+      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      setReviewStatus(
+        decision === 'approved'
+          ? tr('Approved and provenance updated.', 'অনুমোদিত ও উৎস তথ্য হালনাগাদ হয়েছে।')
+          : tr('Rejected; verified entry kept unchanged.', 'প্রত্যাখ্যাত; যাচাইকৃত তথ্য অপরিবর্তিত আছে।'),
+      );
+    } catch (err) {
+      setReviewError(
+        err instanceof Error && err.message === 'conflict'
+          ? tr('This review was already resolved.', 'এই যাচাইটি ইতিমধ্যে নিষ্পত্তি হয়েছে।')
+          : err instanceof Error
+            ? err.message
+            : tr('Could not save review decision.', 'যাচাইয়ের সিদ্ধান্ত সংরক্ষণ করা যায়নি।'),
+      );
+    } finally {
+      setReviewBusy(false);
     }
   };
 
@@ -511,12 +741,14 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     try {
       const entry = await appointModerator(email, user.uid, {
         ttlDays: moderatorTtlDays,
+        actorEmail: user.email ?? '',
       });
       setModerators((prev) =>
         prev.some((m) => normalizeEmail(m.email) === email)
           ? prev
           : [entry, ...prev],
       );
+      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
       setNewModeratorEmail('');
       setModeratorMsg(t('admin.appointed', { email }));
     } catch (err) {
@@ -545,12 +777,14 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
         uid: entry.uid,
         displayName: entry.displayName,
         ttlDays: moderatorTtlDays,
+        actorEmail: user.email ?? '',
       });
       setModerators((prev) =>
         prev.some((m) => normalizeEmail(m.email) === email)
           ? prev
           : [appointed, ...prev],
       );
+      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
       setDirectoryMsg(t('admin.appointed', { email }));
     } catch (err) {
       setDirectoryError(plainAppointError(err, email));
@@ -563,10 +797,16 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     setModeratorMsg('');
     setModeratorError('');
     try {
-      await removeModerator(email);
+      await removeModerator(
+        email,
+        user ? { uid: user.uid, role: 'admin', email: user.email ?? '' } : undefined,
+      );
       setModerators((prev) =>
         prev.filter((m) => normalizeEmail(m.email) !== normalizeEmail(email)),
       );
+      if (user) {
+        void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      }
       setConfirmRemoveEmail(null);
       setModeratorMsg(t('admin.removed', { email: normalizeEmail(email) }));
     } catch (err) {
@@ -858,6 +1098,20 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                 ? [{ id: 'users' as const, label: `Users (${overview.totalUsers})` }]
                 : []),
               { id: 'content', label: `Notes & updates (${content.length})` },
+              {
+                id: 'directory',
+                label: tr(
+                  `Directory review (${directoryReviews.filter((r) => r.status === 'pending').length})`,
+                  `ডিরেক্টরি যাচাই (${directoryReviews.filter((r) => r.status === 'pending').length})`,
+                ),
+              },
+              {
+                id: 'audit',
+                label: tr(
+                  `Audit log (${auditEntries.length})`,
+                  `অডিট লগ (${auditEntries.length})`,
+                ),
+              },
               {
                 id: 'moderators',
                 label: mayManageModerators
@@ -1497,6 +1751,15 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                       >
                         {item.published ? 'Hide from users' : 'Publish'}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => void toggleNoteHistory(item)}
+                        className="min-h-11 rounded-lg px-3 text-xs text-mist-300 hover:bg-night-850"
+                      >
+                        {historyForId === item.id
+                          ? tr('Hide history', 'ইতিহাস লুকান')
+                          : tr('History', 'ইতিহাস')}
+                      </button>
                       {confirmDeleteNoteId === item.id ? (
                         <span
                           role="alertdialog"
@@ -1529,12 +1792,125 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                       )}
                     </div>
                     )}
+
+                    {historyForId === item.id && (
+                      <div className="mt-3 space-y-2 rounded-2xl border border-night-700/70 bg-night-950/50 p-3">
+                        <p className="text-xs font-semibold text-glow-300">
+                          {tr('Version history', 'সংস্করণের ইতিহাস')}
+                        </p>
+                        {historyBusyId === item.id && (
+                          <p className="text-xs text-mist-500">
+                            {tr('Loading history…', 'ইতিহাস লোড হচ্ছে…')}
+                          </p>
+                        )}
+                        {(versionsById[item.id] ?? []).length === 0 &&
+                        historyBusyId !== item.id ? (
+                          <p className="text-xs text-mist-500">
+                            {tr(
+                              'No saved versions yet. Edit this note once to create a baseline.',
+                              'এখনো কোনো সংস্করণ সংরক্ষিত নেই।',
+                            )}
+                          </p>
+                        ) : (
+                          (versionsById[item.id] ?? []).map((ver) => {
+                            const diff = computeContentDiff(
+                              ver.snapshot,
+                              toSiteContentSnapshot(item),
+                            );
+                            const rollbackKey = `${item.id}:${ver.id}`;
+                            return (
+                              <div
+                                key={ver.id}
+                                className="rounded-xl border border-night-800 bg-night-900/60 p-2.5 text-xs"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-semibold text-mist-100">
+                                    v{ver.version} · {ver.reason} ({ver.savedByRole})
+                                    {ver.restoredFromVersion
+                                      ? ` ← v${ver.restoredFromVersion}`
+                                      : ''}
+                                  </span>
+                                  <span className="text-[11px] text-mist-500">
+                                    {ver.savedAt ? fmtDate(ver.savedAt) : '—'}
+                                  </span>
+                                </div>
+                                {diff.length > 0 && (
+                                  <ul className="mt-1.5 space-y-0.5 text-[11px] text-mist-400">
+                                    {diff.map((d) => (
+                                      <li key={d.field}>
+                                        {AUDIT_FIELD_LABELS[d.field]?.en ?? d.field}:{' '}
+                                        <span className="text-glow-300">{d.before || '—'}</span>{' '}
+                                        → <span className="text-mist-500">{d.after || '—'}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                                {mayEditSiteContent && diff.length > 0 && (
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    {confirmRollbackKey === rollbackKey ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={historyBusyId === item.id}
+                                          onClick={() => void handleRollbackVersion(item, ver)}
+                                          className="rounded-lg bg-glow-500/25 px-2.5 py-1 text-[11px] font-semibold text-glow-300"
+                                        >
+                                          {tr('Confirm restore', 'ফিরিয়ে আনা নিশ্চিত করুন')}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmRollbackKey(null)}
+                                          className="rounded-lg px-2 py-1 text-[11px] text-mist-400"
+                                        >
+                                          {t('admin.cancel')}
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmRollbackKey(rollbackKey)}
+                                        className="rounded-lg border border-glow-400/35 px-2.5 py-1 text-[11px] font-semibold text-glow-300 hover:bg-glow-500/15"
+                                      >
+                                        {tr(
+                                          `Restore v${ver.version}`,
+                                          `v${ver.version} ফিরিয়ে আনুন`,
+                                        )}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
                   </Card>
                 );
               })
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB 5: Directory provenance & stale review queue (#383) */}
+      {activeTab === 'directory' && (
+        <AdminDirectoryReviewTab
+          reviews={directoryReviews}
+          busy={reviewBusy}
+          error={reviewError}
+          status={reviewStatus}
+          onCreateReview={handleCreateReview}
+          onResolveReview={handleResolveReview}
+        />
+      )}
+
+      {/* TAB 6: Append-only Audit log (#382) */}
+      {activeTab === 'audit' && (
+        <AdminAuditTab
+          entries={auditEntries}
+          isModeratorOnly={effectiveRole === 'moderator'}
+        />
       )}
 
       {/* TAB 4: Moderators (admin-managed; moderators see the note only) */}

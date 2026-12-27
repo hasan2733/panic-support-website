@@ -11,12 +11,18 @@ import {
 } from '../lib/admin';
 import {
   appointModerator,
+  createDirectoryReview,
   deleteSiteContentItem,
   listAdminUsers,
+  listAuditLog,
+  listDirectoryReviews,
   listModerators,
   listSiteContent,
+  listSiteContentVersions,
   removeModerator,
   resolveAdminRole,
+  resolveDirectoryReview,
+  rollbackSiteContentVersion,
   saveSiteContentItem,
   syncOwnDirectorySummary,
 } from '../lib/adminSync';
@@ -29,6 +35,12 @@ vi.mock('../lib/adminSync', () => ({
   syncOwnDirectorySummary: vi.fn().mockResolvedValue(undefined),
   listAdminUsers: vi.fn(),
   listSiteContent: vi.fn(),
+  listSiteContentVersions: vi.fn().mockResolvedValue([]),
+  rollbackSiteContentVersion: vi.fn(),
+  listAuditLog: vi.fn().mockResolvedValue([]),
+  listDirectoryReviews: vi.fn().mockResolvedValue([]),
+  createDirectoryReview: vi.fn(),
+  resolveDirectoryReview: vi.fn(),
   saveSiteContentItem: vi.fn(),
   deleteSiteContentItem: vi.fn(),
   deleteAdminUserSummary: vi.fn(),
@@ -332,6 +344,7 @@ describe('AdminConsole UI & security gate', () => {
         body: 'Step into cool air.',
         published: true,
       }),
+      expect.objectContaining({ actorRole: 'admin' }),
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -339,6 +352,179 @@ describe('AdminConsole UI & security gate', () => {
     await waitFor(() => {
       expect(screen.queryByText('Calm walk')).not.toBeInTheDocument();
     });
+  });
+
+  it('shows audit log, restores a prior version, and handles directory review queue (#382/#383)', async () => {
+    vi.mocked(useAuth).mockReturnValue(makeAuth(AUTHORIZED_ADMIN_USER));
+    vi.mocked(listAuditLog).mockResolvedValue([
+      {
+        id: 'a1',
+        actorUid: 'admin-uid',
+        actorRole: 'admin',
+        actorEmailHash: 'abcdef1234567890',
+        action: 'content.update',
+        targetType: 'siteContent',
+        targetId: 'note-1',
+        targetLabel: 'Breathing tip',
+        timestamp: 1_700_100_000_000,
+        version: 2,
+        diffSummary: [{ field: 'body', before: 'Old body', after: 'New body' }],
+      },
+    ]);
+    vi.mocked(listSiteContent).mockResolvedValue([
+      {
+        id: 'note-1',
+        section: 'practice',
+        title: 'Breathing tip',
+        subtitle: '',
+        body: 'New body',
+        reference: '',
+        sourceUrl: '',
+        published: true,
+        version: 2,
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_100_000_000,
+        updatedBy: 'admin-uid',
+      },
+    ]);
+    vi.mocked(listSiteContentVersions).mockResolvedValue([
+      {
+        id: 'v1',
+        version: 1,
+        snapshot: {
+          section: 'practice',
+          title: 'Breathing tip',
+          subtitle: '',
+          body: 'Old body',
+          reference: '',
+          sourceUrl: '',
+          published: true,
+        },
+        savedAt: 1_700_000_000_000,
+        savedBy: 'admin-uid',
+        savedByRole: 'admin',
+        savedByEmailHash: 'abcdef1234567890',
+        reason: 'create',
+      },
+    ]);
+    vi.mocked(rollbackSiteContentVersion).mockResolvedValue({
+      id: 'note-1',
+      section: 'practice',
+      title: 'Breathing tip',
+      subtitle: '',
+      body: 'Old body',
+      reference: '',
+      sourceUrl: '',
+      published: true,
+      version: 3,
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_200_000_000,
+      updatedBy: 'admin-uid',
+    });
+    vi.mocked(listDirectoryReviews).mockResolvedValue([
+      {
+        id: 'rev-1',
+        entryKind: 'helpline',
+        entryId: 'bd-999',
+        entryLabel: 'National Emergency Service 999',
+        reason: 'stale',
+        status: 'pending',
+        verifiedSnapshot: {
+          name: 'National Emergency Service 999',
+          phone: '999',
+          sourceName: 'BD Gov',
+          sourceUrl: 'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
+          verifiedOn: '2026-12-26',
+          verifiedBy: 'maintainer-manual-check',
+          verificationMethod: 'official-list',
+        },
+        proposedSnapshot: {
+          name: 'National Emergency Service 999',
+          phone: '999',
+          sourceName: 'BD Gov',
+          sourceUrl: 'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
+          verifiedOn: '2026-12-27',
+          verifiedBy: 'maintainer-manual-check',
+          verificationMethod: 'official-list',
+        },
+        diffFields: [],
+        note: '',
+        createdAt: 1_700_100_000_000,
+        updatedAt: 1_700_100_000_000,
+        createdBy: 'admin-uid',
+        reviewedBy: '',
+        reviewedAt: 0,
+      },
+    ]);
+    vi.mocked(resolveDirectoryReview).mockResolvedValue({
+      id: 'rev-1',
+      entryKind: 'helpline',
+      entryId: 'bd-999',
+      entryLabel: 'National Emergency Service 999',
+      reason: 'stale',
+      status: 'approved',
+      verifiedSnapshot: {
+        name: 'National Emergency Service 999',
+        phone: '999',
+        sourceName: 'BD Gov',
+        sourceUrl: 'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
+        verifiedOn: '2026-12-26',
+        verifiedBy: 'maintainer-manual-check',
+        verificationMethod: 'official-list',
+      },
+      proposedSnapshot: {
+        name: 'National Emergency Service 999',
+        phone: '999',
+        sourceName: 'BD Gov',
+        sourceUrl: 'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
+        verifiedOn: '2026-12-27',
+        verifiedBy: 'maintainer-manual-check',
+        verificationMethod: 'official-list',
+      },
+      diffFields: [],
+      note: 'Checked today',
+      createdAt: 1_700_100_000_000,
+      updatedAt: 1_700_200_000_000,
+      createdBy: 'admin-uid',
+      reviewedBy: 'admin-uid',
+      reviewedAt: 1_700_200_000_000,
+    });
+    vi.mocked(createDirectoryReview).mockResolvedValue({} as never);
+
+    render(<AdminConsole onExit={() => {}} />);
+    expect(await screen.findByRole('heading', { name: 'Admin Console' })).toBeInTheDocument();
+
+    // Audit log tab
+    fireEvent.click(screen.getByRole('tab', { name: /Audit log/i }));
+    expect(await screen.findByText('content.update')).toBeInTheDocument();
+    expect(screen.getByText('Old body')).toBeInTheDocument();
+
+    // Version history rollback
+    fireEvent.click(screen.getByRole('tab', { name: /Notes & updates/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore v1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm restore' }));
+    await waitFor(() =>
+      expect(rollbackSiteContentVersion).toHaveBeenCalledWith(
+        expect.objectContaining({ uid: 'admin-uid', role: 'admin' }),
+        'note-1',
+        expect.objectContaining({ version: 1 }),
+        1_700_100_000_000,
+      ),
+    );
+
+    // Directory review tab approval
+    fireEvent.click(screen.getByRole('tab', { name: /Directory review/i }));
+    expect(await screen.findByText('Review queue (1)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & update provenance' }));
+    await waitFor(() =>
+      expect(resolveDirectoryReview).toHaveBeenCalledWith(
+        expect.objectContaining({ uid: 'admin-uid', role: 'admin' }),
+        'rev-1',
+        'approved',
+        '',
+      ),
+    );
   });
   it('admin sees moderators section and can appoint, reject duplicates/owner, and remove', async () => {
     vi.mocked(listModerators).mockResolvedValue([
@@ -396,7 +582,7 @@ describe('AdminConsole UI & security gate', () => {
       expect(appointModerator).toHaveBeenCalledWith(
         'new@example.com',
         'admin-uid',
-        { ttlDays: 90 },
+        expect.objectContaining({ ttlDays: 90 }),
       ),
     );
     expect(
@@ -411,7 +597,10 @@ describe('AdminConsole UI & security gate', () => {
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm remove' }));
     await waitFor(() =>
-      expect(removeModerator).toHaveBeenCalledWith('mod@example.com'),
+      expect(removeModerator).toHaveBeenCalledWith(
+        'mod@example.com',
+        expect.objectContaining({ uid: 'admin-uid', role: 'admin' }),
+      ),
     );
     await waitFor(() =>
       expect(screen.queryByText('Mina Moderator')).not.toBeInTheDocument(),
@@ -434,7 +623,7 @@ describe('AdminConsole UI & security gate', () => {
       expect(appointModerator).toHaveBeenCalledWith(
         'sara@example.com',
         'admin-uid',
-        { uid: 'u1', displayName: 'Sara', ttlDays: 90 },
+        expect.objectContaining({ uid: 'u1', displayName: 'Sara', ttlDays: 90 }),
       ),
     );
     expect(
@@ -515,6 +704,7 @@ describe('AdminConsole UI & security gate', () => {
       expect(saveSiteContentItem).toHaveBeenCalledWith(
         'mod-uid',
         expect.objectContaining({ title: 'Calm walk' }),
+        expect.objectContaining({ actorRole: 'moderator' }),
       ),
     );
   });
