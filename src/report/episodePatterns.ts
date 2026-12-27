@@ -256,8 +256,15 @@ export function episodePatterns(
   const frequencyUnit: 'day' | 'week' = spanDays > 31 ? 'week' : 'day';
   const frequency: FrequencyBucket[] = [];
   if (start && end && spanDays > 0) {
+    // A tracker episode is itself a log: a day with only a
+    // tracker entry (incl. 'no'/'unsure', which add no panic
+    // count) must never read as "no log" just because the caller
+    // passed check-in dates only.
     const logged = opts.loggedDates
-      ? new Set(opts.loggedDates.filter(validDate))
+      ? new Set([
+          ...opts.loggedDates.filter(validDate),
+          ...inWindow.map((e) => e.date),
+        ])
       : null;
     const step = frequencyUnit === 'day' ? 1 : 7;
     for (let t = dayMs(start); t <= dayMs(end); t += step * DAY_MS) {
@@ -268,7 +275,11 @@ export function episodePatterns(
       ).length;
       let state: FrequencyBucket['state'] = 'unknown';
       if (count > 0) state = 'panic';
-      else if (logged) {
+      else if (
+        inWindow.some((e) => e.date >= bStart && e.date <= bEnd)
+      ) {
+        state = 'logged-no-panic';
+      } else if (logged) {
         let anyLogged = false;
         for (let d = dayMs(bStart); d <= dayMs(bEnd); d += DAY_MS) {
           if (logged.has(keyOf(d))) anyLogged = true;

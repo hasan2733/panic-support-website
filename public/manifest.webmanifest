@@ -33,7 +33,7 @@
     {
       "name": "Calm space now",
       "short_name": "Calm space",
-      "description": "Breathing, grounding, helplines and saved contacts — works offline, no sign-in needed.",
+      "description": "Breathing, grounding, games and helplines — works offline, no sign-in needed.",
       "url": "/?panic=1",
       "icons": [
         {

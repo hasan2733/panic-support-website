@@ -350,7 +350,7 @@ export function PanicShortcutBar({
       ),
   );
   const chip =
-    'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-[13px] font-semibold';
+    'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-[13px] font-semibold sm:px-2.5';
 
   return (
     <div
@@ -422,11 +422,12 @@ export function PanicShortcutBar({
               className={`${chip} min-w-0 flex-1 basis-0 border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
             >
               <IconHeart className="h-4 w-4 shrink-0" />
-              {/* Short label on narrow phones so Breathe stays on
-                  screen in Bangla; full label in aria-label above. */}
+              {/* Short label on narrow phones so the crisis row fits
+                  at 360px in EN and BN without truncating a primary
+                  action ("Reach someo…"); full label in aria-label. */}
               <span className="min-w-0 truncate whitespace-nowrap sm:hidden">
                 {onEmergency
-                  ? tr('Reach someone', 'যোগাযোগ করুন')
+                  ? tr('Reach out', 'যোগাযোগ করুন')
                   : tr('Add contact', 'যোগাযোগ যোগ করুন')}
               </span>
               <span className="hidden min-w-0 truncate sm:inline">

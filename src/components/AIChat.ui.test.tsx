@@ -301,6 +301,9 @@ describe('AIChat transcript and model selector', () => {
       'href',
       'tel:999',
     );
+    // Narrow-phone visible label is short ("Reach out") so the
+    // 360px crisis row never truncates; aria-label stays full.
+    expect(within(bar).getByText('Reach out')).toBeInTheDocument();
     fireEvent.click(within(bar).getByRole('button', { name: 'Reach someone' }));
     expect(onEmergency).toHaveBeenCalledTimes(1);
     expect(

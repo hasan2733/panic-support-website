@@ -130,6 +130,34 @@ describe('episodePatterns', () => {
     expect(month.episodesPerWeek).toBeGreaterThan(0);
   });
 
+  it('tracker-only days are logged, never "no log"', () => {
+    // Caller passes check-in dates only (ReportView); a day whose
+    // only entry is a tracker 'no'/'unsure' episode is still logged.
+    const p = episodePatterns(
+      [
+        ep({ date: '2026-12-21', classification: 'no' }),
+        ep({ date: '2026-12-22', classification: 'unsure' }),
+        ep({ date: '2026-12-24', classification: 'yes' }),
+      ],
+      { start: '2026-12-21', end: '2026-12-24', loggedDates: [] },
+    );
+    expect(p.frequency.map((b) => b.state)).toEqual([
+      'logged-no-panic',
+      'logged-no-panic',
+      'no-log',
+      'panic',
+    ]);
+    // Same without loggedDates: known-logged vs unknown, not no-log.
+    const q = episodePatterns(
+      [ep({ date: '2026-12-21', classification: 'no' })],
+      { start: '2026-12-21', end: '2026-12-22' },
+    );
+    expect(q.frequency.map((b) => b.state)).toEqual([
+      'logged-no-panic',
+      'unknown',
+    ]);
+  });
+
   it('context normalisation is case/whitespace only, no inferred trigger', () => {
     expect(normaliseText('  On   the BUS ')).toBe('on the bus');
     const p = episodePatterns([

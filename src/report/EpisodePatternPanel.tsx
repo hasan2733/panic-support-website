@@ -167,7 +167,15 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
         <summary style={{ cursor: 'pointer' }}>
           {bn ? 'চার্টের তথ্য সংখ্যায় দেখুন' : 'View chart data as numbers'}
         </summary>
-        <table style={{ borderCollapse: 'collapse', marginTop: 6 }}>
+        <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+        <table
+          style={{
+            borderCollapse: 'collapse',
+            marginTop: 6,
+            width: '100%',
+            maxWidth: '100%',
+          }}
+        >
           <caption className="report-sr-only">
             {bn ? 'এপিসোডের ঘনত্ব সংখ্যায়' : 'Episode frequency as numbers'}
           </caption>
@@ -185,12 +193,20 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
           <tbody>
             {p.frequency.map((b) => (
               <tr key={b.start}>
-                <th scope="row" style={{ textAlign: 'left', paddingRight: 12 }}>
+                <th
+                  scope="row"
+                  style={{
+                    textAlign: 'left',
+                    paddingRight: 8,
+                    whiteSpace: 'normal',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
                   {b.start}
                   {b.end !== b.start ? `–${b.end}` : ''}
                 </th>
-                <td style={{ paddingRight: 12 }}>{b.count}</td>
-                <td>
+                <td style={{ paddingRight: 8 }}>{b.count}</td>
+                <td style={{ overflowWrap: 'anywhere' }}>
                   {b.state === 'panic'
                     ? bn
                       ? 'প্যানিক লগ হয়েছে'
@@ -211,6 +227,7 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
             ))}
           </tbody>
         </table>
+        </div>
       </details>
     </div>
   );

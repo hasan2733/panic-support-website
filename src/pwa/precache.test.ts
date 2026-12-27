@@ -1,3 +1,7 @@
+// @ts-expect-error node builtins have no types in this project
+import { readFileSync } from 'node:fs';
+// @ts-expect-error node builtins have no types in this project
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildServiceWorkerSource, precacheVersion, selectPrecacheAssets,
@@ -50,6 +54,17 @@ describe('PWA precache selection', () => {
     expect(assets).not.toContain('/icon-512.png');
     expect(assets).not.toContain('/icon-maskable-512.png');
     expect(assets).not.toContain('/apple-touch-icon.png');
+  });
+  it('manifest shortcut does not promise saved contacts offline', () => {
+    // /?panic=1 hides account contacts on a locked/guest rendering,
+    // so the shortcut must not claim saved contacts work there.
+    const manifest = JSON.parse(
+      readFileSync(resolve('public/manifest.webmanifest'), 'utf8'),
+    );
+    const text = JSON.stringify(manifest.shortcuts);
+    expect(text).not.toMatch(/saved contacts/i);
+    expect(text).toMatch(/helplines/);
+    expect(text).toMatch(/999|offline/);
   });
   it('fails the build without a PanicMode chunk', () => {
     const { ['assets/PanicMode-bbb.js']: _omit, ...rest } = bundle;

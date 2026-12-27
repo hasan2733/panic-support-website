@@ -66,7 +66,8 @@ function ChartDataTable({ lang, head, rows }: {
       <summary style={{ cursor: 'pointer' }}>
         {lang === 'bn' ? 'চার্টের তথ্য সংখ্যায় দেখুন' : 'View chart data as numbers'}
       </summary>
-      <table style={{ borderCollapse: 'collapse', marginTop: 6 }}>
+      <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+      <table style={{ borderCollapse: 'collapse', marginTop: 6, width: '100%', maxWidth: '100%' }}>
         <caption className="report-sr-only">
           {lang === 'bn' ? 'চার্টের তথ্য সংখ্যায়' : 'Chart data as numbers'}
         </caption>
@@ -74,11 +75,12 @@ function ChartDataTable({ lang, head, rows }: {
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>{r.map((c, j) => (j === 0
-              ? <th key={j} scope="row" style={{ textAlign: 'left', paddingRight: 12 }}>{c}</th>
-              : <td key={j} style={{ paddingRight: 12 }}>{c}</td>))}</tr>
+              ? <th key={j} scope="row" style={{ textAlign: 'left', paddingRight: 8, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{c}</th>
+              : <td key={j} style={{ paddingRight: 8, overflowWrap: 'anywhere' }}>{c}</td>))}</tr>
           ))}
         </tbody>
       </table>
+      </div>
     </details>
   );
 }
