@@ -168,24 +168,27 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
           {bn ? 'চার্টের তথ্য সংখ্যায় দেখুন' : 'View chart data as numbers'}
         </summary>
         <table style={{ borderCollapse: 'collapse', marginTop: 6 }}>
+          <caption className="report-sr-only">
+            {bn ? 'এপিসোডের ঘনত্ব সংখ্যায়' : 'Episode frequency as numbers'}
+          </caption>
           <thead>
             <tr>
-              <th style={{ textAlign: 'left', paddingRight: 12 }}>
+              <th scope="col" style={{ textAlign: 'left', paddingRight: 12 }}>
                 {bn ? 'তারিখ' : 'Date'}
               </th>
-              <th style={{ textAlign: 'left', paddingRight: 12 }}>
+              <th scope="col" style={{ textAlign: 'left', paddingRight: 12 }}>
                 {bn ? 'এপিসোড' : 'Episodes'}
               </th>
-              <th style={{ textAlign: 'left' }}>{bn ? 'অবস্থা' : 'State'}</th>
+              <th scope="col" style={{ textAlign: 'left' }}>{bn ? 'অবস্থা' : 'State'}</th>
             </tr>
           </thead>
           <tbody>
             {p.frequency.map((b) => (
               <tr key={b.start}>
-                <td style={{ paddingRight: 12 }}>
+                <th scope="row" style={{ textAlign: 'left', paddingRight: 12 }}>
                   {b.start}
                   {b.end !== b.start ? `–${b.end}` : ''}
-                </td>
+                </th>
                 <td style={{ paddingRight: 12 }}>{b.count}</td>
                 <td>
                   {b.state === 'panic'
