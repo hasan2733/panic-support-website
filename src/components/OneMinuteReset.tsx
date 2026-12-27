@@ -94,7 +94,7 @@ export default function OneMinuteReset() {
     return () => window.clearTimeout(id);
     // goTo is stable enough for this pacer; re-running on its identity
     // would reset the one-second tick.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [stage, paused, secondsLeft, phase, breath]);
 
   if (stage === 'intro') {

@@ -182,7 +182,7 @@ export default function DramaTriangleGame() {
     setRecentIds(recent);
     setEntries(loadReflections(undefined, scope));
     resetPractice(pickNextScenario(recent));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [scope]);
 
   /** Surprise me: a fresh scenario, avoiding this round's played ones. */
