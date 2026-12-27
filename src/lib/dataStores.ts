@@ -341,6 +341,25 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Opaque reminder dedup keys and last clock/timezone snapshot
+    // (lib/routineSchedule.ts): no health content, never exported,
+    // cleared on wipe and logout alongside routineItems/routineLog.
+    id: 'routineFiredLedger',
+    kind: 'device-only',
+    key: always('psw_routine_fired_v1'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    id: 'routineClockState',
+    kind: 'device-only',
+    key: always('psw_routine_clock_v1'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'toolbox',
     kind: 'json',
     key: guestBase('psw_toolbox'),

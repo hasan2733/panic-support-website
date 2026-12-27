@@ -38,6 +38,12 @@ import {
   type RoutineOccurrence,
   type RoutineType,
 } from '../lib/routine';
+import {
+  buildMissedCatchUp,
+  currentTimeZone,
+  detectBrowserFamily,
+  notificationRecoveryGuidance,
+} from '../lib/routineSchedule';
 import { IconCheck, IconClose, IconPill } from './icons';
 import {
   Card,
@@ -610,6 +616,43 @@ export default function RoutineReminders() {
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <Card>
           <SectionTitle>{tr('Today', 'আজ')}</SectionTitle>
+          {(() => {
+            const catchUp = buildMissedCatchUp(
+              items,
+              log,
+              now,
+              { occurrencesForDate, dueState },
+            );
+            const activeTz = currentTimeZone();
+            const traveling = items.some(
+              (item) => item.enabled && item.timeZone && item.timeZone !== activeTz,
+            );
+            return (
+              <>
+                {catchUp && (
+                  <div
+                    role="status"
+                    className="mb-3 rounded-2xl border border-night-700/80 bg-night-900/50 p-3 text-xs leading-relaxed text-mist-300"
+                  >
+                    <p className="font-semibold text-mist-100">
+                      {language === 'bn' ? catchUp.title.bn : catchUp.title.en}
+                    </p>
+                    <p className="mt-0.5 text-mist-400">
+                      {language === 'bn' ? catchUp.body.bn : catchUp.body.en}
+                    </p>
+                  </div>
+                )}
+                {traveling && (
+                  <p role="status" className="mb-3 text-xs text-mist-400">
+                    {tr(
+                      `Device timezone is ${activeTz}. Wall-clock reminders follow your current local time; elapsed reminders stay anchored to their home timezone.`,
+                      `ডিভাইসের সময় অঞ্চল ${activeTz}। ওয়াল-ক্লক রিমাইন্ডার বর্তমান স্থানীয় সময় অনুযায়ী চলে; ইলাপ্সড রিমাইন্ডার মূল সময় অঞ্চলে বাঁধা থাকে।`,
+                    )}
+                  </p>
+                )}
+              </>
+            );
+          })()}
           {items.length === 0 ? (
             <EmptyState
               icon={<IconPill className="h-6 w-6" />}
@@ -850,14 +893,26 @@ export default function RoutineReminders() {
                 {tr('Notifications are on.', 'নোটিফিকেশন চালু আছে।')}
               </p>
             )}
-            {permission === 'denied' && (
-              <p role="status" className="mt-3 text-sm text-mist-500">
-                {tr(
-                  'Notifications are blocked in this browser. You can allow them in browser settings, or use the calendar export.',
-                  'এই ব্রাউজারে নোটিফিকেশন বন্ধ আছে। ব্রাউজার সেটিংস থেকে চালু করতে পারেন, অথবা ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
-                )}
-              </p>
-            )}
+            {permission === 'denied' && (() => {
+              const guide = notificationRecoveryGuidance(
+                detectBrowserFamily(
+                  typeof navigator !== 'undefined' ? navigator.userAgent : '',
+                ),
+              );
+              return (
+                <div role="status" className="mt-3 space-y-1.5 text-sm text-mist-500">
+                  <p>
+                    {tr(
+                      'Notifications are blocked in this browser. In-app reminders still appear while this app is open, or you can use the calendar export.',
+                      'এই ব্রাউজারে নোটিফিকেশন বন্ধ আছে। অ্যাপ খোলা থাকলে অ্যাপের ভেতরে রিমাইন্ডার দেখাবে, অথবা ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
+                    )}
+                  </p>
+                  <p className="text-xs leading-relaxed text-mist-400">
+                    {language === 'bn' ? guide.bn : guide.en}
+                  </p>
+                </div>
+              );
+            })()}
             {permission === 'unsupported' && (
               <p role="status" className="mt-3 text-sm text-mist-500">
                 {tr(

@@ -1,13 +1,16 @@
 /**
  * Routine reminder firing, like the check-in reminder:
  * checks while the app is open (every 30s and on storage/scope
- * changes), fires each due occurrence once per tab session.
+ * changes), persists fired keys per account scope so reloads,
+ * reconnects, and clock jumps never duplicate-fire, detects timezone
+ * travel / device clock jumps, and emits one calm missed-reminder
+ * catch-up summary instead of a burst.
  *
  * - Tab hidden + Notification permission granted → system notification.
  * - Tab visible → in-app banner via `onDue` (App renders it).
- * - Tab hidden without permission → nothing fires; the occurrence
- *   still shows as due/missed in the Routine screen, and the .ics
- *   calendar export is the reliable path (copy says so plainly).
+ * - Tab hidden without permission → nothing fires; returning to the
+ *   tab inside the due window shows the in-app banner, and the .ics
+ *   calendar export is the reliable path when closed.
  */
 import { useEffect, useRef } from 'react';
 import {
@@ -18,30 +21,48 @@ import {
 import {
   ROUTINE_CHANGED_EVENT,
   dueOccurrences,
+  dueState,
+  occurrencesForDate,
   readRoutineItems,
   readRoutineLog,
   routineItemsStorageKey,
   routineLogStorageKey,
   type RoutineOccurrence,
 } from '../lib/routine';
+import {
+  buildMissedCatchUp,
+  currentTimeZone,
+  detectClockOrZoneShift,
+  hasFiredOccurrence,
+  markOccurrenceFired,
+  readClockState,
+  writeClockState,
+  type ClockShiftReport,
+  type MissedCatchUpSummary,
+} from '../lib/routineSchedule';
 
 export interface RoutineDueEvent {
   occurrence: RoutineOccurrence;
   /** True when a system notification was shown instead of the banner. */
   notified: boolean;
+  /** Present when a device clock jump or timezone change was detected. */
+  clockShift?: ClockShiftReport;
 }
 
 export function useRoutineReminders(
   active: boolean,
   onDue: (event: RoutineDueEvent) => void,
   notify: (occurrence: RoutineOccurrence) => boolean,
+  onMissedCatchUp?: (summary: MissedCatchUpSummary) => void,
 ) {
   const onDueRef = useRef(onDue);
   onDueRef.current = onDue;
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
-  // Occurrences already fired in this tab, keyed with their snooze
-  // end so a snoozed occurrence can fire again when it comes due.
+  const onMissedCatchUpRef = useRef(onMissedCatchUp);
+  onMissedCatchUpRef.current = onMissedCatchUp;
+  // In-memory guard paired with the persisted dedup ledger so rapid
+  // double-ticks in the same render cannot fire twice even if storage fails.
   const firedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -49,9 +70,22 @@ export function useRoutineReminders(
 
     const check = () => {
       const now = new Date();
+      const nowMs = now.getTime();
+      const scope = getActiveDataScope();
+      const nowTz = currentTimeZone();
+      const prevClock = readClockState(scope);
+      const clockShift = detectClockOrZoneShift(
+        prevClock?.lastCheckedAt,
+        nowMs,
+        prevClock?.lastTimeZone,
+        nowTz,
+      );
+      writeClockState({ lastCheckedAt: nowMs, lastTimeZone: nowTz }, scope);
+
       const items = readRoutineItems();
       if (items.length === 0) return;
       const log = readRoutineLog();
+
       for (const occurrence of dueOccurrences(items, log, now)) {
         const entry = log.find(
           (e) =>
@@ -60,9 +94,15 @@ export function useRoutineReminders(
         );
         // Scope in the key: the same occurrence id in the next
         // account/guest scope is a different person's reminder and
-        // must still fire there.
-        const fireKey = `${scopeName(getActiveDataScope())}|${occurrence.itemId}|${occurrence.scheduledFor}|${entry?.snoozedUntil ?? ''}`;
-        if (firedRef.current.has(fireKey)) continue;
+        // must still fire there. Persisted ledger survives reloads
+        // and backward clock jumps.
+        const fireKey = `${scopeName(scope)}|${occurrence.itemId}|${occurrence.scheduledFor}|${entry?.snoozedUntil ?? ''}`;
+        if (
+          firedRef.current.has(fireKey) ||
+          hasFiredOccurrence(fireKey, scope, nowMs)
+        ) {
+          continue;
+        }
         const notified = document.hidden
           ? notifyRef.current(occurrence)
           : false;
@@ -71,7 +111,33 @@ export function useRoutineReminders(
         // tab inside the due window still shows the banner.
         if (document.hidden && !notified) continue;
         firedRef.current.add(fireKey);
-        onDueRef.current({ occurrence, notified });
+        markOccurrenceFired(fireKey, scope, nowMs);
+        onDueRef.current({
+          occurrence,
+          notified,
+          ...(clockShift.clockJumped || clockShift.timeZoneChanged
+            ? { clockShift }
+            : {}),
+        });
+      }
+
+      if (onMissedCatchUpRef.current) {
+        const catchUp = buildMissedCatchUp(
+          items,
+          log,
+          now,
+          { occurrencesForDate, dueState },
+          scope,
+        );
+        if (
+          catchUp &&
+          !firedRef.current.has(catchUp.catchUpKey) &&
+          !hasFiredOccurrence(catchUp.catchUpKey, scope, nowMs)
+        ) {
+          firedRef.current.add(catchUp.catchUpKey);
+          markOccurrenceFired(catchUp.catchUpKey, scope, nowMs);
+          onMissedCatchUpRef.current(catchUp);
+        }
       }
     };
 

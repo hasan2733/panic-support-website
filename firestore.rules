@@ -223,8 +223,8 @@ service cloud.firestore {
       return (collection != 'routineItems' || (
           data.keys().hasOnly([
             'id', 'name', 'type', 'times', 'food', 'days',
-            'startDate', 'endDate', 'note', 'enabled',
-            'createdAt', 'updatedAt'
+            'startDate', 'endDate', 'note', 'scheduleMode', 'timeZone',
+            'enabled', 'createdAt', 'updatedAt'
           ])
           && data.name is string && data.name.size() >= 1
           && data.name.size() <= 80
@@ -238,6 +238,9 @@ service cloud.firestore {
           && validStringField(data, 'startDate', 10)
           && validStringField(data, 'endDate', 10)
           && validStringField(data, 'note', 200)
+          && (!('scheduleMode' in data)
+            || data.scheduleMode in ['wall-clock', 'elapsed'])
+          && validStringField(data, 'timeZone', 80)
           && (!('enabled' in data) || data.enabled is bool)
           && data.updatedAt is number && data.updatedAt > 0
         ))

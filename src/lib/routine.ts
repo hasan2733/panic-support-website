@@ -31,6 +31,13 @@ import {
   type DataScope,
 } from './dataStores';
 import type { PendingSyncOp } from './checkinStorage';
+import {
+  clearFiredLedger,
+  isValidScheduleMode,
+  isValidTimeZone,
+  resolveOccurrenceInstant,
+  type ScheduleMode,
+} from './routineSchedule';
 
 export type RoutineType = 'medicine' | 'exercise' | 'breathing' | 'routine';
 export type RoutineFood = 'before' | 'after' | 'with';
@@ -49,6 +56,10 @@ export interface RoutineItem {
   startDate?: string;
   endDate?: string;
   note?: string;
+  /** Optional explicit schedule semantics (#389). Defaults to wall-clock. */
+  scheduleMode?: ScheduleMode;
+  /** Optional IANA anchor timezone for travel / elapsed mode (#389). */
+  timeZone?: string;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
@@ -128,7 +139,17 @@ function parseDateKey(key: string): Date {
   return new Date(y, m - 1, d);
 }
 
-function occurrenceDate(dateKey: string, time: string): Date {
+function occurrenceDate(
+  dateKey: string,
+  time: string,
+  item?: Pick<RoutineItem, 'scheduleMode' | 'timeZone'>,
+): Date {
+  if (item?.scheduleMode === 'elapsed' && item.timeZone) {
+    return resolveOccurrenceInstant(dateKey, time, {
+      scheduleMode: 'elapsed',
+      anchorTimeZone: item.timeZone,
+    });
+  }
   const [y, m, d] = dateKey.split('-').map(Number);
   const [hh, mm] = time.split(':').map(Number);
   return new Date(y, m - 1, d, hh, mm, 0, 0);
@@ -206,6 +227,13 @@ export function sanitizeRoutineItem(
       ? raw.note.trim().slice(0, MAX_NOTE_LENGTH)
       : '';
 
+  const scheduleMode = isValidScheduleMode(raw.scheduleMode)
+    ? raw.scheduleMode
+    : undefined;
+  const timeZone = isValidTimeZone(raw.timeZone)
+    ? raw.timeZone.trim()
+    : undefined;
+
   // Firestore rules require both stamps > 0; a <= 0 stamp (legacy /
   // imported row) would be permanently rejected and wedge the sync
   // queue, so repair it here instead of passing it through.
@@ -232,6 +260,8 @@ export function sanitizeRoutineItem(
     ...(startDate ? { startDate } : {}),
     ...(endDate ? { endDate } : {}),
     ...(note ? { note } : {}),
+    ...(scheduleMode ? { scheduleMode } : {}),
+    ...(timeZone ? { timeZone } : {}),
     enabled: raw.enabled !== false,
     createdAt,
     updatedAt,
@@ -320,6 +350,7 @@ export function clearRoutineCache(scope: DataScope): void {
     generations.set(cacheKey, generationOf(cacheKey) + 1);
   }
   syncInFlight.delete(scopeName(scope));
+  clearFiredLedger(scope);
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -1305,7 +1336,7 @@ export function occurrencesForDate(
         date: dateKey,
         time,
         scheduledFor: `${dateKey}T${time}`,
-        at: occurrenceDate(dateKey, time),
+        at: occurrenceDate(dateKey, time, item),
       });
     }
   }
