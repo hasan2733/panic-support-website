@@ -361,6 +361,25 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Opaque clinician share packet metadata + revoked UUIDs (#387):
+    // zero health content, zero encryption keys, never exported, cleared
+    // on wipe and logout so delete-all leaves no trace.
+    id: 'sharePacketsMeta',
+    kind: 'device-only',
+    key: always('psw_share_packets_v1'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    id: 'shareRevokedIds',
+    kind: 'device-only',
+    key: always('psw_share_revoked_v1'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     // Coping feedback (lib/copingFeedback.ts): the single canonical
     // "did this help?" store — before/after distress ratings plus
     // Panic Mode adaptive helped taps and migrated legacy counts,
