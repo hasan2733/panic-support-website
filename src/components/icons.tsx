@@ -320,3 +320,31 @@ export function IconPanelLeft({ className }: { className?: string }) {
     </Icon>
   );
 }
+
+/** Telephone handset — emergency quick call. */
+export function IconPhone({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M5 4h4l1.5 4.5L8 10a12 12 0 0 0 6 6l1.5-2.5L20 15v4a2 2 0 0 1-2.2 2A17 17 0 0 1 3 6.2 2 2 0 0 1 5 4z" />
+    </Icon>
+  );
+}
+
+/** Speech bubble with lines — emergency quick message. */
+export function IconMessage({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9A1.5 1.5 0 0 1 18.5 16H9l-5 4z" />
+      <path d="M7.5 8.5h9M7.5 11.5h6" />
+    </Icon>
+  );
+}
+
+/** Chevron right — subtle "more" affordance. */
+export function IconChevronRight({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="m9 5 7 7-7 7" />
+    </Icon>
+  );
+}

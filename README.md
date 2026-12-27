@@ -115,6 +115,21 @@ npx firebase-tools deploy --only firestore:rules
 npx firebase-tools deploy --only hosting
 ```
 
+### Automatic emergency email (optional)
+
+There is no custom backend server (Firebase Auth/Firestore/Hosting only), so
+an email app password or SMTP secret must never be stored in the app, an
+admin form, or Firestore — anything shipped to the browser is public. To
+enable automatic email to trusted contacts, the deployer sets the EmailJS
+build environment variables from `.env.example`
+(`VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID`,
+`VITE_EMAILJS_PUBLIC_KEY`; the public key is publishable, not a secret) and
+sets the EmailJS template's "To Email" field to `{{to_email}}`. Without
+them, the FormSubmit fallback is used and each recipient activates once via
+an email link. The UI only reports an email as sent when the provider
+confirms it. Server-side email with a real secret would need Firebase
+Functions + Secret Manager and a maintainer decision on the billing plan.
+
 ## License
 
 [MIT](LICENSE) — free to use, fork, and improve. If you build something that helps people feel calmer, we'd love to hear about it.

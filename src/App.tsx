@@ -527,6 +527,9 @@ function Shell() {
         onNavToggle={() => setNavExpanded((expanded) => !expanded)}
         onPanic={openPanic}
         onEmergency={() => setShowEmergencyAlert(true)}
+        emergencyUid={user?.uid ?? null}
+        emergencySenderName={user?.displayName ?? undefined}
+        emergencySenderEmail={user?.email ?? undefined}
         guest={isGuest}
       />
       <main

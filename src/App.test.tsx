@@ -281,7 +281,7 @@ describe("App", () => {
       expect(start).toHaveBeenCalledTimes(1);
       expect(skipTransition).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getAllByRole("button", { name: "Reach someone" })[0]);
+      fireEvent.click(screen.getAllByRole("button", { name: "More options" })[0]);
       expect(start).toHaveBeenCalledTimes(1);
       expect(skipTransition).toHaveBeenCalledTimes(1);
 
