@@ -53,6 +53,31 @@ describe('adminAudit helpers (#382)', () => {
     expect(versionReasonFromAction('content.publish')).toBe('publish');
   });
 
+  it('detects changes past char 200 of a long body (full compare, truncated storage)', () => {
+    const longBody = `${'x'.repeat(300)} original ending`;
+    const before = toSiteContentSnapshot({
+      section: 'practice',
+      title: 'Long note',
+      subtitle: '',
+      body: longBody,
+      reference: '',
+      sourceUrl: '',
+      published: true,
+    });
+    const after = { ...before, body: `${'x'.repeat(300)} edited ending` };
+
+    const diff = computeContentDiff(before, after);
+    expect(diff).toHaveLength(1);
+    expect(diff[0].field).toBe('body');
+    // Stored/displayed values stay truncated to the diff budget.
+    expect(diff[0].before.length).toBeLessThanOrEqual(200);
+    expect(diff[0].after.length).toBeLessThanOrEqual(200);
+    // A tail-only edit is a content update, never a bare publish toggle.
+    expect(
+      inferContentAction(false, { ...before, published: false }, after),
+    ).toBe('content.update');
+  });
+
   it('advances version numbers monotonically and detects edit conflicts', () => {
     expect(nextVersionNumber([], undefined)).toBe(1);
     expect(nextVersionNumber([{ version: 1 }, { version: 4 }], 2)).toBe(5);

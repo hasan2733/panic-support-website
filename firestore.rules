@@ -418,6 +418,7 @@ service cloud.firestore {
           'content.create', 'content.update', 'content.publish',
           'content.unpublish', 'content.delete', 'content.rollback',
           'moderator.appoint', 'moderator.remove',
+          'directory.review_create',
           'directory.review_approve', 'directory.review_reject'
         ]
         && (isAdmin() || !(data.action in ['moderator.appoint', 'moderator.remove']))
@@ -463,7 +464,8 @@ service cloud.firestore {
         && isValidSiteContentSnapshot(data.snapshot)
         && data.savedAt is number && data.savedAt > 0
         && data.savedBy is string && data.savedBy == request.auth.uid
-        && data.savedByRole in ['admin', 'moderator']
+        && ((isAdmin() && data.savedByRole == 'admin')
+          || (!isAdmin() && isModerator() && data.savedByRole == 'moderator'))
         && data.savedByEmailHash is string && data.savedByEmailHash.size() >= 1 && data.savedByEmailHash.size() <= 128
         && data.reason in ['create', 'update', 'publish', 'unpublish', 'rollback', 'baseline']
         && (!('restoredFromVersion' in data) || (data.restoredFromVersion is int && data.restoredFromVersion >= 1));
@@ -538,7 +540,8 @@ service cloud.firestore {
     match /siteContent/{contentId}/versions/{versionId} {
       allow read: if isAdmin() || isModerator();
       allow create: if (isAdmin() || isModerator())
-        && isValidSiteContentVersion(request.resource.data);
+        && isValidSiteContentVersion(request.resource.data)
+        && versionId == 'v' + string(request.resource.data.version);
       allow update, delete: if false;
     }
 
@@ -556,9 +559,27 @@ service cloud.firestore {
       allow read: if isAdmin() || isModerator();
       allow create: if (isAdmin() || isModerator())
         && isValidDirectoryReview(request.resource.data)
-        && request.resource.data.createdBy == request.auth.uid;
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.reviewedBy == ''
+        && request.resource.data.reviewedAt == 0;
+      // Update is resolve-only: a pending review may be approved or
+      // rejected by the caller stamping themselves as reviewer.
+      // Identity/snapshots/creation fields are pinned, so a resolved
+      // decision can never be rewritten or reset to pending.
       allow update: if (isAdmin() || isModerator())
         && isValidDirectoryReview(request.resource.data)
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt > 0
+        && request.resource.data.entryKind == resource.data.entryKind
+        && request.resource.data.entryId == resource.data.entryId
+        && request.resource.data.entryLabel == resource.data.entryLabel
+        && request.resource.data.reason == resource.data.reason
+        && request.resource.data.verifiedSnapshot == resource.data.verifiedSnapshot
+        && request.resource.data.proposedSnapshot == resource.data.proposedSnapshot
+        && request.resource.data.diffFields == resource.data.diffFields
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.createdBy == resource.data.createdBy;
       allow delete: if isAdmin();

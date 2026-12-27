@@ -167,6 +167,7 @@ export type AuditAction =
   | 'content.rollback'
   | 'moderator.appoint'
   | 'moderator.remove'
+  | 'directory.review_create'
   | 'directory.review_approve'
   | 'directory.review_reject';
 

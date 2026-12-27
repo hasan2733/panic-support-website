@@ -24,6 +24,7 @@ import {
   query,
   runTransaction,
   where,
+  type Transaction,
   writeBatch,
   setDoc,
 } from 'firebase/firestore';
@@ -114,6 +115,36 @@ function buildAuditEntryPayload(
 
 function makeAuditId(action: AuditAction, now: number): string {
   return `${action.replace(/\./g, '-')}-${now}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/**
+ * First version number >= `start` whose immutable
+ * `siteContent/{id}/versions/v{n}` doc does not exist yet.
+ *
+ * Version docs are append-only in the rules (update/delete denied for
+ * everyone), so blindly `tx.set`-ing a number that already exists
+ * fails the whole transaction — permanently, if the parent doc's
+ * `version` field was lost (e.g. an old cached client saved without
+ * it) and every retry recomputes the same taken number. Checking
+ * existence inside the transaction and advancing keeps saves and
+ * rollbacks working and numbering monotonic. Must be called before
+ * any writes in the transaction (Firestore reads-before-writes).
+ */
+async function findFreeVersionNumber(
+  tx: Transaction,
+  contentId: string,
+  start: number,
+): Promise<number> {
+  let candidate = Math.max(1, Math.floor(start) || 1);
+  // Bounded scan: version numbers are capped at 100000 by the rules.
+  while (candidate <= 100000) {
+    const snap = await tx.get(
+      doc(db, 'siteContent', contentId, 'versions', `v${candidate}`),
+    );
+    if (!snap.exists()) return candidate;
+    candidate += 1;
+  }
+  throw new Error('version-limit');
 }
 
 const SYNC_COOLDOWN_MS = 180_000;
@@ -338,17 +369,39 @@ export async function saveSiteContentItem(
       existingData && typeof existingData.version === 'number' && existingData.version > 0
         ? existingData.version
         : 0;
-    const nextVersion = existingData ? (prevVersion > 0 ? prevVersion + 1 : 2) : 1;
 
-    // Preserve immutable baseline for legacy docs that predate version history.
+    // Resolve version numbers against the versions subcollection
+    // itself (reads, before any write): a taken number can never be
+    // re-written under the append-only rules, so advance past it
+    // instead of failing this and every future save.
+    let baselineVersion: number | null = null;
+    let nextVersion: number;
     if (existingData && prevVersion === 0) {
-      tx.set(doc(db, 'siteContent', id, 'versions', 'v1'), {
-        version: 1,
+      // Legacy doc predating version history (or its version field
+      // was lost): preserve the current content as a baseline at the
+      // first free number, then save the edit above it.
+      baselineVersion = await findFreeVersionNumber(tx, id, 1);
+      nextVersion = await findFreeVersionNumber(tx, id, baselineVersion + 1);
+    } else {
+      nextVersion = await findFreeVersionNumber(
+        tx,
+        id,
+        existingData ? prevVersion + 1 : 1,
+      );
+    }
+
+    if (existingData && baselineVersion !== null) {
+      tx.set(doc(db, 'siteContent', id, 'versions', `v${baselineVersion}`), {
+        version: baselineVersion,
         snapshot: beforeSnap,
         savedAt: existingData.updatedAt || existingData.createdAt || now,
-        savedBy: existingData.updatedBy || adminUid,
-        savedByRole: 'admin',
-        savedByEmailHash: 'legacy',
+        // The caller capturing the baseline, not the original author:
+        // rules require savedBy == request.auth.uid, so stamping the
+        // legacy updatedBy made a moderator's first edit of an admin
+        // note (or vice versa) fail the whole transaction.
+        savedBy: adminUid,
+        savedByRole: actor.role,
+        savedByEmailHash: actorEmailHash,
         reason: 'baseline',
       });
     }
@@ -447,8 +500,27 @@ export async function rollbackSiteContentVersion(
     const beforeSnap = toSiteContentSnapshot(current);
     const restoredSnap = toSiteContentSnapshot(targetVersion.snapshot);
     const prevVersion =
-      typeof current.version === 'number' && current.version > 0 ? current.version : 1;
-    const nextVersion = prevVersion + 1;
+      typeof current.version === 'number' && current.version > 0 ? current.version : 0;
+    // Same append-only guard as save: never aim at a version doc
+    // that already exists (parent version field lost / orphaned
+    // history), and keep a baseline of the pre-rollback content if
+    // this doc has no version field yet.
+    let baselineVersion: number | null = null;
+    let nextVersion: number;
+    if (prevVersion === 0) {
+      baselineVersion = await findFreeVersionNumber(tx, contentId, 1);
+      nextVersion = await findFreeVersionNumber(
+        tx,
+        contentId,
+        Math.max(baselineVersion, targetVersion.version) + 1,
+      );
+    } else {
+      nextVersion = await findFreeVersionNumber(
+        tx,
+        contentId,
+        Math.max(prevVersion, targetVersion.version) + 1,
+      );
+    }
     const createdAt =
       typeof current.createdAt === 'number' && current.createdAt > 0 ? current.createdAt : now;
 
@@ -471,6 +543,23 @@ export async function rollbackSiteContentVersion(
     if (restoredSnap.faithPath) restoredDoc.faithPath = restoredSnap.faithPath;
 
     const diffSummary = computeContentDiff(beforeSnap, restoredSnap);
+    if (baselineVersion !== null) {
+      tx.set(
+        doc(db, 'siteContent', contentId, 'versions', `v${baselineVersion}`),
+        {
+          version: baselineVersion,
+          snapshot: beforeSnap,
+          savedAt:
+            typeof current.updatedAt === 'number' && current.updatedAt > 0
+              ? current.updatedAt
+              : now,
+          savedBy: actor.uid,
+          savedByRole: actor.role,
+          savedByEmailHash: actorEmailHash,
+          reason: 'baseline',
+        },
+      );
+    }
     tx.set(contentRef, restoredDoc);
     tx.set(doc(db, 'siteContent', contentId, 'versions', `v${nextVersion}`), {
       version: nextVersion,
@@ -505,6 +594,7 @@ export async function rollbackSiteContentVersion(
 export async function deleteSiteContentItem(
   id: string,
   actor?: AuditActor,
+  expectedUpdatedAt?: number,
 ): Promise<void> {
   if (!actor) {
     await deleteDoc(doc(db, 'siteContent', id));
@@ -518,6 +608,12 @@ export async function deleteSiteContentItem(
     const existingData = existingDoc.exists()
       ? (existingDoc.data() as Partial<SiteContentItem>)
       : null;
+    if (
+      existingData &&
+      detectContentConflict(existingData.updatedAt, expectedUpdatedAt)
+    ) {
+      throw new Error('conflict');
+    }
     const beforeSnap = existingData ? toSiteContentSnapshot(existingData) : null;
     tx.delete(contentRef);
     const auditId = makeAuditId('content.delete', now);
@@ -613,6 +709,7 @@ export async function createDirectoryReview(
   draft: DirectoryReviewDraft,
 ): Promise<DirectoryReviewEntry> {
   const now = Date.now();
+  const actorEmailHash = await hashActorEmail(actor.email);
   const diffFields = computeDirectoryDiff(
     draft.verifiedSnapshot,
     draft.proposedSnapshot,
@@ -634,21 +731,49 @@ export async function createDirectoryReview(
     reviewedBy: '',
     reviewedAt: 0,
   };
-  await setDoc(doc(db, 'directoryReviews', draft.id), {
-    entryKind: entry.entryKind,
-    entryId: entry.entryId,
-    entryLabel: entry.entryLabel,
-    reason: entry.reason,
-    status: entry.status,
-    verifiedSnapshot: entry.verifiedSnapshot,
-    proposedSnapshot: entry.proposedSnapshot,
-    diffFields: entry.diffFields,
-    note: entry.note,
-    createdAt: entry.createdAt,
-    updatedAt: entry.updatedAt,
-    createdBy: entry.createdBy,
-    reviewedBy: entry.reviewedBy,
-    reviewedAt: entry.reviewedAt,
+  // Transaction, never a blind setDoc: stale-review ids are
+  // deterministic, so re-flagging after an approve/reject used to
+  // overwrite the resolved review back to pending and erase the
+  // decision with no audit trace. An existing review (pending or
+  // resolved) is a conflict; a fresh one is created together with
+  // exactly one immutable audit entry.
+  const reviewRef = doc(db, 'directoryReviews', draft.id);
+  await runTransaction(db, async (tx) => {
+    const existing = await tx.get(reviewRef);
+    if (existing.exists()) {
+      throw new Error('conflict');
+    }
+    tx.set(reviewRef, {
+      entryKind: entry.entryKind,
+      entryId: entry.entryId,
+      entryLabel: entry.entryLabel,
+      reason: entry.reason,
+      status: entry.status,
+      verifiedSnapshot: entry.verifiedSnapshot,
+      proposedSnapshot: entry.proposedSnapshot,
+      diffFields: entry.diffFields,
+      note: entry.note,
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt,
+      createdBy: entry.createdBy,
+      reviewedBy: entry.reviewedBy,
+      reviewedAt: entry.reviewedAt,
+    });
+    const auditId = makeAuditId('directory.review_create', now);
+    tx.set(
+      doc(db, 'adminAuditLog', auditId),
+      buildAuditEntryPayload(
+        auditId,
+        actor,
+        actorEmailHash,
+        'directory.review_create',
+        'directoryReview',
+        draft.id,
+        entry.entryLabel,
+        entry.diffFields,
+        now,
+      ),
+    );
   });
   return entry;
 }

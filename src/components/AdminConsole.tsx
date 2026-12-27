@@ -88,7 +88,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     reloadUser,
     logOut,
   } = useAuth();
-  const { t, tr } = useLanguage();
+  const { t, tr, language } = useLanguage();
   // Latest translator for callbacks that must not re-run on language change
   // (the isolated-render fallback also returns a fresh `t` every render).
   const tRef = useRef(t);
@@ -489,7 +489,8 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
     }
   };
 
-  const removeNote = async (id: string) => {
+  const removeNote = async (item: SiteContentItem) => {
+    const id = item.id;
     setSaveError('');
     try {
       await deleteSiteContentItem(
@@ -501,6 +502,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
               email: user.email ?? '',
             }
           : undefined,
+        item.updatedAt,
       );
       setContent((prev) => prev.filter((item) => item.id !== id));
       if (editingId === id) resetEditor();
@@ -513,7 +515,14 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
       window.setTimeout(() => setSaveStatus(''), 3000);
     } catch (err) {
       setSaveError(
-        err instanceof Error ? err.message : 'Could not delete this note.',
+        err instanceof Error && err.message === 'conflict'
+          ? tr(
+              'Conflict detected: this note was edited elsewhere. Refresh before deleting.',
+              'দ্বন্দ্ব শনাক্ত হয়েছে: নোটটি অন্যত্র পরিবর্তন করা হয়েছে। মুছার আগে রিফ্রেশ করুন।',
+            )
+          : err instanceof Error
+            ? err.message
+            : 'Could not delete this note.',
       );
     }
   };
@@ -616,9 +625,14 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
       );
     } catch (err) {
       setReviewError(
-        err instanceof Error
-          ? err.message
-          : tr('Could not queue review.', 'যাচাই সারিতে যোগ করা যায়নি।'),
+        err instanceof Error && err.message === 'conflict'
+          ? tr(
+              'Already in the review queue or already reviewed — the existing entry was not overwritten.',
+              'ইতিমধ্যে যাচাই সারিতে আছে বা যাচাই হয়ে গেছে — আগের রেকর্ডটি বদলানো হয়নি।',
+            )
+          : err instanceof Error
+            ? err.message
+            : tr('Could not queue review.', 'যাচাই সারিতে যোগ করা যায়নি।'),
       );
     } finally {
       setReviewBusy(false);
@@ -1768,7 +1782,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                         >
                           <button
                             type="button"
-                            onClick={() => void removeNote(item.id)}
+                            onClick={() => void removeNote(item)}
                             className="min-h-11 rounded-lg bg-rosesoft-300/20 px-3 text-xs font-semibold text-rosesoft-300"
                           >
                             Confirm delete
@@ -1838,7 +1852,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                                   <ul className="mt-1.5 space-y-0.5 text-[11px] text-mist-400">
                                     {diff.map((d) => (
                                       <li key={d.field}>
-                                        {AUDIT_FIELD_LABELS[d.field]?.en ?? d.field}:{' '}
+                                        {AUDIT_FIELD_LABELS[d.field]?.[language] ?? d.field}:{' '}
                                         <span className="text-glow-300">{d.before || '—'}</span>{' '}
                                         → <span className="text-mist-500">{d.after || '—'}</span>
                                       </li>

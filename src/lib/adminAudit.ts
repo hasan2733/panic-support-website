@@ -86,16 +86,29 @@ const SNAPSHOT_FIELDS: (keyof SiteContentSnapshot)[] = [
   'published',
 ];
 
+function normalizeDiffValue(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  return typeof value === 'boolean' ? String(value) : String(value).trim();
+}
+
 export function computeContentDiff(
   before: SiteContentSnapshot | null,
   after: SiteContentSnapshot | null,
 ): AuditDiffField[] {
   const diffs: AuditDiffField[] = [];
   for (const field of SNAPSHOT_FIELDS) {
-    const prev = before ? truncateDiffValue(before[field]) : '';
-    const next = after ? truncateDiffValue(after[field]) : '';
+    // Compare the FULL values first: truncating before comparing hid
+    // any change past char 200 of a long body, so the audit log missed
+    // it and the history UI hid the Restore button for that version.
+    // Only the stored/displayed before/after are truncated.
+    const prev = before ? normalizeDiffValue(before[field]) : '';
+    const next = after ? normalizeDiffValue(after[field]) : '';
     if (prev !== next) {
-      diffs.push({ field, before: prev, after: next });
+      diffs.push({
+        field,
+        before: truncateDiffValue(prev),
+        after: truncateDiffValue(next),
+      });
       if (diffs.length >= MAX_DIFF_FIELDS) break;
     }
   }
