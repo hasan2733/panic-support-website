@@ -708,6 +708,10 @@ export default function AIChat({
   const [pendingUserText, setPendingUserText] = useState('');
   // The reply so far while it streams in; only the finished reply is saved.
   const [streamedText, setStreamedText] = useState('');
+  // Any raw token arrived, even if the guard still holds an
+  // incomplete sentence back from streamedText — the slow notice
+  // then says "still writing", not "still thinking".
+  const [streamArrived, setStreamArrived] = useState(false);
   // Canonical safety block shown while a crisis/physical reply is
   // pending; raw streamed model text is never shown for those turns.
   const [pendingSafetyText, setPendingSafetyText] = useState('');
@@ -1247,6 +1251,7 @@ export default function AIChat({
     // A new message ends any reply that is still being read aloud.
     stopSpeaking();
     setSending(true);
+    setStreamArrived(false);
     setPendingSafetyText(safetyPlaceholder);
     setPendingUserText(opts?.skipUserRecord ? '' : text);
     setInput('');
@@ -1367,6 +1372,7 @@ export default function AIChat({
           const controller = new AbortController();
           if (inflightRef.current) inflightRef.current.controller = controller;
           setStreamedText('');
+          setStreamArrived(false);
           let timedOut = false;
           const timers: number[] = [];
           const arm = (ms: number) => {
@@ -1408,6 +1414,7 @@ export default function AIChat({
               const streamed = await readChatStream(res.body, {
                 signal: controller.signal,
                 onText: (soFar) => {
+                  if (soFar) setStreamArrived(true);
                   // Crisis/physical turn: never render raw streamed
                   // model text; the canonical block is already shown.
                   if (safetyPlaceholder) return;
@@ -1728,6 +1735,7 @@ export default function AIChat({
       setPendingUserText('');
       setPendingSafetyText('');
       setStreamedText('');
+      setStreamArrived(false);
       const next = superseded ? supersedeRef.current : null;
       supersedeRef.current = null;
       if (next) {
@@ -2333,7 +2341,7 @@ export default function AIChat({
                     <div className="flex justify-start">
                       <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem]">
                         <SlowReplyNotice
-                          writing={Boolean(streamedText && !pendingSafetyText)}
+                          writing={Boolean(streamedText || streamArrived)}
                           {...(provider === 'keyless'
                             ? {
                                 onRetry:
