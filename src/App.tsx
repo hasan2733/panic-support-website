@@ -88,6 +88,23 @@ function LoadingFallback() {
   );
 }
 
+/**
+ * Installed-app shortcut / shared link (/?panic=1 or #panic): open Calm
+ * space immediately, before auth resolves and with no sign-in or AI —
+ * the precached PanicMode chunk is what makes this work offline.
+ * Guest rendering only, so no personal card/plan can leak pre-auth.
+ */
+function wantsPanicDeepLink(): boolean {
+  try {
+    return (
+      new URLSearchParams(window.location.search).get('panic') === '1' ||
+      window.location.hash === '#panic'
+    );
+  } catch {
+    return false;
+  }
+}
+
 function Shell() {
   const { user, loading, authError, logOut } = useAuth();
   const { t, tr, language } = useLanguage();
@@ -100,7 +117,7 @@ function Shell() {
   const [screenAnnouncement, setScreenAnnouncement] = useState('');
   const mainRef = useRef<HTMLElement>(null);
   const prevScreenRef = useRef<string | null>(null);
-  const [guestPanicOpen, setGuestPanicOpen] = useState(false);
+  const [guestPanicOpen, setGuestPanicOpen] = useState(wantsPanicDeepLink);
   // Guest mode: the full shell without an account (Panic Mode,
   // breathing/grounding, games, helplines, hospitals, learning, chat,
   // local contacts, basic settings). Account-only screens show a
@@ -129,6 +146,14 @@ function Shell() {
   const [pinLocked, setPinLocked] = useState(
     () => hasPin() && !isUnlockedForSession(),
   );
+
+  useEffect(() => {
+    if (!wantsPanicDeepLink()) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('panic');
+    if (url.hash === '#panic') url.hash = '';
+    window.history.replaceState({}, '', url);
+  }, []);
 
   useEffect(() => {
     const onLockNow = () => setPinLocked(hasPin());
@@ -348,8 +373,39 @@ function Shell() {
     mainRef.current?.focus({ preventScroll: true });
   }, [screenId, tab, moreView, signedInScreen, panicOpen, guestPanicOpen, showEmergencyAlert, t]);
 
+  const guestPanicOverlay = guestPanicOpen ? (
+    <ErrorBoundary>
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-50 bg-night-950/95">
+            <LoadingFallback />
+          </div>
+        }
+      >
+        <PanicMode guest allowPersonalCard={false} onClose={() => setGuestPanicOpen(false)} />
+      </Suspense>
+    </ErrorBoundary>
+  ) : null;
+
   if (loading) {
-    return <LoadingFallback />;
+    // Auth can take seconds (or time out at 10s) offline. Calm space
+    // must not wait for it: precached, guest-rendered, no AI/sign-in.
+    return (
+      <>
+        <OfflineNotice />
+        <LoadingFallback />
+        <div className="mx-auto max-w-3xl px-4 lg:max-w-5xl">
+          <button
+            type="button"
+            onClick={() => setGuestPanicOpen(true)}
+            className="inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-400/10 px-4 text-sm font-semibold text-glow-300"
+          >
+            {tr('I need calm space now', 'আমার এখন শান্ত জায়গা দরকার')}
+          </button>
+        </div>
+        {guestPanicOverlay}
+      </>
+    );
   }
 
   if (aboutRoute) {
@@ -411,19 +467,7 @@ function Shell() {
             guestMode ? () => setAuthOpen(false) : undefined
           }
         />
-        {guestPanicOpen && (
-          <ErrorBoundary>
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-night-950/95">
-                <LoadingFallback />
-              </div>
-            }
-          >
-            <PanicMode guest allowPersonalCard={false} onClose={() => setGuestPanicOpen(false)} />
-          </Suspense>
-          </ErrorBoundary>
-        )}
+        {guestPanicOverlay}
       </>
     );
   }
@@ -435,19 +479,7 @@ function Shell() {
         <OfflineNotice />
         <VerifyEmailScreen onGuestHelp={() => setGuestPanicOpen(true)} />
         <AppFooter />
-        {guestPanicOpen && (
-          <ErrorBoundary>
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-night-950/95">
-                <LoadingFallback />
-              </div>
-            }
-          >
-            <PanicMode guest allowPersonalCard={false} onClose={() => setGuestPanicOpen(false)} />
-          </Suspense>
-          </ErrorBoundary>
-        )}
+        {guestPanicOverlay}
       </>
     );
   }
@@ -472,19 +504,7 @@ function Shell() {
           }}
         />
         <AppFooter />
-        {guestPanicOpen && (
-          <ErrorBoundary>
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-night-950/95">
-                <LoadingFallback />
-              </div>
-            }
-          >
-            <PanicMode guest allowPersonalCard={false} onClose={() => setGuestPanicOpen(false)} />
-          </Suspense>
-          </ErrorBoundary>
-        )}
+        {guestPanicOverlay}
       </>
     );
   }
@@ -798,6 +818,7 @@ function Shell() {
         </Suspense>
         </ErrorBoundary>
       )}
+      {!panicOpen && guestPanicOverlay}
     </div>
   );
 }

@@ -79,6 +79,7 @@ function setAuthState(state: Partial<ReturnType<typeof useAuth>> = {}) {
 
 describe("App", () => {
   beforeEach(() => {
+    window.history.replaceState({}, "", "/");
     localStorage.clear();
     __resetActiveDataScopeForTests();
     clearRoutineCache(null);
@@ -371,5 +372,34 @@ describe("App", () => {
     } finally {
       delete (document as { startViewTransition?: unknown }).startViewTransition;
     }
+  });
+});
+
+describe("App offline-first Calm space access", () => {
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/");
+    localStorage.clear();
+    __resetActiveDataScopeForTests();
+    setAuthState(); // loading: auth has not resolved (slow/offline start)
+  });
+
+  it("offers Calm space while auth is still loading, no sign-in needed", async () => {
+    render(<App />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "I need calm space now" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Call 999/ })).toBeInTheDocument();
+  });
+
+  it("/?panic=1 opens guest Calm space immediately and cleans the URL", async () => {
+    window.history.replaceState({}, "", "/?panic=1");
+    render(<App />);
+    expect(
+      await screen.findByRole("dialog", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(window.location.search).toBe("");
   });
 });

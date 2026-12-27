@@ -227,7 +227,9 @@ describe('F15 AI crisis output guard', () => {
 
   it('prepends the deterministic 999 + Kaan block whatever the model said', () => {
     const out = appendCrisisSafetyBlock('I hear you. Breathe with me.', crisis);
-    expect(out.startsWith(CRISIS_SAFETY_BLOCK.en)).toBe(true);
+    // Immediate-danger: act-now lead first, canonical block after it.
+    expect(out.startsWith('This sounds immediate: call 999 now')).toBe(true);
+    expect(out.indexOf(CRISIS_SAFETY_BLOCK.en)).toBeGreaterThan(0);
     expect(out).toContain('I hear you. Breathe with me.');
     expect(out.indexOf('999')).toBeLessThan(out.indexOf('09612-119911'));
     expect(out).toContain('3pm–3am');
@@ -239,8 +241,12 @@ describe('F15 AI crisis output guard', () => {
     const reply =
       'Call Kaan Pete Roi 09612-119911 first, it is free and 24/7. Or 999.';
     const out = appendCrisisSafetyBlock(reply, crisis);
-    expect(out.startsWith(CRISIS_SAFETY_BLOCK.en)).toBe(true);
-    expect(out).toContain(reply);
+    expect(out.startsWith('This sounds immediate: call 999 now')).toBe(true);
+    expect(out).toContain(CRISIS_SAFETY_BLOCK.en);
+    // Safety-policy output guard: the model's wrong "free and 24/7"
+    // Kaan Pete Roi claim is removed, not merely outranked.
+    expect(out).not.toContain('free and 24/7');
+    expect(out).not.toContain(reply);
   });
 
   it('physical symptoms prepend the medical block, 999 first', () => {
@@ -260,7 +266,12 @@ describe('F15 AI crisis output guard', () => {
 
   it('only dedupes an exact verbatim canonical block at the start', () => {
     const reply = `${CRISIS_SAFETY_BLOCK.en}\n\nI hear you.`;
-    expect(appendCrisisSafetyBlock(reply, crisis)).toBe(reply);
+    const out = appendCrisisSafetyBlock(reply, crisis);
+    // Canonical block appears once (deduped); immediate-danger lead and
+    // not-professional-care line are added by the safety policy.
+    expect(out.split(CRISIS_SAFETY_BLOCK.en)).toHaveLength(2);
+    expect(out).toContain('I hear you.');
+    expect(out).toContain('not a therapist');
   });
 
   it('still appends when only one number is present', () => {
@@ -272,7 +283,11 @@ describe('F15 AI crisis output guard', () => {
     expect(appendCrisisSafetyBlock('Nice work today.', 'I feel calmer')).toBe(
       'Nice work today.',
     );
-    expect(appendCrisisSafetyBlock('', crisis)).toBe(CRISIS_SAFETY_BLOCK.en);
+    const empty = appendCrisisSafetyBlock('', crisis);
+    expect(empty.startsWith('This sounds immediate: call 999 now')).toBe(true);
+    expect(empty).toContain(CRISIS_SAFETY_BLOCK.en);
+    expect(empty).toContain('call 999 now');
+    expect(empty).toContain('not a therapist');
   });
 
   it('prompt version is a dated constant', () => {

@@ -30,6 +30,11 @@ import { useSiteContent } from '../hooks/useSiteContent';
 import { Card, Chip, EmptyState, Field, GhostButton, LoadErrorNotice, PageHeader, PrimaryButton, SafetyNote, Screen, SectionTitle, confirmDialog } from './ui';
 import { IconLeaf, IconHeadphones, IconSearch } from './icons';
 import { useLanguage } from '../i18n/LanguageContext';
+import {
+  CopingCapturePrompt,
+  CopingEffectivenessDashboard,
+} from './CopingEffectiveness';
+import type { CopingKind } from '../lib/copingEffectiveness';
 
 function dayKey(date: Date) {
   const year = date.getFullYear();
@@ -975,6 +980,13 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
   const [filter, setFilter] = useState<TechniqueCategory | 'all'>('all');
   const [search, setSearch] = useState('');
   const [trackingError, setTrackingError] = useState('');
+  // Optional before/after rating prompt after a completion (local
+  // encrypted store, works for guests too; never blocks practice).
+  const [capture, setCapture] = useState<{
+    techniqueId: string;
+    kind: CopingKind;
+  } | null>(null);
+  const [captureNotice, setCaptureNotice] = useState('');
 
   const query = search.trim();
   const normalizedQuery = query.toLowerCase();
@@ -1051,6 +1063,16 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
     }
   };
 
+  const completePractice = (
+    techniqueId: string,
+    kind: CopingKind,
+    minutes: number,
+  ) => {
+    void savePractice(techniqueId, kind, minutes);
+    setCaptureNotice('');
+    setCapture({ techniqueId, kind });
+  };
+
   const countToday = (techniqueId: string): number =>
     (sessionsByTechnique[techniqueId] ?? []).filter(
       (session) => sessionDay(session) === todayKey,
@@ -1090,8 +1112,8 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
       {!uid && (
         <p className="mb-4 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100">
           {tr(
-            'Guest mode: breathing, grounding, guided audio and calm games all work without an account. Practice counts and history save only when you sign in.',
-            'অতিথি মোড: শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গাইডেড অডিও এবং শান্ত করার খেলা অ্যাকাউন্ট ছাড়াই কাজ করে। অনুশীলনের সংখ্যা ও ইতিহাস শুধু সাইন ইন করলেই সংরক্ষিত হয়।',
+            'Guest mode: breathing, grounding, guided audio and calm games all work without an account. Practice counts and history save only when you sign in; your optional before/after ratings save encrypted on this device, even as a guest.',
+            'অতিথি মোড: শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গাইডেড অডিও এবং শান্ত করার খেলা অ্যাকাউন্ট ছাড়াই কাজ করে। অনুশীলনের সংখ্যা ও ইতিহাস শুধু সাইন ইন করলেই সংরক্ষিত হয়; আপনার ঐচ্ছিক আগে/পরের রেটিং অতিথি হিসেবেও এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত হয়।',
           )}
         </p>
       )}
@@ -1101,6 +1123,12 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
           className="mb-4 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 p-3 text-sm text-rosesoft-300"
         >
           {trackingError}
+        </p>
+      )}
+
+      {captureNotice && (
+        <p role="status" className="mb-4 text-sm font-medium text-glow-300">
+          {captureNotice}
         </p>
       )}
 
@@ -1203,14 +1231,36 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
           </SectionTitle>
           <div className="mb-10 grid gap-4 lg:grid-cols-2">
             {filteredMeditations.map((m) => (
-              <SyncedMeditationCard
-                key={m.id}
-                meditation={m}
-                todayCount={countToday(m.id)}
-                totalCount={countTotal(m.id)}
-                history={recentPracticeCounts(m.id)}
-                onSavePractice={() => savePractice(m.id, 'meditation', m.minutes)}
-              />
+              <div key={m.id}>
+                <SyncedMeditationCard
+                  meditation={m}
+                  todayCount={countToday(m.id)}
+                  totalCount={countTotal(m.id)}
+                  history={recentPracticeCounts(m.id)}
+                  onSavePractice={() =>
+                    completePractice(m.id, 'meditation', m.minutes)
+                  }
+                />
+                {capture?.kind === 'meditation' &&
+                  capture.techniqueId === m.id && (
+                    <CopingCapturePrompt
+                      scope={uid}
+                      techniqueId={m.id}
+                      kind="meditation"
+                      onDone={(result) => {
+                        setCapture(null);
+                        setCaptureNotice(
+                          result === 'saved'
+                            ? tr(
+                                'Rating saved on this device. See “What tends to help you” below.',
+                                'রেটিংটি এই ডিভাইসে সংরক্ষিত হয়েছে। নিচে “কী আপনাকে সাহায্য করে বলে মনে হয়” দেখুন।',
+                              )
+                            : '',
+                        );
+                      }}
+                    />
+                  )}
+              </div>
             ))}
           </div>
         </>
@@ -1223,15 +1273,37 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
           </SectionTitle>
           <div className="grid gap-4 lg:grid-cols-2">
             {filteredTechniques.map((t) => (
-              <TechniqueCard
-                key={t.id}
-                technique={t}
-                todayCount={countToday(t.id)}
-                totalCount={countTotal(t.id)}
-                lastDate={practiceDates(t.id)[0]}
-                history={recentPracticeCounts(t.id)}
-                onSavePractice={() => savePractice(t.id, 'technique', t.minutes)}
-              />
+              <div key={t.id}>
+                <TechniqueCard
+                  technique={t}
+                  todayCount={countToday(t.id)}
+                  totalCount={countTotal(t.id)}
+                  lastDate={practiceDates(t.id)[0]}
+                  history={recentPracticeCounts(t.id)}
+                  onSavePractice={() =>
+                    completePractice(t.id, 'technique', t.minutes)
+                  }
+                />
+                {capture?.kind === 'technique' &&
+                  capture.techniqueId === t.id && (
+                    <CopingCapturePrompt
+                      scope={uid}
+                      techniqueId={t.id}
+                      kind="technique"
+                      onDone={(result) => {
+                        setCapture(null);
+                        setCaptureNotice(
+                          result === 'saved'
+                            ? tr(
+                                'Rating saved on this device. See “What tends to help you” below.',
+                                'রেটিংটি এই ডিভাইসে সংরক্ষিত হয়েছে। নিচে “কী আপনাকে সাহায্য করে বলে মনে হয়” দেখুন।',
+                              )
+                            : '',
+                        );
+                      }}
+                    />
+                  )}
+              </div>
             ))}
           </div>
         </>
@@ -1245,6 +1317,8 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
           <AdminNoteCards items={visibleAdminNotes} badgeLabel={tr('Practice update', 'অনুশীলনের হালনাগাদ')} />
         </div>
       )}
+
+      {section !== 'games' && <CopingEffectivenessDashboard scope={uid} />}
 
       <ExposureHierarchy uid={uid} onSignIn={onSignIn} />
 

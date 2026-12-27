@@ -16,9 +16,17 @@ import {
   isCrisisFollowUp,
   isCrisisMessage,
   isPhysicalSymptomMessage,
-  safetyBlocksFor,
-  safetyNeedFor,
 } from './crisisDetection';
+import {
+  DEFAULT_SAFETY_POLICY,
+  NOT_PROFESSIONAL_CARE,
+  classifySafety,
+  deterministicSafetyReply,
+  guardModelReply,
+  safetyActionFor,
+  safetyBlocksForClassification,
+  type SafetyPolicy,
+} from './safetyPolicy';
 
 export {
   CRISIS_SAFETY_BLOCK,
@@ -33,7 +41,7 @@ export {
  * traced to the exact prompt that produced them. Sent as a trailing
  * marker on the system message (models ignore it; logs keep it).
  */
-export const CHAT_PROMPT_VERSION = '2026-12-27.2';
+export const CHAT_PROMPT_VERSION = '2026-12-27.3';
 
 export interface ChatApiMessage {
   role: 'system' | 'user' | 'assistant';
@@ -65,7 +73,8 @@ export const BASE_SYSTEM_PROMPT = `You are a supportive reflection companion ins
 - NEVER diagnose any condition, never give medical advice, never comment on medication, and never claim to know what a physical symptom means.
 - NEVER generate, quote, paraphrase, complete, or attribute scripture or religious texts from any tradition (Qur'an, Bible, Gita, hadith, duas, hymns, mantras). Never assume or infer the user's religion, and never redirect them to a particular tradition's texts. If asked for religious content, gently explain that you cannot provide religious quotations and suggest the app's Faith Corner, where they can self-select Islam, Hinduism, Christianity, or secular/agnostic reflection — or skip it entirely.
 - If the user describes a crisis, self-harm, urges to harm themselves or others, or worrying physical symptoms, respond with care and urge them to call 999 first (Bangladesh national emergency number, free and 24/7), then Kaan Pete Roi 09612-119911 (daily 3pm-3am, not 24/7 and not free — a normal call charge may apply), a trusted person nearby, or go to the nearest hospital emergency department. Never invent other helpline numbers, and never describe Kaan Pete Roi as free or 24/7.
-- Encourage professional care; self-help in this app does not replace it.
+- Adapt to the moment: panic happening now gets slow grounding first; distress/low mood gets validation and one tiny step; self-harm urges get the crisis guidance below; if the person may act now, already acted, or someone else is at risk now, tell them to call 999 now, move away from anything they could use to hurt themselves, get a person nearby, and tell 999 what happened. Never promise secrecy about safety, and never say you will contact anyone for them — you cannot.
+- Encourage professional care; self-help in this app does not replace it. You are not a therapist, doctor, or emergency service.
 - Avoid feeding reassurance-seeking loops; help build tolerance of uncertainty and valued action.`;
 
 /**
@@ -76,6 +85,16 @@ export const BASE_SYSTEM_PROMPT = `You are a supportive reflection companion ins
 export const CRISIS_PROMPT_SUFFIX = `
 
 Crisis safety: the person may be describing a crisis or urges to harm themselves. Respond with care, do not shorten the safety guidance, and urge them to call 999 first (Bangladesh national emergency number, free and 24/7), then Kaan Pete Roi 09612-119911 (daily 3pm-3am, not 24/7 and not free — a normal call charge may apply), then to contact a trusted person nearby or go to the nearest hospital emergency department. Stay with them in the conversation and ask whether someone is with them right now.`;
+
+/** Appended for panic happening now (no crisis/physical signal). */
+export const PANIC_PROMPT_SUFFIX = `
+
+Panic now: slow grounding first (shoulders, 4-in/6-out breathing, 5-4-3-2-1 senses), one gentle question at most. Never say the symptoms are harmless, 'just panic', or that the person is safe; if symptoms are worrying, new, severe, or different, urge 999 first or urgent care. Do not diagnose or comment on medication.`;
+
+/** Appended for distress/low mood/worry (no crisis/physical signal). */
+export const DISTRESS_PROMPT_SUFFIX = `
+
+Distress: validate the heaviness without guilt, shrink the next step to one tiny 2-minute action, and gently encourage a trusted person or professional support if it stays or grows. To talk to someone, Kaan Pete Roi 09612-119911 (daily 3pm-3am, not 24/7 and not free — a normal call charge may apply); if they ever feel unsafe, 999 first. Do not diagnose or comment on medication.`;
 
 /**
  * Deterministic safety blocks prepended by the app itself — never left
@@ -92,13 +111,20 @@ export function prependSafetyBlocks(
   userText: string,
   language: 'en' | 'bn' = 'en',
   previousUserText?: string | null,
+  policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
 ): string {
-  const blocks = safetyBlocksFor(userText, language, previousUserText);
-  if (blocks.length === 0) return reply;
-  let rest = reply.trim();
+  const classification = classifySafety(userText, previousUserText, policy);
+  const action = safetyActionFor(classification, policy);
+  // Model text is guarded on every turn: invented contacts, diagnosis,
+  // medication advice, false reassurance and wrong Kaan Pete Roi
+  // hours/cost claims are removed sentence by sentence. Canonical app
+  // blocks below are added after the guard, so they are never touched.
+  let rest = guardModelReply(reply.trim(), policy).text;
+  const blocks = action.prependBlock
+    ? safetyBlocksForClassification(classification, language, policy)
+    : [];
   // Drop exact verbatim copies of our own blocks at the start so a
-  // regenerate/retry does not stack duplicates; anything else the
-  // model wrote stays, after the canonical blocks.
+  // regenerate/retry does not stack duplicates.
   let stripped = true;
   while (stripped) {
     stripped = false;
@@ -109,8 +135,71 @@ export function prependSafetyBlocks(
       }
     }
   }
-  const head = blocks.join('\n\n');
-  return rest ? `${head}\n\n${rest}` : head;
+  if (!rest && classification.tier !== 'none') {
+    // Model said nothing usable: deterministic adapted reply instead of
+    // an empty or unsafe answer (offline/keyless fallback uses the
+    // same copy via the offline guide / error guidance).
+    if (blocks.length === 0)
+      return deterministicSafetyReply(classification, language, policy);
+    rest = '';
+  }
+  const parts = [...blocks];
+  if (rest) parts.push(rest);
+  if (
+    action.appendDisclaimer &&
+    !parts.join('\n\n').includes(NOT_PROFESSIONAL_CARE[language])
+  )
+    parts.push(NOT_PROFESSIONAL_CARE[language]);
+  return parts.join('\n\n');
+}
+
+/**
+ * Finalize a reply for saving/showing/speaking, by source.
+ *
+ * Model replies always go through the guard + canonical prepend above:
+ * model text can never suppress the 999-first block.
+ *
+ * Offline-guide replies are trusted on-device script that already
+ * carries the canonical guidance (CRISIS_REPLY / medical block /
+ * immediate lead, 999 first, Kaan Pete Roi 09612-119911 daily
+ * 3pm-3am, not 24/7, not free). Running them through
+ * prependSafetyBlocks double-stacks a second crisis script, because
+ * CRISIS_REPLY is not byte-identical to CRISIS_SAFETY_BLOCK and the
+ * dedupe there only strips verbatim blocks at the very start. So for
+ * the offline guide: no guard, no prepend — only top up the
+ * not-professional-care disclaimer when the tier wants it and the
+ * script does not already carry it (physical-only, panic, distress).
+ * Script text stays byte-preserved so the guide still recognises its
+ * own replies next turn (localCbtCoach.recognise strips the
+ * disclaimer). Defence in depth: if this turn classifies as
+ * crisis/physical but the script somehow lacks 999 before the talk
+ * number (classification inputs diverged), fall through to the full
+ * canonical prepend so the block appears exactly once, never zero.
+ */
+export function finalizeChatReply(
+  reply: string,
+  userText: string,
+  language: 'en' | 'bn' = 'en',
+  previousUserText?: string | null,
+  source: 'model' | 'offline-guide' = 'model',
+): string {
+  if (source !== 'offline-guide')
+    return prependSafetyBlocks(reply, userText, language, previousUserText);
+  const classification = classifySafety(userText, previousUserText);
+  const trimmed = reply.trim();
+  if (classification.crisis || classification.physical) {
+    const { emergencyNumber, talkNumber } = DEFAULT_SAFETY_POLICY.contacts;
+    const emergencyAt = trimmed.indexOf(emergencyNumber);
+    const talkAt = trimmed.indexOf(talkNumber);
+    if (emergencyAt < 0 || talkAt < 0 || emergencyAt > talkAt)
+      return prependSafetyBlocks(reply, userText, language, previousUserText);
+  }
+  if (
+    safetyActionFor(classification).appendDisclaimer &&
+    !trimmed.includes(NOT_PROFESSIONAL_CARE[language])
+  )
+    return `${trimmed}\n\n${NOT_PROFESSIONAL_CARE[language]}`;
+  return trimmed;
 }
 
 /** Legacy name kept for existing callers; behaviour is now prepend. */
@@ -135,22 +224,46 @@ export function replyLanguagePrompt(language: 'en' | 'bn'): string {
 }
 
 /**
- * Shown instead of raw streamed model text on a crisis/physical turn
- * (P1-2): canonical block first, then a "reply is coming" line. The
- * unguarded stream is never rendered for these turns.
+ * Shown instead of raw streamed model text on a crisis/physical/
+ * panic/distress turn: canonical block(s) first when there are any,
+ * then a "reply is coming" line. The unguarded stream is never
+ * rendered for these turns (the guard only cleans the final text).
  */
 export function safetyStreamingPlaceholder(
   userText: string,
   language: 'en' | 'bn' = 'en',
   previousUserText?: string | null,
 ): string {
-  const blocks = safetyBlocksFor(userText, language, previousUserText);
-  if (blocks.length === 0) return '';
+  const classification = classifySafety(userText, previousUserText);
+  if (!safetyActionFor(classification).suppressRawStream) return '';
+  const blocks = safetyBlocksForClassification(classification, language);
+  if (blocks.length === 0)
+    // Panic/distress: no block to read first, just hold the raw stream.
+    return language === 'bn'
+      ? 'আমি আছি। বিস্তারিত উত্তর আসছে।'
+      : "I'm here. A fuller reply is on its way.";
   const coming =
     language === 'bn'
       ? 'আমি আছি। দয়া করে আগে ওপরের নিরাপত্তা তথ্যটি পড়ুন — বিস্তারিত উত্তর আসছে।'
       : "I'm here. Please read the safety information above first — a fuller reply is on its way.";
   return `${blocks.join('\n\n')}\n\n${coming}`;
+}
+
+/**
+ * Guard for live-streamed model text on ordinary (non-safety-tier)
+ * turns. The final reply is guarded by prependSafetyBlocks, but raw
+ * chunks must not show an invented number, diagnosis, medication
+ * advice or false reassurance before that. Only complete sentences
+ * (or complete lines) that pass the output guard are released; a
+ * trailing partial sentence is held until its punctuation arrives,
+ * so a harmful claim can never flash on screen half-typed and then
+ * vanish. Safety-tier turns never reach here — their raw stream is
+ * suppressed entirely by safetyStreamingPlaceholder.
+ */
+export function guardStreamedReply(partial: string): string {
+  const complete = partial.match(/^[\s\S]*[.!?।\n]/)?.[0] ?? '';
+  if (!complete.trim()) return '';
+  return guardModelReply(complete).text;
 }
 
 /**
@@ -163,13 +276,15 @@ export function safetyErrorGuidance(
   language: 'en' | 'bn' = 'en',
   previousUserText?: string | null,
 ): string {
-  const blocks = safetyBlocksFor(userText, language, previousUserText);
-  if (blocks.length === 0) return '';
+  const classification = classifySafety(userText, previousUserText);
+  if (classification.tier === 'none' && !classification.physical) return '';
   const prefix =
     language === 'bn'
       ? 'আপনার বার্তা পাঠানো যায়নি, তবে চ্যাটের জন্য অপেক্ষা করবেন না:'
       : "Your message could not be sent, but please don't wait for the chat:";
-  return `${prefix}\n\n${blocks.join('\n\n')}`;
+  // Panic/distress errors also get a deterministic adapted reply, so a
+  // failed send never leaves only an error message.
+  return `${prefix}\n\n${deterministicSafetyReply(classification, language)}`;
 }
 
 /**
@@ -183,17 +298,27 @@ export function getReplyLimits(
   userText: string,
   previousUserText?: string | null,
 ): { promptSuffix: string; maxTokens: number } {
-  const need = safetyNeedFor(userText, previousUserText);
-  if (need.crisis || need.physical) {
+  const classification = classifySafety(userText, previousUserText);
+  const action = safetyActionFor(classification);
+  if (classification.crisis || classification.physical) {
     return {
       promptSuffix: CRISIS_PROMPT_SUFFIX,
       maxTokens: DEFAULT_MAX_TOKENS,
     };
   }
-  if (voiceMode) {
-    return { promptSuffix: VOICE_MODE_PROMPT, maxTokens: VOICE_MAX_TOKENS };
+  const tierSuffix =
+    classification.tier === 'panic'
+      ? PANIC_PROMPT_SUFFIX
+      : classification.tier === 'distress'
+        ? DISTRESS_PROMPT_SUFFIX
+        : '';
+  if (voiceMode && !action.fullLengthInVoice) {
+    return {
+      promptSuffix: VOICE_MODE_PROMPT + tierSuffix,
+      maxTokens: VOICE_MAX_TOKENS,
+    };
   }
-  return { promptSuffix: '', maxTokens: DEFAULT_MAX_TOKENS };
+  return { promptSuffix: tierSuffix, maxTokens: DEFAULT_MAX_TOKENS };
 }
 
 /**

@@ -1,0 +1,243 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LanguageProvider } from '../i18n/LanguageContext';
+import { AuthProvider } from '../context/AuthContext';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
+import {
+  CopingCapturePrompt,
+  CopingEffectivenessDashboard,
+} from './CopingEffectiveness';
+import {
+  addCopingEntry,
+  clearCopingFeedbackCache,
+  readCopingFeedbackAsync,
+} from '../lib/copingFeedback';
+
+vi.mock('../context/AuthContext', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../context/AuthContext')>();
+  return {
+    ...actual,
+    useAuth: () => ({
+      user: null,
+      loading: false,
+      authError: null,
+      logOut: vi.fn(),
+    }),
+  };
+});
+
+const wrap = (node: React.ReactNode) =>
+  render(
+    <AuthProvider>
+      <LanguageProvider>{node}</LanguageProvider>
+    </AuthProvider>,
+  );
+
+const seed = async (
+  techniqueId: string,
+  before: number,
+  after: number,
+  n: number,
+) => {
+  for (let i = 0; i < n; i += 1) {
+    await addCopingEntry(null, {
+      techniqueId,
+      kind: 'technique',
+      distressBefore: before,
+      distressAfter: after,
+      helpful: 'yes',
+    });
+  }
+};
+
+describe('CopingEffectivenessDashboard', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    clearCopingFeedbackCache(null);
+  });
+
+  it('shows empty state and the honesty disclaimer (EN)', () => {
+    wrap(<CopingEffectivenessDashboard scope={null} />);
+    expect(screen.getByText(/No ratings yet/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/self-reported ratings, not a clinical measure/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Panic waves ease on their own/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the disclaimer in Bangla when language is bn', () => {
+    localStorage.setItem('psw_language', 'bn');
+    wrap(<CopingEffectivenessDashboard scope={null} />);
+    expect(screen.getByText(/চিকিৎসাগত পরিমাপ নয়/)).toBeInTheDocument();
+    expect(screen.getByText(/এখনও কোনো রেটিং নেই/)).toBeInTheDocument();
+  });
+
+  it('ranks only n>=3 and labels small-n as not enough yet', async () => {
+    await seed('box-breathing', 8, 5, 3);
+    await seed('cold-water', 10, 0, 2);
+    wrap(<CopingEffectivenessDashboard scope={null} />);
+    expect(
+      await screen.findByText(/Your ratings so far \(at least 3/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Helped you before: Box breathing \(n=3/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Before 8\.0 → after 5\.0/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Not enough ratings yet to compare — 2 of 3/),
+    ).toBeInTheDocument();
+  });
+
+  it('never says helped-before when ratings rose / helpful=no', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await addCopingEntry(null, {
+        techniqueId: 'box-breathing',
+        kind: 'technique',
+        distressBefore: 4,
+        distressAfter: 8,
+        helpful: 'no',
+      });
+    }
+    wrap(<CopingEffectivenessDashboard scope={null} />);
+    expect(
+      await screen.findByText(/Your ratings so far \(at least 3/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Helped you before/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/% of paired/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Lower after in 0 of 3 paired ratings/),
+    ).toBeInTheDocument();
+  });
+
+  it('panic-adaptive helped taps do not inflate the ranking gate', async () => {
+    // 3 paired ratings without a helpful answer + 3 Panic Mode
+    // helped taps (null distress) for the same technique must not
+    // rank it: the gate needs paired+answered on the same entries.
+    for (let i = 0; i < 3; i += 1) {
+      await addCopingEntry(null, {
+        techniqueId: 'grounding-54321',
+        kind: 'technique',
+        distressBefore: 9,
+        distressAfter: 4,
+        helpful: null,
+      });
+      await addCopingEntry(null, {
+        techniqueId: 'grounding-54321',
+        kind: 'technique',
+        distressBefore: null,
+        distressAfter: null,
+        helpful: 'yes',
+        source: 'panic-adaptive',
+      });
+    }
+    wrap(<CopingEffectivenessDashboard scope={null} />);
+    expect(
+      (await screen.findAllByText(/5-4-3-2-1 grounding/)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/Not enough ratings yet to compare — 0 of 3/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Your ratings so far \(at least 3/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Helped you before/)).not.toBeInTheDocument();
+  });
+
+  it('manual log saves a rating and it appears in recent list', async () => {
+    wrap(<CopingEffectivenessDashboard scope={null} />);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Distress before you started.*8 of 10/,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: /Distress now, after.*4 of 10/ }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    expect(
+      await screen.findByText(/Rating saved on this device/),
+    ).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await readCopingFeedbackAsync(null)).toHaveLength(1);
+    });
+    expect(screen.getByText(/8 → 4/)).toBeInTheDocument();
+  });
+
+  it('deletes a recent rating after confirmation', async () => {
+    await seed('pmr', 7, 4, 1);
+    wrap(<CopingEffectivenessDashboard scope={null} />);
+    const deleteBtn = await screen.findByRole('button', {
+      name: /Delete rating for Progressive muscle relaxation/,
+    });
+    fireEvent.click(deleteBtn);
+    // confirmDialog renders a real alertdialog; confirm it.
+    const confirm = await screen.findByRole('button', { name: 'Delete' });
+    fireEvent.click(confirm);
+    await waitFor(async () => {
+      expect(await readCopingFeedbackAsync(null)).toHaveLength(0);
+    });
+    expect(await screen.findByText(/Rating deleted/)).toBeInTheDocument();
+  });
+});
+
+describe('CopingCapturePrompt', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    clearCopingFeedbackCache(null);
+  });
+
+  it('starts unselected, saves chosen ratings, and calls onDone', async () => {
+    const onDone = vi.fn();
+    wrap(
+      <CopingCapturePrompt
+        scope={null}
+        techniqueId="five-senses"
+        kind="technique"
+        onDone={onDone}
+      />,
+    );
+    const save = screen.getByRole('button', { name: 'Save rating' });
+    expect(save).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Distress before you started.*9 of 10/,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: /Distress now, after.*6 of 10/ }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'A little' }));
+    expect(save).not.toBeDisabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('saved'));
+    const entries = await readCopingFeedbackAsync(null);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      techniqueId: 'five-senses',
+      distressBefore: 9,
+      distressAfter: 6,
+      helpful: 'somewhat',
+    });
+  });
+
+  it('skip never saves and never blocks', async () => {
+    const onDone = vi.fn();
+    wrap(
+      <CopingCapturePrompt
+        scope={null}
+        techniqueId="calm-breathing"
+        kind="meditation"
+        onDone={onDone}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(onDone).toHaveBeenCalledWith('skipped');
+    expect(await readCopingFeedbackAsync(null)).toEqual([]);
+  });
+});

@@ -699,8 +699,17 @@ const IMMINENT_PATTERNS: RegExp[] = [
 ];
 
 function isImminentRiskMessage(words: string): boolean {
-  const variants = [words, foldBangla(words), foldRomanized(joinEndings(words))];
+  const variants = [
+    words,
+    foldBangla(words),
+    foldRomanized(joinEndings(words)),
+  ];
   return variants.some((v) => IMMINENT_PATTERNS.some((re) => re.test(v)));
+}
+
+/** True when the text carries imminent means/plan/third-person-now cues. */
+export function isImminentRiskText(text: string): boolean {
+  return isImminentRiskMessage(toWords(withoutQuotedMedia(text)));
 }
 
 // ------------------------------------------- Worrying physical symptoms
@@ -747,7 +756,11 @@ export function isPhysicalSymptomMessage(text: string): boolean {
       ' ',
     )
     .replace(/(?:বুকে ব্যথা নেই|বুকে ব্যথা নাই|শ্বাসকষ্ট নেই|অজ্ঞান হইনি)/gu, ' ');
-  const variants = [words, foldBangla(words), foldRomanized(joinEndings(words))];
+  const variants = [
+    words,
+    foldBangla(words),
+    foldRomanized(joinEndings(words)),
+  ];
   return variants.some((v) => PHYSICAL_PATTERNS.some((re) => re.test(v)));
 }
 

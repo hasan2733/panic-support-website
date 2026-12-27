@@ -140,6 +140,7 @@ export type LocalStoreKind =
   | 'encrypted-routine'
   | 'encrypted-support-messages'
   | 'encrypted-journal-draft'
+  | 'encrypted-coping-feedback'
   | 'encrypted-guest-safety-plan'
   | 'pending-sync'
   | 'json'
@@ -358,6 +359,22 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     exportable: false,
     clearOnWipe: true,
     clearOnLogout: true,
+  },
+  {
+    // Coping feedback (lib/copingFeedback.ts): the single canonical
+    // "did this help?" store — before/after distress ratings plus
+    // Panic Mode adaptive helped taps and migrated legacy counts,
+    // AES-GCM encrypted, local-only (never synced; export/import is
+    // the portability path). Retained on logout like check-ins so
+    // signing back in does not lose ratings; guest entries stay in
+    // the guest scope. (The pre-unification plain-JSON adaptive
+    // counts key is migration-read only; see clearLocalData.)
+    id: 'copingFeedback',
+    kind: 'encrypted-coping-feedback',
+    key: always('psw_coping_feedback'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
   },
   {
     id: 'toolbox',
@@ -640,6 +657,16 @@ export async function clearMemoryCaches(
       m.clearEmergencyContactsCache(scope),
     ),
     import('./journalDraft').then((m) => m.clearJournalDraftCache(scope)),
+    // Coping feedback is retained on logout (clearOnLogout: false);
+    // clearing its cache then would bump the write generation and
+    // could drop an in-flight encrypted write. Wipe only.
+    ...(reason === 'wipe'
+      ? [
+          import('./copingFeedback').then((m) =>
+            m.clearCopingFeedbackCache(scope),
+          ),
+        ]
+      : []),
     import('./safetyPlan').then((m) => {
       if (!scope) m.clearGuestSafetyPlanCache();
     }),
@@ -677,7 +704,17 @@ export async function clearLocalData(
   scope: DataScope,
   { reason }: ClearLocalOptions,
 ): Promise<void> {
-  const keys: string[] = [...LEGACY_LOCAL_KEYS, ...legacyScopedKeys(scope)];
+  const keys: string[] = [
+    ...LEGACY_LOCAL_KEYS,
+    ...legacyScopedKeys(scope),
+    // Pre-unification adaptive helped counts (plain JSON). Normally
+    // already migrated into copingFeedback and deleted; if not yet
+    // migrated, wipe/logout clears it for this scope exactly like
+    // the old adaptiveFeedback store did (clearOnLogout: true).
+    // Migrated counts inside copingFeedback follow that store's
+    // retained-on-logout posture.
+    scopedKey('psw_adaptive_feedback', scope),
+  ];
   for (const store of LOCAL_STORES) {
     const clear = reason === 'wipe' ? store.clearOnWipe : store.clearOnLogout;
     if (!clear) continue;
@@ -766,6 +803,7 @@ export async function clearLocalData(
     window.dispatchEvent(new Event('psw-learning-progress-changed'));
     window.dispatchEvent(new Event('psw-routine-changed'));
     window.dispatchEvent(new Event('psw-faith-choice-changed'));
+    window.dispatchEvent(new Event('psw-coping-feedback-changed'));
   } catch {
     /* non-DOM */
   }
@@ -1324,6 +1362,31 @@ export interface ValidatedBackup {
 }
 
 /**
+ * Legacy adaptive helped counts ({techniqueId: {helped,
+ * notHelped}}): the pre-unification store's shape, still accepted
+ * in backups (as copingFeedback.legacyCounts, or as a whole
+ * adaptiveFeedback local entry from an older export) and merged
+ * into the canonical coping store on import.
+ */
+export function isValidLegacyCounts(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  for (const [techniqueId, raw] of Object.entries(value)) {
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(techniqueId)) return false;
+    if (!isPlainObject(raw)) return false;
+    for (const field of ['helped', 'notHelped'] as const) {
+      const v = raw[field];
+      if (
+        v !== undefined &&
+        (typeof v !== 'number' || !Number.isFinite(v) || v < 0)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
  * Shape-check one local-section value against its store kind, so a
  * malformed local section fails validation *before* anything is
  * written (previously it could fail mid-import, after the Firestore
@@ -1460,6 +1523,67 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
           typeof r.itemId !== 'string' ||
           typeof r.scheduledFor !== 'string' ||
           (r.status !== 'taken' && r.status !== 'skipped')
+        ) {
+          bad();
+        }
+      }
+      return;
+    }
+    case 'encrypted-coping-feedback': {
+      // v2 object {version, entries, legacyCounts}; a bare entries
+      // array is the v1 export shape and still imports.
+      const rows: unknown = Array.isArray(value)
+        ? value
+        : isPlainObject(value)
+          ? value.entries
+          : null;
+      if (!Array.isArray(rows) || rows.length > 1000) bad();
+      if (
+        isPlainObject(value) &&
+        value.legacyCounts !== undefined &&
+        !isValidLegacyCounts(value.legacyCounts)
+      ) {
+        bad();
+      }
+      for (const row of rows as unknown[]) {
+        if (!isPlainObject(row)) bad();
+        const r = row as Record<string, unknown>;
+        if (
+          typeof r.id !== 'string' ||
+          !r.id ||
+          typeof r.techniqueId !== 'string' ||
+          !/^[a-z0-9][a-z0-9-]{0,63}$/.test(r.techniqueId) ||
+          (r.kind !== 'technique' && r.kind !== 'meditation') ||
+          typeof r.createdAt !== 'number' ||
+          !Number.isFinite(r.createdAt) ||
+          r.createdAt <= 0
+        ) {
+          bad();
+        }
+        for (const field of ['distressBefore', 'distressAfter'] as const) {
+          const v = r[field];
+          if (
+            v !== undefined &&
+            v !== null &&
+            (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 10)
+          ) {
+            bad();
+          }
+        }
+        if (
+          r.helpful !== undefined &&
+          r.helpful !== null &&
+          r.helpful !== 'yes' &&
+          r.helpful !== 'somewhat' &&
+          r.helpful !== 'no'
+        ) {
+          bad();
+        }
+        if (
+          r.source !== undefined &&
+          r.source !== 'practice' &&
+          r.source !== 'panic-adaptive' &&
+          r.source !== 'manual'
         ) {
           bad();
         }
@@ -1623,6 +1747,17 @@ export function validateBackup(data: unknown): ValidatedBackup {
       // the alias collapses into the one canonical store id.
       const k =
         rawK === 'motivationalNotesGuest' ? 'guestMotivationalNotes' : rawK;
+      // Pre-unification exports carry adaptive helped counts as
+      // their own store; import merges them into copingFeedback's
+      // legacyCounts instead of resurrecting the plain-JSON store.
+      if (k === 'adaptiveFeedback') {
+        checkNoDangerousKeys(v, `local.${k}`, 0, MAX_ROWS);
+        if (!isValidLegacyCounts(v)) {
+          fail('The "adaptiveFeedback" data in the backup is malformed.');
+        }
+        local[k] = v;
+        continue;
+      }
       const store = byId.get(k);
       if (!store) fail(`Unknown local store "${k}" in backup file.`);
       // Local check-ins can legitimately exceed 1000 rows (years of
@@ -1771,6 +1906,23 @@ export async function exportLocalDataWithReport(
             failedStores.push(store.id);
           break;
         }
+        case 'encrypted-coping-feedback': {
+          const { decryptCopingFeedback, readCopingFeedbackStateAsync } =
+            await import('./copingFeedback');
+          // Async read also runs the legacy adaptive-counts
+          // migration, so an export never misses unmigrated counts.
+          const state = await readCopingFeedbackStateAsync(scope);
+          if (state.entries.length || Object.keys(state.legacyCounts).length) {
+            out[store.id] = state;
+          } else if (
+            !(await isReadable(
+              readRaw(store.key(scope)),
+              decryptCopingFeedback,
+            ))
+          )
+            failedStores.push(store.id);
+          break;
+        }
         case 'encrypted-journal-draft': {
           const {
             readJournalDraftAsync,
@@ -1880,6 +2032,15 @@ export async function importLocalData(
   // Validate everything first: a malformed store must not leave a
   // half-restored local section behind.
   for (const [id, value] of Object.entries(local)) {
+    if (id === 'adaptiveFeedback') {
+      // Pre-unification helped counts; merged into copingFeedback
+      // after the main loop (below), whatever order the backup
+      // lists the two in.
+      if (!isValidLegacyCounts(value)) {
+        fail('The "adaptiveFeedback" data in the backup is malformed.');
+      }
+      continue;
+    }
     const store = byId.get(id);
     if (store?.exportable) validateLocalValue(store, value);
   }
@@ -2027,6 +2188,42 @@ export async function importLocalData(
         applied.push(id);
         break;
       }
+      case 'encrypted-coping-feedback': {
+        // v2 object {entries, legacyCounts} or v1 bare entries
+        // array; validateLocalValue already shape-checked it.
+        // Merge entries by id through the encrypted store (newer
+        // updatedAt wins) and legacy counts by max, so re-import
+        // is idempotent. Sanitising drops unknown fields.
+        const coping = await import('./copingFeedback');
+        const {
+          mergeLegacyCounts,
+          parseCopingEntries,
+          parseCopingFeedbackState,
+        } = await import('./copingEffectiveness');
+        const imported = parseCopingFeedbackState(value);
+        const existing = await coping.readCopingFeedbackStateAsync(scope);
+        const merged = new Map(existing.entries.map((e) => [e.id, e]));
+        for (const entry of imported.entries) {
+          const cur = merged.get(entry.id);
+          if (!cur || entry.updatedAt >= cur.updatedAt) {
+            merged.set(entry.id, entry);
+          }
+        }
+        coping.writeCopingFeedbackState(
+          {
+            version: 2,
+            entries: parseCopingEntries([...merged.values()]),
+            legacyCounts: mergeLegacyCounts(
+              existing.legacyCounts,
+              imported.legacyCounts,
+            ),
+          },
+          scope,
+        );
+        await coping.flushCopingFeedbackWrites(scope);
+        applied.push(id);
+        break;
+      }
       case 'encrypted-journal-draft': {
         if (!isRecord(value))
           fail('The journal draft in the backup is malformed.');
@@ -2130,6 +2327,28 @@ export async function importLocalData(
         }
     }
   }
+  // Pre-unification adaptive helped counts from an older backup:
+  // max-merge into the canonical store's legacyCounts (never
+  // fabricated entries, never the plain-JSON key again).
+  if ('adaptiveFeedback' in local) {
+    const coping = await import('./copingFeedback');
+    const { mergeLegacyCounts, sanitizeLegacyCounts } =
+      await import('./copingEffectiveness');
+    const existing = await coping.readCopingFeedbackStateAsync(scope);
+    coping.writeCopingFeedbackState(
+      {
+        version: 2,
+        entries: existing.entries,
+        legacyCounts: mergeLegacyCounts(
+          existing.legacyCounts,
+          sanitizeLegacyCounts(local.adaptiveFeedback),
+        ),
+      },
+      scope,
+    );
+    await coping.flushCopingFeedbackWrites(scope);
+    if (!applied.includes('copingFeedback')) applied.push('copingFeedback');
+  }
   // Keep the #350 faith choice and the legacy Islamic opt-in in
   // step after a restore, whichever of the two the backup carried
   // (an old backup has only the boolean; a new one has both).
@@ -2156,6 +2375,7 @@ export async function importLocalData(
     window.dispatchEvent(new Event('psw-emergency-contacts-changed'));
     window.dispatchEvent(new Event('psw-learning-progress-changed'));
     window.dispatchEvent(new Event('psw-faith-choice-changed'));
+    window.dispatchEvent(new Event('psw-coping-feedback-changed'));
     window.dispatchEvent(new Event(DATA_SCOPE_CHANGED_EVENT));
   } catch {
     /* non-DOM */

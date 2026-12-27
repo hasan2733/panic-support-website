@@ -4,25 +4,16 @@
  * precached shell actually provides offline.
  */
 import { useEffect, useState } from 'react';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useLanguage } from '../i18n/LanguageContext';
 
 export default function OfflineNotice() {
   const { t } = useLanguage();
-  const [offline, setOffline] = useState(
-    () => typeof navigator !== 'undefined' && !navigator.onLine,
-  );
+  const offline = !useOnlineStatus();
   const [dismissed, setDismissed] = useState(false);
 
-  useEffect(() => {
-    const goOffline = () => { setOffline(true); setDismissed(false); };
-    const goOnline = () => setOffline(false);
-    window.addEventListener('offline', goOffline);
-    window.addEventListener('online', goOnline);
-    return () => {
-      window.removeEventListener('offline', goOffline);
-      window.removeEventListener('online', goOnline);
-    };
-  }, []);
+  // A fresh offline spell re-shows the notice even if the last was dismissed.
+  useEffect(() => { if (offline) setDismissed(false); }, [offline]);
 
   if (!offline || dismissed) return null;
   return (

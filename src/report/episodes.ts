@@ -25,6 +25,8 @@ export type EpisodeClass = 'yes' | 'no' | 'unsure';
 
 export interface UnifiedEpisode {
   date: string;
+  /** Local hour logged (0-23) when known; check-in rows have none. */
+  hour: number | null;
   source: 'checkin' | 'tracker' | 'both';
   classification: EpisodeClass;
   intensity: number | null;
@@ -81,6 +83,7 @@ export function unifyEpisodes(
     for (const e of c.episodes) {
       const u: UnifiedEpisode = {
         date: c.date,
+        hour: null,
         source: 'checkin',
         classification: asClass(e.classification),
         intensity: e.peak || null,
@@ -127,6 +130,7 @@ export function unifyEpisodes(
       if (t.context) match.context = t.context;
       if (t.afterwards) match.afterwards = t.afterwards;
       if (t.minutesToNormal != null) match.minutesToNormal = t.minutesToNormal;
+      if (t.hour != null) match.hour = t.hour;
       // The user's own classification wins over the check-in default.
       match.classification = asClass(t.classification, 'unsure');
       duplicatesMerged += 1;
@@ -138,6 +142,7 @@ export function unifyEpisodes(
     }
     out.push({
       date: t.date,
+      hour: t.hour ?? null,
       source: 'tracker',
       classification: asClass(t.classification, 'unsure'),
       intensity: t.intensity || null,

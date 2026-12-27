@@ -52,6 +52,31 @@ export function trendPoints(
   };
 }
 
+/**
+ * Text alternative for the SVG charts: the same values as a table
+ * behind a toggle, so nothing is hover-only (<title> tooltips are
+ * not reliably exposed to keyboard or screen-reader users).
+ */
+function ChartDataTable({ lang, head, rows }: {
+  lang: Lang; head: string[]; rows: (string | number)[][];
+}) {
+  return (
+    <details style={{ fontSize: 12, marginTop: 6 }}>
+      <summary style={{ cursor: 'pointer' }}>
+        {lang === 'bn' ? 'চার্টের তথ্য সংখ্যায় দেখুন' : 'View chart data as numbers'}
+      </summary>
+      <table style={{ borderCollapse: 'collapse', marginTop: 6 }}>
+        <thead><tr>{head.map((h) => <th key={h} style={{ textAlign: 'left', paddingRight: 12 }}>{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>{r.map((c, j) => <td key={j} style={{ paddingRight: 12 }}>{c}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
 export function TrendDots({ data, pick, color, label, window, unit, lang = 'en' }: {
   data: DailyCheckin[];
   pick: (c: DailyCheckin) => number | null;
@@ -71,14 +96,18 @@ export function TrendDots({ data, pick, color, label, window, unit, lang = 'en' 
   const x = (date: string) => pad + ((dayMs(date) - t0) / (t1 - t0)) * (w - pad * 2);
   const y = (v: number) => h - pad - (v / maxV) * (h - pad * 2);
   const grid = [0, maxV / 2, maxV];
-  return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} style={{ width: '100%' }}>
+  return (<div><svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} style={{ width: '100%' }}>
     {grid.map((g) => <g key={g}><line x1={pad} x2={w - pad} y1={y(g)} y2={y(g)} stroke="#e2e8f0" /><text x={2} y={y(g) + 4} fontSize="10" fill="#64748b">{Number.isInteger(g) ? g : g.toFixed(1)}</text></g>)}
     {points.length > 1 && <polyline fill="none" stroke={color} strokeWidth="2" points={points.map((p) => `${x(p.date)},${y(p.value)}`).join(' ')} />}
     {points.map((p) => <circle key={p.label} cx={x(p.date)} cy={y(p.value)} r="3.5" fill={color}><title>{p.label}: {Math.round(p.value * 10) / 10}{unit ?? ''}{monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}</title></circle>)}
     <text x={pad} y={h - 6} fontSize="10" fill="#64748b">{start}</text>
     <text x={w - pad} y={h - 6} fontSize="10" fill="#64748b" textAnchor="end">{end}</text>
     <text x={w / 2} y={12} fontSize="11" fontWeight="600" fill="#334155" textAnchor="middle">{label}{monthly ? (bn ? ' · মাসিক' : ' · monthly') : ''}</text>
-  </svg>);
+  </svg>
+  <ChartDataTable lang={lang}
+    head={[bn ? 'তারিখ' : 'Date', label]}
+    rows={points.map((pt) => [pt.label, `${Math.round(pt.value * 10) / 10}${unit ?? ''}${monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}`])} />
+  </div>);
 }
 
 interface StackRow { label: string; shares: Record<TimeMode, number>; hours: Record<TimeMode, number> }
@@ -127,12 +156,17 @@ export function StackedDays({ data, labels, lang = 'en' }: { data: DailyCheckin[
     </svg>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12 }}>
       {TIME_MODES.map((m) => <span key={m}><span style={{ display: 'inline-block', width: 10, height: 10, background: MODE_COLORS[m], borderRadius: 2, marginRight: 4 }} />{labels[m]}</span>)}
-    </div></div>);
+    </div>
+    <ChartDataTable lang={lang}
+      head={[bn ? 'দিন' : 'Day', ...TIME_MODES.map((m) => labels[m])]}
+      rows={rows.map((row) => [row.label, ...TIME_MODES.map((m) => `${row.hours[m].toFixed(1)}${bn ? ' ঘণ্টা' : 'h'}`)])} />
+    </div>);
 }
 
 export function EgogramBars({ means, ghost, labels, lang = 'en' }: { means: Record<string, number | null>; ghost?: Record<string, number | null>; labels: Record<string, string>; lang?: Lang }) {
   const states = ['CP', 'NP', 'A', 'FC', 'AC']; const w = 640, h = 190, bw = 72;
-  return (<svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={lang === 'bn' ? 'ইগোগ্রাম' : 'Egogram'} style={{ width: '100%' }}>
+  const bn = lang === 'bn';
+  return (<div><svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={bn ? 'ইগোগ্রাম' : 'Egogram'} style={{ width: '100%' }}>
     {states.map((s, i) => { const x = 70 + i * 112; const v = means[s] ?? 0; const g = ghost?.[s];
       return (<g key={s}>
         {g != null && <rect x={x - 6} y={150 - (g / 4) * 120} width={bw + 12} height={(g / 4) * 120} fill="none" stroke="#94a3b8" strokeDasharray="4 3" />}
@@ -142,5 +176,9 @@ export function EgogramBars({ means, ghost, labels, lang = 'en' }: { means: Reco
         <text x={x + bw / 2} y={184} textAnchor="middle" fontSize="10" fill="#64748b">{labels[s]}</text>
       </g>); })}
     <line x1={40} x2={w - 20} y1={150} y2={150} stroke="#cbd5e1" />
-  </svg>);
+  </svg>
+  <ChartDataTable lang={lang}
+    head={[bn ? 'অবস্থা' : 'State', bn ? 'মান' : 'Value']}
+    rows={states.map((st) => [`${st} — ${labels[st]}`, means[st]?.toFixed(1) ?? '–'])} />
+  </div>);
 }

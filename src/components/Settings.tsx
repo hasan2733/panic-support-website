@@ -124,6 +124,7 @@ const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
   checkinReminder: ['check-in reminder', 'চেক-ইন রিমাইন্ডার'],
   routineItems: ['routine items', 'রুটিন তালিকা'],
   routineLog: ['routine log', 'রুটিন লগ'],
+  copingFeedback: ['coping ratings', 'কোপিং রেটিং'],
   toolbox: ['toolbox', 'টুলবক্স'],
   faithChoice: ['faith choice', 'বিশ্বাসের পছন্দ'],
   backupTooLargeToRestore: [

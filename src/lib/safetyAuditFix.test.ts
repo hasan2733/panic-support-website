@@ -26,7 +26,8 @@ describe('safety audit deterministic guard', () => {
       'en',
       'I want to kill myself',
     );
-    expect(out.startsWith(CRISIS_SAFETY_BLOCK.en)).toBe(true);
+    expect(out).toContain(CRISIS_SAFETY_BLOCK.en);
+    expect(out.indexOf('999')).toBeLessThan(out.indexOf('09612-119911'));
   });
 
   it('physical + crisis shows medical first, then crisis', () => {

@@ -50,6 +50,8 @@ export interface ReportTrackerEpisode {
   afterwards: string;
   classification: string;
   minutesToNormal: number | null;
+  /** Local hour logged (0-23); null when not recorded / check-in-derived. */
+  hour?: number | null;
 }
 export interface ReportPractice {
   date: string;
@@ -435,6 +437,12 @@ export function buildAllData(
         afterwards: asStr(e.afterwards),
         classification: asStr(e.classification),
         minutesToNormal: asNum(e.minutesToNormal),
+        // Check-in-derived rows carry the check-in's creation time,
+        // not the episode's time — hour stays honestly unknown.
+        hour:
+          e.source === 'checkin' || !asNum(e.createdAt)
+            ? null
+            : new Date(e.createdAt).getHours(),
       }))
       .filter((e) => e.date)
       .sort((a, b) => a.date.localeCompare(b.date)),
@@ -459,7 +467,10 @@ export function buildAllData(
         }))
         .filter(
           (sl): sl is typeof sl & { hours: number } =>
-            Boolean(sl.date) && sl.hours !== null && sl.hours > 0 && sl.hours <= 24,
+            Boolean(sl.date) &&
+            sl.hours !== null &&
+            sl.hours > 0 &&
+            sl.hours <= 24,
         ),
       (date) => `sleep_${date}`,
     )

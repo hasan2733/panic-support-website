@@ -50,6 +50,8 @@ import {
 } from './ui';
 import { IconChart } from './icons';
 import { PANIC_SYMPTOMS } from '../data/symptoms';
+import { episodePatterns } from '../report/episodePatterns';
+import { EpisodePatternPanel } from '../report/EpisodePatternPanel';
 
 // The shared list plus the episode-only symptoms, which stay on this screen alone.
 const SYMPTOMS = [
@@ -108,7 +110,7 @@ const CLASSIFICATIONS: {
 
 export default function EpisodeTracker() {
   const { user } = useAuth();
-  const { t, tr } = useLanguage();
+  const { t, tr, language } = useLanguage();
   const symptomLabel = (symptom: string) =>
     tr(symptom, SYMPTOM_BN[symptom] ?? symptom);
   const uid = user?.uid ?? null;
@@ -228,6 +230,7 @@ export default function EpisodeTracker() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | EpisodeClassification>('all');
+  const [patternPeriod, setPatternPeriod] = useState<'week' | 'month'>('week');
 
   const toggleSymptom = (s: string) => {
     setError(null);
@@ -331,7 +334,9 @@ export default function EpisodeTracker() {
                 hadEpisode: classification === 'yes',
                 place: context.trim(),
                 sensation: symptoms.join(', '),
-                whatHelped: afterwards.trim(),
+                // Preserve the check-in's own "what helped" answer:
+                // `afterwards` is what happened next, not a coping
+                // tool, and must never overwrite it.
                 intensity,
                 minutesToNormal: mins,
               },
@@ -526,90 +531,90 @@ export default function EpisodeTracker() {
 
       <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
         <div>
-          {panicItems.length > 0 &&
+          {items.length > 0 &&
             (() => {
-              // Local calendar days (today + previous 6), matching
-              // dashboard/report bucketing — not a rolling 7x24h
-              // window by createdAt (P1-5).
-              const dayKeys = (startOffset: number) => {
-                const keys = new Set<string>();
-                const noon = new Date();
-                noon.setHours(12, 0, 0, 0);
-                for (let i = startOffset; i < startOffset + 7; i += 1) {
-                  const d = new Date(noon);
-                  d.setDate(noon.getDate() - i);
-                  keys.add(localDateKey(d));
-                }
-                return keys;
-              };
-              const last7Keys = dayKeys(0);
-              const prev7Keys = dayKeys(7);
-              const last7 = panicItems.filter((e) =>
-                last7Keys.has(episodeLocalDate(e)),
+              // Local calendar window ending today, matching
+              // dashboard/report bucketing. Patterns are descriptive
+              // only, with denominators + uncertainty (episodePatterns).
+              const days = patternPeriod === 'week' ? 7 : 30;
+              const noon = new Date();
+              noon.setHours(12, 0, 0, 0);
+              const startDate = new Date(noon);
+              startDate.setDate(noon.getDate() - (days - 1));
+              const prevStart = new Date(noon);
+              prevStart.setDate(noon.getDate() - 13);
+              const prevEnd = new Date(noon);
+              prevEnd.setDate(noon.getDate() - 7);
+              const prev7 = panicItems.filter((e) => {
+                const d = episodeLocalDate(e);
+                return (
+                  d >= localDateKey(prevStart) && d <= localDateKey(prevEnd)
+                );
+              }).length;
+              const patterns = episodePatterns(
+                items.map((e) => ({
+                  date: episodeLocalDate(e),
+                  // Check-in-derived rows carry the check-in's
+                  // creation time, not the episode's — hour unknown.
+                  hour:
+                    e.source === 'checkin'
+                      ? null
+                      : new Date(e.createdAt).getHours(),
+                  classification: e.classification,
+                  intensity: e.intensity,
+                  minutesToNormal: e.minutesToNormal,
+                  context: e.context,
+                  symptoms: e.symptoms,
+                  whatHelped: e.checkinPanic?.whatHelped,
+                })),
+                {
+                  start: localDateKey(startDate),
+                  end: todayKey,
+                  loggedDates: [
+                    ...checkins.map((c) => c.date),
+                    ...items.map((e) => episodeLocalDate(e)),
+                  ],
+                },
               );
-              const prev7 = panicItems.filter((e) =>
-                prev7Keys.has(episodeLocalDate(e)),
-              );
-              const avg = last7.length
-                ? (
-                    last7.reduce((a, e) => a + e.intensity, 0) / last7.length
-                  ).toFixed(1)
-                : '—';
-              const counts = new Map<string, number>();
-              for (const e of panicItems)
-                for (const sym of e.symptoms)
-                  counts.set(sym, (counts.get(sym) ?? 0) + 1);
-              const top = [...counts.entries()]
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 3);
-              const buckets = [0, 0, 0, 0];
-              for (const e of panicItems)
-                buckets[Math.floor(new Date(e.createdAt).getHours() / 6)] += 1;
-              const bucketLabels: [string, string][] = [
-                ['Night (12–6)', 'রাত (12–6)'],
-                ['Morning (6–12)', 'সকাল (6–12)'],
-                ['Afternoon (12–6)', 'বিকেল (12–6)'],
-                ['Evening (6–12)', 'সন্ধ্যা (6–12)'],
-              ];
               return (
                 <Card className="mb-5">
                   <h3 className="font-display text-lg text-mist-50 mb-2">
                     {tr('Your recent pattern', 'আপনার সাম্প্রতিক ধাঁচ')}
                   </h3>
-                  <p className="text-sm text-mist-300 leading-relaxed">
-                    {tr(
-                      `Last 7 days: ${last7.length} panic episode${last7.length === 1 ? '' : 's'} (previous 7 days: ${prev7.length}). Average intensity last 7 days: ${avg}/10.`,
-                      `গত 7 দিনে: ${last7.length}টি প্যানিক এপিসোড (তার আগের 7 দিনে: ${prev7.length}টি)। গত 7 দিনে গড় তীব্রতা: ${avg}/10।`,
-                    )}
-                  </p>
-                  {top.length > 0 && (
-                    <p className="mt-2 text-sm text-mist-300 leading-relaxed">
+                  <div
+                    className="flex flex-wrap gap-2 mb-3"
+                    role="group"
+                    aria-label={tr('Pattern period', 'ধাঁচের সময়কাল')}
+                  >
+                    {(['week', 'month'] as const).map((per) => (
+                      <button
+                        key={per}
+                        onClick={() => setPatternPeriod(per)}
+                        aria-pressed={patternPeriod === per}
+                        className={`min-h-11 rounded-full border px-4 text-xs ${patternPeriod === per ? 'border-glow-500/50 bg-glow-500/15 text-glow-300' : 'border-night-700/60 text-mist-300'}`}
+                      >
+                        {per === 'week'
+                          ? tr('Last 7 days', 'গত 7 দিন')
+                          : tr('Last 30 days', 'গত 30 দিন')}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-mist-300">
+                    <EpisodePatternPanel
+                      patterns={patterns}
+                      lang={language}
+                      period={patternPeriod}
+                      symptomLabel={symptomLabel}
+                    />
+                  </div>
+                  {patternPeriod === 'week' && (
+                    <p className="mt-2 text-xs text-mist-600 leading-relaxed">
                       {tr(
-                        `Most often logged: ${top
-                          .map(([name, n]) => `${name} (${n})`)
-                          .join(', ')}.`,
-                        `সবচেয়ে বেশি লগ হয়েছে: ${top
-                          .map(([name, n]) => `${symptomLabel(name)} (${n})`)
-                          .join(', ')}।`,
+                        `Previous 7 days: ${prev7} panic episode${prev7 === 1 ? '' : 's'} logged.`,
+                        `তার আগের 7 দিনে: ${prev7}টি প্যানিক এপিসোড লগ হয়েছে।`,
                       )}
                     </p>
                   )}
-                  <p className="mt-2 text-sm text-mist-300 leading-relaxed">
-                    {tr(
-                      `Time of day: ${bucketLabels
-                        .map(([label], i) => `${label}: ${buckets[i]}`)
-                        .join(' · ')}.`,
-                      `দিনের সময়: ${bucketLabels
-                        .map(([, labelBn], i) => `${labelBn}: ${buckets[i]}`)
-                        .join(' · ')}।`,
-                    )}
-                  </p>
-                  <p className="mt-2 text-xs text-mist-600 leading-relaxed">
-                    {tr(
-                      'Descriptive only, from your own logs — not a diagnosis. It can help you prepare for common triggers.',
-                      'শুধু আপনার নিজের লগ থেকে বর্ণনা — কোনো রোগ নির্ণয় নয়। সাধারণ ট্রিগারের জন্য প্রস্তুত হতে এটি সাহায্য করতে পারে।',
-                    )}
-                  </p>
                 </Card>
               );
             })()}

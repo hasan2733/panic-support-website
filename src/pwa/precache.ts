@@ -3,7 +3,9 @@
  * #98). Imported only by vite.config.ts; pure functions, unit-tested.
  * Precaches the entry chunk, the lazy PanicMode chunk (so Calm space works
  * offline even if never opened online), their static imports, CSS, and the
- * public shell. AIChat/EmergencyMap/audio are deliberately excluded.
+ * public shell. AIChat/EmergencyMap/audio are deliberately excluded
+ * from the precache: audio is runtime-cached only after the user plays
+ * it (see the fetch handler), never downloaded up front.
  */
 export interface BundleEntryLike {
   type: string;
@@ -12,6 +14,7 @@ export interface BundleEntryLike {
   isEntry?: boolean;
   imports?: string[];
   moduleIds?: string[];
+  viteMetadata?: { importedCss?: Set<string> | string[] };
 }
 
 // Only what the offline shell actually renders. logo.png/icon-512.png
@@ -23,7 +26,6 @@ export const PUBLIC_SHELL = [
   '/',
   '/manifest.webmanifest',
   '/favicon.png',
-  '/icon-192.png',
   '/icon-192.png',
 ] as const;
 
@@ -54,10 +56,24 @@ export function selectPrecacheAssets(
       if (depEntry?.type === 'chunk') queue.push(depEntry);
     }
   }
-  for (const e of entries) {
-    if (e.type === 'asset' && e.fileName.endsWith('.css')) picked.add(e.fileName);
+  // Only CSS the shell/PanicMode chunks actually import. Lazy-screen CSS
+  // (Leaflet map, DailyCheckIn) belongs to chunks that are not precached,
+  // so precaching it only spends the offline budget; it is runtime-cached
+  // if that screen is ever opened online. Fall back to all CSS when the
+  // bundler metadata is absent (unit fixtures, older Vite).
+  const importedCss = new Set<string>();
+  for (const fileName of picked) {
+    for (const css of bundle[fileName]?.viteMetadata?.importedCss ?? []) {
+      importedCss.add(css);
+    }
   }
-  return [...PUBLIC_SHELL, ...[...picked].map((f) => `/${f}`)].sort();
+  for (const e of entries) {
+    if (e.type !== 'asset' || !e.fileName.endsWith('.css')) continue;
+    if (importedCss.size === 0 || importedCss.has(e.fileName)) {
+      picked.add(e.fileName);
+    }
+  }
+  return [...new Set([...PUBLIC_SHELL, ...[...picked].map((f) => `/${f}`)])].sort();
 }
 
 export function precacheVersion(assets: string[]): string {
@@ -75,6 +91,12 @@ export function buildServiceWorkerSource(assets: string[]): string {
     `const CACHE_NAME = ${JSON.stringify(cacheName)};`,
     `const PRECACHE = ${JSON.stringify(assets)};`,
     "const CACHE_PREFIX = 'psw-shell-';",
+    // Played Bangla audio only: public guided content, cached on demand",
+    // in its own cache so a shell update never evicts it (activate only",
+    // deletes psw-shell-*). Bounded FIFO so it cannot grow without limit.",
+    "const AUDIO_CACHE = 'psw-audio-v1';",
+    "const AUDIO_CACHE_LIMIT = 80;",
+    "const NAVIGATION_TIMEOUT_MS = 3500;",
     '',
     "self.addEventListener('install', (event) => {",
     '  // Deliberately no skipWaiting here: activating immediately would',
@@ -123,12 +145,52 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '      }',
     '      return response;',
     '    });',
+    '    // Poor connection is not offline: if the network stalls, serve',
+    '    // the cached shell (Calm space included) instead of a blank wait.',
+    '    // With no cached shell yet, wait for the network as before.',
+    '    const shellFromCache = async () => {',
+    '      const cache = await caches.open(CACHE_NAME);',
+    "      return cache.match('/', { ignoreSearch: true });",
+    '    };',
+    '    const timed = new Promise((resolve) => {',
+    '      setTimeout(() => resolve(shellFromCache()), NAVIGATION_TIMEOUT_MS);',
+    '    });',
     '    event.respondWith(',
-    '      network.catch(async () => {',
-    '        const cache = await caches.open(CACHE_NAME);',
-    "        return (await cache.match('/', { ignoreSearch: true })) ||",
+    '      Promise.race([network, timed])',
+    '        .then(async (response) => response || network)',
+    '        .catch(async () =>',
+    '          (await shellFromCache()) ||',
     "          new Response('You are offline. Reopen Panic Support when you have a connection.',",
+    "            { status: 503, headers: { 'Content-Type': 'text/plain' } })),",
+    '    );',
+    '    return;',
+    '  }',
+    '',
+    '  // On-demand audio: only clips the user actually played, cache-first',
+    '  // so a repeated meditation/technique works offline. Never precached,',
+    '  // never any user data — these are public same-origin .mp3.b64 files.',
+    "  if (/^\\/audio\\//.test(url.pathname) && /\\.mp3(\\.b64)?$/.test(url.pathname)) {",
+    '    event.respondWith(',
+    '      caches.open(AUDIO_CACHE).then(async (cache) => {',
+    '        const cached = await cache.match(request, { ignoreSearch: true });',
+    '        if (cached) return cached;',
+    '        try {',
+    '          const response = await fetch(request);',
+    "          if (response.status === 200 && response.type === 'basic') {",
+    '            const copy = response.clone();',
+    '            event.waitUntil(',
+    '              cache.put(request, copy).then(async () => {',
+    '                const keys = await cache.keys();',
+    '                await Promise.all(',
+    '                  keys.slice(0, Math.max(0, keys.length - AUDIO_CACHE_LIMIT))',
+    '                    .map((k) => cache.delete(k)));',
+    '              }));',
+    '          }',
+    '          return response;',
+    '        } catch {',
+    "          return new Response('Audio is not available offline yet. Play it once while online and it will be saved on this device.',",
     "            { status: 503, headers: { 'Content-Type': 'text/plain' } });",
+    '        }',
     '      }),',
     '    );',
     '    return;',
@@ -150,7 +212,24 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  event.respondWith(',
     '    caches.open(CACHE_NAME)',
     '      .then((cache) => cache.match(request, { ignoreSearch: true }))',
-    '      .then((cached) => cached || network),',
+    '      .then((cached) => {',
+    '        if (!cached) return network;',
+    '        // Entry <script>/<link> carry crossorigin, so the browser',
+    '        // CORS-checks the SW response; a cached same-origin response',
+    '        // without ACAO is rejected (ERR_FAILED) and the offline',
+    '        // shell renders blank. Re-wrap with ACAO for cors requests.',
+    "        if (request.mode !== 'cors' ||",
+    "            cached.headers.has('Access-Control-Allow-Origin')) {",
+    '          return cached;',
+    '        }',
+    '        const headers = new Headers(cached.headers);',
+    "        headers.set('Access-Control-Allow-Origin', '*');",
+    '        return new Response(cached.body, {',
+    '          status: cached.status,',
+    '          statusText: cached.statusText,',
+    '          headers,',
+    '        });',
+    '      }),',
     '  );',
     '});',
     '',
