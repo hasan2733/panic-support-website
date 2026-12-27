@@ -36,17 +36,14 @@ const en = {
   'nav.chat': 'Chat',
   'nav.more': 'More',
   'nav.checkin': 'Daily check-in',
-  'nav.checkinHint': 'Time, inner voices, patterns — 2 minutes',
+  'nav.routine': 'Medicine & routine',
   'dash.cardCheckinTitle': 'Daily check-in',
   'dash.cardCheckinBody': 'Where your time went, five inner voices, your patterns — 2 minutes each evening.',
   'nav.episodes': 'Episode tracker',
   'nav.faith': 'Faith corner',
   'nav.hospitals': 'Nearby hospitals',
   'nav.settings': 'Settings',
-  'nav.episodesHint': 'A calm record of what passed',
-  'nav.faithHint': 'Optional space for reflection',
-  'nav.hospitalsHint': 'Find hospitals near you',
-  'nav.settingsHint': 'Appearance, profile, and safety',
+  'nav.calmPlan': 'My calm plan',
   'nav.navigation': 'Navigation',
   'nav.skipToMain': 'Skip to main content',
   'nav.collapse': 'Collapse navigation',
@@ -58,6 +55,9 @@ const en = {
   'nav.reachRelative': 'Reach relative or friend',
   'nav.reachHint': 'Call, WhatsApp, SMS, or email support',
   'app.reachOut': 'Reach out',
+  'header.language': 'Language',
+  'header.toNight': 'Switch to night theme',
+  'header.toDay': 'Switch to day theme',
 
   'auth.tagline': 'Private · Calm · Yours',
   'auth.subtitle':
@@ -114,8 +114,6 @@ const en = {
   'dash.goodMorning': 'Good morning',
   'dash.goodAfternoon': 'Good afternoon',
   'dash.goodEvening': 'Good evening',
-  'dash.sub':
-    'Everything you need for panic waves, anxiety, or heavy low-energy days is right here.',
   'dash.cardNotesTitle': 'Notes: feel, think, behave',
   'dash.cardNotesBody': '30-second checkboxes & prompts or full CBT records.',
   'dash.cardPracticeTitle': 'Practice & synced audio',
@@ -127,9 +125,9 @@ const en = {
   'dash.cardReachBody': '1-tap Call, WhatsApp, SMS, Share, or Email.',
   'dash.cardFaithTitle': 'Quotes & Faith corner',
   'dash.cardFaithBodyOn':
-    'Hourly motivational & verified Islamic reflections.',
+    'Hourly motivational notes, plus the faith or reflection path you chose.',
   'dash.cardFaithBodyOff':
-    'Hourly motivational notes, plus optional faith reflections you can turn on.',
+    'Hourly motivational notes, plus optional faith or secular reflection you can choose yourself.',
   'dash.cardEpisodesTitle': 'Episode tracker',
   'dash.cardEpisodesBody': 'Spot patterns and build confidence after attacks.',
   'dash.cardHospitalsTitle': 'Nearby hospitals',
@@ -188,8 +186,6 @@ const en = {
   'dash.smallStepNote':
     'Doing one meaningful thing, even with some anxiety present, is how confidence grows.',
 
-  'dash.calmNowBody':
-    'Breathing, grounding, and calm games — one tap, nothing to decide.',
   'dash.progressEmptyTitle': 'Your progress will grow here',
   'dash.progressEmptyBody':
     'Practices, notes, and gentle streaks will appear here as you use your space. There is nothing to catch up on — start with one small, kind step.',
@@ -197,8 +193,6 @@ const en = {
   'dash.quoteIslamic': 'Islamic',
   'dash.quoteFaithLink': 'Open full Faith & Quotes space →',
   'dash.today': 'Today',
-  'dash.todaySub':
-    'Where today stands, at a glance. Tap any tile to fill it in.',
   'dash.todayMood': 'Mood',
   'dash.todayCheckin': 'Daily check-in',
   'dash.todaySleep': 'Sleep',
@@ -224,8 +218,6 @@ const en = {
   'dash.goPractice': 'Open practice',
   'dash.goCheckin': 'Open daily check-in',
   'dash.pattern': 'Your last 7 days',
-  'dash.patternSub':
-    'Gentle signals from the last week — not scores, just patterns.',
   'dash.weekActive': 'Active days',
   'dash.weekCheckins': 'Check-ins',
   'dash.weekSleepAvg': 'Avg sleep',
@@ -238,7 +230,6 @@ const en = {
   'dash.welcomeCta': "Do today's check-in",
   'dash.moodGuest':
     "Mood faces save to an account. As a guest, today's check-in keeps your mood on this device.",
-  'dash.toolboxSub': 'Your pinned shortcuts, one tap away.',
   'theme.legend': 'Theme',
   'theme.day': 'Day — light and fresh',
   'theme.night': 'Night — low-light colours',
@@ -403,6 +394,9 @@ const en = {
   'panic.reachOutBody':
     'You do not need an account to reach out. Call 999 for emergency help, or call a trusted person from your phone contacts.',
   'panic.call999': 'Call 999 (emergency)',
+  'panic.reachOutBodySignedIn':
+    'In immediate danger, call 999 first. Kaan Pete Roi 09612-119911 is open daily 3pm–3am (not 24/7). Or reach a trusted person below.',
+  'panic.callKaan': 'Kaan Pete Roi 09612-119911 (daily 3pm–3am)',
   'error.eyebrow': 'Something went wrong',
   'error.title': 'The app hit an unexpected problem',
   'error.body':
@@ -431,7 +425,7 @@ const en = {
   'admin.kickerAdmin': 'Owner Console · Verified session',
   'admin.kickerModerator': 'Moderator Console · Verified session',
   'admin.subModerator':
-    'Moderator dashboard for member statistics and live notes across Practice, Learning, Faith, and Motivational sections.',
+    'Moderator dashboard for live notes across Practice, Learning, Faith, and Motivational sections. Member directory and activity are not visible to moderators.',
   'admin.gateExplain':
     'Admins sign in with the owner GitHub account or the verified owner email. Moderators sign in with the verified email the admin appointed, then open /admin.',
   'admin.unauthorizedExplain':
@@ -443,7 +437,7 @@ const en = {
   'admin.moderatorsTab': 'Moderators',
   'admin.moderatorsTitle': 'Moderators',
   'admin.moderatorsSub':
-    'Moderators can view the overview and user directory and manage site notes. Only the admin can appoint or remove moderators.',
+    'Moderators can manage site notes until their access expires. They cannot see the member directory. Only the admin can appoint or remove moderators.',
   'admin.moderatorsCannotManage':
     'Moderators cannot manage moderators. Ask the admin if someone should be added or removed.',
   'admin.addModerator': 'Add a moderator',
@@ -477,8 +471,8 @@ const en = {
   'admin.appointFromDirectory': 'Appoint as moderator',
   'admin.moderatorBadge': 'Moderator',
   'admin.directoryReadOnly':
-    'You can view members here. Only the admin can remove a member entry or appoint moderators.',
-  'admin.sortRecent': 'Sort: Most recently active',
+    'The member directory is visible to the owner admin only.',
+  'admin.sortRecent': 'Sort: Newest members first',
   'admin.sortName': 'Sort: Name (A–Z)',
   'admin.sortActivity': 'Sort: Most activity',
   'admin.showDetails': 'Show details',
@@ -519,16 +513,13 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.more': 'আরও',
   'nav.episodes': 'এপিসোড ট্র্যাকার',
   'nav.checkin': 'দৈনিক চেক-ইন',
-  'nav.checkinHint': 'সময়, ভেতরের কণ্ঠ, প্যাটার্ন — ২ মিনিট',
+  'nav.routine': 'ওষুধ ও রুটিন',
   'dash.cardCheckinTitle': 'দৈনিক চেক-ইন',
   'dash.cardCheckinBody': 'সময় কোথায় গেছে, পাঁচটি ভেতরের কণ্ঠ, আপনার প্যাটার্ন — প্রতি সন্ধ্যায় ২ মিনিট।',
   'nav.faith': 'বিশ্বাস ও উক্তি',
   'nav.hospitals': 'কাছের হাসপাতাল',
   'nav.settings': 'সেটিংস',
-  'nav.episodesHint': 'যা পেরিয়ে গেছে তার শান্ত রেকর্ড',
-  'nav.faithHint': 'ভাবনার জন্য ঐচ্ছিক জায়গা',
-  'nav.hospitalsHint': 'আপনার কাছের হাসপাতাল খুঁজুন',
-  'nav.settingsHint': 'থিম, প্রোফাইল ও নিরাপত্তা',
+  'nav.calmPlan': 'আমার শান্ত পরিকল্পনা',
   'nav.navigation': 'নেভিগেশন',
   'nav.skipToMain': 'মূল বিষয়বস্তুতে যান',
   'nav.collapse': 'নেভিগেশন ছোট করুন',
@@ -540,6 +531,9 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.reachRelative': 'আত্মীয় বা বন্ধুর সঙ্গে যোগাযোগ করুন',
   'nav.reachHint': 'কল, WhatsApp, SMS বা ইমেইলে সহায়তা',
   'app.reachOut': 'সাহায্য চান',
+  'header.language': 'ভাষা',
+  'header.toNight': 'রাতের থিমে যান',
+  'header.toDay': 'দিনের থিমে যান',
 
   'auth.tagline': 'একান্ত · শান্ত · শুধু আপনার',
   'auth.subtitle':
@@ -596,8 +590,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.goodMorning': 'শুভ সকাল',
   'dash.goodAfternoon': 'শুভ বিকেল',
   'dash.goodEvening': 'শুভ সন্ধ্যা',
-  'dash.sub':
-    'প্যানিকের ঢেউ, উদ্বেগ, কিংবা মন ভারী আর শক্তি কম থাকা দিনে যা দরকার, সব এখানেই আছে।',
   'dash.cardNotesTitle': 'নোট: অনুভূতি, চিন্তা, আচরণ',
   'dash.cardNotesBody': '30 সেকেন্ডের ছোট চেকবক্স ও প্রশ্ন, অথবা পুরো CBT রেকর্ড।',
   'dash.cardPracticeTitle': 'অনুশীলন ও সিঙ্ক করা অডিও',
@@ -607,9 +599,10 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.cardReachTitle': 'কারো সঙ্গে যোগাযোগ করুন',
   'dash.cardReachBody': '1-ট্যাপে কল, WhatsApp, SMS, শেয়ার বা ইমেইল।',
   'dash.cardFaithTitle': 'উক্তি ও বিশ্বাস',
-  'dash.cardFaithBodyOn': 'প্রতি ঘণ্টায় অনুপ্রেরণামূলক ও যাচাইকৃত ইসলামিক ভাবনা।',
+  'dash.cardFaithBodyOn':
+    'প্রতি ঘণ্টায় অনুপ্রেরণামূলক নোট, সঙ্গে আপনার বেছে নেওয়া ধর্ম বা ভাবনার পথ।',
   'dash.cardFaithBodyOff':
-    'প্রতি ঘণ্টায় অনুপ্রেরণামূলক নোট, সঙ্গে ঐচ্ছিক বিশ্বাসের ভাবনা যা আপনি চালু করতে পারেন।',
+    'প্রতি ঘণ্টায় অনুপ্রেরণামূলক নোট, সঙ্গে ঐচ্ছিক ধর্মীয় বা ধর্মনিরপেক্ষ ভাবনা যা আপনি নিজে বেছে নিতে পারেন।',
   'dash.cardEpisodesTitle': 'এপিসোড ট্র্যাকার',
   'dash.cardEpisodesBody': 'ধরন বুঝুন, প্যানিক অ্যাটাকের পর আত্মবিশ্বাস বাড়ান।',
   'dash.cardHospitalsTitle': 'কাছের হাসপাতাল',
@@ -667,8 +660,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.smallStepNote':
     'উদ্বেগ থাকলেও একটি অর্থপূর্ণ কাজ করাই আত্মবিশ্বাস বাড়ার উপায়।',
 
-  'dash.calmNowBody':
-    'শ্বাসের ব্যায়াম, গ্রাউন্ডিং আর মন শান্ত করার খেলা — এক ট্যাপেই, কিছু বাছতে হবে না।',
   'dash.progressEmptyTitle': 'আপনার অগ্রগতি এখানেই বাড়বে',
   'dash.progressEmptyBody':
     'আপনার জায়গাটি ব্যবহারের সঙ্গে সঙ্গে অনুশীলন, নোট ও মৃদু ধারাবাহিকতা এখানে দেখা যাবে। পিছিয়ে থাকার কিছু নেই — একটি ছোট, সদয় পদক্ষেপ দিয়ে শুরু করুন।',
@@ -676,7 +667,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.quoteIslamic': 'ইসলামিক',
   'dash.quoteFaithLink': 'পূর্ণ বিশ্বাস ও উক্তির জায়গা খুলুন →',
   'dash.today': 'আজ',
-  'dash.todaySub': 'আজ কোথায় আছেন, এক নজরে। পূরণ করতে যেকোনো টাইলে ট্যাপ করুন।',
   'dash.todayMood': 'মেজাজ',
   'dash.todayCheckin': 'দৈনিক চেক-ইন',
   'dash.todaySleep': 'ঘুম',
@@ -701,7 +691,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.goPractice': 'অনুশীলন খুলুন',
   'dash.goCheckin': 'দৈনিক চেক-ইন খুলুন',
   'dash.pattern': 'আপনার গত ৭ দিন',
-  'dash.patternSub': 'গত সপ্তাহের মৃদু ইঙ্গিত — স্কোর নয়, শুধু ধাঁচ।',
   'dash.weekActive': 'সক্রিয় দিন',
   'dash.weekCheckins': 'চেক-ইন',
   'dash.weekSleepAvg': 'গড় ঘুম',
@@ -714,7 +703,6 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.welcomeCta': 'আজকের চেক-ইন করুন',
   'dash.moodGuest':
     'মেজাজের মুখ অ্যাকাউন্টে সংরক্ষিত হয়। অতিথি হিসেবে আজকের চেক-ইন আপনার মেজাজ এই ডিভাইসেই রাখে।',
-  'dash.toolboxSub': 'আপনার পিন করা শর্টকাট, এক ট্যাপ দূরে।',
   'theme.legend': 'থিম',
   'theme.day': 'দিন — হালকা ও সতেজ',
   'theme.night': 'রাত — কম আলোর রঙ',
@@ -879,6 +867,9 @@ const bn: Partial<Record<StringKey, string>> = {
   'panic.reachOutBody':
     'কারো কাছে পৌঁছাতে অ্যাকাউন্ট লাগবে না। জরুরি সাহায্যের জন্য 999 নম্বরে কল করুন, অথবা ফোনের কন্টাক্ট থেকে বিশ্বস্ত কাউকে কল করুন।',
   'panic.call999': '999 নম্বরে কল করুন (জরুরি)',
+  'panic.reachOutBodySignedIn':
+    'সরাসরি বিপদে প্রথমে 999-এ কল করুন। কান পেতে রই 09612-119911 প্রতিদিন বিকেল ৩টা–রাত ৩টা খোলা (২৪ ঘণ্টা নয়)। অথবা নিচে বিশ্বস্ত কারো কাছে পৌঁছান।',
+  'panic.callKaan': 'কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)',
   'error.eyebrow': 'কিছু একটা ভুল হয়েছে',
   'error.title': 'অ্যাপে অপ্রত্যাশিত একটি সমস্যা হয়েছে',
   'error.body':
@@ -907,7 +898,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'admin.kickerAdmin': 'মালিকের কনসোল · যাচাই করা সেশন',
   'admin.kickerModerator': 'মডারেটর কনসোল · যাচাই করা সেশন',
   'admin.subModerator':
-    'সদস্যদের পরিসংখ্যান এবং অনুশীলন, শেখা, বিশ্বাস ও অনুপ্রেরণা বিভাগের লাইভ নোটের জন্য মডারেটর ড্যাশবোর্ড।',
+    'অনুশীলন, শেখা, বিশ্বাস ও অনুপ্রেরণা বিভাগের লাইভ নোটের জন্য মডারেটর ড্যাশবোর্ড। সদস্য ডিরেক্টরি ও কার্যকলাপ মডারেটররা দেখতে পারেন না।',
   'admin.gateExplain':
     'অ্যাডমিন মালিকের GitHub অ্যাকাউন্ট অথবা যাচাই করা মালিকের ইমেইল দিয়ে সাইন ইন করেন। মডারেটর অ্যাডমিনের নিয়োগ দেওয়া যাচাই করা ইমেইল দিয়ে সাইন ইন করে /admin খুলবেন।',
   'admin.unauthorizedExplain':
@@ -919,7 +910,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'admin.moderatorsTab': 'মডারেটর',
   'admin.moderatorsTitle': 'মডারেটর',
   'admin.moderatorsSub':
-    'মডারেটর সারসংক্ষেপ ও ব্যবহারকারীর তালিকা দেখতে এবং সাইটের নোট পরিচালনা করতে পারেন। শুধু অ্যাডমিনই মডারেটর নিয়োগ বা অপসারণ করতে পারেন।',
+    'মডারেটররা মেয়াদ শেষ না হওয়া পর্যন্ত সাইটের নোট পরিচালনা করতে পারেন। তারা সদস্য ডিরেক্টরি দেখতে পারেন না। শুধু অ্যাডমিনই মডারেটর নিয়োগ বা অপসারণ করতে পারেন।',
   'admin.moderatorsCannotManage':
     'মডারেটররা মডারেটর পরিচালনা করতে পারেন না। কাউকে যোগ বা অপসারণ করতে হলে অ্যাডমিনকে বলুন।',
   'admin.addModerator': 'মডারেটর যোগ করুন',
@@ -953,8 +944,8 @@ const bn: Partial<Record<StringKey, string>> = {
   'admin.appointFromDirectory': 'মডারেটর হিসেবে নিয়োগ দিন',
   'admin.moderatorBadge': 'মডারেটর',
   'admin.directoryReadOnly':
-    'আপনি এখানে সদস্যদের দেখতে পারেন। শুধু অ্যাডমিনই সদস্যের এন্ট্রি অপসারণ বা মডারেটর নিয়োগ করতে পারেন।',
-  'admin.sortRecent': 'সাজান: সবচেয়ে সম্প্রতি সক্রিয়',
+    'সদস্য ডিরেক্টরি শুধু মালিক অ্যাডমিন দেখতে পারেন।',
+  'admin.sortRecent': 'সাজান: নতুন সদস্য আগে',
   'admin.sortName': 'সাজান: নাম (A–Z)',
   'admin.sortActivity': 'সাজান: সবচেয়ে বেশি কার্যকলাপ',
   'admin.showDetails': 'বিস্তারিত দেখান',

@@ -12,11 +12,23 @@ import TabBar from './components/TabBar';
 import { AppearanceProvider } from './context/AppearanceContext';
 import { IslamicComfortProvider } from './context/IslamicComfortContext';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
-import { IconHeart, IconHelp } from './components/icons';
+import AppHeader from './components/AppHeader';
 import { LogoMark, SkeletonCard } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
 import { useCheckInReminder } from './hooks/useCheckInReminder';
+import { useRoutineReminders } from './hooks/useRoutineReminders';
+import {
+  SNOOZE_MINUTES,
+  logOccurrence,
+  snoozeOccurrence,
+  type RoutineOccurrence,
+} from './lib/routine';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  getActiveDataScope,
+  type DataScope,
+} from './lib/dataStores';
 import OfflineNotice from './components/OfflineNotice';
 import AppFooter from './components/AppFooter';
 import PinLockScreen from './components/PinLockScreen';
@@ -27,8 +39,11 @@ import {
   PIN_LOCK_EVENT,
   clearPin,
   hasPin,
+  isPinIdleExpired,
   isUnlockedForSession,
+  lockNow,
   markUnlocked,
+  touchPinActivity,
 } from './lib/pinLock';
 import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
@@ -43,6 +58,7 @@ const Dashboard = lazy(() => import('./components/Dashboard'));
 const PanicMode = lazy(() => import('./components/PanicMode'));
 const EpisodeTracker = lazy(() => import('./components/EpisodeTracker'));
 const DailyCheckIn = lazy(() => import('./components/DailyCheckIn'));
+const RoutineReminders = lazy(() => import('./components/RoutineReminders'));
 const FaithCorner = lazy(() => import('./components/FaithCorner'));
 const LearningLibrary = lazy(() => import('./components/LearningLibrary'));
 const PracticeStudio = lazy(() => import('./components/PracticeStudio'));
@@ -54,11 +70,12 @@ const EmergencyMap = lazy(() =>
 );
 const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
+const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
 
 function LoadingFallback() {
   const { tr } = useLanguage();
   return (
-    <div role="status" aria-label={tr('Loading', 'লোড হচ্ছে')} className="mx-auto max-w-3xl px-4 pt-10">
+    <div role="status" aria-label={tr('Loading', 'লোড হচ্ছে')} className="mx-auto max-w-3xl px-4 pt-10 lg:max-w-5xl xl:max-w-6xl">
       <div className="mb-6 flex items-center gap-3">
         <LogoMark size="md" />
         <p className="text-mist-500 text-sm">{tr('Settling into your space…', 'আপনার জায়গায় গুছিয়ে নেওয়া হচ্ছে…')}</p>
@@ -79,6 +96,7 @@ function Shell() {
   const [moreView, setMoreView] = useState<MoreView>(null);
   const [navExpanded, setNavExpanded] = useState(true);
   const [panicOpen, setPanicOpen] = useState(false);
+  const [neutralOpen, setNeutralOpen] = useState(false);
   const [screenAnnouncement, setScreenAnnouncement] = useState('');
   const mainRef = useRef<HTMLElement>(null);
   const prevScreenRef = useRef<string | null>(null);
@@ -96,6 +114,14 @@ function Shell() {
   const [authOpen, setAuthOpen] = useState(false);
   const isGuest = !user && guestMode && !authOpen;
   const [showEmergencyAlert, setShowEmergencyAlert] = useState(false);
+  // Scope-tagged: a due banner belongs to the account/guest scope it
+  // fired in. It is cleared on any scope/auth change and its actions
+  // re-check the scope, so a previous account's medicine name is
+  // never shown to (or logged into) the next scope on this device.
+  const [routineDue, setRoutineDue] = useState<{
+    occurrence: RoutineOccurrence;
+    scope: DataScope;
+  } | null>(null);
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
   // Optional device PIN lock (#80): locked on fresh load until unlocked
@@ -109,6 +135,35 @@ function Shell() {
     window.addEventListener(PIN_LOCK_EVENT, onLockNow);
     return () => window.removeEventListener(PIN_LOCK_EVENT, onLockNow);
   }, []);
+
+  // PIN idle auto-lock (F18): re-lock an unlocked signed-in session
+  // after 15 idle minutes. Panic Mode / emergency alert are exempt —
+  // help is never interrupted or blocked — and activity there counts
+  // as activity. Guest mode has no PIN session to lock.
+  useEffect(() => {
+    if (!user || pinLocked || !hasPin()) return;
+    const onActivity = () => touchPinActivity();
+    const checkIdle = () => {
+      if (panicOpen || guestPanicOpen || showEmergencyAlert) {
+        touchPinActivity();
+        return;
+      }
+      if (isPinIdleExpired()) {
+        lockNow();
+        setPinLocked(true);
+      }
+    };
+    window.addEventListener('pointerdown', onActivity);
+    window.addEventListener('keydown', onActivity);
+    document.addEventListener('visibilitychange', checkIdle);
+    const timer = window.setInterval(checkIdle, 30_000);
+    return () => {
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      document.removeEventListener('visibilitychange', checkIdle);
+      window.clearInterval(timer);
+    };
+  }, [user, pinLocked, panicOpen, guestPanicOpen, showEmergencyAlert]);
 
   useEffect(() => {
     const syncRoute = () => { setAdminRoute(isAdminLocation()); setAboutRoute(isAboutLocation()); };
@@ -153,12 +208,96 @@ function Shell() {
         setPanicOpen(false);
         setShowEmergencyAlert(false);
         setMoreOpen(false);
-        setMoreView(null);
-        setTab('practice');
+        setTab('more');
+        setMoreView('checkin');
         notification.close();
       };
     }
   });
+
+  // Medicine/routine reminders: guests included (device-only);
+  // signed-in rows sync to the account database. Hidden tab +
+  // permission → system notification; visible → in-app banner below.
+  // Notification body stays generic: no medicine name on a lock screen.
+  useRoutineReminders(
+    Boolean(user) || isGuest,
+    ({ occurrence, notified }) => {
+      if (!notified) {
+        setRoutineDue({ occurrence, scope: getActiveDataScope() });
+      }
+    },
+    (occurrence) => {
+      if (!('Notification' in window) || Notification.permission !== 'granted') {
+        return false;
+      }
+      const notification = new Notification(tr('Reminder', 'রিমাইন্ডার'), {
+        body: tr(
+          'A routine reminder is due. Tap to open.',
+          'একটি রুটিন রিমাইন্ডারের সময় হয়েছে। খুলতে ট্যাপ করুন।',
+        ),
+        tag: `psw-routine-${occurrence.itemId}-${occurrence.scheduledFor}`,
+      });
+      notification.onclick = () => {
+        window.focus();
+        setPanicOpen(false);
+        setShowEmergencyAlert(false);
+        setMoreOpen(false);
+        setTab('more');
+        setMoreView('routine');
+        notification.close();
+      };
+      return true;
+    },
+  );
+
+  // Drop any due banner the moment the data scope or signed-in
+  // identity changes (sign-out, account switch, guest -> sign-in):
+  // it names the previous scope's medicine.
+  const routineScopeUid = user?.uid ?? null;
+  useEffect(() => {
+    // Mismatch only: an unconditional clear would also wipe a banner
+    // that legitimately fired for the current scope on mount, or
+    // one the reminder hook just fired for the new scope.
+    setRoutineDue((current) =>
+      current && current.scope !== routineScopeUid ? null : current,
+    );
+  }, [routineScopeUid, isGuest]);
+  useEffect(() => {
+    const clearDue = () =>
+      setRoutineDue((current) =>
+        current && current.scope !== getActiveDataScope() ? null : current,
+      );
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, clearDue);
+    return () =>
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, clearDue);
+  }, []);
+
+  // Signed-in medicine/routine sync: pull the account database copy
+  // and flush queued writes; retry on reconnect. Guest rows are
+  // never adopted into the account (see lib/routine).
+  // Failure (offline / rules not published) keeps local data working.
+  useEffect(() => {
+    if (!user || needsEmailVerification(user)) return;
+    const uid = user.uid;
+    let retryTimer: number | undefined;
+    const run = () => {
+      void import('./lib/routine')
+        .then((m) => m.syncRoutineWithCloud(uid))
+        .then(({ remaining }) => {
+          if (remaining > 0) {
+            window.clearTimeout(retryTimer);
+            retryTimer = window.setTimeout(run, 15000);
+          }
+        })
+        .catch(() => {});
+    };
+    run();
+    window.addEventListener('online', run);
+    return () => {
+      window.removeEventListener('online', run);
+      window.clearTimeout(retryTimer);
+    };
+  }, [user]);
 
   useEffect(() => {
     const handleEmergencyAlert = () => {
@@ -216,6 +355,7 @@ function Shell() {
   if (aboutRoute) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <ErrorBoundary>
         <Suspense fallback={<LoadingFallback />}>
@@ -257,6 +397,7 @@ function Shell() {
   if (!user && !isGuest) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <AuthScreen
           startupError={authError}
@@ -290,6 +431,7 @@ function Shell() {
   if (needsEmailVerification(user)) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <VerifyEmailScreen onGuestHelp={() => setGuestPanicOpen(true)} />
         <AppFooter />
@@ -313,6 +455,7 @@ function Shell() {
   if (user && pinLocked) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <PinLockScreen
           onUnlock={() => {
@@ -376,6 +519,8 @@ function Shell() {
     switch (moreView) {
       case 'checkin':
         return <DailyCheckIn />;
+      case 'routine':
+        return <RoutineReminders />;
       case 'episodes':
         return isGuest ? (
           <GuestSignInPrompt
@@ -393,9 +538,11 @@ function Shell() {
       case 'faith':
         return <FaithCorner onSignIn={() => setAuthOpen(true)} />;
       case 'settings':
-        return <Settings />;
+        return <Settings onSignIn={() => setAuthOpen(true)} />;
       case 'emergency-map':
         return <EmergencyMap />;
+      case 'calm-plan':
+        return <CalmSetupScreen onQuickExit={() => setNeutralOpen(true)} />;
       default:
         return null;
     }
@@ -411,7 +558,6 @@ function Shell() {
             onMore={goMore}
             onPanic={openPanic}
             onEmergency={() => setShowEmergencyAlert(true)}
-            onSignIn={() => setAuthOpen(true)}
           />
         );
       case 'journal':
@@ -449,14 +595,14 @@ function Shell() {
 
   return (
     <div
-      className={`transition-[padding] ${navExpanded ? 'lg:pl-64' : 'lg:pl-20'} ${
+      className={`transition-[padding] ${navExpanded ? 'lg:pl-64 xl:pl-72' : 'lg:pl-20'} ${
         onChatScreen
           ? // Chat is a viewport-height app shell: the transcript and the
             // side rail scroll inside it, so the page itself must not scroll
             // (a 100dvh chat plus an in-flow footer left a blank scroll
             // block and clipped the rail). Bottom padding reserves room for
             // the fixed mobile tab bar; desktop uses a sidebar instead.
-            'flex h-dvh flex-col overflow-hidden pb-[calc(5.6rem+env(safe-area-inset-bottom))] lg:pb-0'
+            'flex h-dvh flex-col overflow-hidden pb-[calc(3.75rem+env(safe-area-inset-bottom))] lg:pb-0 [@media(max-height:600px)]:[&>header]:hidden'
           : 'min-h-dvh'
       }`}
     >
@@ -474,37 +620,19 @@ function Shell() {
       >
         {t('nav.skipToMain')}
       </a>
-      {!onChatScreen && (
-        <div className="sticky top-0 z-30 border-b border-night-700/60 bg-night-950/85 backdrop-blur-md lg:hidden">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
-            <span className="flex items-center gap-2">
-              <LogoMark size="sm" />
-              <span className="font-display text-sm font-semibold text-mist-50">
-                Panic Support
-              </span>
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openPanic}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-semibold text-glow-300"
-              >
-                <IconHelp className="h-3.5 w-3.5" />
-                {t('nav.calmSpace')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowEmergencyAlert(true)}
-                aria-label={t('nav.reachRelative')}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/15 px-3 text-xs font-semibold text-rosesoft-300"
-              >
-                <IconHeart className="h-3.5 w-3.5" />
-                {t('app.reachOut')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Sticky header on every screen (desktop included): current
+          screen title plus Bangla/English and day/night toggles.
+          Inside the lg:pl-* shell padding, so it spans the content
+          area beside the floating sidebar, not over it. On the chat
+          shell it is a flex child and the transcript shrinks. */}
+      <AppHeader
+        compact={onChatScreen}
+        title={titleKey ? t(titleKey) : null}
+        guest={isGuest}
+        onSignIn={() => setAuthOpen(true)}
+        onPanic={openPanic}
+        onEmergency={() => setShowEmergencyAlert(true)}
+      />
 
       <OfflineNotice />
       {/* Polite screen-change announcement (EN/BN via t()); focus itself
@@ -527,7 +655,11 @@ function Shell() {
         onNavToggle={() => setNavExpanded((expanded) => !expanded)}
         onPanic={openPanic}
         onEmergency={() => setShowEmergencyAlert(true)}
+        emergencyUid={user?.uid ?? null}
+        emergencySenderName={user?.displayName ?? undefined}
+        emergencySenderEmail={user?.email ?? undefined}
         guest={isGuest}
+        compact={onChatScreen}
       />
       <main
         ref={mainRef}
@@ -546,6 +678,80 @@ function Shell() {
       {/* No footer on the chat shell: it would sit below the fold and force
           page scroll. Footer links stay on every other screen. */}
       {!onChatScreen && <AppFooter />}
+
+      {/* Routine reminder due while the tab is visible. */}
+      {routineDue &&
+        routineDue.scope === getActiveDataScope() &&
+        !panicOpen &&
+        !showEmergencyAlert && (
+        <div
+          role="status"
+          className="card-surface fixed inset-x-3 bottom-24 z-50 rounded-3xl p-4 lg:inset-x-auto lg:bottom-6 lg:right-6 lg:w-96"
+        >
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-glow-400">
+            {tr('Reminder', 'রিমাইন্ডার')}
+          </p>
+          <p className="mt-1 font-medium text-mist-50">{routineDue.occurrence.item.name}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300"
+              onClick={() => {
+                // Scope guard: log only into the scope the banner
+                // fired in, and only if that scope is still active.
+                if (getActiveDataScope() === routineDue.scope) {
+                  logOccurrence(
+                    routineDue.occurrence.itemId,
+                    routineDue.occurrence.scheduledFor,
+                    'taken',
+                    routineDue.scope,
+                  );
+                }
+                setRoutineDue(null);
+              }}
+            >
+              {routineDue.occurrence.item.type === 'medicine'
+                ? tr('Taken', 'নেওয়া হয়েছে')
+                : tr('Done', 'করা হয়েছে')}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100"
+              onClick={() => {
+                if (getActiveDataScope() === routineDue.scope) {
+                  snoozeOccurrence(
+                    routineDue.occurrence.itemId,
+                    routineDue.occurrence.scheduledFor,
+                    SNOOZE_MINUTES,
+                    routineDue.scope,
+                  );
+                }
+                setRoutineDue(null);
+              }}
+            >
+              {tr('Snooze 10 min', '১০ মিনিট পরে')}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100"
+              onClick={() => setRoutineDue(null)}
+            >
+              {tr('Dismiss', 'বন্ধ করুন')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {neutralOpen && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-night-950 px-4" role="dialog" aria-modal="true" aria-label={tr('A quiet page', 'একটি নিরিবিলি পৃষ্ঠা')}>
+          <div className="text-center">
+            <p className="font-display text-2xl text-mist-50">{tr('A quiet moment.', 'একটি নিরিবিলি মুহূর্ত।')}</p>
+            <button type="button" onClick={() => setNeutralOpen(false)} className="mt-5 min-h-11 rounded-full border border-night-700/70 px-5 text-sm font-medium text-mist-100 hover:bg-night-850">
+              {tr('Return', 'ফিরুন')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Emergency Alert Modal - shown when reach out button is clicked */}
       {showEmergencyAlert && (
@@ -571,6 +777,7 @@ function Shell() {
             guest={isGuest}
             allowPersonalCard={Boolean(user)}
             onClose={() => setPanicOpen(false)}
+            onQuickExit={() => { setPanicOpen(false); setNeutralOpen(true); }}
             onLogEpisode={() => {
               setPanicOpen(false);
               goMore('episodes');

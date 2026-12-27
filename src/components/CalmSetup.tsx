@@ -1,0 +1,497 @@
+/**
+ * "My calm plan" (Phase 1): personal recovery-plan sequence, one-tap
+ * communication card, non-breathing support path, sensory-safe
+ * profile, and discreet mode + quick exit.
+ *
+ * Everything is device-local (lib/calmSetup), works for guests, and
+ * needs no network or paid service. The plan only reorders existing
+ * calm tools; it is not a diagnosis or treatment, and every step can
+ * be skipped or stopped.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
+import {
+  CARD_MESSAGE_BN,
+  CARD_MESSAGE_EN,
+  PLAN_MAX_STEPS,
+  PLAN_STEPS,
+  SUGGESTED_PLAN,
+  movePlanStep,
+  togglePlanStep,
+  type CalmSetup,
+  type PlanStepId,
+  type SensoryProfile,
+} from '../lib/calmSetup';
+import { pickVoice, speakInSentences } from '../lib/speech';
+import { useCalmSetup } from '../hooks/useCalmSetup';
+import { Card, Chip, Field, GhostButton, PageHeader, PrimaryButton, Screen, SectionTitle, Switch } from './ui';
+import { IconCheck, IconClose, IconHeart, IconSpeaker } from './icons';
+
+function stepLabel(step: PlanStepId, tr: (en: string, bn: string) => string): string {
+  switch (step) {
+    case 'orient':
+      return tr('Where am I?', 'আমি কোথায় আছি?');
+    case 'grounding':
+      return tr('5-4-3-2-1 grounding', '৫-৪-৩-২-১ গ্রাউন্ডিং');
+    case 'breathing':
+      return tr('Slow breathing', 'ধীর শ্বাস');
+    case 'non-breathing':
+      return tr('Without breathing focus', 'শ্বাসে মন না দিয়ে');
+    case 'card':
+      return tr('Show my card', 'আমার কার্ড দেখান');
+    case 'contact':
+      return tr('Contact my person', 'আমার মানুষকে ডাকুন');
+  }
+}
+
+function stepBody(step: PlanStepId, tr: (en: string, bn: string) => string): string {
+  switch (step) {
+    case 'orient':
+      return tr(
+        'Say where you are, what day it is, and one steady thing near you. You are here, in this moment.',
+        'বলুন আপনি কোথায় আছেন, আজ কী বার, আর কাছের একটি স্থির জিনিসের নাম। আপনি এখানেই আছেন, এই মুহূর্তে।',
+      );
+    case 'grounding':
+      return tr(
+        'Name 5 things you can see, 4 you can feel, 3 you can hear, 2 you can smell, 1 you can taste.',
+        '৫টি দেখতে পাওয়া, ৪টি অনুভব করা, ৩টি শোনা, ২টি গন্ধ আর ১টি স্বাদের জিনিসের নাম বলুন।',
+      );
+    case 'breathing':
+      return tr(
+        'Breathe in for 4, out for 6 — easy and unforced. Skip this step any time.',
+        '৪ গুনে শ্বাস নিন, ৬ গুনে ছাড়ুন — সহজভাবে, জোর ছাড়া। যেকোনো সময় এই ধাপ বাদ দিন।',
+      );
+    case 'non-breathing':
+      return tr(
+        'Look for one colour around you. Feel something solid in your hand. Listen for the furthest sound.',
+        'চারপাশে একটি রং খুঁজুন। হাতে শক্ত কিছু অনুভব করুন। সবচেয়ে দূরের শব্দটি শুনুন।',
+      );
+    case 'card':
+      return tr(
+        'Show the card below to someone near you, if you want.',
+        'চাইলে নিচের কার্ডটি কাছের কাউকে দেখান।',
+      );
+    case 'contact':
+      return tr(
+        'Reach your trusted person, or call 999 if you feel unsafe.',
+        'আপনার বিশ্বস্ত মানুষের সঙ্গে যোগাযোগ করুন, অনিরাপদ বোধ করলে 999-এ কল করুন।',
+      );
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Communication card                                                  */
+/* ------------------------------------------------------------------ */
+
+export function CommunicationCard({ setup }: { setup: CalmSetup }) {
+  const { tr, language } = useLanguage();
+  const [showBn, setShowBn] = useState(language === 'bn');
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceNote, setVoiceNote] = useState('');
+  const custom = setup.cardMessage.trim();
+  const message = custom || (showBn ? CARD_MESSAGE_BN : CARD_MESSAGE_EN);
+
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+
+  const readAloud = () => {
+    const synth = window.speechSynthesis;
+    if (!synth) {
+      setVoiceNote(tr('Read aloud is not supported on this device.', 'এই ডিভাইসে পড়ে শোনানো যায় না।'));
+      return;
+    }
+    if (speaking) {
+      synth.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const lang = showBn && !custom ? 'bn-BD' : 'en-US';
+    const voice = pickVoice(synth.getVoices(), lang);
+    if (!voice) {
+      setVoiceNote(
+        tr(
+          'No voice for this language on this device — the text card still works.',
+          'এই ডিভাইসে এই ভাষার কণ্ঠ নেই — লেখা কার্ডটি তবু কাজ করবে।',
+        ),
+      );
+      return;
+    }
+    setVoiceNote('');
+    setSpeaking(true);
+    speakInSentences(synth, (text) => new SpeechSynthesisUtterance(text), message, {
+      lang,
+      voice,
+      onEnd: () => setSpeaking(false),
+    });
+  };
+
+  return (
+    <div>
+      <div
+        className="rounded-3xl border border-glow-400/30 bg-glow-500/10 px-5 py-6 text-center"
+        aria-label={tr('Communication card', 'যোগাযোগের কার্ড')}
+      >
+        <p className="font-display text-2xl leading-relaxed text-mist-50 sm:text-3xl">
+          {message}
+        </p>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        {!custom && (
+          <>
+            <Chip active={!showBn} onClick={() => setShowBn(false)}>English</Chip>
+            <Chip active={showBn} onClick={() => setShowBn(true)}>বাংলা</Chip>
+          </>
+        )}
+        {!setup.sensory.noSound && (
+          <button
+            type="button"
+            onClick={readAloud}
+            aria-pressed={speaking}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-100 hover:bg-night-850"
+          >
+            <IconSpeaker className="h-4 w-4" />
+            {speaking ? tr('Stop reading', 'পড়া থামান') : tr('Read aloud', 'পড়ে শোনান')}
+          </button>
+        )}
+      </div>
+      {voiceNote && (
+        <p role="status" className="mt-2 text-center text-sm text-mist-500">{voiceNote}</p>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Non-breathing path                                                  */
+/* ------------------------------------------------------------------ */
+
+const NON_BREATHING: { id: string; label: [string, string]; body: [string, string] }[] = [
+  {
+    id: 'visual',
+    label: ['Look', 'দেখুন'],
+    body: [
+      'Find one colour. Then find it again somewhere else in the room.',
+      'একটি রং খুঁজুন। তারপর ঘরের অন্য জায়গায় আবার সেই রংটি খুঁজুন।',
+    ],
+  },
+  {
+    id: 'sound',
+    label: ['Listen', 'শুনুন'],
+    body: [
+      'Notice the nearest sound, then the furthest sound you can hear.',
+      'সবচেয়ে কাছের শব্দটি লক্ষ করুন, তারপর সবচেয়ে দূরের শব্দটি।',
+    ],
+  },
+  {
+    id: 'touch',
+    label: ['Feel', 'অনুভব করুন'],
+    body: [
+      'Hold something solid. Notice its weight, temperature and edges.',
+      'শক্ত কিছু হাতে ধরুন। তার ওজন, তাপ আর ধারগুলো লক্ষ করুন।',
+    ],
+  },
+  {
+    id: 'orient',
+    label: ['Where am I', 'আমি কোথায়'],
+    body: [
+      'Say your name, where you are, and what time of day it is.',
+      'আপনার নাম, কোথায় আছেন, আর দিনের কোন সময় — বলুন।',
+    ],
+  },
+];
+
+export function NonBreathingPath() {
+  const { tr } = useLanguage();
+  const [active, setActive] = useState(NON_BREATHING[0]);
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={tr('Choose a sense', 'একটি ইন্দ্রিয় বেছে নিন')}>
+        {NON_BREATHING.map((item) => (
+          <Chip key={item.id} active={active.id === item.id} onClick={() => setActive(item)}>
+            {tr(item.label[0], item.label[1])}
+          </Chip>
+        ))}
+      </div>
+      <p aria-live="polite" className="text-base leading-relaxed text-mist-100">
+        {tr(active.body[0], active.body[1])}
+      </p>
+      <p className="mt-3 text-sm text-mist-500">
+        {tr('Skip or stop any time. Nothing here must be finished.', 'যেকোনো সময় বাদ দিন বা থামুন। কিছুই শেষ করা বাধ্যতামূলক নয়।')}
+      </p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Recovery plan runner                                                */
+/* ------------------------------------------------------------------ */
+
+export function RecoveryPlanRunner({
+  setup,
+  onReachSomeone,
+}: {
+  setup: CalmSetup;
+  onReachSomeone?: () => void;
+}) {
+  const { tr } = useLanguage();
+  const plan = setup.plan.length >= 2 ? setup.plan : [...SUGGESTED_PLAN];
+  const [index, setIndex] = useState<number | null>(null);
+  const step = index === null ? null : plan[index];
+
+  if (index === null) {
+    return (
+      <div>
+        <ol className="mb-4 space-y-2">
+          {plan.map((s, i) => (
+            <li key={s} className="flex items-center gap-3 text-sm text-mist-300">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-glow-400/40 text-xs font-semibold text-glow-300">
+                {i + 1}
+              </span>
+              {stepLabel(s, tr)}
+            </li>
+          ))}
+        </ol>
+        <PrimaryButton onClick={() => setIndex(0)}>
+          {tr('Start my plan', 'আমার পরিকল্পনা শুরু করুন')}
+        </PrimaryButton>
+      </div>
+    );
+  }
+
+  const last = index === plan.length - 1;
+  return (
+    <div>
+      <div className="mb-4 flex gap-1.5" aria-hidden="true">
+        {plan.map((s, i) => (
+          <div key={s} className={`h-1.5 flex-1 rounded-full ${i <= index ? 'bg-glow-400' : 'bg-night-600'}`} />
+        ))}
+      </div>
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-glow-400">
+        {tr(`Step ${index + 1} of ${plan.length}`, `ধাপ ${index + 1} / ${plan.length}`)}
+      </p>
+      <h3 className="mt-1 font-display text-xl text-mist-50">{step && stepLabel(step, tr)}</h3>
+      <p aria-live="polite" className="mt-2 leading-relaxed text-mist-300">
+        {step && stepBody(step, tr)}
+      </p>
+      {step === 'card' && (
+        <div className="mt-4">
+          <CommunicationCard setup={setup} />
+        </div>
+      )}
+      {step === 'non-breathing' && (
+        <div className="mt-4">
+          <NonBreathingPath />
+        </div>
+      )}
+      {step === 'contact' && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {onReachSomeone && (
+            <PrimaryButton onClick={onReachSomeone}>
+              {tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')}
+            </PrimaryButton>
+          )}
+          <a
+            href="tel:999"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300"
+          >
+            <IconHeart className="h-4 w-4" />
+            {tr('Call 999 (emergency)', '999-এ কল করুন (জরুরি)')}
+          </a>
+        </div>
+      )}
+      <div className="mt-5 flex flex-wrap gap-2">
+        {index > 0 && (
+          <GhostButton onClick={() => setIndex(index - 1)}>{tr('Back', 'পেছনে')}</GhostButton>
+        )}
+        {!last && (
+          <PrimaryButton onClick={() => setIndex(index + 1)}>{tr('Next step', 'পরের ধাপ')}</PrimaryButton>
+        )}
+        {!last && (
+          <GhostButton onClick={() => setIndex(index + 1)}>{tr('Skip', 'বাদ দিন')}</GhostButton>
+        )}
+        <GhostButton onClick={() => setIndex(null)}>
+          {last ? tr('Finish', 'শেষ করুন') : tr('Stop here', 'এখানেই থামুন')}
+        </GhostButton>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Setup screen                                                        */
+/* ------------------------------------------------------------------ */
+
+const SENSORY_ROWS: { key: keyof SensoryProfile; label: [string, string] }[] = [
+  { key: 'reduceMotion', label: ['Less movement', 'কম নড়াচড়া'] },
+  { key: 'largeText', label: ['Larger text', 'বড় লেখা'] },
+  { key: 'highContrast', label: ['Stronger contrast', 'জোরালো কনট্রাস্ট'] },
+  { key: 'minimalWords', label: ['Fewer words', 'কম কথা'] },
+  { key: 'noSound', label: ['No sound', 'শব্দ ছাড়া'] },
+];
+
+export default function CalmSetupScreen({
+  onQuickExit,
+}: {
+  onQuickExit?: () => void;
+}) {
+  const { tr } = useLanguage();
+  const [setup, update] = useCalmSetup();
+  const [draftCard, setDraftCard] = useState(setup.cardMessage);
+  const [saved, setSaved] = useState(false);
+  const savedTimer = useRef<number | null>(null);
+
+  const flashSaved = () => {
+    setSaved(true);
+    if (savedTimer.current) window.clearTimeout(savedTimer.current);
+    savedTimer.current = window.setTimeout(() => setSaved(false), 2000);
+  };
+  const change = (next: CalmSetup) => {
+    update(next);
+    flashSaved();
+  };
+
+  return (
+    <Screen>
+      <PageHeader
+        title={tr('My calm plan', 'আমার শান্ত পরিকল্পনা')}
+        sub={tr(
+          'Set this up while you feel steady. In a hard moment, one tap starts it.',
+          'মন স্থির থাকতে সাজিয়ে রাখুন। কঠিন মুহূর্তে এক স্পর্শেই শুরু হবে।',
+        )}
+        action={
+          saved ? (
+            <span role="status" className="inline-flex items-center gap-1.5 text-sm font-medium text-glow-300">
+              <IconCheck className="h-4 w-4" /> {tr('Saved on this device', 'এই ডিভাইসে সংরক্ষিত')}
+            </span>
+          ) : undefined
+        }
+      />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <SectionTitle sub={tr(`Choose 2–${PLAN_MAX_STEPS} steps, in your order.`, `আপনার ক্রমে ২–${PLAN_MAX_STEPS}টি ধাপ বেছে নিন।`)}>
+            {tr('My steps', 'আমার ধাপ')}
+          </SectionTitle>
+          <div className="flex flex-wrap gap-2">
+            {PLAN_STEPS.map((step) => (
+              <Chip
+                key={step}
+                active={setup.plan.includes(step)}
+                onClick={() => change({ ...setup, plan: togglePlanStep(setup.plan, step) })}
+              >
+                {stepLabel(step, tr)}
+              </Chip>
+            ))}
+          </div>
+          {setup.plan.length > 0 && (
+            <ol className="mt-4 space-y-2">
+              {setup.plan.map((step, i) => (
+                <li key={step} className="flex items-center gap-2 text-sm text-mist-100">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-glow-400/40 text-xs font-semibold text-glow-300">
+                    {i + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">{stepLabel(step, tr)}</span>
+                  <button
+                    type="button"
+                    aria-label={tr(`Move ${stepLabel(step, tr)} earlier`, `${stepLabel(step, tr)} আগে নিন`)}
+                    disabled={i === 0}
+                    onClick={() => change({ ...setup, plan: movePlanStep(setup.plan, step, -1) })}
+                    className="min-h-11 min-w-11 rounded-full border border-night-700/70 text-mist-300 disabled:opacity-40"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={tr(`Move ${stepLabel(step, tr)} later`, `${stepLabel(step, tr)} পরে নিন`)}
+                    disabled={i === setup.plan.length - 1}
+                    onClick={() => change({ ...setup, plan: movePlanStep(setup.plan, step, 1) })}
+                    className="min-h-11 min-w-11 rounded-full border border-night-700/70 text-mist-300 disabled:opacity-40"
+                  >
+                    ↓
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          <label className="mt-4 flex items-center justify-between gap-3 text-sm text-mist-100">
+            <span>{tr('Breathing focus is not for me', 'শ্বাসে মন দেওয়া আমার জন্য নয়')}</span>
+            <Switch
+              checked={setup.preferNonBreathing}
+              label={tr('Breathing focus is not for me', 'শ্বাসে মন দেওয়া আমার জন্য নয়')}
+              onChange={(v) => change({ ...setup, preferNonBreathing: v })}
+            />
+          </label>
+          <div className="mt-5 border-t border-night-700/70 pt-4">
+            <RecoveryPlanRunner setup={setup} />
+          </div>
+        </Card>
+
+        <div className="space-y-4">
+          <Card>
+            <SectionTitle sub={tr('Show this when words are hard.', 'কথা বলা কঠিন হলে এটি দেখান।')}>
+              {tr('My card', 'আমার কার্ড')}
+            </SectionTitle>
+            <CommunicationCard setup={setup} />
+            <div className="mt-4">
+              <Field label={tr('Your own words (optional)', 'নিজের ভাষায় (ঐচ্ছিক)')}>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={draftCard}
+                  onChange={(e) => setDraftCard(e.target.value)}
+                  placeholder={tr('Leave empty to use the card above.', 'খালি রাখলে উপরের কার্ডটি ব্যবহার হবে।')}
+                />
+              </Field>
+              <PrimaryButton onClick={() => change({ ...setup, cardMessage: draftCard.trim() })}>
+                {tr('Save my words', 'আমার কথা সংরক্ষণ করুন')}
+              </PrimaryButton>
+            </div>
+          </Card>
+
+          <Card>
+            <SectionTitle>{tr('Calm display', 'শান্ত পর্দা')}</SectionTitle>
+            <ul className="space-y-1">
+              {SENSORY_ROWS.map((row) => (
+                <li key={row.key}>
+                  <label className="flex items-center justify-between gap-3 text-sm text-mist-100">
+                    <span>{tr(row.label[0], row.label[1])}</span>
+                    <Switch
+                      checked={setup.sensory[row.key]}
+                      label={tr(row.label[0], row.label[1])}
+                      onChange={(v) =>
+                        change({ ...setup, sensory: { ...setup.sensory, [row.key]: v } })
+                      }
+                    />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          <Card>
+            <SectionTitle sub={tr('Neutral words in the calm space, with a quick way out. Your data stays.', 'শান্ত জায়গায় নিরপেক্ষ কথা, দ্রুত বেরোনোর পথসহ। আপনার তথ্য থাকবে।')}>
+              {tr('Discreet mode', 'গোপন মোড')}
+            </SectionTitle>
+            <label className="flex items-center justify-between gap-3 text-sm text-mist-100">
+              <span>{tr('Discreet mode', 'গোপন মোড')}</span>
+              <Switch
+                checked={setup.discreet}
+                label={tr('Discreet mode', 'গোপন মোড')}
+                onChange={(v) => change({ ...setup, discreet: v })}
+              />
+            </label>
+            {setup.discreet && onQuickExit && (
+              <button
+                type="button"
+                onClick={onQuickExit}
+                className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-100 hover:bg-night-850"
+              >
+                <IconClose className="h-4 w-4" />
+                {tr('Quick exit', 'দ্রুত বেরিয়ে যান')}
+              </button>
+            )}
+          </Card>
+        </div>
+      </div>
+    </Screen>
+  );
+}

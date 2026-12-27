@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Muted-text contrast: mist-600 in the light themes is darkened just
+   enough to stay >= 4.5:1 on the tinted night-800 surface (small text
+   and placeholders use it). Keep that floor when retuning themes. */
+
 @theme {
   --color-night-950: #f7f8f4;
   --color-night-900: #f0f3ed;
@@ -19,7 +23,7 @@
   --color-mist-400: #4e6055;
   --color-on-accent: #ffffff;
   --color-mist-500: #55685a;
-  --color-mist-600: #596d61;
+  --color-mist-600: #576a5f;
   --color-softblue-300: #466d86;
   --color-warm-300: #846337;
   --color-rosesoft-300: #a34f5d;
@@ -137,7 +141,7 @@ html[data-theme="read"] {
   --color-mist-400: #5c5344;
   --color-on-accent: #ffffff;
   --color-mist-500: #625a4a;
-  --color-mist-600: #655d4d;
+  --color-mist-600: #615a4a;
   --color-primary-500: #71835a;
   --color-primary-400: #526a46;
   --color-primary-600: #526a46;
@@ -178,7 +182,7 @@ html[data-theme="ocean"] {
   --color-mist-400: #3f5e68;
   --color-on-accent: #ffffff;
   --color-mist-500: #44626c;
-  --color-mist-600: #49656e;
+  --color-mist-600: #47626b;
   --color-softblue-300: #35617e;
   --color-warm-300: #7d6034;
   --color-rosesoft-300: #9c4a5a;
@@ -224,7 +228,7 @@ html[data-theme="sage"] {
   --color-mist-400: #4e634a;
   --color-on-accent: #ffffff;
   --color-mist-500: #50644b;
-  --color-mist-600: #54684f;
+  --color-mist-600: #50634b;
   --color-softblue-300: #466d86;
   --color-warm-300: #7d6034;
   --color-rosesoft-300: #9c4a5a;
@@ -270,7 +274,7 @@ html[data-theme="lavender"] {
   --color-mist-400: #574e75;
   --color-on-accent: #ffffff;
   --color-mist-500: #5a5178;
-  --color-mist-600: #5f5680;
+  --color-mist-600: #5a5179;
   --color-softblue-300: #4a6390;
   --color-warm-300: #7d6034;
   --color-rosesoft-300: #9c4a6e;
@@ -316,7 +320,7 @@ html[data-theme="rose"] {
   --color-mist-400: #65484c;
   --color-on-accent: #ffffff;
   --color-mist-500: #6f4f53;
-  --color-mist-600: #735356;
+  --color-mist-600: #6e4f52;
   --color-softblue-300: #466d86;
   --color-warm-300: #846337;
   --color-rosesoft-300: #9c4a5a;
@@ -573,6 +577,22 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Impeccable craft floor: themed browser surfaces + stable numerals. */
+::selection {
+  background-color: color-mix(in srgb, var(--color-glow-400) 35%, transparent);
+}
+
+input,
+textarea {
+  caret-color: var(--color-glow-400);
+}
+
+time,
+output,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -775,4 +795,104 @@ html.screen-transition::view-transition-new(screen) {
   html.screen-transition::view-transition {
     clip-path: inset(0 0 calc(5.6rem + env(safe-area-inset-bottom)) 0);
   }
+}
+
+/* Nearby hospitals interactive map (Leaflet). Markers are divIcons so no
+   marker image assets are needed; sizes are fixed px so numbers stay
+   readable at any zoom or screen width. */
+.hospital-map-marker-icon,
+.hospital-map-user-icon {
+  background: transparent;
+  border: none;
+}
+.hospital-map-marker-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.hospital-map-marker {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background: #9f3948;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.hospital-map-marker.is-selected {
+  box-shadow:
+    0 0 0 4px rgba(25, 118, 210, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.hospital-map-user-dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background: #1976d2;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.hospital-map-user-dot span {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #fff;
+}
+.hospital-map-popup {
+  font-family: var(--font-sans);
+  color: #1d2b24;
+  min-width: 180px;
+}
+.hospital-map-popup strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.hospital-map-popup p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.hospital-map-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.hospital-map-popup-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: #315e49;
+}
+@keyframes hospital-route-flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+.hospital-route-line {
+  animation: hospital-route-flow 1.2s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9));
+}
+@media (prefers-reduced-motion: reduce) {
+  .hospital-route-line {
+    animation: none;
+  }
+}
+
+/* Sensory-safe profile (My calm plan): applied in Panic Mode only. */
+.sensory-large-text { font-size: 118%; }
+.sensory-high-contrast .card-surface { border-color: rgba(255, 255, 255, 0.45); }
+.sensory-reduce-motion *, .sensory-reduce-motion *::before, .sensory-reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
 }

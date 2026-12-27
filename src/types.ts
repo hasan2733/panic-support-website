@@ -144,6 +144,7 @@ export interface SiteContentItem {
   updatedBy: string;
 }
 
+/** @deprecated Legacy activity counts. No longer written or shown (F32). */
 export interface AdminUserStats {
   episodes: number;
   thoughtRecords: number;
@@ -154,13 +155,24 @@ export interface AdminUserStats {
   reflections: number;
 }
 
+/**
+ * Minimal member directory entry (`adminUsers/{uid}`). Deliberately
+ * carries NO activity metadata: no journal/episode/faith-note counts
+ * and no last-active time (blueprint F32/F19). `lastActiveAt`/`stats`
+ * remain in the written document only as inert legacy placeholders
+ * (join time / zeros) so the client stays valid under the previously
+ * published Firestore rules, which required those keys; readers must
+ * never display them.
+ */
 export interface AdminUserDirectoryEntry {
   uid: string;
   displayName: string;
   email: string;
   provider: string;
   createdAt: number;
+  /** @deprecated Inert placeholder (= createdAt). Never display. */
   lastActiveAt: number;
+  /** @deprecated Inert zeros. Never display. */
   stats: AdminUserStats;
 }
 
@@ -178,6 +190,19 @@ export interface ModeratorEntry {
   displayName: string;
   appointedBy: string;
   appointedAt: number;
+  /**
+   * Epoch ms when this grant stops working; 0 = no expiry recorded
+   * (legacy grants appointed before expiry existed). New appointments
+   * always set a finite expiry. Enforced client-side and in
+   * `firestore.rules` (`isModerator()`).
+   */
+  expiresAt: number;
+  /**
+   * Granted powers. Today the only scope is `'content'` (edit curated
+   * site notes). Moderators never get the member directory. Legacy
+   * grants without the field are treated as `['content']`.
+   */
+  scopes: string[];
 }
 
 /** Firestore document with its id attached (used by the useCollection hook). */
@@ -187,4 +212,12 @@ export type WithId<T> = T & { id: string };
 export type TabId = 'home' | 'journal' | 'practice' | 'learn' | 'chat' | 'more';
 
 /** Secondary screens reachable from the "More" menu. */
-export type MoreView = 'checkin' | 'episodes' | 'faith' | 'settings' | 'emergency-map' | null;
+export type MoreView =
+  | 'checkin'
+  | 'routine'
+  | 'episodes'
+  | 'faith'
+  | 'settings'
+  | 'emergency-map'
+  | 'calm-plan'
+  | null;

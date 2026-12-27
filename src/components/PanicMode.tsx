@@ -13,6 +13,8 @@ import TimedGroundingExercise from './TimedGroundingExercise';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
+import { CommunicationCard, NonBreathingPath, RecoveryPlanRunner } from './CalmSetup';
+import { useCalmSetup } from '../hooks/useCalmSetup';
 import {
   IconClose,
   IconGround,
@@ -293,12 +295,14 @@ function GroundingWalkthrough() {
 
 export default function PanicMode({
   onClose,
+  onQuickExit,
   onLogEpisode,
   onReachSomeone,
   guest = false,
   allowPersonalCard = false,
 }: {
   onClose: () => void;
+  onQuickExit?: () => void;
   onLogEpisode?: () => void;
   onReachSomeone?: () => void;
   /** Signed-out visitors get calming content only — nothing personal, nothing saved. */
@@ -319,7 +323,10 @@ export default function PanicMode({
   const [cardError, setCardError] = useState<{ en: string; bn: string } | null>(null);
   const [cardLoadFailed, setCardLoadFailed] = useState(false);
   const [savingCard, setSavingCard] = useState(false);
-  const [focusTool, setFocusTool] = useState<'all' | 'breathe' | 'games' | 'ground'>('all');
+  const [setup] = useCalmSetup();
+  const [focusTool, setFocusTool] = useState<'all' | 'plan' | 'card' | 'breathe' | 'non-breathe' | 'games' | 'ground'>(
+    setup.preferNonBreathing ? 'non-breathe' : 'all',
+  );
   const [groundingMode, setGroundingMode] = useState<'pace' | 'timed'>('pace');
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -396,21 +403,25 @@ export default function PanicMode({
       aria-modal="true"
       aria-labelledby="panic-mode-title"
       tabIndex={-1}
-      className="fixed inset-0 z-50 overflow-y-auto bg-night-950/95"
+      className={`fixed inset-0 z-50 overflow-y-auto bg-night-950/95 ${setup.sensory.largeText ? 'sensory-large-text' : ''} ${setup.sensory.highContrast ? 'sensory-high-contrast' : ''} ${setup.sensory.reduceMotion ? 'sensory-reduce-motion' : ''}`}
     >
       <div className="ambient" aria-hidden="true" />
-      <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6">
+      <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400/80">
-              {t('panic.youAreHere')}
-            </p>
+            {!setup.discreet && (
+              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400">
+                {t('panic.youAreHere')}
+              </p>
+            )}
             <h1 id="panic-mode-title" className="font-display text-3xl font-medium text-mist-50">
-              {t('panic.youAreSafe')}
+              {setup.discreet ? tr('A quiet moment.', 'একটি নিরিবিলি মুহূর্ত।') : t('panic.youAreSafe')}
             </h1>
-            <p className="mt-1.5 max-w-[44ch] text-sm leading-relaxed text-mist-500">
-              {t('panic.feelingPass')}
-            </p>
+            {!setup.sensory.minimalWords && (
+              <p className="mt-1.5 max-w-[44ch] text-sm leading-relaxed text-mist-500">
+                {t('panic.feelingPass')}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {onReachSomeone && (
@@ -421,6 +432,15 @@ export default function PanicMode({
               >
                 <IconHeart className="h-3.5 w-3.5" />
                 {t('panic.reachSomeone')}
+              </button>
+            )}
+            {setup.discreet && onQuickExit && (
+              <button
+                type="button"
+                onClick={onQuickExit}
+                className="inline-flex min-h-10 items-center rounded-full border border-night-700/60 px-3 text-xs font-semibold text-mist-300 hover:text-mist-100"
+              >
+                {tr('Quick exit', 'দ্রুত বেরিয়ে যান')}
               </button>
             )}
             <button
@@ -434,44 +454,57 @@ export default function PanicMode({
           </div>
         </div>
 
-        {guest && (
-          <section
-            aria-label={t('panic.reachOutTitle')}
-            className="mb-5 rounded-3xl border border-rosesoft-300/35 bg-rosesoft-300/10 px-4 py-3.5"
-          >
-            <h2 className="font-display text-base font-medium text-mist-50">
-              {t('panic.reachOutTitle')}
-            </h2>
-            <p className="mt-1 text-sm leading-relaxed text-mist-300">
-              {t('panic.reachOutBody')}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <a
-                href="tel:999"
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/30"
+        {/* One-tap crisis numbers for everyone, guest or signed in —
+            a signed-in user in panic should not have to tap through
+            the Reach modal to find 999. */}
+        <section
+          aria-label={t('panic.reachOutTitle')}
+          className="mb-5 rounded-3xl border border-rosesoft-300/35 bg-rosesoft-300/10 px-4 py-3.5"
+        >
+          <h2 className="font-display text-base font-medium text-mist-50">
+            {t('panic.reachOutTitle')}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-mist-300">
+            {guest
+              ? t('panic.reachOutBody')
+              : t('panic.reachOutBodySignedIn')}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href="tel:999"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/30"
+            >
+              <IconHeart className="h-4 w-4" />
+              {t('panic.call999')}
+            </a>
+            <a
+              href="tel:09612119911"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
+            >
+              <IconHeart className="h-4 w-4" />
+              {t('panic.callKaan')}
+            </a>
+            {onReachSomeone && (
+              <button
+                type="button"
+                onClick={onReachSomeone}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
               >
-                <IconHeart className="h-4 w-4" />
-                {t('panic.call999')}
-              </a>
-              {onReachSomeone && (
-                <button
-                  type="button"
-                  onClick={onReachSomeone}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
-                >
-                  {t('panic.reachSomeone')}
-                </button>
-              )}
-            </div>
-          </section>
-        )}
+                {t('panic.reachSomeone')}
+              </button>
+            )}
+          </div>
+        </section>
 
         {/* Quick Jump Filter Pills */}
         <div className="mb-5 flex flex-wrap gap-2">
           {(
             [
               { id: 'all', label: t('panic.tabAll') },
+              { id: 'plan', label: tr('My plan', 'আমার পরিকল্পনা') },
+              { id: 'card', label: tr('Show my card', 'আমার কার্ড দেখান') },
               { id: 'breathe', label: t('panic.tabBreathing') },
+              { id: 'non-breathe', label: tr('Without breathing', 'শ্বাস ছাড়া') },
               { id: 'games', label: t('panic.tabGames') },
               { id: 'ground', label: t('panic.tabGrounding') },
             ] as const
@@ -493,6 +526,36 @@ export default function PanicMode({
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
+          {(focusTool === 'all' || focusTool === 'plan') && (
+            <Card className="border-glow-400/25">
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconHeart className="h-4 w-4 text-glow-300" />
+                {tr('My calm plan', 'আমার শান্ত পরিকল্পনা')}
+              </h2>
+              <RecoveryPlanRunner setup={setup} onReachSomeone={onReachSomeone} />
+            </Card>
+          )}
+
+          {(focusTool === 'all' || focusTool === 'card') && (
+            <Card>
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconJournal className="h-4 w-4 text-glow-300" />
+                {tr('Show my card', 'আমার কার্ড দেখান')}
+              </h2>
+              <CommunicationCard setup={setup} />
+            </Card>
+          )}
+
+          {(focusTool === 'all' || focusTool === 'non-breathe') && (
+            <Card>
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconGround className="h-4 w-4 text-glow-300" />
+                {tr('Without breathing focus', 'শ্বাসে মন না দিয়ে')}
+              </h2>
+              <NonBreathingPath />
+            </Card>
+          )}
+
           {(focusTool === 'all' || focusTool === 'breathe') && (
             <Card>
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
