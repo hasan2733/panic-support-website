@@ -245,7 +245,9 @@ describe('researchIntegrity Europe PMC pipeline (#384)', () => {
     expect(validateCachedPayload(payload([{ ...base, doi: null, pmid: null, url: 'https://doi.org/10.1000/safe' }]), 60_000, now)!.articles).toEqual([]);
     // Matching PMID-only and Europe PMC entries still pass.
     expect(validateCachedPayload(payload([{ ...base, doi: null, url: 'https://pubmed.ncbi.nlm.nih.gov/123/' }]), 60_000, now)!.articles).toHaveLength(1);
-    expect(validateCachedPayload(payload([{ ...base, doi: null, pmid: null, url: 'https://europepmc.org/article/MED/123' }]), 60_000, now)!.articles).toHaveLength(1);
+    expect(validateCachedPayload(payload([{ ...base, id: 'MED:123', doi: null, pmid: null, url: 'https://europepmc.org/article/MED/123' }]), 60_000, now)!.articles).toHaveLength(1);
+    // Europe PMC fallback URL must match the cached source:id, not another article.
+    expect(validateCachedPayload(payload([{ ...base, doi: null, pmid: null, url: 'https://europepmc.org/article/MED/123' }]), 60_000, now)!.articles).toEqual([]);
   });
 
   it('does not dedup exact titles published years apart', () => {

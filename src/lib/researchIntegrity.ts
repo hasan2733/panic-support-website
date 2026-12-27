@@ -625,6 +625,7 @@ function cachedUrlMatchesIdentifiers(
   url: string,
   doi: string | null,
   pmid: string | null,
+  cachedId: string,
 ): boolean {
   let parsed: URL;
   try {
@@ -646,9 +647,13 @@ function cachedUrlMatchesIdentifiers(
       parsed.hostname === 'pubmed.ncbi.nlm.nih.gov' && path === `/${pmid}`
     );
   }
+  // Europe PMC fallback (no DOI/PMID): the URL must match the cached
+  // `source:id` exactly, not just look like some Europe PMC article.
+  const idMatch = cachedId.match(/^([A-Za-z]+):([A-Za-z0-9_-]+)$/);
   return (
     parsed.hostname === 'europepmc.org' &&
-    /^\/article\/[A-Za-z]+\/[A-Za-z0-9_-]+$/.test(path)
+    idMatch !== null &&
+    path === `/article/${idMatch[1]}/${idMatch[2]}`
   );
 }
 
@@ -696,7 +701,8 @@ export function validateCachedPayload(
     if ((a.doi != null && !doi) || (a.pmid != null && !pmid)) continue;
     // The cached URL must point at the article its identifiers claim:
     // DOI links for DOI entries, PubMed for PMID-only, Europe PMC otherwise.
-    if (!cachedUrlMatchesIdentifiers(url, doi, pmid)) continue;
+    const cachedId = cleanExternalText(a.id, 120);
+    if (!cachedUrlMatchesIdentifiers(url, doi, pmid, cachedId)) continue;
     const authors = cleanExternalText(a.authors, 300);
     const journal = cleanExternalText(a.journal, 160);
     const date = cleanExternalText(a.date, 32);
@@ -707,7 +713,7 @@ export function validateCachedPayload(
     if (typeof a.status !== 'string' || !validStatuses.has(a.status)) continue;
     const status = a.status as ResearchIntegrityStatus;
     const item: IntegrityArticle = {
-      id: cleanExternalText(a.id, 120) || url,
+      id: cachedId || url,
       title,
       authors,
       journal,
