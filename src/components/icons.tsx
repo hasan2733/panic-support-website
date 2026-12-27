@@ -244,7 +244,13 @@ export function IconKey({ className }: { className?: string }) {
   );
 }
 
-export function IconStar({ className, filled }: { className?: string; filled?: boolean }) {
+export function IconStar({
+  className,
+  filled,
+}: {
+  className?: string;
+  filled?: boolean;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -311,12 +317,98 @@ export function IconSpeaker({ className }: { className?: string }) {
   );
 }
 
+/** Capsule — Medicine & routine reminders. */
+export function IconPill({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7z" />
+      <path d="m8.5 8.5 7 7" />
+    </Icon>
+  );
+}
+
 /** Sidebar panel toggle (replaces the old "(=)" placeholder glyph). */
 export function IconPanelLeft({ className }: { className?: string }) {
   return (
     <Icon className={className}>
       <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
       <path d="M9.5 4.5v15" />
+    </Icon>
+  );
+}
+
+/** Sun — switch to a light (day) theme from the header. */
+export function IconSun({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5 5l1.6 1.6M17.4 17.4 19 19M19 5l-1.6 1.6M6.6 17.4 5 19" />
+    </Icon>
+  );
+}
+
+/** Moon — switch to a dark (night) theme from the header. */
+export function IconMoon({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />
+    </Icon>
+  );
+}
+
+/** Telephone handset — emergency quick call. */
+export function IconPhone({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M5 4h4l1.5 4.5L8 10a12 12 0 0 0 6 6l1.5-2.5L20 15v4a2 2 0 0 1-2.2 2A17 17 0 0 1 3 6.2 2 2 0 0 1 5 4z" />
+    </Icon>
+  );
+}
+
+/** Circled i — collapsed chat privacy / model info. */
+export function IconInfo({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5" />
+      <path d="M12 7.6v.4" />
+    </Icon>
+  );
+}
+
+/** Trash can — clear chat history. */
+export function IconTrash({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M4.5 6.5h15M9.5 6V4.5A1.5 1.5 0 0 1 11 3h2a1.5 1.5 0 0 1 1.5 1.5V6M6.5 6.5l1 13a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-13M10 10.5v6M14 10.5v6" />
+    </Icon>
+  );
+}
+
+/** Speech bubble with lines — emergency quick message. */
+export function IconMessage({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9A1.5 1.5 0 0 1 18.5 16H9l-5 4z" />
+      <path d="M7.5 8.5h9M7.5 11.5h6" />
+    </Icon>
+  );
+}
+
+/** Chevron right — subtle "more" affordance. */
+export function IconChevronRight({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="m9 5 7 7-7 7" />
+    </Icon>
+  );
+}
+
+export function IconBell({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9" />
+      <path d="M10 20a2.2 2.2 0 0 0 4 0" />
     </Icon>
   );
 }

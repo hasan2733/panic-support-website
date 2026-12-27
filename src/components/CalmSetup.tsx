@@ -24,6 +24,7 @@ import {
 } from '../lib/calmSetup';
 import { pickVoice, speakInSentences } from '../lib/speech';
 import { useCalmSetup } from '../hooks/useCalmSetup';
+import CalmExtras from './CalmExtras';
 import { Card, Chip, Field, GhostButton, PageHeader, PrimaryButton, Screen, SectionTitle, Switch } from './ui';
 import { IconCheck, IconClose, IconHeart, IconSpeaker } from './icons';
 
@@ -492,6 +493,7 @@ export default function CalmSetupScreen({
           </Card>
         </div>
       </div>
+      <CalmExtras setup={setup} />
     </Screen>
   );
 }

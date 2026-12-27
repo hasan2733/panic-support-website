@@ -35,8 +35,16 @@ export function selectPrecacheAssets(
       id.replace(/\\/g, '/').endsWith('/src/components/PanicMode.tsx'),
     ) ||
     /(^|\/)PanicMode-[^/]+\.js$/.test(e.fileName);
+  // My calm plan (plan/card/rehearsal/insights) is part of the offline
+  // pack too, so its chunk is precached alongside PanicMode.
+  const isCalmSetup = (e: BundleEntryLike) =>
+    (e.facadeModuleId ?? '').replace(/\\/g, '/').endsWith('/src/components/CalmSetup.tsx') ||
+    (e.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').endsWith('/src/components/CalmSetup.tsx'),
+    ) ||
+    /(^|\/)CalmSetup-[^/]+\.js$/.test(e.fileName);
   const seeds = entries.filter(
-    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e)),
+    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e) || isCalmSetup(e)),
   );
   if (!seeds.some(isPanic)) {
     throw new Error('PWA precache: PanicMode chunk not found in bundle');

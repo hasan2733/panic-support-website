@@ -39,6 +39,10 @@ export interface Hospital {
   phone?: string;
   /** Where the phone came from: the OSM listing or the verified directory. */
   phoneSource?: 'osm' | 'directory';
+  /** Directory source (URL or named list) when phoneSource is 'directory'. */
+  phoneSourceDetail?: string;
+  /** ISO date the directory entry was last checked, when known. */
+  phoneVerifiedOn?: string;
   address?: string;
   /** OpenStreetMap lists an emergency department (`emergency=yes`). */
   emergency?: boolean;
@@ -105,12 +109,25 @@ export function telHref(phone: string): string {
   return `tel:${phone.replace(/[^\d+]/g, '')}`;
 }
 
-export function googleMapsDirectionsUrl(from: GeoPoint, to: GeoPoint): string {
+export type TravelMode = 'driving' | 'bike' | 'walking' | 'transit';
+
+const GOOGLE_TRAVELMODE: Record<TravelMode, string> = {
+  driving: 'driving',
+  bike: 'bicycling',
+  walking: 'walking',
+  transit: 'transit',
+};
+
+export function googleMapsDirectionsUrl(
+  from: GeoPoint,
+  to: GeoPoint,
+  mode: TravelMode = 'driving',
+): string {
   return (
     'https://www.google.com/maps/dir/?api=1' +
     `&origin=${from.latitude}%2C${from.longitude}` +
     `&destination=${to.latitude}%2C${to.longitude}` +
-    '&travelmode=driving'
+    `&travelmode=${GOOGLE_TRAVELMODE[mode]}`
   );
 }
 
@@ -120,6 +137,9 @@ export function googleMapsDirectionsUrl(from: GeoPoint, to: GeoPoint): string {
 /* named in `source` (the hospital's own site or the DGHS list).       */
 /* Numbers change: the UI still says listings may be out of date.      */
 /* ------------------------------------------------------------------ */
+
+/** Date every directory entry below was checked (see header comment). */
+export const DIRECTORY_VERIFIED_ON = '2026-12-26';
 
 export interface DirectoryEntry {
   /** Lowercase name fragments (English and Bangla) that identify it. */
@@ -333,6 +353,12 @@ export function applyDirectory(hospital: Hospital): Hospital {
       : entry.phone
         ? 'directory'
         : hospital.phoneSource,
+    phoneSourceDetail:
+      !hospital.phone && entry.phone ? entry.source : hospital.phoneSourceDetail,
+    phoneVerifiedOn:
+      !hospital.phone && entry.phone
+        ? DIRECTORY_VERIFIED_ON
+        : hospital.phoneVerifiedOn,
     tertiary: hospital.tertiary || entry.tertiary,
     specialized: hospital.specialized || entry.specialized,
   };
@@ -534,26 +560,63 @@ export async function fetchDrivingRoutes(
 
 interface OsrmRouteResponse {
   code?: string;
-  routes?: { geometry?: { coordinates?: [number, number][] } }[];
+  routes?: {
+    duration?: number;
+    distance?: number;
+    geometry?: { coordinates?: [number, number][] };
+  }[];
 }
 
-/** Road-path geometry to one hospital, for drawing the animated route. */
-export async function fetchRouteGeometry(
+/**
+ * OSRM route URL per travel mode. Driving uses the public OSRM demo
+ * server; bike/walking use the OpenStreetMap.de OSRM instances, because
+ * the demo server only serves the car profile (it answers bike/foot
+ * requests with car durations, which would fake the times). Transit has
+ * no free routing API, so it returns null and the UI links out to
+ * Google Maps transit directions instead of inventing bus times.
+ */
+export function osrmRouteUrl(
+  mode: TravelMode,
   origin: GeoPoint,
   destination: GeoPoint,
-  options: RouteOptions = {},
-): Promise<GeoPoint[] | null> {
+): string | null {
   const coordinates =
     `${origin.longitude},${origin.latitude};` +
     `${destination.longitude},${destination.latitude}`;
-  const url =
-    `${OSRM_BASE}/route/v1/driving/${coordinates}` +
-    '?overview=full&geometries=geojson&steps=false';
+  const query = '?overview=full&geometries=geojson&steps=false';
+  switch (mode) {
+    case 'driving':
+      return `${OSRM_BASE}/route/v1/driving/${coordinates}${query}`;
+    case 'bike':
+      return `https://routing.openstreetmap.de/routed-bike/route/v1/driving/${coordinates}${query}`;
+    case 'walking':
+      return `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${coordinates}${query}`;
+    case 'transit':
+      return null;
+  }
+}
+
+export interface ModeRoute {
+  points: GeoPoint[];
+  durationMin: number;
+  distanceKm: number;
+}
+
+/** Route geometry + time + distance to one hospital for a travel mode. */
+export async function fetchModeRoute(
+  mode: TravelMode,
+  origin: GeoPoint,
+  destination: GeoPoint,
+  options: RouteOptions = {},
+): Promise<ModeRoute | null> {
+  const url = osrmRouteUrl(mode, origin, destination);
+  if (!url) return null;
   try {
     const response = await fetchWithTimeout(url, options);
     if (!response.ok) return null;
     const data = (await response.json()) as OsrmRouteResponse;
-    const coords = data.routes?.[0]?.geometry?.coordinates;
+    const route = data.routes?.[0];
+    const coords = route?.geometry?.coordinates;
     if (data.code !== 'Ok' || !Array.isArray(coords) || coords.length < 2)
       return null;
     const points = coords
@@ -564,10 +627,44 @@ export async function fetchRouteGeometry(
           Number.isFinite(pair[1]),
       )
       .map(([longitude, latitude]) => ({ latitude, longitude }));
-    return points.length >= 2 ? points : null;
+    if (points.length < 2) return null;
+    const durationMin =
+      typeof route?.duration === 'number' && Number.isFinite(route.duration)
+        ? route.duration / 60
+        : Number.NaN;
+    const distanceKm =
+      typeof route?.distance === 'number' && Number.isFinite(route.distance)
+        ? route.distance / 1000
+        : haversineKm(origin, destination);
+    if (!Number.isFinite(durationMin)) return null;
+    return { points, durationMin, distanceKm };
   } catch {
     return null;
   }
+}
+
+/** Road-path geometry to one hospital, for drawing the animated route. */
+export async function fetchRouteGeometry(
+  origin: GeoPoint,
+  destination: GeoPoint,
+  options: RouteOptions = {},
+): Promise<GeoPoint[] | null> {
+  const route = await fetchModeRoute('driving', origin, destination, options);
+  return route?.points ?? null;
+}
+
+/** "≈ 12 min" / "≈ 1 h 5 min" for a mode duration. */
+export function formatDurationMin(
+  minutes: number,
+  tr: (en: string, bn: string) => string,
+): string {
+  const total = Math.max(1, Math.round(minutes));
+  if (total < 60) return tr(`≈ ${total} min`, `≈ ${total} মিনিট`);
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  return rest === 0
+    ? tr(`≈ ${hours} h`, `≈ ${hours} ঘণ্টা`)
+    : tr(`≈ ${hours} h ${rest} min`, `≈ ${hours} ঘণ্টা ${rest} মিনিট`);
 }
 
 export interface RankedHospitals {
@@ -600,4 +697,19 @@ export async function rankHospitalsByRoute(
       ? 'osrm-driving'
       : 'straight-line',
   };
+}
+
+/** Trust & freshness (Phase 2): how current a listing's phone check is. */
+export type FreshnessStatus = 'verified' | 'needs-review' | 'unverified';
+export const FRESHNESS_WINDOW_DAYS = 180;
+
+export function hospitalFreshness(
+  hospital: Pick<Hospital, 'phoneVerifiedOn' | 'phoneSource'>,
+  now = new Date(),
+): FreshnessStatus {
+  if (!hospital.phoneVerifiedOn) return 'unverified';
+  const checked = new Date(`${hospital.phoneVerifiedOn}T00:00:00Z`);
+  if (Number.isNaN(checked.getTime())) return 'unverified';
+  const ageDays = (now.getTime() - checked.getTime()) / 86_400_000;
+  return ageDays <= FRESHNESS_WINDOW_DAYS ? 'verified' : 'needs-review';
 }

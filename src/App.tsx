@@ -629,7 +629,11 @@ function Shell() {
         compact={onChatScreen}
         title={titleKey ? t(titleKey) : null}
         guest={isGuest}
-        onSignIn={() => setAuthOpen(true)}
+        userName={user?.displayName}
+        userEmail={user?.email}
+        onSettings={() => goMore('settings')}
+        onSignOut={() => void logOut()}
+        onOpenRoutine={() => goMore('routine')}
         onPanic={openPanic}
         onEmergency={() => setShowEmergencyAlert(true)}
       />
