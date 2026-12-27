@@ -11,11 +11,12 @@
  * the chat therefore resets it, and nothing about the person is stored.
  */
 
+import { MEDICAL_SAFETY_BLOCK, isCrisisMessage } from './crisisDetection';
 import {
-  MEDICAL_SAFETY_BLOCK,
-  isCrisisMessage,
-  safetyNeedFor,
-} from './crisisDetection';
+  NOT_PROFESSIONAL_CARE,
+  classifySafety,
+  immediateLeadFor,
+} from './safetyPolicy';
 import type { FaithChoice } from './faithChoice';
 import {
   ACKS,
@@ -162,7 +163,14 @@ LEGACY_FAITH_WORDINGS.forEach((body, i) => {
 });
 
 function recognise(content: string) {
-  const text = content.trim();
+  let text = content.trim();
+  // Cloud-path safety guard appends the not-professional-care line to
+  // panic/distress replies; strip it so the guide still recognises its
+  // own scripted wording and the exercise state survives.
+  for (const disclaimer of Object.values(NOT_PROFESSIONAL_CARE)) {
+    if (text.endsWith(disclaimer))
+      text = text.slice(0, -disclaimer.length).trim();
+  }
   const whole = WORDINGS.get(text);
   if (whole) return whole;
   // A one-line acknowledgement may come first.
@@ -408,14 +416,24 @@ export function generateLocalCbtReply(
   // Reply language = UI language, always (see GuideOptions.language).
   const lang: GuideLang = language;
   const prevUser = messages[lastUserIndex(messages)]?.content ?? null;
-  const need = safetyNeedFor(userText, prevUser);
+  const safety = classifySafety(userText, prevUser);
   // Worrying physical symptoms get 999-first medical guidance before
   // any grounding (P0-2); crisis (incl. short follow-ups, P1-1) gets
-  // the full crisis reply. Both together: medical first, then crisis.
-  if (need.physical && need.crisis)
-    return `${MEDICAL_SAFETY_BLOCK[lang]}\n\n${CRISIS_REPLY[lang]}`;
-  if (need.physical) return MEDICAL_SAFETY_BLOCK[lang];
-  if (need.crisis) return CRISIS_REPLY[lang];
+  // the full crisis reply, with an immediate-danger lead first when
+  // the person may act now / already acted / someone else is at risk
+  // now. Both together: immediate lead first when immediate, then
+  // medical, then crisis. Panic/distress
+  // keep the scripted grounding/low-mood exercises below.
+  const immediate = safety.tier === 'immediate-danger';
+  const crisisReply = immediate
+    ? `${immediateLeadFor(lang)}\n\n${CRISIS_REPLY[lang]}`
+    : CRISIS_REPLY[lang];
+  if (safety.physical && safety.crisis)
+    return immediate
+      ? `${immediateLeadFor(lang)}\n\n${MEDICAL_SAFETY_BLOCK[lang]}\n\n${CRISIS_REPLY[lang]}`
+      : `${MEDICAL_SAFETY_BLOCK[lang]}\n\n${crisisReply}`;
+  if (safety.physical) return MEDICAL_SAFETY_BLOCK[lang];
+  if (safety.crisis) return crisisReply;
 
   replaced.forEach((message, i) => {
     const said = message.role === 'assistant' && recognise(message.content);

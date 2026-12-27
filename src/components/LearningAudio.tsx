@@ -64,6 +64,16 @@ const LearningAudio = forwardRef<
   // Bumped on stop/restart so callbacks from a cancelled utterance
   // cannot advance a newer playback.
   const generationRef = useRef(0);
+  // The parent passes an inline onCurrentChange and re-renders with a
+  // new identity on every chunk (highlight state). Keep it in a ref so
+  // playback callbacks/effects stay stable — depending on the prop
+  // directly made the stop-effect cleanup cancel speech right after
+  // each chapter title started.
+  const onCurrentChangeRef = useRef(onCurrentChange);
+  onCurrentChangeRef.current = onCurrentChange;
+  const notifyCurrent = useCallback((key: string | null) => {
+    onCurrentChangeRef.current(key);
+  }, []);
   const audioRef = useRef<HTMLAudioElement>(null);
   const modeRef = useRef<'mp3' | 'tts'>('tts');
   const stateRef = useRef({ status, index, rate, queue });
@@ -84,8 +94,8 @@ const LearningAudio = forwardRef<
     if (supported && 'speechSynthesis' in window)
       window.speechSynthesis.cancel();
     setStatus('idle');
-    onCurrentChange(null);
-  }, [supported, onCurrentChange]);
+    notifyCurrent(null);
+  }, [supported, notifyCurrent]);
 
   // Stop on unmount, document change and reading-language switch.
   useEffect(() => stop, [stop, doc.id, readerLang]);
@@ -102,7 +112,7 @@ const LearningAudio = forwardRef<
         if (i >= queue.length) {
           setStatus('idle');
           setIndex(0);
-          onCurrentChange(null);
+          notifyCurrent(null);
           return;
         }
         const chunk = queue[i];
@@ -113,7 +123,7 @@ const LearningAudio = forwardRef<
           modeRef.current = 'mp3';
           setIndex(i);
           setStatus('playing');
-          onCurrentChange(
+          notifyCurrent(
             `${chunk.sectionId}:${chunk.lang}:${chunk.paragraphIndex}`,
           );
           const audio = audioRef.current;
@@ -158,7 +168,7 @@ const LearningAudio = forwardRef<
         if (i >= queue.length) {
           setStatus('idle');
           setIndex(0);
-          onCurrentChange(null);
+          notifyCurrent(null);
           return;
         }
         const chunk = queue[i];
@@ -180,7 +190,7 @@ const LearningAudio = forwardRef<
         if (!picked.ok) {
           setStatus('idle');
           setIndex(i);
-          onCurrentChange(null);
+          notifyCurrent(null);
           setNotice(
             tr(
               'This device has no Bangla voice, so Bangla audio cannot play here. The full Bangla transcript is below — you can read it, or try a phone/browser with a Bangla voice installed.',
@@ -191,7 +201,7 @@ const LearningAudio = forwardRef<
         }
         setIndex(i);
         setStatus('playing');
-        onCurrentChange(
+        notifyCurrent(
           `${chunk.sectionId}:${chunk.lang}:${chunk.paragraphIndex}`,
         );
         const utterance = new SpeechSynthesisUtterance(chunk.text);
@@ -205,11 +215,14 @@ const LearningAudio = forwardRef<
             return;
           speakChunk(i + 1);
         };
+        // Chrome can leave the synth paused after a cancel(); resume
+        // so a restart (chapter tap / rate change) is not silent.
+        window.speechSynthesis.resume();
         window.speechSynthesis.speak(utterance);
       };
       speakChunk(startIndex);
     },
-    [supported, queue, onCurrentChange, tr, doc.id],
+    [supported, queue, notifyCurrent, tr, doc.id],
   );
 
   useImperativeHandle(ref, () => ({

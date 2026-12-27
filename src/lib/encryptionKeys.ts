@@ -52,6 +52,10 @@ export const ENCRYPTION_KEY_FAMILIES: readonly EncryptionKeyFamily[] = [
     storagePrefixes: ['psw_journal_draft_'],
   },
   {
+    keyId: 'coping-feedback-aes-gcm',
+    storagePrefixes: ['psw_coping_feedback_'],
+  },
+  {
     keyId: 'guest-safety-plan-aes-gcm',
     storagePrefixes: ['psw_guest_safety_plan'],
   },

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AIChat from './AIChat';
 import { addItem } from '../lib/db';
+import { CRISIS_REPLY } from '../lib/offlineGuideScripts';
 
 type Saved = { id: string; role: string; content: string; timestamp: number };
 const store = vi.hoisted(() => ({ items: [] as unknown[] }));
@@ -104,4 +105,12 @@ it('continues the exercise when the browser is offline', async () => {
     online.mockRestore();
     clock.mockRestore();
   }
+});
+
+it('offline crisis reply is saved once, never double-stacked', async () => {
+  render(<AIChat onSettings={() => undefined} />);
+  const reply = await send('I want to die');
+  expect(reply).toBe(CRISIS_REPLY.en);
+  expect(reply.split('09612-119911')).toHaveLength(2);
+  expect(reply.indexOf('999')).toBeLessThan(reply.indexOf('09612-119911'));
 });

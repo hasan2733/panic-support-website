@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EpisodeTracker from './EpisodeTracker';
-import { addItem } from '../lib/db';
+import { addItem, updateItem } from '../lib/db';
 import { localDateKey } from '../lib/checkin';
 import { translate } from '../i18n/LanguageContext';
 
@@ -62,6 +62,7 @@ describe('EpisodeTracker canonical counting', () => {
     localStorage.clear();
     state.collections = {};
     vi.mocked(addItem).mockClear();
+    vi.mocked(updateItem).mockClear();
   });
 
   it('counts only classification yes as panic; no/unsure shown but not counted', () => {
@@ -78,8 +79,14 @@ describe('EpisodeTracker canonical counting', () => {
       screen.getByText(/2 marked “not panic \/ unsure” — not counted as panic/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Last 7 days: 1 panic episode/),
+      screen.getByText(/This week: 1 panic episode logged on 1 day \(n=1\)/),
     ).toBeInTheDocument();
+    // Small-n honesty: one episode is not called a pattern.
+    expect(
+      screen.getAllByText(
+        /Not enough logged episodes to call this a pattern yet/,
+      ).length,
+    ).toBeGreaterThan(0);
     // History still shows all three with honest badges.
     expect(screen.getAllByText('Was panic').length).toBeGreaterThan(1);
     expect(screen.getAllByText('Not panic').length).toBeGreaterThan(1);
@@ -110,7 +117,10 @@ describe('EpisodeTracker canonical counting', () => {
   it('opens a number pad for the duration', () => {
     render(<EpisodeTracker />);
     fireEvent.click(screen.getByRole('button', { name: 'Log an episode' }));
-    expect(screen.getByPlaceholderText('e.g. 15')).toHaveAttribute('inputmode', 'numeric');
+    expect(screen.getByPlaceholderText('e.g. 15')).toHaveAttribute(
+      'inputmode',
+      'numeric',
+    );
   });
 
   it('new manual episode carries source/localDate/timezone', async () => {
@@ -129,6 +139,44 @@ describe('EpisodeTracker canonical counting', () => {
         classification: 'unsure',
       }),
     );
+  });
+
+  it('editing a linked episode does not clobber check-in whatHelped with afterwards', async () => {
+    state.collections = {
+      episodes: [
+        ep({
+          id: 'linked-1',
+          linkedCheckinDate: today,
+          afterwards: 'went home and cried',
+          checkinPanic: {
+            hadEpisode: true,
+            caffeine: '',
+            place: 'bus',
+            sensation: 'Racing heart',
+            fearedThought: '',
+            beliefPeak: null,
+            beliefAfter: null,
+            avoidance: '',
+            whatHelped: 'cold water',
+            intensity: 7,
+            minutesToNormal: 10,
+          },
+        }),
+      ],
+      dailyCheckins: [
+        { date: today, sleepHours: 7, panic: { hadEpisode: true } },
+      ],
+    };
+    render(<EpisodeTracker />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateItem).toHaveBeenCalledTimes(1));
+    const data = vi.mocked(updateItem).mock.calls[0][3] as {
+      afterwards: string;
+      checkinPanic: { whatHelped: string };
+    };
+    expect(data.afterwards).toBe('went home and cried');
+    expect(data.checkinPanic.whatHelped).toBe('cold water');
   });
 
   it('new episode strings have Bangla translations', () => {

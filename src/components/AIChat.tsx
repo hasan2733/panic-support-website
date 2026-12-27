@@ -38,9 +38,10 @@ import {
   getReplyLimits,
   isCrisisMessage,
   isPhysicalSymptomMessage,
-  prependSafetyBlocks,
+  finalizeChatReply,
   replyLanguagePrompt,
   safetyErrorGuidance,
+  guardStreamedReply,
   safetyStreamingPlaceholder,
   BASE_SYSTEM_PROMPT as SYSTEM_PROMPT,
 } from '../lib/chatRequest';
@@ -168,7 +169,6 @@ const STARTER_GROUPS: {
     ],
   },
 ];
-
 
 /** Three breathing dots; static (no animation) under prefers-reduced-motion. */
 export function TypingIndicator() {
@@ -449,7 +449,9 @@ export function PanicShortcutBar({
             className={`${chip} shrink-0 whitespace-nowrap border-night-600 bg-night-900 text-mist-100 hover:bg-night-800`}
           >
             <IconGround className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 truncate whitespace-nowrap sm:hidden">{tr('Breathe', 'শ্বাস')}</span>
+            <span className="min-w-0 truncate whitespace-nowrap sm:hidden">
+              {tr('Breathe', 'শ্বাস')}
+            </span>
             <span className="hidden sm:inline">
               {tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
             </span>
@@ -706,6 +708,10 @@ export default function AIChat({
   const [pendingUserText, setPendingUserText] = useState('');
   // The reply so far while it streams in; only the finished reply is saved.
   const [streamedText, setStreamedText] = useState('');
+  // Any raw token arrived, even if the guard still holds an
+  // incomplete sentence back from streamedText — the slow notice
+  // then says "still writing", not "still thinking".
+  const [streamArrived, setStreamArrived] = useState(false);
   // Canonical safety block shown while a crisis/physical reply is
   // pending; raw streamed model text is never shown for those turns.
   const [pendingSafetyText, setPendingSafetyText] = useState('');
@@ -1179,11 +1185,7 @@ export default function AIChat({
       language,
       previousUserText,
     );
-    const errorGuidance = safetyErrorGuidance(
-      text,
-      language,
-      previousUserText,
-    );
+    const errorGuidance = safetyErrorGuidance(text, language, previousUserText);
     const withSafetyError = (message: string) =>
       errorGuidance ? `${message}\n\n${errorGuidance}` : message;
 
@@ -1249,6 +1251,7 @@ export default function AIChat({
     // A new message ends any reply that is still being read aloud.
     stopSpeaking();
     setSending(true);
+    setStreamArrived(false);
     setPendingSafetyText(safetyPlaceholder);
     setPendingUserText(opts?.skipUserRecord ? '' : text);
     setInput('');
@@ -1278,15 +1281,13 @@ export default function AIChat({
       if (provider === 'keyless' && chosenOption.backend === 'local') {
         reply = offlineReply();
         replySource = 'offline-guide';
-      } else if (
-        provider === 'keyless' &&
-        typeof navigator !== 'undefined' &&
-        !navigator.onLine
-      ) {
+      } else if (typeof navigator !== 'undefined' && !navigator.onLine) {
         // The browser itself is offline: every cloud attempt is doomed,
         // so answer instantly on-device instead of timing out model by
-        // model. (Own-key sends keep their error path — the user chose
-        // that provider explicitly.)
+        // model. This now covers own-key sends too: a crisis/panic/
+        // distress message must get the deterministic safety reply,
+        // never only an offline error. The notice below says plainly
+        // that the reply came from the on-device guide, not AI.
         reply = offlineReply();
         replySource = 'offline-guide';
         setRouteNotice(
@@ -1371,6 +1372,7 @@ export default function AIChat({
           const controller = new AbortController();
           if (inflightRef.current) inflightRef.current.controller = controller;
           setStreamedText('');
+          setStreamArrived(false);
           let timedOut = false;
           const timers: number[] = [];
           const arm = (ms: number) => {
@@ -1412,12 +1414,19 @@ export default function AIChat({
               const streamed = await readChatStream(res.body, {
                 signal: controller.signal,
                 onText: (soFar) => {
+                  if (soFar) setStreamArrived(true);
                   // Crisis/physical turn: never render raw streamed
                   // model text; the canonical block is already shown.
                   if (safetyPlaceholder) return;
+                  // Ordinary turns stream only guard-passed complete
+                  // sentences: raw chunks could otherwise flash an
+                  // invented number / diagnosis / false reassurance
+                  // before the final guard cleans the reply.
                   // Coalesce per-chunk updates to one render per frame so
                   // a fast stream cannot re-render the screen per token.
-                  streamPendingRef.current = soFar.slice(0, 12000);
+                  streamPendingRef.current = guardStreamedReply(
+                    soFar.slice(0, 12000),
+                  );
                   if (streamRafRef.current === null) {
                     streamRafRef.current = requestAnimationFrame(() => {
                       streamRafRef.current = null;
@@ -1624,11 +1633,19 @@ export default function AIChat({
         }
       }
 
-      // Deterministic safety guard: on a crisis/physical/follow-up
-      // turn the canonical 999-first block(s) are always prepended,
-      // whatever the model returned — model text containing both
-      // numbers can no longer suppress them.
-      reply = prependSafetyBlocks(reply, text, language, previousUserText);
+      // Deterministic safety guard, by source: model replies always
+      // get the canonical 999-first block(s) prepended, whatever the
+      // model returned — model text containing both numbers can no
+      // longer suppress them. Offline-guide replies already carry
+      // the canonical guidance in their script, so they are only
+      // disclaimer-topped-up, never double-stacked.
+      reply = finalizeChatReply(
+        reply,
+        text,
+        language,
+        previousUserText,
+        replySource === 'offline-guide' ? 'offline-guide' : 'model',
+      );
       receivedReply = reply;
       setStreamedText((shown) => (shown ? reply : ''));
       if (!uid) {
@@ -1718,6 +1735,7 @@ export default function AIChat({
       setPendingUserText('');
       setPendingSafetyText('');
       setStreamedText('');
+      setStreamArrived(false);
       const next = superseded ? supersedeRef.current : null;
       supersedeRef.current = null;
       if (next) {
@@ -2223,22 +2241,25 @@ export default function AIChat({
                   </div>
                 )}
 
-                {sending && !pendingSafetyText && streamedText && !replySaved && (
-                  <div
-                    className="flex justify-start"
-                    data-testid="streaming-reply"
-                  >
-                    <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
-                      <p className="mb-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-mist-500">
-                        {attemptModel?.label ??
-                          (provider === 'own-key'
-                            ? ownModel
-                            : tr('Reflection companion', 'ভাবনার সঙ্গী'))}
-                      </p>
-                      {streamedText.trim()}
+                {sending &&
+                  !pendingSafetyText &&
+                  streamedText &&
+                  !replySaved && (
+                    <div
+                      className="flex justify-start"
+                      data-testid="streaming-reply"
+                    >
+                      <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
+                        <p className="mb-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-mist-500">
+                          {attemptModel?.label ??
+                            (provider === 'own-key'
+                              ? ownModel
+                              : tr('Reflection companion', 'ভাবনার সঙ্গী'))}
+                        </p>
+                        {streamedText.trim()}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
                 {sending && !pendingSafetyText && !streamedText && (
                   <div className="flex justify-start">
@@ -2320,7 +2341,7 @@ export default function AIChat({
                     <div className="flex justify-start">
                       <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem]">
                         <SlowReplyNotice
-                          writing={Boolean(streamedText && !pendingSafetyText)}
+                          writing={Boolean(streamedText || streamArrived)}
                           {...(provider === 'keyless'
                             ? {
                                 onRetry:
@@ -2434,6 +2455,16 @@ export default function AIChat({
               {voiceNotice}
             </p>
           )}
+
+          <p
+            data-testid="chat-not-professional-care"
+            className="mx-auto w-full max-w-[56rem] px-3 pt-1.5 text-center text-[11px] leading-snug text-mist-500"
+          >
+            {tr(
+              'Self-help companion — not a therapist, doctor, or emergency service. It cannot diagnose or treat you. In danger, call 999 first.',
+              'সেলফ-হেল্প সঙ্গী — থেরাপিস্ট, ডাক্তার বা জরুরি সেবা নয়। এটি রোগ নির্ণয় বা চিকিৎসা করতে পারে না। বিপদে প্রথমে 999-এ কল করুন।',
+            )}
+          </p>
 
           <PanicShortcutBar
             contact={panicContact}

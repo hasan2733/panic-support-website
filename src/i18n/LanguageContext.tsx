@@ -21,10 +21,15 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { formatMessage } from './icu';
 // NOTE: lib/db (Firestore) is imported dynamically below, only when
 // signed in, so it stays out of the first-screen entry chunk (#123).
 
 export type Language = 'en' | 'bn';
+
+/** Ready for future RTL locales; current supported locales (en, bn) are LTR. */
+export const directionForLanguage = (language: Language): 'ltr' | 'rtl' =>
+  language === 'en' || language === 'bn' ? 'ltr' : 'rtl';
 
 export const LANGUAGE_STORAGE_KEY = 'psw_language';
 
@@ -411,7 +416,7 @@ const en = {
     'Drop your shoulders and unclench your jaw. Breathe in gently for 4 seconds, then let the out-breath fall out for 6. Name 3 steady things you can see. If you feel unsafe or have worrying physical symptoms, call 999.',
   'error.call999': 'Call 999 (emergency)',
   'offline.body':
-    "You're offline right now. Calm space, your safety plan on this device, breathing, grounding, and calm games still work. Sync needs a connection, so account data may not update until you're back online.",
+    "You're offline right now. Calm space, breathing, grounding, calm games, and helplines still work. Some other screens — like your safety plan or chat — may need a connection the first time you open them. Sync needs a connection, so account data may not update until you're back online.",
   'offline.dismiss': 'Dismiss offline notice',
   'footer.navLabel': 'Footer',
   'footer.builtWith': 'Built with ❤️ by',
@@ -887,7 +892,7 @@ const bn: Partial<Record<StringKey, string>> = {
     'কাঁধ নামিয়ে দিন, চোয়ালের টান ছেড়ে দিন। ৪ সেকেন্ড ধরে আলতো করে শ্বাস নিন, তারপর ৬ সেকেন্ডে শ্বাস ছেড়ে দিন। চারপাশে দেখতে পাওয়া ৩টি স্থির জিনিসের নাম বলুন। অনিরাপদ বোধ করলে বা শারীরিক লক্ষণ নিয়ে দুশ্চিন্তা হলে 999 নম্বরে কল করুন।',
   'error.call999': '999 নম্বরে কল করুন (জরুরি)',
   'offline.body':
-    'আপনি এখন অফলাইনে আছেন। শান্ত জায়গা, এই ডিভাইসে থাকা আপনার নিরাপত্তা পরিকল্পনা, শ্বাস-প্রশ্বাস, গ্রাউন্ডিং ও শান্ত গেম এখনও চলবে। সিঙ্কের জন্য সংযোগ দরকার, তাই অনলাইনে ফিরে না আসা পর্যন্ত অ্যাকাউন্টের তথ্য হালনাগাদ নাও হতে পারে।',
+    'আপনি এখন অফলাইনে আছেন। শান্ত জায়গা, শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, শান্ত গেম ও হেল্পলাইন এখনও চলবে। অন্য কিছু পর্দা — যেমন আপনার নিরাপত্তা পরিকল্পনা বা চ্যাট — প্রথমবার খুলতে সংযোগ লাগতে পারে। সিঙ্কের জন্য সংযোগ দরকার, তাই অনলাইনে ফিরে না আসা পর্যন্ত অ্যাকাউন্টের তথ্য হালনাগাদ নাও হতে পারে।',
   'offline.dismiss': 'অফলাইন বার্তা বন্ধ করুন',
   'footer.navLabel': 'ফুটার',
   'footer.builtWith': '❤️ দিয়ে বানানো —',
@@ -992,13 +997,8 @@ export function translate(
   vars?: Record<string, string | number>,
 ): string {
   // Untranslated strings fall back to English, never to a raw key.
-  let text = STRINGS[language][key] ?? en[key] ?? key;
-  if (vars) {
-    for (const [name, value] of Object.entries(vars)) {
-      text = text.split(`{${name}}`).join(String(value));
-    }
-  }
-  return text;
+  const text = STRINGS[language][key] ?? en[key] ?? key;
+  return formatMessage(text, vars, language);
 }
 
 interface LanguageValue {
@@ -1039,6 +1039,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language === 'bn' ? 'bn' : 'en';
+    document.documentElement.dir = directionForLanguage(language);
     document.documentElement.dataset.language = language;
   }, [language]);
 

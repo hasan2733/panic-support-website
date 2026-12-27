@@ -28,5 +28,20 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Calm space now",
+      "short_name": "Calm space",
+      "description": "Breathing, grounding, helplines and saved contacts — works offline, no sign-in needed.",
+      "url": "/?panic=1",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }

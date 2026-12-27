@@ -661,6 +661,10 @@ describe('parallel stores + robustness (area 7 audit)', () => {
       psw_latest_articles: 'wipe-swept prefix',
       // startsWith prefix in the Settings storage-event listener.
       psw_openrouter: 'listener prefix',
+      // Pre-unification adaptive helped counts: migration-read only
+      // (lib/copingFeedback.ts), removed by clearLocalData on
+      // wipe/logout; the counts themselves live in copingFeedback.
+      psw_adaptive_feedback: 'legacy migration-read only',
     };
     const unregistered = new Set<string>();
     for (const [path, text] of Object.entries(sources)) {

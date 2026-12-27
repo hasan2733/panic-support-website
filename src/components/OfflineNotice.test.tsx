@@ -13,6 +13,14 @@ describe('OfflineNotice', () => {
     render(<OfflineNotice />);
     expect(screen.getByRole('status')).toHaveTextContent(/calm space/i);
     expect(screen.getByRole('status')).not.toHaveTextContent(/journal/i);
+    // Safety plan (Settings) / chat are lazy chunks outside the precache:
+    // copy must caveat first-open, not promise they still work offline.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /safety plan or chat.*may need a connection the first time/i,
+    );
+    expect(screen.getByRole('status')).not.toHaveTextContent(
+      /safety plan on this device.*still work/i,
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss offline notice' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     fireEvent(window, new Event('online'));

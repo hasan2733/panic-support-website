@@ -449,6 +449,10 @@ export interface ArticleReaderInput {
   summary: string | null;
   url: string;
   isPreprint: boolean;
+  doi?: string | null;
+  pmid?: string | null;
+  integrityStatus?: 'ok' | 'corrected' | 'expression-of-concern' | 'retracted';
+  missingCitation?: readonly ('authors' | 'journal' | 'year' | 'identifier')[];
 }
 
 const ABSTRACT_HEADINGS: Record<string, [string, string]> = {
@@ -547,17 +551,61 @@ export function articleToReaderDocument(
   a: ArticleReaderInput,
   otherAbstracts: readonly (string | null)[] = [],
 ): ReaderDocument {
+  const statusLineEn =
+    a.integrityStatus === 'retracted'
+      ? 'Retracted — do not rely on this study.'
+      : a.integrityStatus === 'expression-of-concern'
+        ? 'Expression of concern — check original source.'
+        : a.integrityStatus === 'corrected'
+          ? 'Correction published — check original source.'
+          : '';
+  const statusLineBn =
+    a.integrityStatus === 'retracted'
+      ? 'প্রত্যাহার করা হয়েছে — এই গবেষণার ওপর নির্ভর করবেন না।'
+      : a.integrityStatus === 'expression-of-concern'
+        ? 'উদ্বেগ প্রকাশ করা হয়েছে — মূল উৎস যাচাই করুন।'
+        : a.integrityStatus === 'corrected'
+          ? 'সংশোধনী প্রকাশিত হয়েছে — মূল উৎস যাচাই করুন।'
+          : '';
+  const missingMapEn = {
+    authors: 'authors',
+    journal: 'journal',
+    year: 'year',
+    identifier: 'DOI/PMID',
+  } as const;
+  const missingMapBn = {
+    authors: 'লেখক',
+    journal: 'জার্নাল',
+    year: 'বছর',
+    identifier: 'DOI/PMID',
+  } as const;
+  const missingEn =
+    a.missingCitation && a.missingCitation.length > 0
+      ? `Incomplete citation — missing: ${a.missingCitation.map((f) => missingMapEn[f]).join(', ')}.`
+      : '';
+  const missingBn =
+    a.missingCitation && a.missingCitation.length > 0
+      ? `উদ্ধৃতি অসম্পূর্ণ — নেই: ${a.missingCitation.map((f) => missingMapBn[f]).join(', ')}।`
+      : '';
   const detailLines = [
     a.authors ? `Authors: ${a.authors}` : '',
     a.journal ? `Journal: ${a.journal}` : '',
     a.date ? `Published: ${a.date}` : '',
+    a.doi ? `DOI: ${a.doi}` : '',
+    a.pmid ? `PMID: ${a.pmid}` : '',
     a.isPreprint ? 'Preprint — not yet peer reviewed.' : '',
+    statusLineEn,
+    missingEn,
   ].filter(Boolean);
   const detailLinesBn = [
     a.authors ? `লেখক: ${a.authors}` : '',
     a.journal ? `জার্নাল: ${a.journal}` : '',
     a.date ? `প্রকাশিত: ${a.date}` : '',
+    a.doi ? `DOI: ${a.doi}` : '',
+    a.pmid ? `PMID: ${a.pmid}` : '',
     a.isPreprint ? 'প্রিপ্রিন্ট — এখনও পিয়ার রিভিউ হয়নি।' : '',
+    statusLineBn,
+    missingBn,
   ].filter(Boolean);
   const usable = (s: string) => s.length >= 40 && s.length <= 260;
   const otherSentences = otherAbstracts

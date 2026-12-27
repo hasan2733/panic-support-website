@@ -165,7 +165,7 @@ export default function AppHeader({
           </>
         )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ms-auto flex shrink-0 items-center gap-2">
           {variant === 'app' && onPanic && (
             <button
               type="button"

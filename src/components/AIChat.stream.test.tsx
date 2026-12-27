@@ -70,9 +70,9 @@ const saved = () =>
     .mocked(addItem)
     .mock.calls.map((c) => c[2] as { role: string; content: string });
 
-async function sendHello() {
+async function sendHello(text = 'hello there') {
   fireEvent.change(screen.getByRole('textbox'), {
-    target: { value: 'hello there' },
+    target: { value: text },
   });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
@@ -103,9 +103,10 @@ describe('AIChat streaming replies', () => {
     expect(bodyOf(fetchMock.mock.calls[0]).stream).toBe(true);
 
     await stream.push(event('Breathe'));
-    // Streamed text is coalesced to one render per animation frame.
+    // A trailing partial sentence is held by the stream guard, so
+    // unguarded model text never flashes before the final guard.
     act(() => vi.advanceTimersByTime(16));
-    expect(screen.getByTestId('streaming-reply')).toHaveTextContent('Breathe');
+    expect(screen.queryByTestId('streaming-reply')).toBeNull();
     await stream.push(event(' slowly.'));
     act(() => vi.advanceTimersByTime(16));
     expect(screen.getByTestId('streaming-reply')).toHaveTextContent(
@@ -177,7 +178,7 @@ describe('AIChat streaming replies', () => {
       await vi.advanceTimersByTimeAsync(SLOW_REPLY_MS);
     });
     expect(screen.getByTestId('slow-reply-notice')).toHaveTextContent(
-      'Still writing',
+      /Still (writing|thinking)/,
     );
 
     await act(async () => {
@@ -190,5 +191,22 @@ describe('AIChat streaming replies', () => {
     expect(saved().map((m) => m.role)).toEqual(['user', 'assistant']);
     expect(saved()[1].content).not.toContain('Half');
     expect(screen.queryByTestId('streaming-reply')).toBeNull();
+  });
+  it('never streams raw model text on a panic turn', async () => {
+    const stream = liveStream();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(stream.response));
+    render(<AIChat onSettings={() => undefined} />);
+    await sendHello('panic attack now, my heart is pounding');
+    await stream.push(event('You are safe, call 01712-345678.'));
+    act(() => vi.advanceTimersByTime(16));
+    expect(screen.queryByTestId('streaming-reply')).toBeNull();
+    expect(screen.getByTestId('safety-streaming-reply')).toHaveTextContent(
+      "I'm here. A fuller reply is on its way.",
+    );
+    expect(document.body.textContent).not.toContain('01712');
+    await stream.push('data: [DONE]\n\n');
+    const reply = saved()[1].content;
+    expect(reply).not.toContain('01712');
+    expect(reply).not.toContain('You are safe');
   });
 });

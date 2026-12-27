@@ -29,6 +29,9 @@ Panic attacks are terrifying, and in that moment a complicated app is useless. P
 ## Features
 
 - **🆘 I need calm now** — one-tap guided reset, plus a full Panic Mode with breathing pacer and 5-4-3-2-1 grounding
+- **🧭 For me now (adaptive suggestions)** — in Calm space, tap how this moment feels (and optionally body feelings, strength, place, style) and transparent on-device rules rank the existing calm tools for you, each with a plain "Why:" line. No AI, no diagnosis or treatment; chest pain / trouble breathing pauses suggestions and puts **Call 999** first. "Helped / didn't help" taps are kept only as counts on this device to order future suggestions
+- **🛡️ Safety-aware chat** — every chat turn is classified on-device (distress / panic / self-harm / immediate danger, plus physical symptoms). Crisis replies always lead with **999 first**, then Kaan Pete Roi with its real hours (daily 3pm–3am, not 24/7, normal call charge may apply); model text is guarded so invented numbers, diagnosis/medication advice and false reassurance are removed, raw streamed text is never shown unguarded, and if the cloud fails a deterministic on-device reply is given instead of only an error. Chat is not professional care — that line is always visible in the chat
+- **📴 Offline-first Calm space** — the installed app has a "Calm space now" shortcut (`/?panic=1`) that opens breathing, grounding, games and helplines immediately, before sign-in resolves and with no connection; an offline notice inside Calm space says what still works, played audio is cached on-device for offline replay, and a slow connection falls back to the cached shell instead of a blank page
 - **🎮 Calm games** — Sound Garden, One-Minute Reset, Worry Balloon, Calm Ripples, Breath Orb, Memory Match, Zen Grid (no scores, no fail states)
 - **💬 AI reflection chat** — supportive chat with voice replies sentence by sentence; keyless free AI or your own OpenRouter key; slow-reply notice with retry; plus an on-device Offline CBT Guide (English/Bangla/Roman Bangla, works with no connection, not AI, stores nothing)
 - **💊 Medicine & routine reminders** — medicine/exercise/breathing reminders with taken/skipped log; signed-in reminders sync privately to your account, guests keep them on this device only
@@ -63,6 +66,28 @@ New contributors are very welcome — many features here were built by first-tim
 4. Open a pull request — small, focused PRs merge fastest
 
 Translations, accessibility fixes, calm-game ideas, and documentation help are all valuable.
+
+## Architecture
+
+Free-only by design: no paid APIs, no new runtime dependencies for the features below, and everything safety-critical works on-device and offline.
+
+**What already existed** — Panic Mode (breathing, 5-4-3-2-1 grounding, calm games, coping/communication cards, My calm plan, one-tap 999 + Kaan Pete Roi), guest mode, the Offline CBT Guide, crisis-phrase detection with canonical 999-first blocks, PWA precache of the shell + Panic Mode, account-scoped local storage with export/wipe, and EN/BN throughout.
+
+**What is new**
+
+| Area | How it works | Key files |
+|---|---|---|
+| Adaptive suggestions | Pure deterministic rule engine: feeling/symptoms/intensity/place/style + non-breathing preference score eight existing techniques; breathing is excluded outright when unwanted or breath is short; red-flag symptoms suppress all suggestions behind a Call-999 alert; feedback counts nudge ranking within a fixed cap | `src/lib/adaptivePanic.ts`, `src/components/AdaptivePanic.tsx` |
+| Safety-aware chat | One configurable policy: tier classification (reusing the existing detectors), per-tier actions (prepend canonical block, suppress raw stream, deterministic fallback, disclaimer), and a sentence-level output guard over model text — including live-streamed text, where only guard-passed complete sentences are shown | `src/lib/safetyPolicy.ts`, `src/lib/chatRequest.ts`, `src/lib/localCbtCoach.ts` |
+| Offline-first | Service worker precaches shell + Panic Mode (played audio runtime-cached, bounded); cached CORS assets are re-wrapped so the offline shell actually renders; `/?panic=1` deep link + install shortcut; navigation timeout to cached shell; offline indicator in Calm space | `src/pwa/precache.ts`, `src/App.tsx`, `public/manifest.webmanifest` |
+| Privacy gates | A guest rendering while an account exists (PIN-locked, verify-email, auth loading, deep link) never reads the owner's calm plan, card message, saved contacts or adaptive feedback — only public helplines and built-in defaults. A true guest keeps their own guest-scope data | `src/components/PanicMode.tsx`, `src/hooks/useCalmSetup.ts`, `src/components/EmergencyContacts.tsx` |
+
+**Honest limitations**
+
+- Adaptive ranking is hand-written heuristics, not clinical evidence; three techniques have inline steps only (no dedicated full tool yet).
+- Safety classification is phrase-based: a novel phrasing can be missed (the system prompt still carries the 999/Kaan Pete Roi facts as a backstop), and the output guard works sentence by sentence.
+- Offline audio covers clips already played on that device (bounded cache), not the whole library; the Firestore chunk is still precached with Panic Mode.
+- **Pending, not in this release:** personal panic-pattern intelligence (episode visualisations with sample-size/uncertainty labelling) and coping-effectiveness tracking are tracked as issues and will land separately — current episode/report pattern cards are unchanged.
 
 ## Tech stack
 

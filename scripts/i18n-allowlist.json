@@ -1,0 +1,7 @@
+{
+  "_comment": "Explicit allowlist for scripts/check-i18n.mjs (#385). Every entry must include a short reason.",
+  "missingBnAllowed": {},
+  "sameInBothAllowed": {
+    "admin.moderatorEmailPlaceholder": "Example email address placeholder format (RFC 2606 example.com), intentionally identical in EN and BN."
+  }
+}

@@ -130,4 +130,82 @@ describe('PanicMode personal coping card privacy (P0-2)', () => {
     expect(screen.queryByText(/PERSONAL-SECRET-STEP/)).not.toBeInTheDocument();
     expect(screen.getByText(/Panic waves usually pass/)).toBeInTheDocument();
   });
+
+  it('All view collapses the adaptive questionnaire; For me now expands it', async () => {
+    render(<PanicMode guest onClose={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Choose for me' })).toBeInTheDocument();
+    expect(screen.queryByText(/How does it feel right now/)).not.toBeInTheDocument();
+    expect(screen.getByText('My calm plan')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose for me' }));
+    expect(await screen.findByText(/How does it feel right now/)).toBeInTheDocument();
+  });
+});
+
+describe('PanicMode offline indicator + PIN-lock privacy', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mocks.user = null;
+    mocks.getUserDoc.mockReset();
+  });
+
+  it('shows EN offline copy inside Calm space and clears when back online', () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    render(<PanicMode guest onClose={() => {}} />);
+    expect(screen.getByRole('status')).toHaveTextContent(/You are offline/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/no sign-in or AI needed/i);
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    fireEvent(window, new Event('online'));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('guest view of a signed-in account hides plan card message, discreet profile and personal contacts', async () => {
+    const { activateDataScope, __resetActiveDataScopeForTests } =
+      await import('../lib/dataStores');
+    const { addEmergencyContact, clearEmergencyContactsCache } =
+      await import('../lib/emergencyContacts');
+    mocks.user = { uid: 'owner-1' };
+    activateDataScope('owner-1');
+    clearEmergencyContactsCache('owner-1');
+    localStorage.setItem(
+      'psw_calm_setup_owner-1',
+      JSON.stringify({
+        plan: ['card', 'contact'],
+        cardMessage: 'PERSONAL-CARD-MESSAGE call my sister',
+        preferNonBreathing: true,
+        sensory: { minimalWords: true },
+        discreet: true,
+      }),
+    );
+    addEmergencyContact(
+      { name: 'PERSONAL-CONTACT', phone: '01712-345678' },
+      'owner-1',
+    );
+    try {
+      render(<PanicMode guest onClose={() => {}} />);
+      expect(screen.queryByText(/PERSONAL-CARD-MESSAGE/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/PERSONAL-CONTACT/)).not.toBeInTheDocument();
+      expect(screen.queryByText('My contacts')).not.toBeInTheDocument();
+      expect(screen.queryByText('A quiet moment.')).not.toBeInTheDocument();
+      // Public help is still there.
+      expect(screen.getByRole('link', { name: /Call 999/ })).toBeInTheDocument();
+    } finally {
+      __resetActiveDataScopeForTests();
+      clearEmergencyContactsCache('owner-1');
+    }
+  });
+
+  it('true guest (no account) still sees their own guest-scope card message', () => {
+    localStorage.setItem(
+      'psw_calm_setup',
+      JSON.stringify({
+        plan: ['card', 'contact'],
+        cardMessage: 'GUEST-OWN-CARD-MESSAGE',
+        preferNonBreathing: false,
+        sensory: {},
+        discreet: false,
+      }),
+    );
+    render(<PanicMode guest onClose={() => {}} />);
+    expect(screen.getByText(/GUEST-OWN-CARD-MESSAGE/)).toBeInTheDocument();
+  });
 });

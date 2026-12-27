@@ -21,6 +21,7 @@ import {
   hiddenPredefinedHelplines,
   isHelplineStale,
   hidePredefinedHelpline,
+  emptyEmergencyContactsState,
   readEmergencyContactsState,
   restoreAllPredefinedHelplines,
   restorePredefinedHelpline,
@@ -51,15 +52,26 @@ const callLinkClass =
 const smallButtonClass =
   'inline-flex min-h-11 items-center justify-center rounded-full border border-night-600/70 px-4 py-2 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100 active:scale-[0.99]';
 
-function useEmergencyContactsState(): EmergencyContactsState {
-  const [state, setState] = useState<EmergencyContactsState>(
-    readEmergencyContactsState,
+function useEmergencyContactsState(
+  includePersonal = true,
+): EmergencyContactsState {
+  const [state, setState] = useState<EmergencyContactsState>(() =>
+    includePersonal
+      ? readEmergencyContactsState()
+      : emptyEmergencyContactsState(),
   );
-  useEffect(
-    () =>
-      subscribeEmergencyContacts(() => setState(readEmergencyContactsState())),
-    [],
-  );
+  useEffect(() => {
+    if (!includePersonal) {
+      // PIN-lock / guest rendering of a signed-in account: personal
+      // contacts are never read into state, only public helplines.
+      setState(emptyEmergencyContactsState());
+      return;
+    }
+    setState(readEmergencyContactsState());
+    return subscribeEmergencyContacts(() =>
+      setState(readEmergencyContactsState()),
+    );
+  }, [includePersonal]);
   return state;
 }
 
@@ -260,13 +272,20 @@ export function SafetyRulesList({ compact = false }: { compact?: boolean }) {
 export default function EmergencyContacts({
   compact = false,
   showSafetyRules = true,
+  hidePersonalContacts = false,
 }: {
   /** Tap-to-call only (Panic Mode). No forms or editing. */
   compact?: boolean;
   showSafetyRules?: boolean;
+  /**
+   * Public helplines only: never read or show the account's own
+   * contacts (PIN-lock / verify-email / guest view of a signed-in
+   * account on a shared or locked phone).
+   */
+  hidePersonalContacts?: boolean;
 }) {
   const { language, tr } = useLanguage();
-  const state = useEmergencyContactsState();
+  const state = useEmergencyContactsState(!hidePersonalContacts);
   const visible = visiblePredefinedHelplines(state);
   const hidden = hiddenPredefinedHelplines(state);
 
@@ -443,6 +462,7 @@ export default function EmergencyContacts({
         )}
       </div>
 
+      {!hidePersonalContacts && (
       <div className="mt-8">
         <h3 className="mb-3 font-display text-lg text-mist-50">
           {tr('My contacts', 'আমার যোগাযোগ')}
@@ -473,6 +493,7 @@ export default function EmergencyContacts({
           </ul>
         )}
       </div>
+      )}
     </>
   );
 

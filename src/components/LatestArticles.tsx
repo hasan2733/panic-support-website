@@ -4,152 +4,69 @@
  * Live from the Europe PMC REST API (free, no key, CORS-enabled):
  *   https://www.ebi.ac.uk/europepmc/webservices/rest/search
  * Query targets panic/anxiety-disorder literature in PubMed (SRC:MED),
- * sorted by publication date. Summaries are short excerpts derived
- * faithfully from each article's abstract and labelled as such; if an
- * abstract is missing we say so instead of inventing a summary.
- * Results are cached in localStorage for 12 hours. On error/offline the
- * section shows a calm fallback and the curated library below still works.
+ * sorted by publication date. Results pass through lib/researchIntegrity
+ * to deduplicate by DOI/PMID/title, exclude retracted papers, label
+ * corrections / expressions of concern, and flag incomplete citations.
+ * Summaries are short excerpts derived faithfully from each article's
+ * abstract only (never scraped full text). Results are cached locally
+ * under the registered psw_latest_articles_v2 key for 12 hours.
+ * Works identically for guests and signed-in users. On error/offline the
+ * section shows a calm fallback (no fake articles).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Card, GhostButton } from './ui';
-import { cleanExternalText, safeHttpsUrl } from '../lib/externalContent';
 import { useLanguage } from '../i18n/LanguageContext';
 import ArticleReader from './ArticleReader';
 import { articleToReaderDocument } from '../data/learning';
+import {
+  INTEGRITY_CACHE_VERSION,
+  citationMissingLabel,
+  formatRetractedExcludedNote,
+  integrityStatusLabel,
+  processEuropePmcResults,
+  validateCachedPayload,
+  type IntegrityArticle,
+} from '../lib/researchIntegrity';
 
-const ARTICLE_HOSTS = ['doi.org', 'pubmed.ncbi.nlm.nih.gov', 'europepmc.org'] as const;
-
-// v2: cached articles now also keep the full abstract for the in-app reader.
+// Keeps the registered dataStores.ts key; payload carries integrityVersion.
 const CACHE_KEY = 'psw_latest_articles_v2';
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const QUERY =
   '(TITLE:"panic disorder" OR TITLE:"panic attack" OR TITLE:"anxiety disorder" OR TITLE:"anxiety disorders" OR TITLE_ABS:"panic disorder") AND SRC:MED';
 
-interface Article {
-  id: string;
-  title: string;
-  authors: string;
-  journal: string;
-  date: string;
-  summary: string | null;
-  /** Full abstract for the in-app reader; null when Europe PMC has none. */
-  abstract: string | null;
-  url: string;
-  isPreprint: boolean;
-}
-
-interface EuropePmcResult {
-  id?: string;
-  source?: string;
-  title?: string;
-  authorString?: string;
-  journalInfo?: { journal?: { title?: string } };
-  firstPublicationDate?: string;
-  pubYear?: string;
-  abstractText?: string;
-  doi?: string;
-  pmid?: string;
-  pubTypeList?: { pubType?: string[] };
-}
-
-function stripHtml(text: string): string {
-  return cleanExternalText(text, 20000);
-}
-
-/** Short summary from the abstract: first sentences, capped in length. */
-function summariseAbstract(abstract: string | undefined): string | null {
-  if (!abstract) return null;
-  const clean = stripHtml(abstract);
-  if (!clean) return null;
-  const sentences = clean.match(/[^.!?]+[.!?]+/g) ?? [clean];
-  let summary = '';
-  for (const sentence of sentences) {
-    if (summary && summary.length + sentence.length > 420) break;
-    summary += sentence;
-    if (summary.length >= 240) break;
-  }
-  summary = summary.trim();
-  if (summary.length > 460) summary = `${summary.slice(0, 457).trimEnd()}…`;
-  return summary || null;
-}
-
-function toArticle(r: EuropePmcResult): Article | null {
-  if (!r.title || typeof r.title !== 'string') return null;
-  // Build the link only from validated identifiers, then re-check the
-  // final URL against the expected article hosts.
-  const rawUrl =
-    r.doi && /^10\.\d{4,9}\/\S+$/.test(r.doi)
-      ? `https://doi.org/${encodeURI(r.doi)}`
-      : r.pmid && /^\d+$/.test(r.pmid)
-        ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`
-        : r.id && r.source && /^[A-Za-z0-9_-]+$/.test(r.id) && /^[A-Za-z]+$/.test(r.source)
-          ? `https://europepmc.org/article/${r.source}/${encodeURIComponent(r.id)}`
-          : null;
-  const url = rawUrl ? safeHttpsUrl(rawUrl, ARTICLE_HOSTS) : null;
-  if (!url) return null;
-  const pubTypes = (r.pubTypeList?.pubType ?? []).join(' ').toLowerCase();
-  return {
-    id: `${r.source ?? ''}:${r.id ?? r.doi ?? r.title}`,
-    title: cleanExternalText(r.title, 300),
-    authors: cleanExternalText(r.authorString, 300),
-    journal: cleanExternalText(r.journalInfo?.journal?.title, 160),
-    date: cleanExternalText(r.firstPublicationDate ?? r.pubYear, 32),
-    summary: summariseAbstract(r.abstractText),
-    abstract: r.abstractText ? cleanExternalText(r.abstractText, 8000) || null : null,
-    url,
-    isPreprint: r.source === 'PPR' || pubTypes.includes('preprint'),
-  };
-}
-
-function readCache(): Article[] | null {
+function readCache(): {
+  articles: IntegrityArticle[];
+  retractedExcluded: number;
+} | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { savedAt: number; articles: Article[] };
-    if (Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
-    if (!Array.isArray(parsed.articles)) return null;
-    // Re-validate cached entries: a tampered cache must not be able to
-    // smuggle unsafe links or markup back into the page.
-    return parsed.articles
-      .map((a) => {
-        const url = safeHttpsUrl(a?.url, ARTICLE_HOSTS);
-        const title = cleanExternalText(a?.title, 300);
-        if (!url || !title) return null;
-        return {
-          id: cleanExternalText(a.id, 120) || url,
-          title,
-          authors: cleanExternalText(a.authors, 300),
-          journal: cleanExternalText(a.journal, 160),
-          date: cleanExternalText(a.date, 32),
-          summary: a.summary ? cleanExternalText(a.summary, 500) : null,
-          abstract: a.abstract ? cleanExternalText(a.abstract, 8000) || null : null,
-          url,
-          isPreprint: a.isPreprint === true,
-        } satisfies Article;
-      })
-      .filter((a): a is Article => a !== null);
+    const parsed = JSON.parse(raw) as unknown;
+    return validateCachedPayload(parsed, CACHE_TTL_MS);
   } catch {
     return null;
   }
 }
 
 export default function LatestArticles() {
-  const { tr } = useLanguage();
-  const [articles, setArticles] = useState<Article[] | null>(null);
+  const { tr, language } = useLanguage();
+  const [articles, setArticles] = useState<IntegrityArticle[] | null>(null);
+  const [retractedExcluded, setRetractedExcluded] = useState(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [readingId, setReadingId] = useState<string | null>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
 
   const openReader = (id: string) => {
     setReadingId(id);
-    sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
 
   const load = async (force = false) => {
     if (!force) {
       const cached = readCache();
       if (cached) {
-        setArticles(cached);
+        setArticles(cached.articles);
+        setRetractedExcluded(cached.retractedExcluded);
         setStatus('ready');
         return;
       }
@@ -160,7 +77,7 @@ export default function LatestArticles() {
         query: QUERY,
         format: 'json',
         resultType: 'core',
-        pageSize: '10',
+        pageSize: '20',
         sort: 'P_PDATE_D desc',
       });
       const controller = new AbortController();
@@ -172,31 +89,37 @@ export default function LatestArticles() {
       window.clearTimeout(timeout);
       if (!res.ok) throw new Error(`Europe PMC ${res.status}`);
       const data = (await res.json()) as {
-        resultList?: { result?: EuropePmcResult[] };
+        resultList?: { result?: unknown[] };
       };
       const rawResults = Array.isArray(data?.resultList?.result)
-        ? data.resultList.result.slice(0, 25)
+        ? data.resultList.result
         : [];
-      const results = rawResults
-        .map(toArticle)
-        .filter((a): a is Article => a !== null)
-        .sort((a, b) => b.date.localeCompare(a.date))
-        .slice(0, 5);
-      setArticles(results);
+      const processed = processEuropePmcResults(rawResults, {
+        maxInput: 50,
+        maxResults: 5,
+      });
+      setArticles(processed.articles);
+      setRetractedExcluded(processed.stats.retractedExcluded);
       setStatus('ready');
       try {
         localStorage.setItem(
           CACHE_KEY,
-          JSON.stringify({ savedAt: Date.now(), articles: results }),
+          JSON.stringify({
+            savedAt: Date.now(),
+            integrityVersion: INTEGRITY_CACHE_VERSION,
+            articles: processed.articles,
+            retractedExcluded: processed.stats.retractedExcluded,
+          }),
         );
       } catch {
         /* cache is best-effort */
       }
     } catch {
-      // Offline or API unavailable: keep any cached copy, else calm error.
+      // Offline or API unavailable: keep any validated cached copy, else calm error.
       const cached = readCache();
       if (cached) {
-        setArticles(cached);
+        setArticles(cached.articles);
+        setRetractedExcluded(cached.retractedExcluded);
         setStatus('ready');
       } else {
         setStatus('error');
@@ -214,12 +137,18 @@ export default function LatestArticles() {
       <div className="mb-10 scroll-mt-24" ref={sectionRef}>
         <ArticleReader
           doc={articleToReaderDocument(
-            reading,
-            (articles ?? []).filter((a) => a.id !== reading.id).map((a) => a.abstract),
+            {
+              ...reading,
+              integrityStatus: reading.status,
+              missingCitation: reading.citation.missing,
+            },
+            (articles ?? [])
+              .filter((a) => a.id !== reading.id)
+              .map((a) => a.abstract),
           )}
           onBack={() => {
             setReadingId(null);
-            sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
           }}
         />
       </div>
@@ -251,9 +180,20 @@ export default function LatestArticles() {
               'সর্বশেষ প্রবন্ধ এখন লোড করা যায়নি (আপনি অফলাইনে থাকতে পারেন)। নিচের বাছাই করা লাইব্রেরি এখনও কাজ করছে।',
             )}
           </p>
-          <GhostButton onClick={() => void load(true)}>{tr('Try again', 'আবার চেষ্টা করুন')}</GhostButton>
+          <GhostButton onClick={() => void load(true)}>
+            {tr('Try again', 'আবার চেষ্টা করুন')}
+          </GhostButton>
         </Card>
       )}
+
+      {status === 'ready' && retractedExcluded > 0 && (() => {
+        const note = formatRetractedExcludedNote(retractedExcluded);
+        return (
+          <p role="status" className="mb-3 text-xs text-mist-500">
+            {language === 'bn' ? note.bn : note.en}
+          </p>
+        );
+      })()}
 
       {status === 'ready' && articles !== null && articles.length === 0 && (
         <Card>
@@ -269,48 +209,103 @@ export default function LatestArticles() {
       {status === 'ready' && articles !== null && articles.length > 0 && (
         <>
           <div className="space-y-3">
-            {articles.map((a) => (
-              <Card key={a.id}>
-                <h3 className="break-words font-semibold leading-snug text-mist-100 [overflow-wrap:anywhere]">{a.title}</h3>
-                <p className="mt-1 break-words text-[13px] leading-relaxed text-mist-600">
-                  {[a.date, a.journal, a.isPreprint ? tr('Preprint — not yet peer reviewed', 'প্রিপ্রিন্ট — এখনও পিয়ার রিভিউ হয়নি') : '']
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-                {a.authors && (
-                  <p className="mt-0.5 line-clamp-2 break-words text-[13px] leading-relaxed text-mist-600">{a.authors}</p>
-                )}
-                <p className="mt-2 break-words text-sm leading-relaxed text-mist-300 [overflow-wrap:anywhere]">
-                  {a.summary ? (
-                    <>
-                      <span className="font-medium text-mist-100">{tr('Summary: ', 'সংক্ষেপ: ')}</span>
-                      {a.summary}
-                    </>
-                  ) : (
-                    tr('Abstract unavailable — open the article to read it at the source.', 'সারাংশ পাওয়া যায়নি — উৎসে পড়তে প্রবন্ধটি খুলুন।')
+            {articles.map((a) => {
+              const statusLabel = integrityStatusLabel(a.status);
+              const missingLabel = a.citation.complete
+                ? null
+                : citationMissingLabel(a.citation.missing);
+              const ids = [
+                a.doi ? `DOI: ${a.doi}` : '',
+                a.pmid ? `PMID: ${a.pmid}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
+
+              return (
+                <Card key={a.id}>
+                  <h3 className="break-words font-semibold leading-snug text-mist-100 [overflow-wrap:anywhere]">
+                    {a.title}
+                  </h3>
+                  {statusLabel && (
+                    <p
+                      role="note"
+                      className="mt-1.5 inline-block rounded-lg border border-night-700/80 bg-night-900/60 px-2.5 py-1 text-xs font-medium text-mist-100"
+                    >
+                      {language === 'bn' ? statusLabel.bn : statusLabel.en}
+                    </p>
                   )}
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
-                  <button
-                    type="button"
-                    onClick={() => openReader(a.id)}
-                    className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300"
-                    aria-label={tr(`Read here: ${a.title}`, `এখানে পড়ুন: ${a.title}`)}
-                  >
-                    {tr('Read here →', 'এখানে পড়ুন →')}
-                  </button>
-                  <a
-                    href={a.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-11 items-center text-sm text-mist-500 underline decoration-mist-600/40 underline-offset-2 hover:text-glow-300"
-                    aria-label={tr(`Read original article: ${a.title}`, `মূল প্রবন্ধটি পড়ুন: ${a.title}`)}
-                  >
-                    {tr('Original article ↗', 'মূল প্রবন্ধ ↗')}
-                  </a>
-                </div>
-              </Card>
-            ))}
+                  <p className="mt-1 break-words text-[13px] leading-relaxed text-mist-600">
+                    {[
+                      a.date,
+                      a.journal,
+                      a.isPreprint
+                        ? tr(
+                            'Preprint — not yet peer reviewed',
+                            'প্রিপ্রিন্ট — এখনও পিয়ার রিভিউ হয়নি',
+                          )
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  {a.authors && (
+                    <p className="mt-0.5 line-clamp-2 break-words text-[13px] leading-relaxed text-mist-600">
+                      {a.authors}
+                    </p>
+                  )}
+                  {ids && (
+                    <p className="mt-0.5 break-all text-xs text-mist-500">
+                      {ids}
+                    </p>
+                  )}
+                  {missingLabel && (
+                    <p className="mt-1 text-xs text-mist-500">
+                      {language === 'bn' ? missingLabel.bn : missingLabel.en}
+                    </p>
+                  )}
+                  <p className="mt-2 break-words text-sm leading-relaxed text-mist-300 [overflow-wrap:anywhere]">
+                    {a.summary ? (
+                      <>
+                        <span className="font-medium text-mist-100">
+                          {tr('Summary: ', 'সংক্ষেপ: ')}
+                        </span>
+                        {a.summary}
+                      </>
+                    ) : (
+                      tr(
+                        'Abstract unavailable — open the article to read it at the source.',
+                        'সারাংশ পাওয়া যায়নি — উৎসে পড়তে প্রবন্ধটি খুলুন।',
+                      )
+                    )}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
+                    <button
+                      type="button"
+                      onClick={() => openReader(a.id)}
+                      className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300"
+                      aria-label={tr(
+                        `Read here: ${a.title}`,
+                        `এখানে পড়ুন: ${a.title}`,
+                      )}
+                    >
+                      {tr('Read here →', 'এখানে পড়ুন →')}
+                    </button>
+                    <a
+                      href={a.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center text-sm text-mist-500 underline decoration-mist-600/40 underline-offset-2 hover:text-glow-300"
+                      aria-label={tr(
+                        `Read original article: ${a.title}`,
+                        `মূল প্রবন্ধটি পড়ুন: ${a.title}`,
+                      )}
+                    >
+                      {tr('Original article ↗', 'মূল প্রবন্ধ ↗')}
+                    </a>
+                  </div>
+                </Card>
+              );
+            })}
           </div>
           <button
             type="button"

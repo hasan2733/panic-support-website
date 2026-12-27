@@ -6,6 +6,8 @@ import { classificationLabel, dramaRoleLabel, labelCounts, moodLabel, practiceKi
 import { symptomBn } from '../data/symptoms';
 import { buildNarrative } from './summary';
 import { unifyEpisodes } from './episodes';
+import { episodePatterns } from './episodePatterns';
+import { EpisodePatternPanel } from './EpisodePatternPanel';
 import { downloadAllCsv } from './csv';
 import { inReportWindow, reportWindow } from './window';
 import './report.css';
@@ -186,6 +188,20 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
           : `, ${bn ? 'approach চেক-ইনে আলাদা করে লগ হয় না — এক্সপোজার চেষ্টা দেখুন' : 'approach is not logged separately in check-ins — see exposure attempts'}`}.</p>
       <p>{bn ? 'এপিসোড ট্র্যাকার' : 'Episode tracker'}: {extra.trackerEpisodes.length} {bn ? 'এন্ট্রি' : 'entries'}
         {extra.trackerEpisodes.length ? ` · ${bn ? 'লক্ষণ' : 'symptoms'}: ${labelCounts(topCounts(extra.trackerEpisodes.filter((e) => e.classification === 'yes').flatMap((e) => e.symptoms)), (k) => (bn ? symptomBn(k) : k)).map(([k, v]) => `${k} (${v})`).join(', ') || '–'}` : ''}</p>
+      <EpisodePatternPanel
+        patterns={episodePatterns(
+          unified.all.map((e) => ({
+            date: e.date, hour: e.hour, classification: e.classification,
+            intensity: e.intensity, minutesToNormal: e.minutesToNormal,
+            context: e.context, place: e.place, symptoms: e.symptoms,
+            whatHelped: e.whatHelped,
+          })),
+          { start, end, loggedDates: data.map((c) => c.date) },
+        )}
+        lang={lang}
+        period={period === 'year' ? 'period' : period}
+        symptomLabel={(x) => (bn ? symptomBn(x) : x)}
+      />
       {shownEpisodes.length
         ? <table>
             <caption className="report-sr-only">{bn ? 'প্যানিক ও সম্পর্কিত এপিসোডের তালিকা' : 'Logged episodes summary'}</caption>

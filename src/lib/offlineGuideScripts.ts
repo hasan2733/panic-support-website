@@ -30,6 +30,8 @@ export const CRISIS_REPLY: Copy = {
     '• If you are near a clinic or hospital, ask someone to go with you or open Nearby Hospitals.',
     '',
     'You do not have to carry this moment alone. Can you tap one person to call or message right now?',
+    '',
+    'This chat is a self-help companion, not a therapist, doctor, or emergency service. It cannot diagnose or treat you, and it does not replace professional or emergency care.',
   ].join('\n'),
   bn: [
     'এত কষ্টের কথা খুলে বলার জন্য ধন্যবাদ। আপনার এখনই বাস্তব সাহায্য দরকার।',
@@ -41,6 +43,8 @@ export const CRISIS_REPLY: Copy = {
     '• কাছের হাসপাতালের জরুরি বিভাগে যান, বা কাউকে সঙ্গে যেতে বলুন। "কাছের হাসপাতাল" পেজটিও খুলতে পারেন।',
     '',
     'এই মুহূর্তটা একা সামলাতে হবে না। এখনই একজনকে কল বা মেসেজ করতে পারবেন?',
+    '',
+    'এই চ্যাটটি একটি সেলফ-হেল্প সঙ্গী, কোনো থেরাপিস্ট, ডাক্তার বা জরুরি সেবা নয়। এটি রোগ নির্ণয় বা চিকিৎসা করতে পারে না, আর পেশাদার বা জরুরি যত্নের বিকল্প নয়।',
   ].join('\n'),
   rb: [
     'Eto koshter kotha khule bolar jonno dhonnobad. Apnar ekhoni bastob shahajjo dorkar.',
@@ -52,6 +56,8 @@ export const CRISIS_REPLY: Copy = {
     '• Kacher hospital-er joruri bibhage jan, ba kauke shonge jete bolun. "Nearby Hospitals" page-tio khulte paren.',
     '',
     'Ei muhurto-ta eka shamlate hobe na. Ekhoni ekjonke call ba message korte parben?',
+    '',
+    'Ei chat-ti ekti self-help songi, kono therapist, doctor ba joruri seba noy. Eti rog nirnoy ba chikitsa korte pare na, ar peshadar ba joruri jotner bikolpo noy.',
   ].join('\n'),
 };
 

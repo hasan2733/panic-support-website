@@ -101,9 +101,9 @@ describe('base system prompt crisis numbers', () => {
 });
 
 describe('voice mode reply limits', () => {
-  it('keeps text mode unchanged', () => {
+  it('keeps text mode full-length, with the distress tier suffix', () => {
     const limits = getReplyLimits(false, 'I feel anxious');
-    expect(limits.promptSuffix).toBe('');
+    expect(limits.promptSuffix).toContain('Distress:');
     expect(limits.maxTokens).toBe(DEFAULT_MAX_TOKENS);
   });
 
