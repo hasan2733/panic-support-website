@@ -6,6 +6,7 @@ import {
   median,
   normaliseText,
   tierFor,
+  timeOfDayLabel,
   type PatternEpisodeInput,
 } from './episodePatterns';
 import { unifyEpisodes } from './episodes';
@@ -355,5 +356,19 @@ describe('P1 honesty: plurality, per-field tier, insufficient recurring', () => 
     // Time answered 6 of 12: early tier wording, not clearer.
     expect(s).toContain('time recorded for 6 of 12 episodes');
     expect(s).toContain('An early picture');
+  });
+
+  it('Bangla time-of-day labels use distinct, unambiguous 24-hour ranges', () => {
+    const labels = (['night', 'morning', 'afternoon', 'evening'] as const).map(
+      (id) => timeOfDayLabel(id, 'bn'),
+    );
+    expect(labels).toEqual([
+      'রাত (00–06)',
+      'সকাল (06–12)',
+      'বিকেল (12–18)',
+      'সন্ধ্যা (18–24)',
+    ]);
+    const ranges = labels.map((label) => label.match(/\(([^)]+)\)/)?.[1]);
+    expect(new Set(ranges).size).toBe(4);
   });
 });

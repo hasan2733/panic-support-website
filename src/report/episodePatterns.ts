@@ -379,10 +379,10 @@ export const timeOfDayLabel = (id: string, lang: Lang): string =>
   lang === 'bn'
     ? ((
         {
-          night: 'রাত (12–6)',
-          morning: 'সকাল (6–12)',
-          afternoon: 'বিকেল (12–6)',
-          evening: 'সন্ধ্যা (6–12)',
+          night: 'রাত (00–06)',
+          morning: 'সকাল (06–12)',
+          afternoon: 'বিকেল (12–18)',
+          evening: 'সন্ধ্যা (18–24)',
         } as Record<string, string>
       )[id] ?? id)
     : ((
