@@ -630,6 +630,7 @@ export default function PanicMode({
                   canUsePersonalData={canUseLocalPersonalData}
                   scope={canUsePersonalCard && user ? user.uid : null}
                   onOpenTool={(tool) => setFocusTool(tool)}
+                  hideMobileTopEmergency
                 />
               </Suspense>
             </Card>

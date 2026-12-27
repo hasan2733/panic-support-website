@@ -208,4 +208,16 @@ describe('PanicMode offline indicator + PIN-lock privacy', () => {
     render(<PanicMode guest onClose={() => {}} />);
     expect(screen.getByText(/GUEST-OWN-CARD-MESSAGE/)).toBeInTheDocument();
   });
+
+  it('hides the duplicate top 999 link in For me now on mobile while keeping the PanicMode 999 link visible', async () => {
+    render(<PanicMode guest onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'For me now' }));
+    const dup = await screen.findByRole('link', {
+      name: /Emergency — dial 999 now/,
+    });
+    expect(dup.className).toContain('hidden');
+    expect(dup.className).toContain('sm:flex');
+    const primary = screen.getByRole('link', { name: /Call 999/ });
+    expect(primary.className).not.toContain('hidden');
+  });
 });

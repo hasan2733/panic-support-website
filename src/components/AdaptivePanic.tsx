@@ -182,6 +182,7 @@ export default function AdaptivePanic({
   canUsePersonalData = false,
   scope = null,
   onOpenTool,
+  hideMobileTopEmergency = false,
 }: {
   preferNonBreathing?: boolean;
   /**
@@ -200,6 +201,8 @@ export default function AdaptivePanic({
    */
   scope?: DataScope;
   onOpenTool?: (tool: PanicToolTab) => void;
+  /** Hide the top 999 button below `sm:` when a parent card already shows one. */
+  hideMobileTopEmergency?: boolean;
 }) {
   const { tr } = useLanguage();
   const [feeling, setFeeling] = useState<Feeling | undefined>();
@@ -307,7 +310,7 @@ export default function AdaptivePanic({
 
       <a
         href="tel:999"
-        className="mb-5 flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-base font-bold text-rosesoft-300 hover:bg-rosesoft-300/30"
+        className={`mb-5 ${hideMobileTopEmergency ? 'hidden sm:flex' : 'flex'} min-h-14 items-center justify-center gap-2 rounded-2xl border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-base font-bold text-rosesoft-300 hover:bg-rosesoft-300/30`}
       >
         <IconHeart className="h-5 w-5 shrink-0" />
         {tr('Emergency — dial 999 now', 'জরুরি — এখনই 999 ডায়াল করুন')}
