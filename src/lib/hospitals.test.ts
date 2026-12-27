@@ -3,9 +3,12 @@ import {
   applyDirectory,
   cleanPhone,
   fetchDrivingRoutes,
+  fetchModeRoute,
   fetchRouteGeometry,
+  formatDurationMin,
   googleMapsDirectionsUrl,
   haversineKm,
+  osrmRouteUrl,
   matchDirectory,
   qualityCreditMin,
   rankHospitalsByRoute,
@@ -333,6 +336,8 @@ describe('OSRM route geometry with mocked fetch', () => {
           code: 'Ok',
           routes: [
             {
+              duration: 600,
+              distance: 3000,
               geometry: {
                 coordinates: [
                   [90.4125, 23.8103],
@@ -372,5 +377,75 @@ describe('OSRM route geometry with mocked fetch', () => {
         },
       ),
     ).toBeNull();
+  });
+});
+
+describe('travel modes', () => {
+  const dest = { latitude: 23.82, longitude: 90.42 };
+  it('builds per-mode OSRM URLs; transit has none', () => {
+    expect(osrmRouteUrl('driving', origin, dest)).toContain(
+      'router.project-osrm.org/route/v1/driving/90.4125,23.8103;90.42,23.82',
+    );
+    expect(osrmRouteUrl('bike', origin, dest)).toContain(
+      'routing.openstreetmap.de/routed-bike/route/v1/driving/',
+    );
+    expect(osrmRouteUrl('walking', origin, dest)).toContain(
+      'routing.openstreetmap.de/routed-foot/route/v1/driving/',
+    );
+    expect(osrmRouteUrl('transit', origin, dest)).toBeNull();
+  });
+
+  it('google directions url carries the mode', () => {
+    expect(googleMapsDirectionsUrl(origin, dest, 'transit')).toContain(
+      'travelmode=transit',
+    );
+    expect(googleMapsDirectionsUrl(origin, dest, 'bike')).toContain(
+      'travelmode=bicycling',
+    );
+    expect(googleMapsDirectionsUrl(origin, dest)).toContain(
+      'travelmode=driving',
+    );
+  });
+
+  it('fetchModeRoute returns time/distance; transit and failures are null', async () => {
+    const fetchFn = vi.fn(() =>
+      Promise.resolve(
+        jsonResponse({
+          code: 'Ok',
+          routes: [
+            {
+              duration: 1500,
+              distance: 4200,
+              geometry: { coordinates: [[90.4125, 23.8103], [90.42, 23.82]] },
+            },
+          ],
+        }),
+      ),
+    );
+    const route = await fetchModeRoute('bike', origin, dest, {
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
+    expect(route?.durationMin).toBe(25);
+    expect(route?.distanceKm).toBe(4.2);
+    expect(
+      await fetchModeRoute('transit', origin, dest, {
+        fetchFn: fetchFn as unknown as typeof fetch,
+      }),
+    ).toBeNull();
+    const failing = () => Promise.reject(new Error('offline'));
+    expect(
+      await fetchModeRoute('walking', origin, dest, {
+        fetchFn: failing as unknown as typeof fetch,
+      }),
+    ).toBeNull();
+  });
+
+  it('formats durations in EN and BN', () => {
+    const tr = (en: string) => en;
+    const trBn = (_en: string, bn: string) => bn;
+    expect(formatDurationMin(12.4, tr)).toBe('≈ 12 min');
+    expect(formatDurationMin(65, tr)).toBe('≈ 1 h 5 min');
+    expect(formatDurationMin(120, tr)).toBe('≈ 2 h');
+    expect(formatDurationMin(0.2, trBn)).toBe('≈ 1 মিনিট');
   });
 });

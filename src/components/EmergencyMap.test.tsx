@@ -8,6 +8,48 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmergencyMap } from './EmergencyMap';
 
+// Leaflet needs real layout (jsdom has none and throws async errors), so
+// mock the small surface HospitalMap uses. Map behaviour itself is
+// verified in a real browser; here we assert our integration state.
+vi.mock('leaflet/dist/leaflet.css', () => ({}));
+vi.mock('leaflet', () => {
+  const layer = () => ({
+    addTo: vi.fn().mockReturnThis(),
+    clearLayers: vi.fn(),
+    on: vi.fn().mockReturnThis(),
+    setLatLngs: vi.fn(),
+    setStyle: vi.fn(),
+    bindPopup: vi.fn().mockReturnThis(),
+    openPopup: vi.fn(),
+    getLatLng: vi.fn(() => ({ lat: 23.81, lng: 90.41 })),
+  });
+  const map = {
+    attributionControl: { setPrefix: vi.fn() },
+    zoomControl: { setPosition: vi.fn() },
+    fitBounds: vi.fn(),
+    panTo: vi.fn(),
+    setView: vi.fn(),
+    getZoom: vi.fn(() => 13),
+    invalidateSize: vi.fn(),
+    remove: vi.fn(),
+    on: vi.fn(),
+    getSize: () => ({ x: 800, y: 560 }),
+  };
+  return {
+    default: {
+      map: vi.fn(() => map),
+      tileLayer: vi.fn(layer),
+      layerGroup: vi.fn(layer),
+      polyline: vi.fn(layer),
+      circle: vi.fn(layer),
+      marker: vi.fn(layer),
+      divIcon: vi.fn((options: unknown) => options),
+      latLngBounds: vi.fn((points: unknown) => points),
+    },
+  };
+});
+
+
 const USER = { latitude: 23.8103, longitude: 90.4125 };
 
 function place(id: number, name: string, lat: number, extratags = {}) {
@@ -61,6 +103,8 @@ function setupFetch(osrmWorks: boolean) {
         code: 'Ok',
         routes: [
           {
+            duration: 900,
+            distance: 5000,
             geometry: {
               coordinates: [
                 [USER.longitude, USER.latitude],
@@ -116,7 +160,7 @@ describe('EmergencyMap hospital ranking', () => {
       ),
     );
     expect(
-      screen.getByText(/≈ 10 min drive · 5\.0 km by road/),
+      screen.getAllByText(/≈ 15 min by car · 5\.0 km/)[0],
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Sorted by estimated driving time/),
@@ -143,8 +187,19 @@ describe('EmergencyMap hospital ranking', () => {
     );
     expect(tableCalls).toHaveLength(1);
     const route = await screen.findByTestId('hospital-route');
-    expect(route).toHaveAttribute('data-route-source', 'osrm-driving');
-    expect(route.querySelector('polyline.hospital-route-line')).not.toBeNull();
+    expect(route).toHaveAttribute('data-route-source', 'osrm-route');
+    // Interactive Leaflet map shell renders (tiles/markers are Leaflet's
+    // own DOM; jsdom has no layout, so assert the shell + route state).
+    await waitFor(() =>
+      expect(screen.getByTestId('hospital-map')).toHaveAttribute(
+        'data-route-source',
+        'osrm-route',
+      ),
+    );
+    // Map finished its async Leaflet setup (recenter control appears).
+    expect(
+      await screen.findByRole('button', { name: 'My location' }),
+    ).toBeInTheDocument();
 
     // Show route switches the selected hospital.
     const plainCard = screen
@@ -156,6 +211,56 @@ describe('EmergencyMap hospital ranking', () => {
     expect(
       within(plainCard).getByRole('button', { name: 'Route shown on map' }),
     ).toHaveAttribute('aria-pressed', 'true');
+    expect(plainCard.closest('[data-selected]')).not.toBeNull();
+
+    // Selecting a third hospital from the list also focuses it.
+    const fillerCard = screen
+      .getByRole('heading', { name: 'Filler One Hospital' })
+      .closest('div')?.parentElement as HTMLElement;
+    fireEvent.click(
+      within(fillerCard).getByRole('button', { name: 'Show route' }),
+    );
+    expect(
+      within(fillerCard).getByRole('button', { name: 'Route shown on map' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() =>
+      expect(screen.getByTestId('hospital-map')).toHaveAttribute(
+        'data-route-source',
+        'osrm-route',
+      ),
+    );
+  });
+
+  it('switches travel mode: bike route fetched, bus links to Google transit', async () => {
+    const fetchMock = setupFetch(true);
+    render(<EmergencyMap />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Find hospitals near me' }),
+    );
+    await screen.findAllByRole('heading', { level: 3 });
+    const bike = await screen.findByRole('radio', { name: /Bike/ });
+    fireEvent.click(bike);
+    expect(bike).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).includes('routing.openstreetmap.de/routed-bike/'),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByText(/by bike/).length).toBeGreaterThan(0),
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Bus/ }));
+    await waitFor(() =>
+      expect(screen.getAllByText(/bus times in Google Maps/).length).toBeGreaterThan(0),
+    );
+    const directions = screen.getAllByRole('link', { name: 'Directions' });
+    expect(
+      directions.some((a) =>
+        a.getAttribute('href')?.includes('travelmode=transit'),
+      ),
+    ).toBe(true);
   });
 
   it('falls back to clearly labelled straight-line order when OSRM fails', async () => {

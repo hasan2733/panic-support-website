@@ -776,3 +776,89 @@ html.screen-transition::view-transition-new(screen) {
     clip-path: inset(0 0 calc(5.6rem + env(safe-area-inset-bottom)) 0);
   }
 }
+
+/* Nearby hospitals interactive map (Leaflet). Markers are divIcons so no
+   marker image assets are needed; sizes are fixed px so numbers stay
+   readable at any zoom or screen width. */
+.hospital-map-marker-icon,
+.hospital-map-user-icon {
+  background: transparent;
+  border: none;
+}
+.hospital-map-marker {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background: #9f3948;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.hospital-map-marker.is-selected {
+  box-shadow:
+    0 0 0 4px rgba(25, 118, 210, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.hospital-map-user-dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background: #1976d2;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.hospital-map-user-dot span {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #fff;
+}
+.hospital-map-popup {
+  font-family: var(--font-sans);
+  color: #1d2b24;
+  min-width: 180px;
+}
+.hospital-map-popup strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.hospital-map-popup p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.hospital-map-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.hospital-map-popup-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: #315e49;
+}
+@keyframes hospital-route-flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+.hospital-route-line {
+  animation: hospital-route-flow 1.2s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9));
+}
+@media (prefers-reduced-motion: reduce) {
+  .hospital-route-line {
+    animation: none;
+  }
+}
