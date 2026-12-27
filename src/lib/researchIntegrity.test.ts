@@ -223,4 +223,39 @@ describe('researchIntegrity Europe PMC pipeline (#384)', () => {
     expect(valid!.retractedExcluded).toBe(1);
     expect(valid!.articles.map((a) => a.id)).toEqual(['MED:1']);
   });
+
+  it('rejects invalid cached statuses, future timestamps, and URL/identifier mismatches', () => {
+    const now = 1_700_000_000_000;
+    const base = {
+      id: 'MED:1', title: 'Safe article', authors: 'A B', journal: 'J',
+      date: '2023-01-01', year: '2023', doi: '10.1000/safe', pmid: '123',
+      url: 'https://doi.org/10.1000/safe', status: 'ok',
+    };
+    const payload = (articles: unknown[], savedAt = now) => ({
+      savedAt, integrityVersion: INTEGRITY_CACHE_VERSION, articles,
+    });
+    // Invalid/missing status must not downgrade to 'ok'.
+    expect(validateCachedPayload(payload([{ ...base, status: 'retracted-ish' }]), 60_000, now)!.articles).toEqual([]);
+    expect(validateCachedPayload(payload([{ ...base, status: undefined }]), 60_000, now)!.articles).toEqual([]);
+    // Future timestamp rejected outright.
+    expect(validateCachedPayload(payload([base], now + 1), 60_000, now)).toBeNull();
+    // URL pointing at a different article than the DOI/PMID claims.
+    expect(validateCachedPayload(payload([{ ...base, url: 'https://doi.org/10.1000/other' }]), 60_000, now)!.articles).toEqual([]);
+    expect(validateCachedPayload(payload([{ ...base, doi: null, url: 'https://pubmed.ncbi.nlm.nih.gov/999/' }]), 60_000, now)!.articles).toEqual([]);
+    expect(validateCachedPayload(payload([{ ...base, doi: null, pmid: null, url: 'https://doi.org/10.1000/safe' }]), 60_000, now)!.articles).toEqual([]);
+    // Matching PMID-only and Europe PMC entries still pass.
+    expect(validateCachedPayload(payload([{ ...base, doi: null, url: 'https://pubmed.ncbi.nlm.nih.gov/123/' }]), 60_000, now)!.articles).toHaveLength(1);
+    expect(validateCachedPayload(payload([{ ...base, doi: null, pmid: null, url: 'https://europepmc.org/article/MED/123' }]), 60_000, now)!.articles).toHaveLength(1);
+  });
+
+  it('does not dedup exact titles published years apart', () => {
+    const mk = (year: string, doi: string) => ({
+      title: 'Annual review of panic disorder treatment outcomes',
+      doi, pubYear: year, authorString: 'A B',
+      journalInfo: { journal: { title: 'J Test' } },
+    });
+    const out = processEuropePmcResults([mk('2020', '10.1000/a'), mk('2026', '10.1000/b')]);
+    expect(out.articles).toHaveLength(2);
+    expect(out.stats.duplicatesRemoved).toBe(0);
+  });
 });

@@ -375,16 +375,16 @@ function titlesLookDuplicate(a: IntegrityArticle, b: IntegrityArticle): boolean 
   const normA = normalizeArticleTitle(a.title);
   const normB = normalizeArticleTitle(b.title);
   if (!normA || !normB) return false;
+  // Guard against unrelated follow-up papers sharing a title years apart;
+  // applies to exact-title matches too, not only similar titles.
+  if (a.year && b.year && Math.abs(Number(a.year) - Number(b.year)) > 1) {
+    return false;
+  }
   if (normA === normB) return true;
 
   const tokensA = titleTokens(normA);
   const tokensB = titleTokens(normB);
   if (tokensA.size < 5 || tokensB.size < 5) return false;
-
-  // Guard against unrelated follow-up papers sharing phrasing years apart.
-  if (a.year && b.year && Math.abs(Number(a.year) - Number(b.year)) > 1) {
-    return false;
-  }
 
   let intersection = 0;
   for (const t of tokensA) {
@@ -621,6 +621,37 @@ export function processEuropePmcResults(
   };
 }
 
+function cachedUrlMatchesIdentifiers(
+  url: string,
+  doi: string | null,
+  pmid: string | null,
+): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  let path: string;
+  try {
+    path = decodeURIComponent(parsed.pathname).replace(/\/+$/, '');
+  } catch {
+    return false;
+  }
+  if (doi) {
+    return parsed.hostname === 'doi.org' && path.toLowerCase() === `/${doi}`;
+  }
+  if (pmid) {
+    return (
+      parsed.hostname === 'pubmed.ncbi.nlm.nih.gov' && path === `/${pmid}`
+    );
+  }
+  return (
+    parsed.hostname === 'europepmc.org' &&
+    /^\/article\/[A-Za-z]+\/[A-Za-z0-9_-]+$/.test(path)
+  );
+}
+
 /** Re-validate a cached payload; rejects legacy or tampered entries. */
 export function validateCachedPayload(
   parsed: unknown,
@@ -635,7 +666,12 @@ export function validateCachedPayload(
     retractedExcluded?: unknown;
   };
   if (record.integrityVersion !== INTEGRITY_CACHE_VERSION) return null;
-  if (typeof record.savedAt !== 'number' || nowMs - record.savedAt > maxAgeMs) {
+  if (
+    typeof record.savedAt !== 'number' ||
+    !Number.isFinite(record.savedAt) ||
+    record.savedAt > nowMs ||
+    nowMs - record.savedAt > maxAgeMs
+  ) {
     return null;
   }
   if (!Array.isArray(record.articles)) return null;
@@ -655,15 +691,21 @@ export function validateCachedPayload(
     if (!url || !title) continue;
     const doi = normalizeDoi(a.doi);
     const pmid = normalizePmid(a.pmid);
+    // A present-but-invalid identifier means the cached entry was tampered
+    // with or written by an older format; do not silently drop it.
+    if ((a.doi != null && !doi) || (a.pmid != null && !pmid)) continue;
+    // The cached URL must point at the article its identifiers claim:
+    // DOI links for DOI entries, PubMed for PMID-only, Europe PMC otherwise.
+    if (!cachedUrlMatchesIdentifiers(url, doi, pmid)) continue;
     const authors = cleanExternalText(a.authors, 300);
     const journal = cleanExternalText(a.journal, 160);
     const date = cleanExternalText(a.date, 32);
     const yearMatch = cleanExternalText(a.year, 8).match(YEAR_RE);
     const year = yearMatch ? yearMatch[0] : date.match(YEAR_RE)?.[0] ?? null;
-    const status =
-      typeof a.status === 'string' && validStatuses.has(a.status)
-        ? (a.status as ResearchIntegrityStatus)
-        : 'ok';
+    // Unknown/missing statuses are rejected, never downgraded to 'ok' —
+    // a tampered 'retracted' value must not re-enter the feed as safe.
+    if (typeof a.status !== 'string' || !validStatuses.has(a.status)) continue;
+    const status = a.status as ResearchIntegrityStatus;
     const item: IntegrityArticle = {
       id: cleanExternalText(a.id, 120) || url,
       title,
