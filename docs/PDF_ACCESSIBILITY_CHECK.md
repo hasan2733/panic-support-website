@@ -8,10 +8,10 @@ This guide documents how Panic Support ensures clinician-shareable reports expor
   - `NotoSansBengali-Regular.ttf` (`198 KB` raw / `~96.5 kB` gzip)
   - `NotoSansBengali-Bold.ttf` (`207 KB` raw / `~100.5 kB` gzip)
   - `OFL-NotoSansBengali.txt` (full copyright and license notice)
-- `src/report/report.css` declares local `@font-face` rules with `unicode-range: U+0980-09FF, U+200C-200D, U+25CC, U+0020-007E;` so Bangla embeds reliably even offline or when Google Fonts is blocked.
+- `src/report/report.css` declares local `@font-face` rules with `unicode-range: U+0980-09FF, U+200C-200D, U+25CC, U+0020-007E;` so Bangla embeds reliably when Google Fonts is blocked. The service worker runtime-caches `/fonts/*.ttf` cache-first (`psw-fonts-v1`, see `src/pwa/precache.ts`) after the report is first opened online, so later offline Print / Save as PDF keeps the embedded font; the fonts are deliberately not precached (~405 kB would nearly double the first-visit shell download), so a first-ever offline visit before the report was opened online falls back to a system Bangla font.
 
 ## Bundle impact
-- `public/fonts/*` is **not** part of `src/pwa/precache.ts` (`PUBLIC_SHELL`) or the JS entry bundle.
+- `public/fonts/*` is **not** precached (`PUBLIC_SHELL`) or part of the JS entry bundle; it is runtime-cached on first online report open (above).
 - `entry`, `panicMode`, `largestLazyChunk`, and `precache` budgets are unaffected by the font files; only the small semantic/ARIA additions in `ReportView.tsx`, `charts.tsx`, and `report.css` touch app assets.
 
 ## Automated CI verification

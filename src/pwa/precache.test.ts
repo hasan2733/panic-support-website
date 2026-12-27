@@ -139,3 +139,96 @@ describe('generated service worker update behaviour', () => {
     expect(sw.claim).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('offline-first gaps: css, audio runtime cache, navigation', () => {
+  it('precaches only shell-imported CSS and dedupes the shell', () => {
+    const withCss: Record<string, BundleEntryLike> = {
+      ...bundle,
+      'assets/index-aaa.js': {
+        ...bundle['assets/index-aaa.js'],
+        viteMetadata: { importedCss: new Set(['assets/index-eee.css']) },
+      },
+      'assets/leaflet-fff.css': { type: 'asset', fileName: 'assets/leaflet-fff.css' },
+    };
+    const assets = selectPrecacheAssets(withCss);
+    expect(assets).toContain('/assets/index-eee.css');
+    expect(assets).not.toContain('/assets/leaflet-fff.css');
+    expect(assets.filter((a) => a === '/icon-192.png')).toHaveLength(1);
+    expect(assets.join(' ')).not.toMatch(/audio|\.mp3/);
+  });
+
+  it('SW runtime-caches played audio only, bounded, and times out navigation to cache', () => {
+    const sw = buildServiceWorkerSource(selectPrecacheAssets(bundle));
+    expect(sw).toContain("const AUDIO_CACHE = 'psw-audio-v1'");
+    // Report fonts: runtime-cached cache-first, never precached.
+    expect(sw).toContain("const FONT_CACHE = 'psw-fonts-v1'");
+    expect(sw).toContain(String.raw`/^\/fonts\/[^/]+\.ttf$/`);
+    expect(selectPrecacheAssets(bundle).join(' ')).not.toMatch(/fonts|\.ttf/);
+    expect(sw).toContain('AUDIO_CACHE_LIMIT = 80');
+    expect(sw).toContain(String.raw`/^\/audio\//`);
+    expect(sw).toContain('NAVIGATION_TIMEOUT_MS = 3500');
+    // Cached cors script/style must carry ACAO or the offline shell is blank.
+    expect(sw).toContain("headers.set('Access-Control-Allow-Origin', '*')");
+    // Activate still only deletes shell caches, so played audio survives updates.
+    const activateBlock = sw.slice(sw.indexOf("'activate'"), sw.indexOf("'fetch'"));
+    expect(activateBlock).toContain('CACHE_PREFIX');
+    expect(activateBlock).not.toContain('AUDIO_CACHE');
+  });
+
+  it('fetch handler: audio cache-first, sensitive/cross-origin paths untouched', async () => {
+    const assets = selectPrecacheAssets(bundle);
+    const handlers = new Map<string, (e: never) => void>();
+    const store = new Map<string, unknown>();
+    const audioCache = {
+      match: async (req: { url: string }) => store.get(req.url),
+      put: async (req: { url: string }, res: unknown) => { store.set(req.url, res); },
+      keys: async () => [...store.keys()].map((url) => ({ url })),
+      delete: async (k: { url: string }) => store.delete(k.url),
+      addAll: async () => {},
+    };
+    const fetchStub = vi.fn(async () => ({
+      status: 200, type: 'basic', ok: true,
+      clone() { return this; },
+    }));
+    const selfStub = {
+      addEventListener: (t: string, h: (e: never) => void) => handlers.set(t, h),
+      skipWaiting: async () => {}, clients: { claim: async () => {} },
+      location: { origin: 'https://example.test' },
+    };
+    const cachesStub = {
+      open: async () => audioCache,
+      keys: async () => [], delete: async () => true,
+    };
+    new Function('self', 'caches', 'fetch', buildServiceWorkerSource(assets))(
+      selfStub, cachesStub, fetchStub,
+    );
+    const dispatchFetch = (url: string) => {
+      let responded: Promise<unknown> | undefined;
+      const waits: Promise<unknown>[] = [];
+      handlers.get('fetch')!({
+        request: {
+          method: 'GET', url, mode: 'cors',
+          headers: { has: () => false },
+        },
+        respondWith: (p: Promise<unknown>) => { responded = p; },
+        waitUntil: (p: Promise<unknown>) => { waits.push(p); },
+      } as never);
+      return { responded, waits };
+    };
+
+    // Played audio: fetched once, stored, then served from cache offline.
+    const audioUrl = 'https://example.test/audio/bn/techniques/box-breathing/00.mp3.b64';
+    const first = dispatchFetch(audioUrl);
+    await first.responded; await Promise.all(first.waits);
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    expect(store.has(audioUrl)).toBe(true);
+    const second = dispatchFetch(audioUrl);
+    await second.responded;
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+
+    // Non-allowlisted same-origin and cross-origin requests are never
+    // intercepted, so no user/API data can land in a cache.
+    expect(dispatchFetch('https://example.test/api/user/journal').responded).toBeUndefined();
+    expect(dispatchFetch('https://firestore.googleapis.com/v1/x').responded).toBeUndefined();
+  });
+});

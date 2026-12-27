@@ -321,7 +321,7 @@ export function buildAccessiblePdfFixture(lang = 'en', options = {}) {
     ops.push(`BT 1 0 0 1 ${x} ${y} Tm ${encodeTextRuns(text, charToGid, usedGids, size)} ET`);
     ops.push('EMC');
     const elemId = addObj(
-      `<< /Type /StructElem /S /${tag} /P ${docElemId} /Pg ${pageId} /K ${mcid}${extraDict} >>`,
+      `<< /Type /StructElem /S /${tag} /P ${docElemId} 0 R /Pg ${pageId} 0 R /K ${mcid}${extraDict} >>`,
     );
     mcidToElem.push(elemId);
     structKids.push(elemId);
@@ -349,13 +349,13 @@ export function buildAccessiblePdfFixture(lang = 'en', options = {}) {
     ops.push(`BT 1 0 0 1 62 ${y} Tm ${encodeTextRuns(`• ${item}`, charToGid, usedGids, 10.5)} ET`);
     ops.push('EMC');
     const liId = addObj(
-      `<< /Type /StructElem /S /LI /P ${listElemId} /Pg ${pageId} /K ${mcid} >>`,
+      `<< /Type /StructElem /S /LI /P ${listElemId} 0 R /Pg ${pageId} 0 R /K ${mcid} >>`,
     );
     mcidToElem.push(liId);
     liKids.push(liId);
     y -= 16;
   }
-  objects[listElemId - 1] = `<< /Type /StructElem /S /L /P ${docElemId} /K [${liKids.map((id) => `${id} 0 R`).join(' ')}] >>`;
+  objects[listElemId - 1] = `<< /Type /StructElem /S /L /P ${docElemId} 0 R /K [${liKids.map((id) => `${id} 0 R`).join(' ')}] >>`;
   structKids.push(listElemId);
 
   y -= 14;
@@ -374,12 +374,12 @@ export function buildAccessiblePdfFixture(lang = 'en', options = {}) {
     ops.push(`BT 1 0 0 1 ${x} ${y} Tm ${encodeTextRuns(hText, charToGid, usedGids, 10.5)} ET`);
     ops.push('EMC');
     const thId = addObj(
-      `<< /Type /StructElem /S /TH /P ${headerRowId} /Pg ${pageId} /K ${mcid} >>`,
+      `<< /Type /StructElem /S /TH /P ${headerRowId} 0 R /Pg ${pageId} 0 R /K ${mcid} >>`,
     );
     mcidToElem.push(thId);
     headerCells.push(thId);
   });
-  objects[headerRowId - 1] = `<< /Type /StructElem /S /TR /P ${tableElemId} /K [${headerCells.map((id) => `${id} 0 R`).join(' ')}] >>`;
+  objects[headerRowId - 1] = `<< /Type /StructElem /S /TR /P ${tableElemId} 0 R /K [${headerCells.map((id) => `${id} 0 R`).join(' ')}] >>`;
   rowIds.push(headerRowId);
   y -= 18;
 
@@ -394,16 +394,16 @@ export function buildAccessiblePdfFixture(lang = 'en', options = {}) {
       ops.push(`BT 1 0 0 1 ${x} ${y} Tm ${encodeTextRuns(cellText, charToGid, usedGids, 10.5)} ET`);
       ops.push('EMC');
       const cellId = addObj(
-        `<< /Type /StructElem /S /${cellTag} /P ${trId} /Pg ${pageId} /K ${mcid} >>`,
+        `<< /Type /StructElem /S /${cellTag} /P ${trId} 0 R /Pg ${pageId} 0 R /K ${mcid} >>`,
       );
       mcidToElem.push(cellId);
       cells.push(cellId);
     });
-    objects[trId - 1] = `<< /Type /StructElem /S /TR /P ${tableElemId} /K [${cells.map((id) => `${id} 0 R`).join(' ')}] >>`;
+    objects[trId - 1] = `<< /Type /StructElem /S /TR /P ${tableElemId} 0 R /K [${cells.map((id) => `${id} 0 R`).join(' ')}] >>`;
     rowIds.push(trId);
     y -= 18;
   }
-  objects[tableElemId - 1] = `<< /Type /StructElem /S /Table /P ${docElemId} /K [${rowIds.map((id) => `${id} 0 R`).join(' ')}] >>`;
+  objects[tableElemId - 1] = `<< /Type /StructElem /S /Table /P ${docElemId} 0 R /K [${rowIds.map((id) => `${id} 0 R`).join(' ')}] >>`;
   structKids.push(tableElemId);
 
   y -= 16;
@@ -417,21 +417,16 @@ export function buildAccessiblePdfFixture(lang = 'en', options = {}) {
   ops.push(`BT 1 0 0 1 50 ${y - 38} Tm ${encodeTextRuns(c.chartLabel, charToGid, usedGids, 10)} ET`);
   ops.push('EMC');
   const figElemId = addObj(
-    `<< /Type /StructElem /S /Figure /P ${docElemId} /Pg ${pageId} /Alt ${pdfTextUtf16(c.chartAlt)} /K ${figMcid} >>`,
+    `<< /Type /StructElem /S /Figure /P ${docElemId} 0 R /Pg ${pageId} 0 R /Alt ${pdfTextUtf16(c.chartAlt)} /K ${figMcid} >>`,
   );
   mcidToElem.push(figElemId);
   structKids.push(figElemId);
 
-  // Footer with date range, privacy note, and page number
-  const footMcid = mcidToElem.length;
-  ops.push(`/Artifact <</Type /Pagination /Subtype /Footer /MCID ${footMcid}>> BDC`);
+  // Footer artifact (date range, privacy note, page number): pagination
+  // artifacts stay out of the structure tree — no MCID, no StructElem.
+  ops.push('/Artifact <</Type /Pagination /Subtype /Footer>> BDC');
   ops.push(`BT 1 0 0 1 50 32 Tm ${encodeTextRuns(c.footer, charToGid, usedGids, 8.5)} ET`);
   ops.push('EMC');
-  const footElemId = addObj(
-    `<< /Type /StructElem /S /P /P ${docElemId} /Pg ${pageId} /K ${footMcid} >>`,
-  );
-  mcidToElem.push(footElemId);
-  structKids.push(footElemId);
 
   // Font streams (subset widths + full OFL-1.1 Noto Sans Bengali TTF)
   const wEntries = [...usedGids.keys()]

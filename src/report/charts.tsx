@@ -53,6 +53,36 @@ export function trendPoints(
   };
 }
 
+/**
+ * Text alternative for the SVG charts: the same values as a table
+ * behind a toggle, so nothing is hover-only (<title> tooltips are
+ * not reliably exposed to keyboard or screen-reader users).
+ */
+function ChartDataTable({ lang, head, rows }: {
+  lang: Lang; head: string[]; rows: (string | number)[][];
+}) {
+  return (
+    <details style={{ fontSize: 12, marginTop: 6 }}>
+      <summary style={{ cursor: 'pointer' }}>
+        {lang === 'bn' ? 'চার্টের তথ্য সংখ্যায় দেখুন' : 'View chart data as numbers'}
+      </summary>
+      <table style={{ borderCollapse: 'collapse', marginTop: 6 }}>
+        <caption className="report-sr-only">
+          {lang === 'bn' ? 'চার্টের তথ্য সংখ্যায়' : 'Chart data as numbers'}
+        </caption>
+        <thead><tr>{head.map((h) => <th key={h} scope="col" style={{ textAlign: 'left', paddingRight: 12 }}>{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>{r.map((c, j) => (j === 0
+              ? <th key={j} scope="row" style={{ textAlign: 'left', paddingRight: 12 }}>{c}</th>
+              : <td key={j} style={{ paddingRight: 12 }}>{c}</td>))}</tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
 export function TrendDots({ data, pick, color, label, window, unit, lang = 'en' }: {
   data: DailyCheckin[];
   pick: (c: DailyCheckin) => number | null;
@@ -95,6 +125,9 @@ export function TrendDots({ data, pick, color, label, window, unit, lang = 'en' 
       <text x={w - pad} y={h - 6} fontSize="10" fill="#64748b" textAnchor="end">{end}</text>
       <text x={w / 2} y={12} fontSize="11" fontWeight="600" fill="#334155" textAnchor="middle">{label}{monthly ? (bn ? ' · মাসিক' : ' · monthly') : ''}</text>
     </svg>
+    <ChartDataTable lang={lang}
+      head={[bn ? 'তারিখ' : 'Date', label]}
+      rows={points.map((pt) => [pt.label, `${Math.round(pt.value * 10) / 10}${unit ?? ''}${monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}`])} />
     <figcaption className="report-chart-summary">{summary}</figcaption>
   </figure>);
 }
@@ -161,6 +194,9 @@ export function StackedDays({ data, labels, lang = 'en' }: { data: DailyCheckin[
     <ul className="report-legend" aria-label={bn ? 'সময়-বিন্যাসের রঙ নির্দেশিকা' : 'Time structuring legend'}>
       {TIME_MODES.map((m) => <li key={m}><span aria-hidden="true" style={{ display: 'inline-block', width: 10, height: 10, background: MODE_COLORS[m], borderRadius: 2, marginRight: 4 }} />{labels[m]}</li>)}
     </ul>
+    <ChartDataTable lang={lang}
+      head={[bn ? 'দিন' : 'Day', ...TIME_MODES.map((m) => labels[m])]}
+      rows={rows.map((row) => [row.label, ...TIME_MODES.map((m) => `${row.hours[m].toFixed(1)}${bn ? ' ঘণ্টা' : 'h'}`)])} />
     <figcaption className="report-chart-summary">{summary}</figcaption>
   </figure>);
 }
@@ -190,6 +226,9 @@ export function EgogramBars({ means, ghost, labels, lang = 'en' }: { means: Reco
         </g>); })}
       <line x1={40} x2={w - 20} y1={150} y2={150} stroke="#cbd5e1" />
     </svg>
+    <ChartDataTable lang={lang}
+      head={[bn ? 'অবস্থা' : 'State', bn ? 'মান' : 'Value']}
+      rows={states.map((st) => [`${st} — ${labels[st]}`, means[st]?.toFixed(1) ?? '–'])} />
     <figcaption className="report-chart-summary">{summary}</figcaption>
   </figure>);
 }

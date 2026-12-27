@@ -183,6 +183,9 @@ describe('ReportView PDF accessibility structure (#390)', () => {
           expect(fig.querySelector(`#${CSS.escape(id)}`)).not.toBeNull();
         }
         expect(fig.querySelector('figcaption.report-chart-summary')?.textContent?.trim().length).toBeGreaterThan(15);
+        // Main's numeric data-table alternative survives inside the figure.
+        expect(fig.querySelector('details table')).toBeTruthy();
+        expect(fig.lastElementChild?.tagName).toBe('FIGCAPTION');
       }
 
       // Footer includes date range, privacy note, and page counter.
@@ -242,6 +245,14 @@ describe('Tagged PDF 1.7 binary fixtures (#390)', () => {
         expect(pdfText).toContain(`/S /${tag}`);
       }
       expect(pdfText).toContain('/Alt <FEFF');
+      // Structure parent/page links are indirect references (N 0 R),
+      // never bare object numbers a validator cannot resolve.
+      const structLines = pdfText.match(/\/Type \/StructElem[^\n]*/g) ?? [];
+      expect(structLines.length).toBeGreaterThan(10);
+      for (const line of structLines) {
+        expect(line).not.toMatch(/\/(?:P|Pg) \d+ (?!0 R)/);
+      }
+      expect(pdfText).toMatch(/\/Type \/StructElem \/S \/H1 \/P \d+ 0 R \/Pg \d+ 0 R/);
 
       // Embedded free/open Noto Sans Bengali font + ToUnicode CMap.
       expect(pdfText).toContain('/BaseFont /NotoSansBengali');

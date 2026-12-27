@@ -46,7 +46,8 @@ body{background:#fff;margin:0}
 .report-cover{margin:0 0 6mm;border-radius:6mm;padding:13mm 10mm 8mm;break-inside:avoid;page-break-inside:avoid}
 .report-cover h1{font-size:24pt;break-after:avoid;page-break-after:avoid}
 .report-section{padding:3mm 0 1.5mm}
-.report-section h2,.report caption{font-size:14pt;break-after:avoid;page-break-after:avoid}
+.report-section h2{font-size:14pt;break-after:avoid;page-break-after:avoid}
+.report caption{break-after:avoid;page-break-after:avoid}
 .report p,.report li{orphans:3;widows:3}
 .report-figure,.report figure,.report-list li,.report .pattern-card,.sources-box{break-inside:avoid;page-break-inside:avoid}
 .report thead{display:table-header-group}
