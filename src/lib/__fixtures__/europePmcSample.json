@@ -1,0 +1,305 @@
+{
+  "version": "6.9",
+  "hitCount": 15,
+  "resultList": {
+    "result": [
+      {
+        "id": "40000101",
+        "source": "MED",
+        "pmid": "40000101",
+        "doi": "10.1000/panic.2026.001",
+        "title": "Cognitive behavioral therapy for panic disorder: a randomized controlled trial",
+        "authorString": "Rahman A, Karim S, Chowdhury N.",
+        "journalInfo": {
+          "yearOfPublication": 2026,
+          "journal": {
+            "title": "Journal of Anxiety Disorders"
+          }
+        },
+        "firstPublicationDate": "2026-11-15",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article", "Randomized Controlled Trial"]
+        },
+        "abstractText": "<b>Background:</b> Panic disorder affects daily functioning. <b>Results:</b> Structured cognitive behavioral therapy reduced panic severity over 12 weeks in adults compared with waitlist control."
+      },
+      {
+        "id": "PPR900101",
+        "source": "PPR",
+        "doi": "https://doi.org/10.1000/PANIC.2026.001.",
+        "title": "Cognitive behavioral therapy for panic disorder: a randomized controlled trial",
+        "authorString": "Rahman A, Karim S.",
+        "firstPublicationDate": "2026-09-01",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Preprint"]
+        },
+        "abstractText": "Preprint version of the randomized controlled trial on cognitive behavioral therapy for panic disorder."
+      },
+      {
+        "id": "40000102",
+        "source": "MED",
+        "pmid": "40000102",
+        "title": "Interoceptive exposure outcomes in primary care panic treatment",
+        "authorList": {
+          "author": [
+            { "fullName": "Hasan M" },
+            { "lastName": "Begum", "initials": "T" }
+          ]
+        },
+        "journalInfo": {
+          "journal": {
+            "title": "BMJ Open"
+          }
+        },
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        },
+        "abstractText": "Interoceptive exposure was well tolerated in primary care clinics."
+      },
+      {
+        "id": "40000102-dup",
+        "source": "PMC",
+        "pmid": "40000102",
+        "doi": "10.1000/bmjopen.2026.102",
+        "title": "Interoceptive exposure outcomes in primary care panic treatment",
+        "authorString": "Hasan M, Begum T.",
+        "journalInfo": {
+          "journal": {
+            "title": "BMJ Open"
+          }
+        },
+        "firstPublicationDate": "2026-10-20",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        },
+        "abstractText": "Interoceptive exposure was well tolerated in primary care clinics and lowered avoidance scores."
+      },
+      {
+        "id": "40000103",
+        "source": "MED",
+        "pmid": "40000103",
+        "doi": "10.1000/panic.2026.003",
+        "title": "Breathing retraining for recurrent panic attacks in urban outpatient care",
+        "authorString": "Islam F, Ahmed R.",
+        "journalInfo": {
+          "journal": {
+            "title": "Lancet Psychiatry"
+          }
+        },
+        "firstPublicationDate": "2026-10-05",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        },
+        "abstractText": "Slow paced breathing reduced somatic hyperventilation symptoms."
+      },
+      {
+        "id": "40000103-title",
+        "source": "MED",
+        "title": "Breathing retraining for recurrent panic attacks in urban outpatient care.",
+        "authorString": "Islam F, Ahmed R.",
+        "journalInfo": {
+          "journal": {
+            "title": "Lancet Psychiatry"
+          }
+        },
+        "firstPublicationDate": "2026-10-05",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        }
+      },
+      {
+        "id": "40000104",
+        "source": "MED",
+        "pmid": "40000104",
+        "doi": "10.1000/panic.2026.004",
+        "title": "Family psychoeducation for panic disorder in adults",
+        "authorString": "Noor Z.",
+        "journalInfo": {
+          "journal": {
+            "title": "Psychological Medicine"
+          }
+        },
+        "firstPublicationDate": "2026-09-12",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        },
+        "abstractText": "Adult participants showed improved coping confidence after family psychoeducation."
+      },
+      {
+        "id": "40000105",
+        "source": "MED",
+        "pmid": "40000105",
+        "doi": "10.1000/panic.2026.005",
+        "title": "Family psychoeducation for panic disorder in adolescents",
+        "authorString": "Das P.",
+        "journalInfo": {
+          "journal": {
+            "title": "Psychological Medicine"
+          }
+        },
+        "firstPublicationDate": "2026-09-11",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        },
+        "abstractText": "Adolescent participants reported better symptom understanding."
+      },
+      {
+        "id": "40000106",
+        "source": "MED",
+        "pmid": "40000106",
+        "doi": "10.1000/panic.2026.006",
+        "title": "Unverified biomarker claim for acute panic episodes",
+        "authorString": "Bad X.",
+        "journalInfo": {
+          "journal": {
+            "title": "Example Journal"
+          }
+        },
+        "firstPublicationDate": "2026-11-10",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article", "Retracted Publication"]
+        },
+        "abstractText": "This article was subsequently retracted."
+      },
+      {
+        "id": "40000107",
+        "source": "MED",
+        "pmid": "40000107",
+        "doi": "10.1000/panic.2026.007",
+        "title": "Duplicate masked retraction study on acute anxiety spikes",
+        "authorString": "Smith J.",
+        "journalInfo": {
+          "journal": {
+            "title": "Clinical Reports"
+          }
+        },
+        "firstPublicationDate": "2026-11-08",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        },
+        "abstractText": "Mirror copy missing retraction notice metadata."
+      },
+      {
+        "id": "40000107-ret",
+        "source": "PMC",
+        "pmid": "40000107",
+        "doi": "10.1000/panic.2026.007",
+        "title": "Duplicate masked retraction study on acute anxiety spikes",
+        "authorString": "Smith J.",
+        "journalInfo": {
+          "journal": {
+            "title": "Clinical Reports"
+          }
+        },
+        "firstPublicationDate": "2026-11-08",
+        "pubYear": "2026",
+        "commentCorrectionList": {
+          "commentCorrection": [
+            {
+              "id": "40000999",
+              "source": "MED",
+              "type": "Retraction in",
+              "reference": "Clin Rep. 2026;12:99"
+            }
+          ]
+        }
+      },
+      {
+        "id": "40000108",
+        "source": "MED",
+        "pmid": "40000108",
+        "doi": "10.1000/panic.2026.008",
+        "title": "Longitudinal follow-up of generalized anxiety and panic symptoms",
+        "authorString": "Ali H, Khan M.",
+        "journalInfo": {
+          "journal": {
+            "title": "Acta Psychiatrica"
+          }
+        },
+        "firstPublicationDate": "2026-10-01",
+        "pubYear": "2026",
+        "commentCorrectionList": {
+          "commentCorrection": [
+            {
+              "id": "40000888",
+              "source": "MED",
+              "type": "Erratum in",
+              "reference": "Acta Psychiatr. 2026;150:12"
+            }
+          ]
+        },
+        "abstractText": "Corrected sample table published alongside original cohort findings."
+      },
+      {
+        "id": "40000109",
+        "source": "MED",
+        "pmid": "40000109",
+        "doi": "10.1000/panic.2026.009",
+        "title": "Digital self-help module evaluation for panic symptoms",
+        "authorString": "Sarker L.",
+        "journalInfo": {
+          "journal": {
+            "title": "Digital Health"
+          }
+        },
+        "firstPublicationDate": "2026-09-20",
+        "pubYear": "2026",
+        "commentCorrectionList": {
+          "commentCorrection": [
+            {
+              "id": "40000777",
+              "source": "MED",
+              "type": "Expression of concern in",
+              "reference": "Digit Health. 2026;8:4"
+            }
+          ]
+        },
+        "abstractText": "Editorial expression of concern issued pending data verification."
+      },
+      {
+        "id": "40000110",
+        "source": "MED",
+        "pmid": "40000110",
+        "doi": "10.1000/panic.2026.010",
+        "title": "Cognitive bias correction in panic disorder: pilot study",
+        "authorString": "Haque R.",
+        "journalInfo": {
+          "journal": {
+            "title": "Behaviour Research"
+          }
+        },
+        "firstPublicationDate": "2026-09-05",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        },
+        "abstractText": "Attention and interpretation bias correction showed feasibility in a small sample."
+      },
+      {
+        "id": "40000111",
+        "source": "MED",
+        "title": "Sleep irregularity and morning anxiety episodes <script>alert(1)</script>",
+        "firstPublicationDate": "2026-08-18",
+        "pubYear": "2026",
+        "pubTypeList": {
+          "pubType": ["Journal Article"]
+        },
+        "abstractText": "Poor sleep continuity correlated with elevated morning anxiety."
+      },
+      {
+        "id": "bad!",
+        "source": "MED",
+        "title": "Missing verifiable identifier record"
+      }
+    ]
+  }
+}
