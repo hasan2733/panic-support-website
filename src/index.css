@@ -35,14 +35,14 @@
   --color-primary-600: #3f7659;
   --color-primary-700: #315e49;
   --color-secondary-500: #376b54;
-  --color-accent-500: #527f92;
-  --color-warning-400: #b06a45;
+  --color-accent-500: #4f7a8c;
+  --color-warning-400: #905739;
   --color-muted-foreground: #55685a;
   /* Scoped WCAG 2.2 AA contrast tokens (PR 1b) — keep base palette intact */
-  --input-border: #7e8b81;
-  --text-softblue: #456b83;
-  --text-warm: #785a32;
-  --text-accent: #466c7c;
+  --input-border: #768379;
+  --text-softblue: #3d5f75;
+  --text-warm: #735630;
+  --text-accent: #3b5b68;
   --text-glow: #33644e;
   --text-rosesoft: #823f4a;
   /* Semantic chart, Drama Triangle & map tokens (PR 10) */
@@ -168,10 +168,10 @@ html[data-theme="day"] {
   --dock-bg: rgba(255, 255, 255, 0.92);
   --dock-shadow: 0 12px 36px rgba(36, 56, 43, 0.11);
   --shadow-float: 0 12px 36px rgba(36, 56, 43, 0.11);
-  --input-border: #7e8b81;
-  --text-softblue: #456b83;
-  --text-warm: #785a32;
-  --text-accent: #466c7c;
+  --input-border: #768379;
+  --text-softblue: #3d5f75;
+  --text-warm: #735630;
+  --text-accent: #3b5b68;
   --text-glow: #33644e;
   --text-rosesoft: #823f4a;
 }
@@ -202,10 +202,11 @@ html[data-theme="night"] {
   --color-mist-600: #8da292;
   --color-primary-500: #6d9f80;
   --color-primary-400: #8bc39e;
-  --color-primary-600: #5b8c6d;
+  --color-primary-600: #659376;
   --color-primary-700: #416e52;
   --color-secondary-500: #b8dcc5;
   --color-muted-foreground: #a1b4a5;
+  --color-warning-400: #c59175;
   --surface-white: #1b2920;
   --card-surface: #1b2920;
   --card-border: rgba(184, 220, 197, 0.15);
@@ -219,7 +220,7 @@ html[data-theme="night"] {
   --dock-bg: rgba(27, 41, 32, 0.94);
   --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
   --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.28);
-  --input-border: #607769;
+  --input-border: #6e8376;
   --text-softblue: #a8c8dd;
   --text-warm: #dcb98a;
   --text-accent: #7d9fad;
@@ -263,6 +264,7 @@ html[data-theme="read"] {
   --color-primary-700: #3e5638;
   --color-secondary-500: #40543a;
   --color-muted-foreground: #625a4a;
+  --color-warning-400: #804d32;
   --surface-white: #faf7ef;
   --card-surface: #faf7ef;
   --card-border: rgba(82, 106, 70, 0.18);
@@ -276,8 +278,8 @@ html[data-theme="read"] {
   --dock-bg: rgba(250, 247, 239, 0.94);
   --dock-shadow: 0 12px 36px rgba(74, 62, 40, 0.12);
   --shadow-float: 0 12px 36px rgba(74, 62, 40, 0.12);
-  --input-border: #8e7f69;
-  --text-softblue: #3e6076;
+  --input-border: #80725e;
+  --text-softblue: #3a596e;
   --text-warm: #6b502d;
   --text-accent: #3e616f;
   --text-glow: #40543a;
@@ -315,7 +317,7 @@ html[data-theme="ocean"] {
   --color-primary-700: #1a5751;
   --color-secondary-500: #1e6660;
   --color-accent-500: #3d7ea6;
-  --color-warning-400: #a85f3d;
+  --color-warning-400: #8a4e32;
   --color-muted-foreground: #44626c;
   --surface-white: #fbfefe;
   --card-surface: #f8fcfc;
@@ -330,8 +332,8 @@ html[data-theme="ocean"] {
   --dock-bg: rgba(251, 254, 254, 0.94);
   --dock-shadow: 0 12px 36px rgba(28, 74, 84, 0.12);
   --shadow-float: 0 12px 36px rgba(28, 74, 84, 0.12);
-  --input-border: #6e8b8f;
-  --text-softblue: #35617e;
+  --input-border: #627c7f;
+  --text-softblue: #325b76;
   --text-warm: #6c532d;
   --text-accent: #306483;
   --text-glow: #1b5d57;
@@ -369,7 +371,7 @@ html[data-theme="sage"] {
   --color-primary-700: #35582e;
   --color-secondary-500: #3c6335;
   --color-accent-500: #5d8a7a;
-  --color-warning-400: #a85f3d;
+  --color-warning-400: #8a4e32;
   --color-muted-foreground: #50644b;
   --surface-white: #fcfef9;
   --card-surface: #f9fcf5;
@@ -384,8 +386,8 @@ html[data-theme="sage"] {
   --dock-bg: rgba(252, 254, 249, 0.94);
   --dock-shadow: 0 12px 36px rgba(46, 74, 40, 0.12);
   --shadow-float: 0 12px 36px rgba(46, 74, 40, 0.12);
-  --input-border: #748c68;
-  --text-softblue: #40637a;
+  --input-border: #687e5e;
+  --text-softblue: #3c5c71;
   --text-warm: #6c532d;
   --text-accent: #446559;
   --text-glow: #385d32;
@@ -423,7 +425,7 @@ html[data-theme="lavender"] {
   --color-primary-700: #4f3f78;
   --color-secondary-500: #5d4a8a;
   --color-accent-500: #7a6bb0;
-  --color-warning-400: #a85f3d;
+  --color-warning-400: #80482e;
   --color-muted-foreground: #5a5178;
   --surface-white: #fdfbff;
   --card-surface: #fbf9fe;
@@ -438,7 +440,7 @@ html[data-theme="lavender"] {
   --dock-bg: rgba(253, 251, 255, 0.94);
   --dock-shadow: 0 12px 36px rgba(66, 54, 104, 0.12);
   --shadow-float: 0 12px 36px rgba(66, 54, 104, 0.12);
-  --input-border: #8b7bab;
+  --input-border: #786a93;
   --text-softblue: #425880;
   --text-warm: #644d2a;
   --text-accent: #5c5084;
@@ -477,7 +479,7 @@ html[data-theme="rose"] {
   --color-primary-700: #773845;
   --color-secondary-500: #8a4250;
   --color-accent-500: #b0707c;
-  --color-warning-400: #a85f3d;
+  --color-warning-400: #80482e;
   --color-muted-foreground: #6f4f53;
   --surface-white: #fffafa;
   --card-surface: #fff9f8;
@@ -492,7 +494,7 @@ html[data-theme="rose"] {
   --dock-bg: rgba(255, 250, 250, 0.94);
   --dock-shadow: 0 12px 36px rgba(104, 54, 64, 0.12);
   --shadow-float: 0 12px 36px rgba(104, 54, 64, 0.12);
-  --input-border: #a77978;
+  --input-border: #8e6766;
   --text-softblue: #3b5c71;
   --text-warm: #674d2b;
   --text-accent: #784c54;
@@ -546,7 +548,7 @@ html[data-theme="midnight"] {
   --dock-bg: rgba(20, 35, 58, 0.94);
   --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.34);
   --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.34);
-  --input-border: #587397;
+  --input-border: #657e9f;
   --text-softblue: #a8c8dd;
   --text-warm: #dcb98a;
   --text-accent: #7fb0dd;
@@ -582,10 +584,10 @@ html[data-accent="sage"] {
   --color-primary-400: #3f7659;
   --color-primary-600: #3f7659;
   --color-primary-700: #315e49;
-  --color-secondary-500: #376b54;
-  --color-accent-500: #527f92;
+  --color-secondary-500: #31604c;
+  --color-accent-500: #4f7a8c;
   --text-glow: #2e5942;
-  --text-accent: #466c7c;
+  --text-accent: #3b5b68;
   --card-border: rgba(49, 94, 73, 0.15);
   --ambient-a: rgba(109, 159, 128, 0.13);
 }
@@ -600,10 +602,10 @@ html[data-accent="ocean"] {
   --color-primary-400: #466d86;
   --color-primary-600: #466d86;
   --color-primary-700: #33566b;
-  --color-secondary-500: #3d6076;
+  --color-secondary-500: #3a5b70;
   --color-accent-500: #466d86;
-  --text-glow: #3a5c72;
-  --text-accent: #3a5c72;
+  --text-glow: #38596f;
+  --text-accent: #38596f;
   --card-border: rgba(51, 86, 107, 0.17);
   --ambient-a: rgba(107, 147, 168, 0.14);
 }
@@ -618,7 +620,7 @@ html[data-accent="clay"] {
   --color-primary-400: #846337;
   --color-primary-600: #846337;
   --color-primary-700: #5f4626;
-  --color-secondary-500: #73552e;
+  --color-secondary-500: #6e522c;
   --color-accent-500: #846337;
   --text-glow: #6b4e2a;
   --text-accent: #6b4e2a;
@@ -635,7 +637,7 @@ html[data-theme="midnight"][data-accent="sage"] {
   --color-on-accent: #14231a;
   --color-primary-500: #6d9f80;
   --color-primary-400: #8bc39e;
-  --color-primary-600: #5b8c6d;
+  --color-primary-600: #659376;
   --color-primary-700: #a9cdb4;
   --color-secondary-500: #b8dcc5;
   --color-accent-500: #8bc39e;
@@ -654,7 +656,7 @@ html[data-theme="midnight"][data-accent="ocean"] {
   --color-on-accent: #0d1f2a;
   --color-primary-500: #6f9db8;
   --color-primary-400: #93bcd4;
-  --color-primary-600: #5d8aa5;
+  --color-primary-600: #608ca7;
   --color-primary-700: #c2dcee;
   --color-secondary-500: #b3d2e4;
   --color-accent-500: #93bcd4;
@@ -673,7 +675,7 @@ html[data-theme="midnight"][data-accent="clay"] {
   --color-on-accent: #2a1e0e;
   --color-primary-500: #b8935c;
   --color-primary-400: #d9b47f;
-  --color-primary-600: #a37f4a;
+  --color-primary-600: #a78451;
   --color-primary-700: #f0dcba;
   --color-secondary-500: #e8cb9e;
   --color-accent-500: #d9b47f;
@@ -1074,6 +1076,15 @@ output,
 p, li, dd, h1, h2, h3 { overflow-wrap: break-word; }
 img, video, iframe, svg { max-width: 100%; }
 ::placeholder { color: var(--color-mist-600); opacity: 1; }
+/* Disabled controls (#156): WCAG exempts inactive components, but a
+   panic-moment user still has to read them. Floor the fade at 0.75
+   (utilities ask for 0.4-0.6) so disabled text keeps >= 3:1 effective
+   contrast in every theme/accent; cursor + muted colour still signal
+   the state, not colour alone. Unlayered so it wins over utilities. */
+button:disabled,
+[role='button'][aria-disabled='true'] {
+  opacity: 0.75;
+}
 button, [role='button'] { touch-action: manipulation; }
 /* 44px minimum tap height for primary controls (#148); inline text links
    are deliberately excluded so paragraph layout does not shift.

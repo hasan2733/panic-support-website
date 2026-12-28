@@ -70,6 +70,7 @@ import { DataSaverSettings } from './DataSaver';
 import PinLockSettings from './PinLockSettings';
 import EmergencyContacts from './EmergencyContacts';
 const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
+const E2eeSettings = lazy(() => import('./E2eeSettings'));
 import ShareCards from './ShareCards';
 import {
   DEFAULT_REMINDER,
@@ -1901,6 +1902,11 @@ export default function Settings({
           />
           {/* PIN lock (#80): optional, device-local, off by default */}
           <PinLockSettings />
+
+          {/* E2EE cloud sync (#331 phase 1 pilot): opt-in only */}
+          <Suspense fallback={null}>
+            <E2eeSettings uid={uid} />
+          </Suspense>
 
           <SettingsSectionHeading
             id="settings-ai"

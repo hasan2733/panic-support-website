@@ -591,6 +591,67 @@ function adminSummary(uid: string): Record<string, unknown> {
   };
 }
 
+describe('E2EE pilot rules (#331)', () => {
+  const metadata = {
+    v: 1,
+    state: 'enabled',
+    kid: 'abcDEF123_-xyz',
+    createdAt: 1000,
+    updatedAt: 1000,
+    passphrase: {
+      kdf: 'PBKDF2-HMAC-SHA-256',
+      iterations: 600000,
+      salt: 'c2FsdA',
+      wrapAlg: 'A256GCM',
+      iv: 'aXY',
+      wrappedKey: 'd3JhcHBlZA',
+    },
+    recovery: {
+      kdf: 'HKDF-SHA-256',
+      salt: 'c2FsdA',
+      wrapAlg: 'A256GCM',
+      iv: 'aXY',
+      wrappedKey: 'd3JhcHBlZA',
+    },
+    collections: { dailyCheckins: { state: 'migrated', migrated: 1, remaining: 0 } },
+  };
+  const envelope = {
+    createdAt: 1000,
+    updatedAt: 1000,
+    e2ee: { v: 1, alg: 'A256GCM', kid: 'abcDEF123_-xyz', iv: 'aXY', ct: 'Y2lwaGVy' },
+  };
+
+  it('accepts exact metadata + envelope, rejects plaintext downgrade and half-plaintext', async () => {
+    const db = verifiedDb(ALICE);
+    // Legacy plaintext still works before opt-in.
+    await assertSucceeds(
+      setDoc(userDoc(db, ALICE, 'dailyCheckins', '2026-12-27'), validDoc('dailyCheckins')),
+    );
+    await assertSucceeds(setDoc(userDoc(db, ALICE, 'settings', 'e2ee'), metadata));
+    await assertSucceeds(
+      setDoc(userDoc(db, ALICE, 'dailyCheckins', '2026-12-28'), envelope),
+    );
+    // Plaintext write after opt-in is a downgrade: rejected.
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'dailyCheckins', '2026-12-29'), validDoc('dailyCheckins')),
+    );
+    // Plaintext beside an envelope: rejected.
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'dailyCheckins', '2026-12-30'), { ...envelope, note: 'x' }),
+    );
+    // Weak KDF parameters in metadata: rejected.
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'settings', 'e2ee'), {
+        ...metadata,
+        passphrase: { ...metadata.passphrase, iterations: 1000 },
+      }),
+    );
+    // Delete while locked stays allowed.
+    await assertSucceeds(deleteDoc(userDoc(db, ALICE, 'dailyCheckins', '2026-12-28')));
+    await assertSucceeds(deleteDoc(userDoc(db, ALICE, 'settings', 'e2ee')));
+  });
+});
+
 describe('adminUsers/{uid}', () => {
   it('owner can write a valid summary; others cannot read it', async () => {
     const aliceDb = verifiedDb(ALICE);
