@@ -254,6 +254,11 @@ async function gotoScreen(
   const nav = NAV[lang]
   if (screen === 'chat-empty' || screen === 'chat-seeded') {
     expect(await clickNav(page, nav.chat)).toBe(true)
+    // The chat screen is a lazy chunk: wait for its composer so
+    // the screenshot never captures the loading fallback (the
+    // compare run retries captures, the baseline run does not,
+    // so a fallback baseline diffs systematically).
+    await expect(page.locator('textarea:visible').first()).toBeVisible()
     if (screen === 'chat-seeded') {
       const composer = page.locator('textarea:visible').first()
       await composer.fill(SEEDED_CHAT_TEXT[lang])
@@ -294,13 +299,6 @@ for (const lang of LANGS) {
     for (const theme of THEMES) {
       for (const screen of SCREENS) {
         test(`${screen} ${lang} ${theme}`, async ({ page }) => {
-          // TEMP bisect (#337): identify nondeterministic screens.
-          test.skip(
-            ['dashboard', 'panic', 'chat-seeded'].includes(
-              screen,
-            ),
-            'temp bisect',
-          )
           await gotoScreen(page, screen, lang, theme)
           await expect(page).toHaveScreenshot(
             `${screen}--${lang}--${theme}.png`,
