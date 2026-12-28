@@ -219,13 +219,13 @@ async function settle(page: Page) {
     await document.fonts.ready
     // Fail loudly on a font-fetch failure instead of capturing
     // fallback-font rendering as a mystery diff.
-    for (const font of [
-      '400 16px Figtree',
-      '700 16px Figtree',
-      '400 16px "Noto Sans Bengali"',
-      '700 16px "Noto Sans Bengali"',
-    ]) {
-      if (!document.fonts.check(font, 'বাংলা Aa')) {
+    for (const [font, sample] of [
+      ['400 16px Figtree', 'Aa'],
+      ['700 16px Figtree', 'Aa'],
+      ['400 16px "Noto Sans Bengali"', 'বাংলা'],
+      ['700 16px "Noto Sans Bengali"', 'বাংলা'],
+    ] as const) {
+      if (!document.fonts.check(font, sample)) {
         throw new Error(`webfont not loaded: ${font}`)
       }
     }
@@ -336,9 +336,11 @@ async function gotoScreen(
   // late-arriving UI diffs systematically without this.
   await page.waitForTimeout(1500)
   // No loading skeleton / busy region may remain in frame.
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await expect(page.locator('[aria-busy="true"]:visible')).toHaveCount(0)
   if (screen === 'panic') {
-    await expect(page.locator('a[href^="tel:999"]').first()).toBeVisible()
+    await expect(
+      page.locator('a[href^="tel:999"]:visible').first(),
+    ).toBeVisible()
   }
   await settle(page)
 }
