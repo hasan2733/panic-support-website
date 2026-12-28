@@ -341,6 +341,25 @@ async function gotoScreen(
     ).toBeVisible()
   }
   await settle(page)
+  if (screen === 'panic') {
+    // The panic dialog is its own scroll container and the modal
+    // focuses its close button on mount; font-swap scroll anchoring
+    // can leave the dialog a few pixels down depending on timing.
+    // Pin it to the top (999/Kaan section first) after fonts settle.
+    await page.evaluate(async () => {
+      const dialog = document.querySelector('[role="dialog"]')
+      if (dialog) {
+        dialog.scrollTop = 0
+        dialog.scrollLeft = 0
+      }
+      const active = document.activeElement as HTMLElement | null
+      active?.blur()
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      )
+    })
+    await expect(page.locator('#panic-mode-title')).toBeVisible()
+  }
   if (screen === 'chat-empty' || screen === 'chat-seeded') {
     // The transcript ResizeObserver re-sticks to the bottom whenever
     // the container resizes (font swap, toolbar wrap, banners), and
