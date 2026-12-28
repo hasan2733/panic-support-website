@@ -440,4 +440,11 @@ describe('urgent review P1 corpus gates', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  it('bridges atongko / আতঙ্ক synonyms to panic chunks', () => {
+    const roman = searchChunks(corpus, 'atongko lagche', { language: 'bn' });
+    const bn = searchChunks(corpus, 'আতঙ্ক হচ্ছে', { language: 'bn' });
+    expect(roman.length).toBeGreaterThan(0);
+    expect(bn.length).toBeGreaterThan(0);
+  });
 });
