@@ -46,9 +46,11 @@ export default function E2eeSettings({ uid }: { uid: string | null }) {
   useEffect(() => {
     void refresh();
     let unsubscribe: (() => void) | undefined;
-    void vault().then((v) => {
-      unsubscribe = v.subscribeE2ee(() => void refresh());
-    });
+    void vault()
+      .then((v) => {
+        unsubscribe = v.subscribeE2ee(() => void refresh());
+      })
+      .catch(() => {});
     return () => unsubscribe?.();
   }, [refresh]);
 

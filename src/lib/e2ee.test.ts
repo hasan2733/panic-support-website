@@ -1,4 +1,11 @@
+import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+
+// jsdom may expose a Crypto without SubtleCrypto; use Node's
+// WebCrypto (same API as browsers) for these unit tests.
+if (!globalThis.crypto?.subtle) {
+  Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
+}
 import {
   E2eeWrongSecretError,
   createVault,
