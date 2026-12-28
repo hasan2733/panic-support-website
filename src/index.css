@@ -38,6 +38,13 @@
   --color-accent-500: #527f92;
   --color-warning-400: #b06a45;
   --color-muted-foreground: #55685a;
+  /* Scoped WCAG 2.2 AA contrast tokens (PR 1b) — keep base palette intact */
+  --input-border: #7e8b81;
+  --text-softblue: #456b83;
+  --text-warm: #785a32;
+  --text-accent: #466c7c;
+  --text-glow: #33644e;
+  --text-rosesoft: #823f4a;
   --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     sans-serif;
   --font-display: "Fraunces", ui-serif, Georgia, serif;
@@ -79,6 +86,12 @@ html[data-theme="day"] {
   --glass-bg: rgba(255, 255, 255, 0.82);
   --dock-bg: rgba(255, 255, 255, 0.92);
   --dock-shadow: 0 12px 36px rgba(36, 56, 43, 0.11);
+  --input-border: #7e8b81;
+  --text-softblue: #456b83;
+  --text-warm: #785a32;
+  --text-accent: #466c7c;
+  --text-glow: #33644e;
+  --text-rosesoft: #823f4a;
 }
 
 html[data-theme="night"] {
@@ -122,6 +135,12 @@ html[data-theme="night"] {
   --glass-bg: rgba(27, 41, 32, 0.88);
   --dock-bg: rgba(27, 41, 32, 0.94);
   --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  --input-border: #607769;
+  --text-softblue: #a8c8dd;
+  --text-warm: #dcb98a;
+  --text-accent: #7d9fad;
+  --text-glow: #b8dcc5;
+  --text-rosesoft: #e9acb8;
 }
 
 html[data-theme="read"] {
@@ -162,6 +181,12 @@ html[data-theme="read"] {
   --glass-bg: rgba(250, 247, 239, 0.88);
   --dock-bg: rgba(250, 247, 239, 0.94);
   --dock-shadow: 0 12px 36px rgba(74, 62, 40, 0.12);
+  --input-border: #8e7f69;
+  --text-softblue: #3e6076;
+  --text-warm: #6b502d;
+  --text-accent: #3e616f;
+  --text-glow: #40543a;
+  --text-rosesoft: #723741;
 }
 
 /* Ocean Mist — cool blue-teal, like breathing by the sea. */
@@ -208,6 +233,12 @@ html[data-theme="ocean"] {
   --glass-bg: rgba(251, 254, 254, 0.85);
   --dock-bg: rgba(251, 254, 254, 0.94);
   --dock-shadow: 0 12px 36px rgba(28, 74, 84, 0.12);
+  --input-border: #6e8b8f;
+  --text-softblue: #35617e;
+  --text-warm: #6c532d;
+  --text-accent: #306483;
+  --text-glow: #1b5d57;
+  --text-rosesoft: #773844;
 }
 
 /* Forest Sage — soft green shade. */
@@ -254,6 +285,12 @@ html[data-theme="sage"] {
   --glass-bg: rgba(252, 254, 249, 0.85);
   --dock-bg: rgba(252, 254, 249, 0.94);
   --dock-shadow: 0 12px 36px rgba(46, 74, 40, 0.12);
+  --input-border: #748c68;
+  --text-softblue: #40637a;
+  --text-warm: #6c532d;
+  --text-accent: #446559;
+  --text-glow: #385d32;
+  --text-rosesoft: #773844;
 }
 
 /* Lavender Dusk — gentle violet evening. */
@@ -300,6 +337,12 @@ html[data-theme="lavender"] {
   --glass-bg: rgba(253, 251, 255, 0.85);
   --dock-bg: rgba(253, 251, 255, 0.94);
   --dock-shadow: 0 12px 36px rgba(66, 54, 104, 0.12);
+  --input-border: #8b7bab;
+  --text-softblue: #425880;
+  --text-warm: #644d2a;
+  --text-accent: #5c5084;
+  --text-glow: #55437e;
+  --text-rosesoft: #6e334d;
 }
 
 /* Rose Dawn — soft warm morning, for those who prefer warmth. */
@@ -346,6 +389,12 @@ html[data-theme="rose"] {
   --glass-bg: rgba(255, 250, 250, 0.85);
   --dock-bg: rgba(255, 250, 250, 0.94);
   --dock-shadow: 0 12px 36px rgba(104, 54, 64, 0.12);
+  --input-border: #a77978;
+  --text-softblue: #3b5c71;
+  --text-warm: #674d2b;
+  --text-accent: #784c54;
+  --text-glow: #793a46;
+  --text-rosesoft: #6f3540;
 }
 
 /* Midnight — deep blue night. */
@@ -392,6 +441,35 @@ html[data-theme="midnight"] {
   --glass-bg: rgba(20, 35, 58, 0.88);
   --dock-bg: rgba(20, 35, 58, 0.94);
   --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.34);
+  --input-border: #587397;
+  --text-softblue: #a8c8dd;
+  --text-warm: #dcb98a;
+  --text-accent: #7fb0dd;
+  --text-glow: #a9cdec;
+  --text-rosesoft: #e8a9b6;
+}
+
+/* Scoped contrast overrides in the utilities layer so hover/focus variants
+   keep normal higher specificity while base classes resolve to AA tokens. */
+@layer utilities {
+  .text-softblue-300 {
+    color: var(--text-softblue);
+  }
+  .text-warm-300 {
+    color: var(--text-warm);
+  }
+  .text-accent-500 {
+    color: var(--text-accent);
+  }
+  .text-glow-300 {
+    color: var(--text-glow);
+  }
+  .text-glow-400 {
+    color: var(--text-glow);
+  }
+  .text-rosesoft-300 {
+    color: var(--text-rosesoft);
+  }
 }
 
 .bg-white {
@@ -503,7 +581,7 @@ html[lang="bn"] *::after {
   textarea,
   select {
     width: 100%;
-    border: 1px solid var(--color-night-600);
+    border: 1px solid var(--input-border);
     border-radius: 1rem;
     background-color: var(--surface-white);
     padding: 0.75rem 0.875rem;
