@@ -351,7 +351,7 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '          }',
     '        } catch { /* offline fallback below */ }',
     '        return new Response(',
-    "          "try{document.documentElement.dataset.lang=localStorage.getItem('psw_language')==='bn'?'bn':'en'}catch(e){}",",
+    `          ${JSON.stringify("try{document.documentElement.dataset.lang=localStorage.getItem('psw_language')==='bn'?'bn':'en'}catch(e){}")},`,
     "          { status: 200, headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } },",
     '        );',
     '      };',
