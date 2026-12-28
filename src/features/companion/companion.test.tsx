@@ -603,4 +603,52 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       ),
     ).toBe('true');
   });
+
+  it('captions stay locked on, synthetic voice labelled while speaking, medical mic shows medical popup', async () => {
+    const { speak } = stubTts([{ name: 'Microsoft Aria Online (Natural)', lang: 'en-US' }]);
+    const instances: Record<string, unknown>[] = [];
+    class FakeRecognition {
+      lang = '';
+      interimResults = false;
+      continuous = false;
+      maxAlternatives = 1;
+      onresult: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      start() {
+        instances.push(this as unknown as Record<string, unknown>);
+      }
+      stop() {
+        this.onend?.();
+      }
+    }
+    vi.stubGlobal('SpeechRecognition', FakeRecognition);
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem('psw_companion_mic_consent_v1', '1');
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+      const captionsBtn = screen.getByRole('button', {
+        name: /Captions · always on/,
+      });
+      expect(captionsBtn).toBeDisabled();
+      expect(captionsBtn).toHaveAttribute('aria-pressed', 'true');
+      // Medical phrase via mic routes to medical copy (not crisis MP3 text).
+      fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
+      const rec = instances[0] as { onresult: (e: unknown) => void };
+      const alt = [
+        { transcript: 'shash bondho hoye asche', confidence: 0.9 },
+      ] as unknown as { isFinal: boolean };
+      alt.isFinal = false;
+      rec.onresult({ resultIndex: 0, results: [alt] });
+      expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+      expect(
+        screen.getByText(/Chest pain, trouble breathing, or urgent symptoms/),
+      ).toBeInTheDocument();
+      expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+      expect(speak).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

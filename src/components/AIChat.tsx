@@ -2773,8 +2773,8 @@ export default function AIChat({
                 </span>
                 <span className="text-xs text-mist-400">
                   {tr(
-                    'Voice companion — not a counsellor or emergency service',
-                    'ভয়েস সঙ্গী — পরামর্শদাতা বা জরুরি সেবা নয়',
+                    'AI voice companion — synthetic voice, not a counsellor or emergency service',
+                    'এআই ভয়েস সঙ্গী — কৃত্রিম কণ্ঠ, পরামর্শদাতা বা জরুরি সেবা নয়',
                   )}
                 </span>
               </button>
