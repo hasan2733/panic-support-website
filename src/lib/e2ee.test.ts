@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
   E2eeWrongSecretError,
@@ -115,7 +116,7 @@ describe('e2ee crypto (#331 phase 1)', () => {
     const first = await planMigrationBatch(created.session, 'dailyCheckins', docs);
     expect(first.writes).toHaveLength(2);
     expect(JSON.stringify(first.writes)).not.toContain('"note"');
-    const migratedDocs = first.writes.map((w) => ({ id: w.id, ...w.data }));
+    const migratedDocs: Record<string, unknown>[] = first.writes.map((w) => ({ id: w.id, ...w.data }));
     const second = await planMigrationBatch(created.session, 'dailyCheckins', migratedDocs);
     expect(second.writes).toHaveLength(0);
     expect(second.alreadyEncrypted).toBe(2);
