@@ -48,15 +48,16 @@ export function KaanPeteRoiPill({
           <span className="whitespace-nowrap">
             {tr('Kaan Pete Roi', 'কান পেতে রই')}
           </span>
-          <span className="whitespace-nowrap">
-            {tr('09612-119911 · 3pm–3am', '09612-119911 · ৩টা–৩টা')}
+          <span className="whitespace-nowrap">09612-119911</span>
+          <span>
+            {tr('daily 3pm–3am', 'প্রতিদিন বিকেল ৩টা–রাত ৩টা')}
           </span>
         </span>
       ) : (
         <span>
           {tr(
             'Kaan Pete Roi 09612-119911 · daily 3pm–3am',
-            'কান পেতে রই 09612-119911 · বিকেল ৩টা–রাত ৩টা',
+            'কান পেতে রই 09612-119911 · প্রতিদিন বিকেল ৩টা–রাত ৩টা',
           )}
         </span>
       )}

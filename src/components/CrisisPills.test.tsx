@@ -30,16 +30,18 @@ describe('CrisisPills', () => {
     });
     expect(kaan).toHaveAttribute('href', 'tel:09612119911');
     expect(kaan).toHaveTextContent(/09612-119911/);
-    expect(kaan).toHaveTextContent(/3pm–3am/);
+    expect(kaan).toHaveTextContent(/daily 3pm–3am/);
   });
 
   it('renders Bangla labels and caveat when language is bn', () => {
     localStorage.setItem('psw_language', 'bn');
     wrap(<CrisisPillStrip />);
     expect(screen.getByRole('link', { name: '999-এ কল করুন' })).toHaveAttribute('href', 'tel:999');
-    expect(
-      screen.getByRole('link', { name: /কান পেতে রই 09612-119911-এ কল করুন.*২৪ ঘণ্টা নয়/ }),
-    ).toHaveAttribute('href', 'tel:09612119911');
+    const kaan = screen.getByRole('link', {
+      name: /কান পেতে রই 09612-119911-এ কল করুন.*২৪ ঘণ্টা নয়/,
+    });
+    expect(kaan).toHaveAttribute('href', 'tel:09612119911');
+    expect(kaan).toHaveTextContent(/প্রতিদিন বিকেল ৩টা–রাত ৩টা/);
   });
 
   it('renders the full daily hours label when compact is false', () => {

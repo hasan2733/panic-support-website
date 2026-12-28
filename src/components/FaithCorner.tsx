@@ -260,7 +260,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
   return (
     <Screen>
       <PageHeader
-        className="mb-4 lg:mb-8"
+        spacingClass="mb-4 lg:mb-8"
         kicker={tr(
           'Optional · Auto-updates hourly',
           'ঐচ্ছিক · প্রতি ঘণ্টায় হালনাগাদ হয়',

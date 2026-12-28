@@ -29,16 +29,18 @@ export function PageHeader({
   title,
   sub,
   action,
+  spacingClass = 'mb-8',
   className = '',
 }: {
   kicker?: string;
   title: ReactNode;
   sub?: string;
   action?: ReactNode;
+  spacingClass?: string;
   className?: string;
 }) {
   return (
-    <header className={`mb-8 rise-in ${className}`}>
+    <header className={`${spacingClass} rise-in ${className}`}>
       {kicker && (
         <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-glow-300 mb-2">
           {kicker}

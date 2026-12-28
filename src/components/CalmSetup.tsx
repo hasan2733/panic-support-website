@@ -346,8 +346,11 @@ const SENSORY_ROWS: { key: keyof SensoryProfile; label: [string, string] }[] = [
 
 export default function CalmSetupScreen({
   onQuickExit,
+  sidebarExpanded = false,
 }: {
   onQuickExit?: () => void;
+  /** True when the desktop expanded sidebar already renders a direct tel:999 link. */
+  sidebarExpanded?: boolean;
 }) {
   const { tr } = useLanguage();
   const [setup, update] = useCalmSetup();
@@ -368,7 +371,7 @@ export default function CalmSetupScreen({
   return (
     <Screen>
       <PageHeader
-        className="mb-4 lg:mb-8"
+        spacingClass="mb-4 lg:mb-8"
         title={tr('My calm plan', 'আমার শান্ত পরিকল্পনা')}
         sub={tr(
           'Set this up while you feel steady. In a hard moment, one tap starts it.',
@@ -382,7 +385,9 @@ export default function CalmSetupScreen({
           ) : undefined
         }
       />
-      <CrisisPillStrip className="mb-4 lg:hidden" />
+      {/* Hidden at lg+ only when the expanded sidebar already displays tel:999;
+          remains visible on mobile (< lg) and when the desktop sidebar is collapsed. */}
+      <CrisisPillStrip className={sidebarExpanded ? 'mb-4 lg:hidden' : 'mb-4'} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

@@ -621,7 +621,12 @@ function Shell() {
       case 'emergency-map':
         return <EmergencyMap />;
       case 'calm-plan':
-        return <CalmSetupScreen onQuickExit={() => setNeutralOpen(true)} />;
+        return (
+          <CalmSetupScreen
+            onQuickExit={() => setNeutralOpen(true)}
+            sidebarExpanded={navExpanded}
+          />
+        );
       default:
         return null;
     }

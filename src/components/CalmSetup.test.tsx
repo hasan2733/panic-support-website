@@ -37,19 +37,45 @@ describe('CalmSetupScreen', () => {
   });
 
   it('shows exactly one direct tel:999 link even when stepping to the contact step', () => {
-    wrap(<CalmSetupScreen onQuickExit={vi.fn()} />);
-    const links999 = () =>
-      document.querySelectorAll('a[href="tel:999"]');
+    wrap(<CalmSetupScreen onQuickExit={vi.fn()} sidebarExpanded />);
+    const links999 = () => document.querySelectorAll('a[href="tel:999"]');
     expect(links999()).toHaveLength(1);
     expect(document.querySelectorAll('a[href="tel:09612119911"]')).toHaveLength(1);
+    const strip = screen.getByRole('group', { name: 'Immediate crisis helplines' });
+    // Expanded desktop sidebar already renders tel:999, so the strip hides at lg+.
+    expect(strip.className).toContain('lg:hidden');
+
     fireEvent.click(screen.getByRole('button', { name: 'Start my plan' }));
-    // Walk through the default plan until the contact step (or end)
+    // Explicitly walk to and assert the "Contact my person" step before counting tel:999 links.
+    let reachedContact = false;
     for (let i = 0; i < 6; i += 1) {
+      if (screen.queryByRole('heading', { name: 'Contact my person' })) {
+        reachedContact = true;
+        break;
+      }
       const next = screen.queryByRole('button', { name: 'Next step' });
       if (!next) break;
       fireEvent.click(next);
     }
+    expect(reachedContact).toBe(true);
     expect(links999()).toHaveLength(1);
+  });
+
+  it('keeps the crisis strip visible on desktop when the sidebar is collapsed', () => {
+    wrap(<CalmSetupScreen onQuickExit={vi.fn()} sidebarExpanded={false} />);
+    const strip = screen.getByRole('group', { name: 'Immediate crisis helplines' });
+    expect(strip.className).not.toContain('lg:hidden');
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+
+  it('keeps standalone RecoveryPlanRunner tel:999 on the contact step (for PanicMode)', () => {
+    // Plans require at least 2 steps (otherwise RecoveryPlanRunner falls back to SUGGESTED_PLAN).
+    const setup = { ...structuredClone(DEFAULT_CALM_SETUP), plan: ['orient', 'contact'] as const };
+    wrap(<RecoveryPlanRunner setup={{ ...setup, plan: [...setup.plan] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start my plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    expect(screen.getByRole('heading', { name: 'Contact my person' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Call 999 \(emergency\)/ })).toHaveAttribute('href', 'tel:999');
   });
 });
 

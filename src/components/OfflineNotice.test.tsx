@@ -1,6 +1,17 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../context/AuthContext';
+import { LanguageProvider } from '../i18n/LanguageContext';
+import { CrisisPillStrip } from './CrisisPills';
 import OfflineNotice from './OfflineNotice';
+
+vi.mock('../context/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../context/AuthContext')>();
+  return {
+    ...actual,
+    useAuth: () => ({ user: null, loading: false, authError: null, logOut: vi.fn() }),
+  };
+});
 
 function setOnline(value: boolean) {
   Object.defineProperty(navigator, 'onLine', { value, configurable: true });
@@ -34,5 +45,22 @@ describe('OfflineNotice', () => {
     setOnline(true);
     render(<OfflineNotice />);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+  it('keeps an accepted second tel:999 while the dismissible offline banner is shown, then drops to one', () => {
+    // Accepted duplicate in offline state: the global OfflineNotice banner is
+    // dismissible and sits above the screen, while CrisisPillStrip keeps 999
+    // reachable inside the screen even after the offline banner is dismissed.
+    setOnline(false);
+    render(
+      <AuthProvider>
+        <LanguageProvider>
+          <OfflineNotice />
+          <CrisisPillStrip />
+        </LanguageProvider>
+      </AuthProvider>,
+    );
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss offline notice' }));
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
   });
 });
