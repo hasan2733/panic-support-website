@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CalmGames from './CalmGames';
 
@@ -197,5 +197,63 @@ describe('CalmGames', () => {
     expect(
       screen.getByRole('button', { name: 'Calm dot, tap 1 of 8' }),
     ).toBeInTheDocument();
+  });
+
+  it('tabs expose tabpanel semantics and arrow-key navigation (#148)', () => {
+    render(<CalmGames />);
+    const ripples = screen.getByRole('tab', { name: 'Calm ripples' });
+    expect(ripples).toHaveAttribute('aria-selected', 'true');
+    expect(ripples).toHaveAttribute('tabindex', '0');
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('id', ripples.getAttribute('aria-controls'));
+    expect(panel).toHaveAttribute('aria-labelledby', ripples.id);
+    const breath = screen.getByRole('tab', { name: 'Breath orb' });
+    expect(breath).toHaveAttribute('tabindex', '-1');
+    ripples.focus();
+    fireEvent.keyDown(ripples, { key: 'ArrowRight' });
+    expect(breath).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(breath);
+    fireEvent.keyDown(breath, { key: 'End' });
+    expect(screen.getByRole('tab', { name: 'Count back' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Count back' }), {
+      key: 'Home',
+    });
+    expect(screen.getByRole('tab', { name: /reset/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('Breath Orb announces phase only, never the countdown (#148)', () => {
+    vi.useFakeTimers();
+    try {
+      render(<CalmGames initialTab="breath" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start guided auto-pace' }));
+      const live = screen
+        .getAllByRole('status')
+        .find((el) => el.className.includes('sr-only'));
+      expect(live?.textContent).toBe('Breathe in');
+      expect(screen.getByText(/Breathe in \(4s\)/)).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      // Visible countdown ticked, live region unchanged (no per-second spam).
+      expect(screen.getByText(/Breathe in \(3s\)/)).toBeInTheDocument();
+      expect(live?.textContent).toBe('Breathe in');
+      expect(live?.textContent).not.toMatch(/\d/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('short pill controls are at least 44px wide (#148)', () => {
+    render(<CalmGames initialTab="match" />);
+    for (const name of ['4 pairs', '6 pairs', 'Shuffle']) {
+      expect(screen.getByRole('button', { name }).className).toContain('min-w-11');
+      expect(screen.getByRole('button', { name }).className).toContain('min-h-11');
+    }
   });
 });

@@ -16,7 +16,7 @@ import TimedGroundingExercise from './TimedGroundingExercise';
 const PanicCopingCapture = lazy(() => import('./PanicCopingCapture'));
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
-import { Card, Field, GhostButton, PrimaryButton } from './ui';
+import { Card, CompanionEntryButton, DEFAULT_CARD_STEPS_BN, Field, GhostButton, PrimaryButton } from './ui';
 import {
   CommunicationCard,
   NonBreathingPath,
@@ -41,10 +41,8 @@ const DEFAULT_CARD: CopingCard = {
   updatedAt: 0,
 };
 
-// Bangla rendering of the built-in default card above. A saved personal
-// card is user data and is always shown exactly as written.
-const DEFAULT_CARD_STEPS_BN =
-  '1. এটি খুব তীব্র লাগছে। প্যানিকের ঢেউ সাধারণত কেটে যায়; শারীরিক লক্ষণ নিয়ে দুশ্চিন্তা হলে বা অনিরাপদ বোধ করলে আমি 999 নম্বরে কল করব বা জরুরি চিকিৎসা নেব।\n2. শ্বাস ধীর করি: 4 গুনে শ্বাস নিই, 6 গুনে ছাড়ি — সহজভাবে, জোর ছাড়া।\n3. চারপাশে যা দেখতে, শুনতে ও অনুভব করতে পারি তার নাম বলি।\n4. অনুভূতিগুলোর সঙ্গে লড়াই না করে সেগুলোকে থাকতে দিই।\n5. একটি ছোট, নিরাপদ পরের ধাপ বেছে নিই।';
+// Bangla rendering of the built-in default card above lives in ui.tsx
+// (entry) to keep this precached chunk within budget.
 
 const GROUNDING_STEPS: {
   count: number;
@@ -193,6 +191,7 @@ function BreathingGuide({
   }
 
   const expanded = phase === 'in' || phase === 'hold';
+
   return (
     <div className="text-center">
       {/* One calm scene: a large, slow orb and a single phase word.
@@ -350,6 +349,7 @@ export default function PanicMode({
   onQuickExit,
   onLogEpisode,
   onReachSomeone,
+  onCompanion,
   guest = false,
   allowPersonalCard = false,
 }: {
@@ -357,6 +357,13 @@ export default function PanicMode({
   onQuickExit?: () => void;
   onLogEpisode?: () => void;
   onReachSomeone?: () => void;
+  /**
+   * Navigate to the AI companion (Joya/Joy) screen. Callback only:
+   * PanicMode is precached for offline Calm space, so it must never
+   * import companion code. Absent = entry hidden (feature flag off,
+   * PIN-locked/guest-help renderings, auth still loading).
+   */
+  onCompanion?: () => void;
   /** Signed-out visitors get calming content only — nothing personal, nothing saved. */
   guest?: boolean;
   /**
@@ -640,6 +647,14 @@ export default function PanicMode({
             )}
           </div>
         </section>
+
+        {/* Companion entry: below the 999/Kaan numbers, never above
+            them. Navigates away via callback; no companion code is
+            imported here, so the precached chunk stays light. Hidden
+            in discreet mode, like the other named content. */}
+        {onCompanion && !setup.discreet && (
+          <CompanionEntryButton onClick={onCompanion} />
+        )}
 
         {/* Quick Jump Filter Pills */}
         <div className="mb-5 flex flex-wrap gap-2">

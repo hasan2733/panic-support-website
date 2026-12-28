@@ -402,6 +402,65 @@ service cloud.firestore {
         && data.scopes.hasOnly(['content']);
     }
 
+    // E2EE pilot (#331): dailyCheckins envelopes + settings/e2ee
+    // metadata. Exact shapes only; no plaintext field may sit
+    // beside an envelope, and once metadata exists plaintext
+    // dailyCheckins writes are rejected (downgrade protection;
+    // explicit rollback is a later phase). Delete stays allowed
+    // while locked. Rules check shape, not real encryption.
+    function isBase64Url(value, max) {
+      return value is string && value.size() >= 1 && value.size() <= max
+        && value.matches('^[A-Za-z0-9_-]+$');
+    }
+    function validE2eeEnvelope(collection, data) {
+      return collection == 'dailyCheckins'
+        && data.keys().hasOnly(['createdAt', 'updatedAt', 'e2ee'])
+        && data.keys().hasAll(['createdAt', 'updatedAt', 'e2ee'])
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt > 0
+        && data.e2ee is map
+        && data.e2ee.keys().hasOnly(['v', 'alg', 'kid', 'iv', 'ct'])
+        && data.e2ee.keys().hasAll(['v', 'alg', 'kid', 'iv', 'ct'])
+        && data.e2ee.v == 1 && data.e2ee.alg == 'A256GCM'
+        && isBase64Url(data.e2ee.kid, 64)
+        && isBase64Url(data.e2ee.iv, 32)
+        && isBase64Url(data.e2ee.ct, 1000000);
+    }
+    function validE2eeSlot(slot, kdf) {
+      return slot is map
+        && slot.keys().hasOnly(['kdf', 'iterations', 'salt', 'wrapAlg', 'iv', 'wrappedKey'])
+        && slot.keys().hasAll(['kdf', 'salt', 'wrapAlg', 'iv', 'wrappedKey'])
+        && slot.kdf == kdf && slot.wrapAlg == 'A256GCM'
+        && isBase64Url(slot.salt, 64) && isBase64Url(slot.iv, 32)
+        && isBase64Url(slot.wrappedKey, 256)
+        && (!('iterations' in slot)
+          || (slot.iterations is int && slot.iterations >= 600000
+            && slot.iterations <= 5000000));
+    }
+    function validE2eeMetadata(collection, document, data) {
+      return collection != 'settings' || document != 'e2ee' || (
+        data.keys().hasOnly(['v', 'state', 'kid', 'createdAt', 'updatedAt', 'passphrase', 'recovery', 'collections'])
+        && data.keys().hasAll(['v', 'state', 'kid', 'createdAt', 'updatedAt', 'passphrase', 'recovery', 'collections'])
+        && data.v == 1
+        && data.state in ['preparing', 'migrating', 'enabled', 'rolling-back', 'disabled']
+        && isBase64Url(data.kid, 64)
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt > 0
+        && validE2eeSlot(data.passphrase, 'PBKDF2-HMAC-SHA-256')
+        && 'iterations' in data.passphrase
+        && validE2eeSlot(data.recovery, 'HKDF-SHA-256')
+        && data.collections is map && data.collections.size() <= 20
+      );
+    }
+    function e2eeEnabled(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/settings/e2ee);
+    }
+    function validPilotWrite(userId, collection, data) {
+      return collection != 'dailyCheckins'
+        || validE2eeEnvelope(collection, data)
+        || !e2eeEnabled(userId);
+    }
+
     match /users/{userId}/{collection}/{document} {
       allow read, delete: if isOwner(userId) && isVerifiedUser()
         && isKnownCollection(collection);
@@ -414,7 +473,11 @@ service cloud.firestore {
         && validCopingCard(collection, document, request.resource.data)
         && validSettings(collection, document, request.resource.data)
         && validRoutine(collection, request.resource.data)
-        && validCopingFeedback(collection, document, request.resource.data);
+        && validCopingFeedback(collection, document, request.resource.data)
+        && validE2eeMetadata(collection, document, request.resource.data)
+        && validPilotWrite(userId, collection, request.resource.data)
+        && (!('e2ee' in request.resource.data)
+          || validE2eeEnvelope(collection, request.resource.data));
     }
 
     match /adminUsers/{userId} {

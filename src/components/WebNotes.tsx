@@ -3,11 +3,16 @@
  * source-linked list (see src/data/webNotes.ts), rotating automatically
  * hour-by-hour, with a button to cycle to the remaining notes.
  */
-import { useEffect, useState } from 'react';
-import { rotatedNotes, type WebNote } from '../data/webNotes';
+import { useEffect, useRef, useState } from 'react';
+import {
+  rotatedNotes,
+  WEB_NOTES_SOURCES_CHECKED,
+  type WebNote,
+} from '../data/webNotes';
 import { Card } from './ui';
 import { safeHttpsUrl } from '../lib/externalContent';
 import { useLanguage } from '../i18n/LanguageContext';
+import { prefersReducedMotion } from '../lib/scroll';
 
 export default function WebNotes({
   notes,
@@ -19,17 +24,65 @@ export default function WebNotes({
   const { tr, language } = useLanguage();
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(() => Date.now());
+  const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
+  const [announcement, setAnnouncement] = useState('');
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(id);
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setReducedMotion(query.matches);
+    onChange();
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', onChange);
+      return () => query.removeEventListener('change', onChange);
+    }
+    query.addListener(onChange);
+    return () => query.removeListener(onChange);
   }, []);
 
+  useEffect(() => {
+    // Reduced motion pauses the hourly auto-rotation; the manual
+    // "Next notes" button remains available.
+    if (reducedMotion) return;
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [reducedMotion]);
+
   const shown = rotatedNotes(notes, 3, offset, now);
+  const shownKey = shown.map((note) => note.id).join(',');
+  const previousShownKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (previousShownKey.current === null) {
+      previousShownKey.current = shownKey;
+      return;
+    }
+    if (previousShownKey.current === shownKey) return;
+    previousShownKey.current = shownKey;
+    const labels = shown
+      .map((note) =>
+        language === 'bn' && note.labelBn ? note.labelBn : note.label,
+      )
+      .join(', ');
+    setAnnouncement(
+      tr(`Showing ${ariaLabel}: ${labels}`, `দেখানো হচ্ছে ${ariaLabel}: ${labels}`),
+    );
+    // shown/tr are derived from shownKey/language/ariaLabel for this update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey, language, ariaLabel]);
+
+  const sourcesChecked = new Intl.DateTimeFormat(
+    language === 'bn' ? 'bn-BD' : 'en-GB',
+    { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' },
+  ).format(new Date(`${WEB_NOTES_SOURCES_CHECKED}T00:00:00Z`));
 
   return (
     <div className="mb-8">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label={ariaLabel}>
+      <div
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        role="group"
+        aria-label={ariaLabel}
+      >
         {shown.map((note) => {
           const sourceUrl = safeHttpsUrl(note.sourceUrl);
           return (
@@ -74,7 +127,22 @@ export default function WebNotes({
           </button>
         )}
         <p className="text-xs leading-relaxed text-mist-600">
-          {tr('Auto-updates hourly · summaries with original source links.', 'প্রতি ঘণ্টায় নিজে থেকে হালনাগাদ হয় · মূল উৎসের লিংকসহ সংক্ষেপ।')}
+          {reducedMotion
+            ? tr(
+                'Auto-updates paused for reduced motion · summaries with original source links.',
+                'কম নড়াচড়ার পছন্দের জন্য নিজে থেকে হালনাগাদ বন্ধ আছে · মূল উৎসের লিংকসহ সংক্ষেপ।',
+              )
+            : tr(
+                'Auto-updates hourly · summaries with original source links.',
+                'প্রতি ঘণ্টায় নিজে থেকে হালনাগাদ হয় · মূল উৎসের লিংকসহ সংক্ষেপ।',
+              )}{' '}
+          {tr(
+            `Sources checked ${sourcesChecked}.`,
+            `উৎস যাচাই করা হয়েছে ${sourcesChecked}।`,
+          )}
+        </p>
+        <p className="sr-only" aria-live="polite" aria-atomic="true">
+          {announcement}
         </p>
       </div>
     </div>

@@ -71,6 +71,46 @@ describe('PWA precache selection', () => {
     expect(text).toMatch(/helplines/);
     expect(text).toMatch(/999|offline/);
   });
+  it('never precaches the AI companion chunk or /companion/ assets', () => {
+    // Joya/Joy companion: lazy chunk + public avatar/voice/corpus
+    // files load only when opened. Even a (mistaken) static import
+    // from the entry must not pull the companion into the shell.
+    const withCompanion: Record<string, BundleEntryLike> = {
+      ...bundle,
+      'assets/index-aaa.js': {
+        ...bundle['assets/index-aaa.js'],
+        imports: ['assets/shared-ccc.js', 'assets/CompanionPrototype-iii.js'],
+        dynamicImports: ['assets/CompanionPrototype-iii.js'],
+      },
+      'assets/CompanionPrototype-iii.js': {
+        type: 'chunk', fileName: 'assets/CompanionPrototype-iii.js',
+        facadeModuleId: '/src/features/companion/CompanionPrototype.tsx',
+        imports: ['assets/shared-ccc.js'],
+      },
+      'companion/avatar/joya.webp': {
+        type: 'asset', fileName: 'companion/avatar/joya.webp',
+      },
+      'companion/avatar/joy.webp': {
+        type: 'asset', fileName: 'companion/avatar/joy.webp',
+      },
+      'companion/audio/joya-en-greeting.mp3': {
+        type: 'asset', fileName: 'companion/audio/joya-en-greeting.mp3',
+      },
+      'companion/corpus.json': {
+        type: 'asset', fileName: 'companion/corpus.json',
+      },
+      'assets/CompanionPrototype-jjj.css': {
+        type: 'asset', fileName: 'assets/CompanionPrototype-jjj.css',
+      },
+    };
+    const assets = selectPrecacheAssets(withCompanion);
+    expect(assets.join(' ')).not.toMatch(/companion/i);
+    expect(assets.join(' ')).not.toMatch(/\.webp|\.mp3|corpus\.json/);
+    // The offline shell itself is unaffected.
+    expect(assets).toContain('/assets/index-aaa.js');
+    expect(assets).toContain('/assets/PanicMode-bbb.js');
+    expect(assets).toContain('/assets/shared-ccc.js');
+  });
   it('fails the build without a PanicMode chunk', () => {
     const { ['assets/PanicMode-bbb.js']: _omit, ...rest } = bundle;
     expect(() => selectPrecacheAssets(rest)).toThrow(/PanicMode/);
@@ -710,5 +750,23 @@ describe('CSP-safe theme-boot.js bootstrap', () => {
   it('is referenced as an external script in index.html (no unsafe-inline needed)', () => {
     const html = readFileSync(resolve('index.html'), 'utf8');
     expect(html).toContain('<script src="/theme-boot.js"></script>');
+  });
+});
+
+describe('companion SW route (SW spec)', () => {
+  it('cache-first /companion/*, corpus SWR, old companion versions purged on activate, never precached', () => {
+    const assets = selectPrecacheAssets(bundle);
+    const sw = buildServiceWorkerSource(assets);
+    expect(assets.join(' ')).not.toMatch(/companion/i);
+    expect(sw).toContain("const COMPANION_CACHE = 'psw-companion-v1';");
+    const route = sw.slice(sw.indexOf('/companion/'), sw.indexOf("request.headers.has('range')"));
+    expect(route).toContain('ignoreSearch: true');
+    expect(route).toContain('Companion file is not available offline yet.');
+    expect(route).toContain("url.pathname === '/companion/corpus.json'");
+    // Never silently populate: no cache.put outside corpus SWR guard.
+    expect(route.match(/cache\.put/g)).toHaveLength(1);
+    expect(route).toContain('names.includes(COMPANION_CACHE)');
+    const activate = sw.slice(sw.indexOf("'activate'"), sw.indexOf("'fetch'"));
+    expect(activate).toContain("k.startsWith('psw-companion-') && k !== COMPANION_CACHE");
   });
 });

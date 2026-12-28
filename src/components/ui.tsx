@@ -10,6 +10,35 @@ import {
   isPhysicalSymptomMessage,
 } from '../lib/crisisDetection';
 
+export const DEFAULT_CARD_STEPS_BN =
+  '1. এটি খুব তীব্র লাগছে। প্যানিকের ঢেউ সাধারণত কেটে যায়; শারীরিক লক্ষণ নিয়ে দুশ্চিন্তা হলে বা অনিরাপদ বোধ করলে আমি 999 নম্বরে কল করব বা জরুরি চিকিৎসা নেব।\n2. শ্বাস ধীর করি: 4 গুনে শ্বাস নিই, 6 গুনে ছাড়ি — সহজভাবে, জোর ছাড়া।\n3. চারপাশে যা দেখতে, শুনতে ও অনুভব করতে পারি তার নাম বলি।\n4. অনুভূতিগুলোর সঙ্গে লড়াই না করে সেগুলোকে থাকতে দিই।\n5. একটি ছোট, নিরাপদ পরের ধাপ বেছে নিই।';
+
+/** Lazy-screen fallback keeping tel:999 reachable while a chunk loads. */
+export function CrisisFallback() {
+  const { tr } = useLanguage();
+  return (
+    <div className="mx-auto max-w-3xl px-4 pt-10">
+      <a href="tel:999" className="font-bold underline">
+        {tr('Call 999', '৯৯৯-এ কল করুন')}
+      </a>
+    </div>
+  );
+}
+
+/** Shared companion entry row (Calm space): one look, >=44px, below 999/Kaan. */
+export function CompanionEntryButton({ onClick }: { onClick: () => void }) {
+  const { tr } = useLanguage();
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="mb-5 min-h-11 w-full rounded-card border border-glow-400/30 bg-glow-500/10 px-4 py-3 text-left text-sm font-semibold text-glow-300"
+    >
+      {tr('Stay with me — talk with Joya/Joy', 'আমার সঙ্গে থাকুন — জয়া/জয়ের সঙ্গে কথা বলুন')}
+    </button>
+  );
+}
+
 export function Screen({
   children,
   className = '',
