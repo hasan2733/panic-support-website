@@ -30,6 +30,13 @@ data, so the suite seeds everything before the app loads:
   (e.g. the chat composer) so captures never take the loading
   fallback, which the compare run's capture retries would
   otherwise outgrow.
+- Bangla article summaries are seeded in the summary cache
+  (otherwise BN Learn races the sequential AI-summary chain),
+  the data-saver suggestion is seeded dismissed, and
+  `navigator.onLine`/`connection` are pinned so environment
+  banners cannot appear in one run only. Font loads are
+  asserted (`document.fonts.check`) so a font-fetch failure is
+  a clear error, not a fallback-font diff.
 - Fresh browser context per test; `localStorage` seeded with
   guest mode (`psw_guest_mode=1`), language (`psw_language`) and
   appearance (`psw_appearance` theme). No real accounts or data.

@@ -104,6 +104,29 @@ async function seedGuest(page: Page, lang: Lang, theme: Theme) {
           'psw_appearance',
           JSON.stringify({ theme: t, fontSize: 'normal', accent: 'sage' }),
         )
+        // No data-saver suggestion banner (connection-derived).
+        localStorage.setItem(
+          'psw_data_saver',
+          JSON.stringify({ on: false, suggestionDismissed: true }),
+        )
+        // Fixed Bangla article summaries: without this, BN Learn
+        // races the sequential AI-summary chain (loading -> error
+        // per card, all endpoints aborted) against the capture.
+        localStorage.setItem(
+          'psw_latest_articles_bn_v1',
+          JSON.stringify({
+            '39000001': {
+              text: 'এটি একটি নির্দিষ্ট দৃশ্য-পরীক্ষার সারাংশ। এটি চিকিৎসা পরামর্শ নয়।',
+              modelLabel: 'Visual fixture',
+              savedAt: 1768449600000,
+            },
+            '39000002': {
+              text: 'দ্বিতীয় নির্দিষ্ট সারাংশ, কার্ডের বিন্যাস পরীক্ষার জন্য।',
+              modelLabel: 'Visual fixture',
+              savedAt: 1768449600000,
+            },
+          }),
+        )
       } catch {
         /* storage unavailable: guest shell still renders */
       }
@@ -124,6 +147,11 @@ async function seedGuest(page: Page, lang: Lang, theme: Theme) {
       // its initial state. setTimeout stays real: freezing it
       // stalls Playwright's own screenshot/font waits in-page.
       window.setInterval = (() => 0) as unknown as typeof window.setInterval
+      // Environment banners key off these; pin them.
+      Object.defineProperty(navigator, 'onLine', { get: () => true })
+      Object.defineProperty(navigator, 'connection', {
+        get: () => ({ effectiveType: '4g', downlink: 10, saveData: false }),
+      })
       // Deterministic Math.random (mulberry32, fixed seed).
       let state = 0x337337
       Math.random = () => {
@@ -189,19 +217,37 @@ async function settle(page: Page) {
       ),
     )
     await document.fonts.ready
+    // Fail loudly on a font-fetch failure instead of capturing
+    // fallback-font rendering as a mystery diff.
+    for (const font of [
+      '400 16px Figtree',
+      '700 16px Figtree',
+      '400 16px "Noto Sans Bengali"',
+      '700 16px "Noto Sans Bengali"',
+    ]) {
+      if (!document.fonts.check(font, 'বাংলা Aa')) {
+        throw new Error(`webfont not loaded: ${font}`)
+      }
+    }
     await Promise.all(
       Array.from(document.images).map((img) =>
         img.complete ? Promise.resolve() : img.decode().catch(() => undefined),
       ),
     )
-    await new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve)),
-    )
     const active = document.activeElement as HTMLElement | null
     active?.blur()
     window.scrollTo(0, 0)
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    )
   })
   await page.mouse.move(0, 0)
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  )
 }
 
 /** Click a visible nav button by its exact label (desktop sidebar
@@ -269,6 +315,10 @@ async function gotoScreen(
     await expect(
       page.getByText('Panic disorder: a visual fixture article'),
     ).toBeVisible()
+    if (lang === 'bn') {
+      // Seeded summary cache renders done immediately.
+      await expect(page.getByText('নির্দিষ্ট দৃশ্য-পরীক্ষার সারাংশ')).toBeVisible()
+    }
   } else if (screen === 'checkin' || screen === 'settings') {
     const label = nav[screen]
     if (!(await clickNav(page, label))) {
@@ -285,6 +335,11 @@ async function gotoScreen(
   // the baseline run captures once, the compare run retries, so
   // late-arriving UI diffs systematically without this.
   await page.waitForTimeout(1500)
+  // No loading skeleton / busy region may remain in frame.
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  if (screen === 'panic') {
+    await expect(page.locator('a[href^="tel:999"]').first()).toBeVisible()
+  }
   await settle(page)
 }
 

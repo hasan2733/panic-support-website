@@ -19,13 +19,7 @@ export default defineConfig({
   expect: {
     timeout: 15_000,
     toHaveScreenshot: {
-      // 0.5%: text-heavy chat screens showed run-to-run glyph
-      // rasterisation diffs above 0.1% on identical CI images
-      // after all determinism levers (seeded state/clock/random,
-      // frozen intervals, explicit font loads, network idle +
-      // hydration settle, hidden scrollbars). Layout shifts and
-      // colour changes diff far beyond this.
-      maxDiffPixelRatio: 0.005,
+maxDiffPixelRatio: 0.001,
       animations: 'disabled',
       caret: 'hide',
       scale: 'css',
