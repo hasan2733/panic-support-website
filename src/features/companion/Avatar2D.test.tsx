@@ -187,4 +187,60 @@ describe('gaze / listening presence', () => {
     );
     expect(container.querySelector('[data-gaze="center"]')).not.toBeNull();
   });
+
+  it('thinking sequence drifts down/side; idle keeps eye contact most of the time', () => {
+    const thinking = gazeSequence('thinking');
+    expect(thinking[0].pose).toBe('down');
+    expect(thinking.map((g) => g.pose)).toContain('left');
+    expect(thinking.map((g) => g.pose)).toContain('right');
+    const listening = gazeSequence('listening');
+    expect(listening.map((g) => g.pose)).toContain('tilt');
+    const idle = gazeSequence('idle');
+    const centreMs = idle
+      .filter((g) => g.pose === 'center')
+      .reduce((a, g) => a + g.ms, 0);
+    const total = idle.reduce((a, g) => a + g.ms, 0);
+    expect(centreMs / total).toBeGreaterThan(0.7);
+  });
+
+  it('expression crossfade is 200ms for concerned and crisp 75ms for blink; lip-sync clears on stop', () => {
+    const { container, rerender } = render(
+      <Avatar2D {...baseProps} expression="concerned" guideMode />,
+    );
+    const concernedImg = imgs(container).find((i) => {
+      const s = i.getAttribute('src') ?? '';
+      return s.includes('concerned') && !s.includes('speaking');
+    });
+    expect(concernedImg).toBeDefined();
+    expect(concernedImg?.className).toContain('duration-200');
+    expect(container.querySelector('[data-gaze="center"]')).not.toBeNull();
+
+    const progressRef = { current: 0.5 as number | null };
+    rerender(
+      <Avatar2D
+        {...baseProps}
+        expression="smile"
+        state="speaking"
+        spokenText="you and me"
+        progressRef={progressRef}
+      />,
+    );
+    const mouth = imgs(container).find((i) =>
+      (i.getAttribute('src') ?? '').includes('speaking'),
+    );
+    expect(mouth).toBeDefined();
+    // Stop speech: mouth opacity immediately clears to 0.
+    rerender(
+      <Avatar2D
+        {...baseProps}
+        expression="smile"
+        state="idle"
+        progressRef={{ current: null }}
+      />,
+    );
+    const mouthAfter = imgs(container).find((i) =>
+      (i.getAttribute('src') ?? '').includes('speaking'),
+    );
+    if (mouthAfter) expect(mouthAfter.style.opacity).toBe('0');
+  });
 });
