@@ -32,9 +32,12 @@ describe('AboutPage (guest accessible)', () => {
       expect(cta.className).not.toContain('text-white');
     }
     expect(screen.getByRole('link', { name: /Contribute code/i }).className).toContain('min-h-11');
-    // Contributor chips are links, so the global button min-height does not
-    // cover them; they carry min-h-11 themselves.
+    // Contributor chips and the discussion link are anchors, so the global
+    // button min-height does not cover them; they carry min-h-11 themselves.
     expect(screen.getByRole('link', { name: /Akanksha Gupta/i }).className).toContain('min-h-11');
+    expect(screen.getByRole('link', { name: /GitHub discussion #177/i }).className).toContain(
+      'min-h-11',
+    );
   });
 
   it('matches /about and #/about routes only', () => {
