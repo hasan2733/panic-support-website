@@ -85,6 +85,8 @@ code), intentional change (update baselines, below), or flake
 then a narrow mask, tolerance last). Never update baselines
 just to make CI green.
 
+Chat captures pin the transcript and support rail scroll position to the top after fonts settle: the transcript ResizeObserver otherwise re-sticks to the bottom on container resizes, and the empty-state starter prompts overflow the transcript, making the captured offset timing-dependent.
+
 ## Updating baselines intentionally
 
 Baselines are generated **in CI only**, because rendering varies

@@ -341,6 +341,38 @@ async function gotoScreen(
     ).toBeVisible()
   }
   await settle(page)
+  if (screen === 'chat-empty' || screen === 'chat-seeded') {
+    // The transcript ResizeObserver re-sticks to the bottom whenever
+    // the container resizes (font swap, toolbar wrap, banners), and
+    // the empty-state starter prompts overflow the transcript, so
+    // the captured scroll offset depends on resize timing. Pin the
+    // transcript and support rail to the top after fonts settle.
+    await page.evaluate(async () => {
+      const transcript = document.querySelector(
+        '[data-testid="chat-transcript"]',
+      )
+      if (transcript) {
+        transcript.scrollTop = 0
+        transcript.scrollLeft = 0
+      }
+      document.querySelectorAll('aside').forEach((el) => {
+        el.scrollTop = 0
+        el.scrollLeft = 0
+      })
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      )
+    })
+    if (screen === 'chat-empty') {
+      await expect(
+        page.getByText(
+          lang === 'bn'
+            ? 'এখন আপনি কেমন অনুভব করছেন?'
+            : 'How are you feeling right now?',
+        ),
+      ).toBeVisible()
+    }
+  }
 }
 
 const SCREENS = [
