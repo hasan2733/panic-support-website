@@ -48,7 +48,7 @@ data, so the suite seeds everything before the app loads:
   page; `setTimeout` stays real because freezing it stalls
   Playwright's in-page screenshot/font waits), every webfont
   family/weight is loaded explicitly before capture, and the
-  suite waits for network idle — `document.fonts.ready` alone
+  suite waits for network idle plus a short hydration settle — `document.fonts.ready` alone
   can resolve before the font CSS arrives.
 - Scrollbars are hidden and the page is scrolled to the top
   before capture (thumb size/position and focus-scroll offsets
