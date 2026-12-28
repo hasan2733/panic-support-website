@@ -1,11 +1,4 @@
-import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-
-// jsdom may expose a Crypto without SubtleCrypto; use Node's
-// WebCrypto (same API as browsers) for these unit tests.
-if (!globalThis.crypto?.subtle) {
-  Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
-}
 import {
   E2eeWrongSecretError,
   createVault,
@@ -67,7 +60,7 @@ describe('e2ee crypto (#331 phase 1)', () => {
       unlockWithRecoveryCode(UID, created.metadata, 'AAAA-AAAA-AAAA-AAAA'),
     ).rejects.toBeInstanceOf(E2eeWrongSecretError);
     // Tampered KDF parameters are rejected before deriving.
-    const tampered = structuredClone(created.metadata);
+    const tampered = JSON.parse(JSON.stringify(created.metadata)) as typeof created.metadata;
     tampered.passphrase.iterations = 1;
     await expect(unlockWithPassphrase(UID, tampered, PASS)).rejects.toBeInstanceOf(
       E2eeWrongSecretError,
