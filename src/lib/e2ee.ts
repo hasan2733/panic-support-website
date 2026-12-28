@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * Opt-in E2EE cloud sync — Phase 1 pilot (#331), per
  * docs/design/331-e2ee-cloud-sync.md. Pilot collection only

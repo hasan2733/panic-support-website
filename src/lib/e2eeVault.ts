@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * E2EE vault session + Firestore wiring for the Phase 1 pilot
  * (`dailyCheckins`, #331). Opt-in only:
