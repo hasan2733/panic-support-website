@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { addItem, deleteItem, updateItem } from '../lib/db';
+import { preferredScrollBehavior } from '../lib/scroll';
 import type { Favorite } from '../types';
 import {
   BOOK_RECS,
@@ -129,7 +130,7 @@ export default function LearningLibrary() {
     setNoteDraft('');
     setProgressDraft(null);
     setWriteError('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   };
 
   const openBook = (b: BookRec) => {
@@ -138,7 +139,7 @@ export default function LearningLibrary() {
     setNoteFor(null);
     setNoteDraft('');
     setWriteError('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   };
 
   const current = LEARNING_RESOURCES.find((r) => r.id === openId) ?? null;

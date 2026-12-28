@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Switch } from './ui';
+import { Switch, confirmDialog } from './ui';
 import {
   IconBook,
   IconCalendarCheck,
@@ -126,5 +126,41 @@ describe('navigation icons', () => {
     expect(container.querySelector('[data-icon="gear"]')?.innerHTML).toBe(
       container.querySelector('[data-icon="sliders"]')?.innerHTML,
     );
+  });
+});
+
+describe('confirmDialog', () => {
+  it('locks body scroll while open, traps Tab, closes on Escape, and restores scroll and focus', async () => {
+    document.body.style.overflow = 'auto';
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Trigger';
+    document.body.append(trigger);
+    trigger.focus();
+
+    const resultPromise = confirmDialog('Delete this item?');
+    expect(document.body.style.overflow).toBe('hidden');
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    const confirm = screen.getByRole('button', { name: 'Delete' });
+    expect(cancel).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(confirm).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(cancel).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await expect(resultPromise).resolves.toBe(false);
+    expect(document.body.style.overflow).toBe('auto');
+    expect(trigger).toHaveFocus();
+    trigger.remove();
+  });
+
+  it('resolves true on Confirm and restores body scroll', async () => {
+    document.body.style.overflow = '';
+    const resultPromise = confirmDialog('Remove item?', 'Remove');
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await expect(resultPromise).resolves.toBe(true);
+    expect(document.body.style.overflow).toBe('');
   });
 });

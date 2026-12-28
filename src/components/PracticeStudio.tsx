@@ -18,6 +18,7 @@ import {
   resolveBnAudioSrc,
 } from '../data/bnAudio';
 import { pickVoice, splitSentences } from '../lib/speech';
+import { preferredScrollBehavior } from '../lib/scroll';
 import {
   TECHNIQUES,
   TECHNIQUE_CATEGORIES,
@@ -232,7 +233,7 @@ function SyncedMeditationCard({
       activeEl.offsetTop - container.offsetTop - container.clientHeight / 2 + activeEl.clientHeight / 2,
     );
     if (typeof container.scrollTo === 'function') {
-      container.scrollTo({ top, behavior: 'smooth' });
+      container.scrollTo({ top, behavior: preferredScrollBehavior() });
     } else {
       container.scrollTop = top;
     }

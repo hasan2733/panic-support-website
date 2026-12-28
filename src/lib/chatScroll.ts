@@ -11,6 +11,10 @@
  *   with the keyboard open yanks the page up).
  */
 
+import { scrollBehavior, prefersReducedMotion } from './scroll';
+
+export { scrollBehavior, prefersReducedMotion };
+
 /** Distance from the bottom (px) that still counts as "following along". */
 export const NEAR_BOTTOM_THRESHOLD_PX = 140;
 
@@ -46,11 +50,6 @@ export function decideScrollAction(opts: {
   return 'pill';
 }
 
-/** Smooth unless the user prefers reduced motion. */
-export function scrollBehavior(reducedMotion: boolean): ScrollBehavior {
-  return reducedMotion ? 'auto' : 'smooth';
-}
-
 /**
  * Scroll ONLY the transcript container to its bottom. Never touches the
  * page/window scroll position.
@@ -61,14 +60,6 @@ export function scrollContainerToBottom(
 ): void {
   if (!el) return;
   el.scrollTo({ top: el.scrollHeight, behavior: scrollBehavior(reducedMotion) });
-}
-
-export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
 }
 
 /**

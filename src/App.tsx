@@ -17,6 +17,7 @@ import { LogoMark, SkeletonCard } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
 import { useCheckInReminder } from './hooks/useCheckInReminder';
+import { useModalDialog } from './hooks/useModalDialog';
 import { useRoutineReminders } from './hooks/useRoutineReminders';
 import {
   SNOOZE_MINUTES,
@@ -825,14 +826,7 @@ function Shell() {
       )}
 
       {neutralOpen && (
-        <div className="fixed inset-0 z-[70] grid place-items-center bg-night-950 px-4" role="dialog" aria-modal="true" aria-label={tr('A quiet page', 'একটি নিরিবিলি পৃষ্ঠা')}>
-          <div className="text-center">
-            <p className="font-display text-2xl text-mist-50">{tr('A quiet moment.', 'একটি নিরিবিলি মুহূর্ত।')}</p>
-            <button type="button" onClick={() => setNeutralOpen(false)} className="mt-5 min-h-11 rounded-full border border-night-700/70 px-5 text-sm font-medium text-mist-100 hover:bg-night-850">
-              {tr('Return', 'ফিরুন')}
-            </button>
-          </div>
-        </div>
+        <QuickExitDialog onClose={() => setNeutralOpen(false)} />
       )}
 
       {/* Emergency Alert Modal - shown when reach out button is clicked */}
@@ -873,6 +867,37 @@ function Shell() {
         </ErrorBoundary>
       )}
       {!panicOpen && guestPanicOverlay}
+    </div>
+  );
+}
+
+function QuickExitDialog({ onClose }: { onClose: () => void }) {
+  const { tr } = useLanguage();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const returnRef = useRef<HTMLButtonElement>(null);
+  useModalDialog(dialogRef, onClose, returnRef);
+  return (
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-[70] grid place-items-center bg-night-950 px-4 outline-none"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tr('A quiet page', 'একটি নিরিবিলি পৃষ্ঠা')}
+    >
+      <div className="text-center">
+        <p className="font-display text-2xl text-mist-50">
+          {tr('A quiet moment.', 'একটি নিরিবিলি মুহূর্ত।')}
+        </p>
+        <button
+          ref={returnRef}
+          type="button"
+          onClick={onClose}
+          className="mt-5 min-h-11 rounded-full border border-night-700/70 px-5 text-sm font-medium text-mist-100 hover:bg-night-850"
+        >
+          {tr('Return', 'ফিরুন')}
+        </button>
+      </div>
     </div>
   );
 }

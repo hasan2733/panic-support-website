@@ -18,6 +18,7 @@ import { Card, GhostButton } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import ArticleReader from './ArticleReader';
 import { articleToReaderDocument } from '../data/learning';
+import { preferredScrollBehavior } from '../lib/scroll';
 import {
   INTEGRITY_CACHE_VERSION,
   citationMissingLabel,
@@ -58,7 +59,7 @@ export default function LatestArticles() {
 
   const openReader = (id: string) => {
     setReadingId(id);
-    sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    sectionRef.current?.scrollIntoView?.({ behavior: preferredScrollBehavior(), block: 'start' });
   };
 
   const load = async (force = false) => {
@@ -148,7 +149,7 @@ export default function LatestArticles() {
           )}
           onBack={() => {
             setReadingId(null);
-            sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+            sectionRef.current?.scrollIntoView?.({ behavior: preferredScrollBehavior(), block: 'start' });
           }}
         />
       </div>

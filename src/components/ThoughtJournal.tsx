@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
 import { addItem, deleteItem, updateItem } from '../lib/db';
+import { preferredScrollBehavior } from '../lib/scroll';
 import {
   isJournalDraftEmpty,
   readJournalDraft,
@@ -403,7 +404,7 @@ function ThoughtJournalScope() {
     setEditingId(r.id);
     setShowForm(true);
     setError(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   };
 
   const remove = async (id: string) => {

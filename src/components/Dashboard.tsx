@@ -18,6 +18,7 @@ import {
   type ComponentType,
 } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { preferredScrollBehavior } from '../lib/scroll';
 import { useCollection } from '../hooks/useCollection';
 import { useDailyCheckins } from '../hooks/useDailyCheckins';
 import { useSiteContent } from '../hooks/useSiteContent';
@@ -321,7 +322,10 @@ export default function Dashboard({
   };
 
   const scrollTo = (ref: React.RefObject<HTMLDivElement | null>) =>
-    ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    ref.current?.scrollIntoView?.({
+      behavior: preferredScrollBehavior(),
+      block: 'start',
+    });
 
   // Toolbox is the sole shortcut block; calm-now and reach-out stay in the
   // hero and are deliberately not pinnable (see lib/toolbox).

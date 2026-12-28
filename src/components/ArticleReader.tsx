@@ -40,6 +40,7 @@ import {
   type LearningProgress,
 } from '../lib/learningProgress';
 import { runLearningAi, type LearningAiKind } from '../lib/learningAi';
+import { preferredScrollBehavior } from '../lib/scroll';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   Card,
@@ -170,7 +171,7 @@ export default function ArticleReader({
         () =>
           sectionRefs.current
             .get(section.id)
-            ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+            ?.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' }),
         60,
       );
     }
@@ -191,7 +192,7 @@ export default function ArticleReader({
             ? (paragraphRefs.current.get(key) ??
               sectionRefs.current.get(sectionId))
             : sectionRefs.current.get(sectionId);
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target?.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' });
       },
       index !== safeChapterIndex ? 80 : 0,
     );

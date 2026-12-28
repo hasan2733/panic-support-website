@@ -443,6 +443,8 @@ export function confirmDialog(message: string, confirmLabel = 'Delete'): Promise
     readStoredLanguage() === 'bn' ? bn : en;
   return new Promise((resolve) => {
     const opener = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const overlay = document.createElement('div');
     overlay.className = 'fixed inset-0 z-[70] grid place-items-center bg-night-950/85 p-4 backdrop-blur-sm';
     const box = document.createElement('div');
@@ -466,6 +468,7 @@ export function confirmDialog(message: string, confirmLabel = 'Delete'): Promise
     confirm.className = 'flex-1 min-h-11 rounded-2xl border border-rosesoft-300/40 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300';
     const done = (value: boolean) => {
       document.removeEventListener('keydown', onKey, true);
+      document.body.style.overflow = previousOverflow;
       overlay.remove();
       opener?.focus?.();
       resolve(value);

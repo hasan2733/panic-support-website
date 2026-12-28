@@ -414,4 +414,56 @@ describe("App offline-first Calm space access", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Call 999/ })).toBeInTheDocument();
   });
+
+  it("quick-exit dialog focuses Return, locks scroll, traps Tab, closes on Escape, and restores focus", async () => {
+    setAuthState({ loading: false });
+    localStorage.setItem("psw_guest_mode", "1");
+    localStorage.setItem(
+      "psw_calm_setup",
+      JSON.stringify({
+        plan: [],
+        cardMessage: "",
+        preferNonBreathing: false,
+        sensory: {
+          reduceMotion: false,
+          largeText: false,
+          highContrast: false,
+          minimalWords: false,
+          noSound: false,
+        },
+        discreet: true,
+      }),
+    );
+    document.body.style.overflow = "";
+    render(<App />);
+    await screen.findByRole("heading", { name: "Today" }, { timeout: 5000 });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "My calm plan" })[0],
+    );
+    const qeBtn = await screen.findByRole(
+      "button",
+      { name: "Quick exit" },
+      { timeout: 5000 },
+    );
+    qeBtn.focus();
+    fireEvent.click(qeBtn);
+
+    const dialog = await screen.findByRole("dialog", { name: "A quiet page" });
+    const ret = screen.getByRole("button", { name: "Return" });
+    expect(dialog).toBeInTheDocument();
+    expect(ret).toHaveFocus();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.keyDown(ret, { key: "Tab" });
+    expect(ret).toHaveFocus();
+    fireEvent.keyDown(ret, { key: "Tab", shiftKey: true });
+    expect(ret).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(
+      screen.queryByRole("dialog", { name: "A quiet page" }),
+    ).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe("");
+    expect(qeBtn).toHaveFocus();
+  });
 });
