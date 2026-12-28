@@ -177,9 +177,9 @@ describe('F19 moderator expiry + scope', () => {
     batchMocks.commit.mockRejectedValue(denied);
     // Fails loudly (rules-not-published) instead of writing a grant
     // with no expiry/scopes.
-    await expect(
-      appointModerator('mod@example.com', 'admin-uid'),
-    ).rejects.toBe(denied);
+    await expect(appointModerator('mod@example.com', 'admin-uid')).rejects.toBe(
+      denied,
+    );
     expect(batchMocks.commit).toHaveBeenCalledTimes(1);
     const written = batchMocks.set.mock.calls[0][1];
     expect(written).toHaveProperty('expiresAt');
@@ -188,10 +188,13 @@ describe('F19 moderator expiry + scope', () => {
 });
 
 describe('F09/F33 helpline staleness', () => {
-  it('fresh verification is not stale; old or bad dates are', () => {
+  it('fresh verification is not stale; past 90 days or bad dates are', () => {
     const verified = Date.parse('2026-12-26');
     expect(isHelplineStale('2026-12-26', verified + 86_400_000)).toBe(false);
-    expect(isHelplineStale('2026-12-26', verified + 181 * 86_400_000)).toBe(
+    expect(isHelplineStale('2026-12-26', verified + 90 * 86_400_000)).toBe(
+      false,
+    );
+    expect(isHelplineStale('2026-12-26', verified + 91 * 86_400_000)).toBe(
       true,
     );
     expect(isHelplineStale('not-a-date')).toBe(true);
