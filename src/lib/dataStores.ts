@@ -326,6 +326,27 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnWipe: true,
     clearOnLogout: true,
   },
+  // AI companion choice + prefs: device-local only, never synced or
+  // sent to a provider (faithChoice precedent); registered so
+  // export/import/delete-all/logout cover them.
+  ...(
+    [
+      ['companionChoice', 'string', 'psw_companion_choice'],
+      ['companionPrefs', 'json', 'psw_companion_prefs'],
+      ['companionMicConsent', 'string', 'psw_companion_mic_consent_v1'],
+      ['companionBetaAck', 'string', 'psw_companion_beta_ack'],
+    ] as const
+  ).map(([id, kind, key]) => ({
+    id,
+    kind,
+    key: guestBase(key),
+    // Not exportable: choice/prefs/mic consent are sensitive by
+    // inference and trivial to re-choose after an import; a backup
+    // file must not carry them.
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  })),
   {
     id: 'checkinReminder',
     kind: 'json',
@@ -773,6 +794,19 @@ export async function clearMemoryCaches(
   await Promise.allSettled(jobs);
 }
 
+/** Purge every companion offline-pack version (URLs reveal choice). */
+export async function purgeCompanionCaches(): Promise<void> {
+  try {
+    if (typeof caches === 'undefined') return;
+    const keys = await caches.keys();
+    await Promise.all(
+      keys.filter((k) => k.startsWith('psw-companion-')).map((k) => caches.delete(k)),
+    );
+  } catch {
+    /* Cache Storage unavailable */
+  }
+}
+
 export interface ClearLocalOptions {
   /** 'wipe' = delete-all/account deletion; 'logout' = sign-out. */
   reason: 'wipe' | 'logout';
@@ -879,6 +913,9 @@ export async function clearLocalData(
   } catch {
     /* storage unavailable */
   }
+  // Companion offline pack (Cache Storage, device-global): cached
+  // URLs reveal companion+language, so wipe AND logout purge it.
+  await purgeCompanionCaches();
   await clearMemoryCaches(scope, reason);
   if (reason === 'wipe') {
     // Delete encryption keys whose ciphertext is now fully gone
@@ -897,6 +934,7 @@ export async function clearLocalData(
     window.dispatchEvent(new Event('psw-learning-progress-changed'));
     window.dispatchEvent(new Event('psw-routine-changed'));
     window.dispatchEvent(new Event('psw-faith-choice-changed'));
+    window.dispatchEvent(new Event('psw-companion-choice-changed'));
     window.dispatchEvent(new Event('psw-coping-feedback-changed'));
     window.dispatchEvent(new Event('psw-calm-setup-changed'));
   } catch {
@@ -920,6 +958,10 @@ export const LOCAL_ONLY_STORE_IDS = [
   'toolbox',
   'islamicComfortOptIn',
   'faithChoice',
+  'companionChoice',
+  'companionPrefs',
+  'companionMicConsent',
+  'companionBetaAck',
   'checkinReminder',
   'chatProvider',
   'keylessModel',
@@ -1475,7 +1517,9 @@ function validateRow(collection: string, row: unknown): ImportRow {
         (row.distressAfter ?? null) !== null ||
         (row.helpful !== 'yes' && row.helpful !== 'no'))
     ) {
-      fail('A panic-adaptive coping row must have null distress and a yes/no answer.');
+      fail(
+        'A panic-adaptive coping row must have null distress and a yes/no answer.',
+      );
     }
     if (typeof row.id === 'string' && row.id.length > 128) {
       fail('A coping feedback row has an invalid id.');
@@ -1584,6 +1628,20 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
         !['islam', 'hinduism', 'christianity', 'secular'].includes(
           value as string,
         )
+      ) {
+        bad();
+      }
+      if (
+        store.id === 'companionChoice' &&
+        value !== 'joya' &&
+        value !== 'joy'
+      ) {
+        bad();
+      }
+      if (
+        (store.id === 'companionMicConsent' ||
+          store.id === 'companionBetaAck') &&
+        value !== '1'
       ) {
         bad();
       }
@@ -1843,6 +1901,14 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       if (store.id === 'learningProgress') {
         const v = value as Record<string, unknown>;
         if (v.docs !== undefined && !isPlainObject(v.docs)) bad();
+      }
+      if (
+        store.id === 'companionPrefs' &&
+        Object.values(value as Record<string, unknown>).some(
+          (v) => typeof v !== 'boolean',
+        )
+      ) {
+        bad();
       }
       if (store.id === 'checkinReminder') {
         const v = value as Record<string, unknown>;
@@ -2652,6 +2718,7 @@ export async function importLocalData(
     window.dispatchEvent(new Event('psw-emergency-contacts-changed'));
     window.dispatchEvent(new Event('psw-learning-progress-changed'));
     window.dispatchEvent(new Event('psw-faith-choice-changed'));
+    window.dispatchEvent(new Event('psw-companion-choice-changed'));
     window.dispatchEvent(new Event('psw-coping-feedback-changed'));
     window.dispatchEvent(new Event(DATA_SCOPE_CHANGED_EVENT));
   } catch {
