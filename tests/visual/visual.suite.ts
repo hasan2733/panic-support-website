@@ -225,9 +225,19 @@ async function settle(page: Page) {
       )
       await document.fonts.ready
       const faces = Array.from(document.fonts)
-      const loaded = (family: string) =>
-        faces.some((f) => f.family.includes(family) && f.status === 'loaded')
-      if (loaded('Figtree') && loaded('Noto Sans Bengali')) break
+      const loaded = (family: string, weight: string) =>
+        faces.some(
+          (f) =>
+            f.family.includes(family) &&
+            f.status === 'loaded' &&
+            (f.weight === weight || f.weight.includes(weight)),
+        )
+      const ready =
+        ['400', '500', '600', '700'].every(
+          (w) => loaded('Figtree', w) && loaded('Noto Sans Bengali', w),
+        ) &&
+        ['400', '500', '600'].every((w) => loaded('Fraunces', w))
+      if (ready) break
       if (performance.now() > deadline) {
         throw new Error('webfonts not loaded: Figtree / Noto Sans Bengali')
       }
