@@ -211,23 +211,27 @@ async function settle(page: Page) {
       ['500 16px "Noto Naskh Arabic"', 'سلام'],
       ['600 16px "Noto Naskh Arabic"', 'سلام'],
     ]
-    await Promise.all(
-      loads.map(([font, sample]) =>
-        document.fonts.load(font, sample).catch(() => []),
-      ),
-    )
-    await document.fonts.ready
-    // Fail loudly on a font-fetch failure instead of capturing
-    // fallback-font rendering as a mystery diff.
-    for (const [font, sample] of [
-      ['400 16px Figtree', 'Aa'],
-      ['700 16px Figtree', 'Aa'],
-      ['400 16px "Noto Sans Bengali"', 'বাংলা'],
-      ['700 16px "Noto Sans Bengali"', 'বাংলা'],
-    ] as const) {
-      if (!document.fonts.check(font, sample)) {
-        throw new Error(`webfont not loaded: ${font}`)
+    // document.fonts.check() returns true for a family not yet in
+    // the FontFaceSet, so it cannot prove the webfont CSS arrived.
+    // Poll actual faces and require loaded Figtree + Bengali faces;
+    // otherwise a slow font fetch captures fallback rendering in
+    // one run only (chat/panic diffs of ~1k pixels).
+    const deadline = performance.now() + 15_000
+    for (;;) {
+      await Promise.all(
+        loads.map(([font, sample]) =>
+          document.fonts.load(font, sample).catch(() => []),
+        ),
+      )
+      await document.fonts.ready
+      const faces = Array.from(document.fonts)
+      const loaded = (family: string) =>
+        faces.some((f) => f.family.includes(family) && f.status === 'loaded')
+      if (loaded('Figtree') && loaded('Noto Sans Bengali')) break
+      if (performance.now() > deadline) {
+        throw new Error('webfonts not loaded: Figtree / Noto Sans Bengali')
       }
+      await new Promise((resolve) => setTimeout(resolve, 250))
     }
     await Promise.all(
       Array.from(document.images).map((img) =>
