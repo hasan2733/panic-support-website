@@ -6,6 +6,9 @@ import {
   EmailAuthProvider,
   GithubAuthProvider,
   GoogleAuthProvider,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  setPersistence,
   deleteUser,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
@@ -29,71 +32,171 @@ import {
   type ReactNode,
 } from 'react';
 import { auth } from '../lib/firebase';
+import {
+  persistenceForRememberMe,
+  writeAuthPersistenceChoice,
+} from '../lib/authPersistence';
+import {
+  activateDataScope,
+  clearLocalData,
+  localOnlyStoresPresent,
+} from '../lib/dataStores';
+
+export interface SignInOptions {
+  /**
+   * Remember-me choice: true (default) keeps the session on this
+   * device (LOCAL persistence); false is the shared-device choice —
+   * session-only persistence, signed out when the tab/browser closes.
+   */
+  rememberMe?: boolean;
+}
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   authError: string | null;
-  signUp: (email: string, password: string, nickname: string) => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
-  signInWithGithub: () => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
-  signInWithGithubRedirect: () => Promise<void>;
+  signUp: (
+    email: string,
+    password: string,
+    nickname: string,
+    opts?: SignInOptions,
+  ) => Promise<void>;
+  signIn: (
+    email: string,
+    password: string,
+    opts?: SignInOptions,
+  ) => Promise<void>;
+  signInWithGithub: (opts?: SignInOptions) => Promise<void>;
+  signInWithGoogle: (opts?: SignInOptions) => Promise<void>;
+  signInWithGithubRedirect: (opts?: SignInOptions) => Promise<void>;
   sendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<void>;
   logOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updateNickname: (nickname: string) => Promise<void>;
-  deleteAccount: (password?: string) => Promise<void>;
+  /**
+   * Delete the account. Identity is re-verified FIRST (password, or
+   * the provider sign-in prompt); only then does `beforeDelete` run
+   * (e.g. wiping stored data), and only after it succeeds is the
+   * account itself deleted. A wrong password or cancelled prompt
+   * therefore destroys nothing, and a failing `beforeDelete` leaves
+   * the account alive.
+   */
+  deleteAccount: (
+    password?: string,
+    opts?: { beforeDelete?: () => Promise<void> },
+  ) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+/**
+ * Bilingual auth errors. AuthProvider wraps LanguageProvider and
+ * LanguageContext imports useAuth, so importing useLanguage here would
+ * be a cycle — read the stored choice ('psw_language', see
+ * LanguageContext) directly at error time instead.
+ */
+function authTr(en: string, bn: string): string {
+  try {
+    return localStorage.getItem('psw_language') === 'bn' ? bn : en;
+  } catch {
+    return en;
+  }
+}
 
 /** Turn a Firebase Auth error code into a calm, human-readable message. */
 export function friendlyAuthError(code: string): string {
   switch (code) {
     case 'auth/invalid-email':
-      return 'That email address does not look right. Please check it and try again.';
+      return authTr(
+        'That email address does not look right. Please check it and try again.',
+        'এই ইমেইল ঠিকানাটি ঠিক মনে হচ্ছে না। যাচাই করে আবার চেষ্টা করুন।',
+      );
     case 'auth/user-not-found':
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
       // One generic message so the form does not reveal whether an
       // account exists for an email address.
-      return 'Those sign-in details did not work. Check your email and password, or reset your password.';
+      return authTr(
+        'Those sign-in details did not work. Check your email and password, or reset your password.',
+        'সাইন-ইনের তথ্য মেলেনি। ইমেইল ও পাসওয়ার্ড যাচাই করুন, অথবা পাসওয়ার্ড রিসেট করুন।',
+      );
     case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Try signing in instead.';
+      return authTr(
+        'An account with this email already exists. Try signing in instead.',
+        'এই ইমেইলে ইতিমধ্যে একটি অ্যাকাউন্ট আছে। সাইন ইন করে দেখুন।',
+      );
     case 'auth/weak-password':
-      return 'Please choose a password with at least 6 characters.';
+      return authTr(
+        'Please choose a password with at least 6 characters.',
+        'কমপক্ষে 6 অক্ষরের একটি পাসওয়ার্ড বেছে নিন।',
+      );
     case 'auth/network-request-failed':
-      return 'The app could not reach the login service. Check your connection and try again.';
+      return authTr(
+        'The app could not reach the login service. Check your connection and try again.',
+        'লগইন সার্ভিসে পৌঁছানো যায়নি। সংযোগ যাচাই করে আবার চেষ্টা করুন।',
+      );
     case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a little while and try again.';
+      return authTr(
+        'Too many attempts. Please wait a little while and try again.',
+        'অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।',
+      );
     case 'auth/operation-not-allowed':
-      return 'That sign-in method is not enabled for this Firebase project yet. Enable it in Firebase Console → Authentication → Sign-in method.';
+      return authTr(
+        'That sign-in method is not enabled for this Firebase project yet. Enable it in Firebase Console → Authentication → Sign-in method.',
+        'এই পদ্ধতিতে এখন সাইন ইন করা যাচ্ছে না। অন্য পদ্ধতিতে চেষ্টা করুন, অথবা কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+      );
     case 'auth/popup-blocked':
-      return 'Your browser blocked the sign-in popup window. Please allow popups for this site and try again.';
+      return authTr(
+        'Your browser blocked the sign-in popup window. Please allow popups for this site and try again.',
+        'আপনার ব্রাউজার সাইন-ইনের পপআপ আটকে দিয়েছে। এই সাইটের জন্য পপআপ অনুমোদন করে আবার চেষ্টা করুন।',
+      );
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
-      return 'Sign-in was closed before finishing. Click again to try once more.';
+      return authTr(
+        'Sign-in was closed before finishing. Click again to try once more.',
+        'শেষ হওয়ার আগেই সাইন-ইন বন্ধ হয়ে গেছে। আবার চেষ্টা করতে ক্লিক করুন।',
+      );
     case 'auth/account-exists-with-different-credential':
-      return 'An account with this email already exists with a different sign-in method. Try signing in the way you first created it.';
+      return authTr(
+        'An account with this email already exists with a different sign-in method. Try signing in the way you first created it.',
+        'এই ইমেইলে অন্য পদ্ধতিতে তৈরি একটি অ্যাকাউন্ট আছে। প্রথমে যেভাবে তৈরি করেছিলেন, সেভাবে সাইন ইন করুন।',
+      );
     case 'auth/unauthorized-domain':
-      return 'This domain is not authorized for OAuth popups in Firebase Console → Authentication → Settings → Authorized domains.';
+      return authTr(
+        'This domain is not authorized for OAuth popups in Firebase Console → Authentication → Settings → Authorized domains.',
+        'এই পদ্ধতিতে এখন সাইন ইন করা যাচ্ছে না। অন্য পদ্ধতিতে চেষ্টা করুন, অথবা কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+      );
     case 'auth/internal-error':
-      return 'Sign-in failed inside Firebase Authentication (auth/internal-error). Check the provider settings in Firebase Console and try again.';
+      return authTr(
+        'Sign-in failed inside Firebase Authentication (auth/internal-error). Check the provider settings in Firebase Console and try again.',
+        'এই পদ্ধতিতে এখন সাইন ইন করা যাচ্ছে না। অন্য পদ্ধতিতে চেষ্টা করুন, অথবা কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+      );
     case 'auth/web-storage-unsupported':
-      return 'Browser storage/cookies are restricted for popup sign-in. Allow cookies for Firebase Auth and try again.';
+      return authTr(
+        'Browser storage/cookies are restricted for popup sign-in. Allow cookies for Firebase Auth and try again.',
+        'পপআপ সাইন-ইনের জন্য ব্রাউজারের স্টোরেজ/কুকি সীমিত করা আছে। Firebase Auth-এর জন্য কুকি অনুমোদন করে আবার চেষ্টা করুন।',
+      );
     case 'auth/credential-already-in-use':
     case 'auth/user-cancelled':
     case 'auth/missing-or-invalid-nonce':
     case 'auth/rejected-credential':
     case 'auth/invalid-oauth-provider':
     case 'auth/admin-restricted-operation':
-      return `Authentication could not complete (${code}). Check Firebase Authentication provider settings or try redirect sign-in.`;
+      return authTr(
+        `Authentication could not complete (${code}). Check Firebase Authentication provider settings or try redirect sign-in.`,
+        'এই পদ্ধতিতে এখন সাইন ইন করা যাচ্ছে না। অন্য পদ্ধতিতে চেষ্টা করুন, অথবা কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+      );
     default:
       return code
-        ? `Something went wrong signing you in (${code}). Please try again.`
-        : 'Something went wrong signing you in. Please try again.';
+        ? authTr(
+            `Something went wrong signing you in (${code}). Please try again.`,
+            `সাইন ইন করতে গিয়ে সমস্যা হয়েছে (${code})। আবার চেষ্টা করুন।`,
+          )
+        : authTr(
+            'Something went wrong signing you in. Please try again.',
+            'সাইন ইন করতে গিয়ে সমস্যা হয়েছে। আবার চেষ্টা করুন।',
+          );
   }
 }
 
@@ -108,7 +211,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const timeout = window.setTimeout(() => {
       if (!initialized) {
         setAuthError(
-          'Sign-in is taking longer than expected. Check your connection, then reload the app and try again.',
+          authTr(
+            'Sign-in is taking longer than expected. Check your connection, then reload the app and try again.',
+            'সাইন-ইনে স্বাভাবিকের চেয়ে বেশি সময় লাগছে। সংযোগ যাচাই করে অ্যাপ আবার লোড করে চেষ্টা করুন।',
+          ),
         );
         setLoading(false);
       }
@@ -119,6 +225,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       (u) => {
         initialized = true;
         window.clearTimeout(timeout);
+        // Point scoped local data (prefs, drafts, API-key slot) at
+        // this account before any screen for it mounts.
+        activateDataScope(u?.uid ?? null);
         setUser(u);
         setAuthError(null);
         setLoading(false);
@@ -128,7 +237,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(timeout);
         console.error('Firebase auth state initialization failed.', error);
         setAuthError(
-          'Unable to check your sign-in status. Check your connection and reload the app.',
+          authTr(
+            'Unable to check your sign-in status. Check your connection and reload the app.',
+            'আপনার সাইন-ইনের অবস্থা যাচাই করা যায়নি। সংযোগ যাচাই করে অ্যাপ আবার লোড করুন।',
+          ),
         );
         setLoading(false);
       },
@@ -137,6 +249,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void getRedirectResult(auth)
       .then((result) => {
         if (result?.user) {
+          activateDataScope(result.user.uid);
           setUser(result.user);
           setProfileVersion((version) => version + 1);
         }
@@ -163,8 +276,74 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         typeof e === 'object' && e !== null && 'code' in e
           ? String((e as { code: unknown }).code)
           : '';
+      // Plain errors thrown by our own code (e.g. "enter your
+      // password") already carry a calm, user-facing message; only
+      // Firebase errors (with a code) get translated.
+      if (!code && e instanceof Error && e.message) throw e;
       // eslint-disable-next-line preserve-caught-error -- user-facing message intentionally replaces the raw Firebase error
       throw new Error(friendlyAuthError(code));
+    }
+  };
+
+  /**
+   * Re-authenticate the signed-in user. Throws (deleting nothing) on a
+   * wrong password, a cancelled provider prompt, or a sign-in method
+   * we cannot re-verify here.
+   */
+  const reauthenticateCurrentUser = async (password?: string) => {
+    const current = auth.currentUser;
+    if (!current)
+      throw new Error(
+        authTr('You are not signed in.', 'আপনি সাইন ইন করা নেই।'),
+      );
+    // Exact provider-id set (not substring matching).
+    const providers = new Set(current.providerData.map((p) => p.providerId));
+    if (providers.has('password')) {
+      if (!current.email || !password) {
+        throw new Error(
+          authTr(
+            'Enter your password to confirm account deletion.',
+            'অ্যাকাউন্ট মুছে ফেলা নিশ্চিত করতে পাসওয়ার্ড লিখুন।',
+          ),
+        );
+      }
+      await reauthenticateWithCredential(
+        current,
+        EmailAuthProvider.credential(current.email, password),
+      );
+    } else if (providers.has('github.com')) {
+      await reauthenticateWithPopup(current, new GithubAuthProvider());
+    } else if (providers.has('google.com')) {
+      await reauthenticateWithPopup(current, new GoogleAuthProvider());
+    } else {
+      throw new Error(
+        authTr(
+          'We could not verify it is you with this sign-in method. Sign out, sign in again, and retry straight away.',
+          'এই সাইন-ইন পদ্ধতিতে আপনার পরিচয় যাচাই করা যায়নি। সাইন আউট করে আবার সাইন ইন করুন এবং সঙ্গে সঙ্গে আবার চেষ্টা করুন।',
+        ),
+      );
+    }
+  };
+
+  /**
+   * Apply the remember-me choice before a sign-in attempt. Defaults
+   * to LOCAL (the previous silent Firebase default, now explicit);
+   * SESSION is the shared-device choice. A persistence failure never
+   * blocks sign-in itself — and never blocks guest Panic Mode, which
+   * needs no session at all.
+   */
+  const applyPersistence = async (opts?: SignInOptions) => {
+    const choice = persistenceForRememberMe(opts?.rememberMe !== false);
+    writeAuthPersistenceChoice(choice);
+    try {
+      await setPersistence(
+        auth,
+        choice === 'session'
+          ? browserSessionPersistence
+          : browserLocalPersistence,
+      );
+    } catch {
+      /* keep signing in with whatever persistence Firebase has */
     }
   };
 
@@ -172,9 +351,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     loading,
     authError,
-    signUp: (email, password, nickname) =>
+    signUp: (email, password, nickname, opts) =>
       wrap(async () => {
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        await applyPersistence(opts);
+        const userCredential = await createUserWithEmailAndPassword(
+          auth,
+          email,
+          password,
+        );
         // Verify the email before the account can enter the app, so fake
         // or bot registrations cannot use synced data. Send this first
         // and independently, so a profile-update failure cannot skip it.
@@ -186,33 +370,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch {
           /* resend is available on the verification screen */
         }
-        await updateProfile(userCredential.user, { displayName: nickname.trim() });
+        await updateProfile(userCredential.user, {
+          displayName: nickname.trim(),
+        });
+        activateDataScope(auth.currentUser?.uid ?? null);
         setUser(auth.currentUser);
         setProfileVersion((version) => version + 1);
         return userCredential;
       }),
-    signIn: (email, password) =>
-      wrap(() => signInWithEmailAndPassword(auth, email, password)),
-    signInWithGithub: () =>
+    signIn: (email, password, opts) =>
       wrap(async () => {
+        await applyPersistence(opts);
+        return signInWithEmailAndPassword(auth, email, password);
+      }),
+    signInWithGithub: (opts) =>
+      wrap(async () => {
+        await applyPersistence(opts);
         const provider = new GithubAuthProvider();
         provider.addScope('user:email');
         provider.setCustomParameters({ allow_signup: 'true' });
         const result = await signInWithPopup(auth, provider);
+        activateDataScope(result.user.uid);
         setUser(result.user);
         setProfileVersion((version) => version + 1);
         return result;
       }),
-    signInWithGoogle: () =>
+    signInWithGoogle: (opts) =>
       wrap(async () => {
+        await applyPersistence(opts);
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
         // Redirect (like GitHub): popup flow fails with auth/internal-error
         // under the site CSP/COOP headers; getRedirectResult handles return.
         await signInWithRedirect(auth, provider);
       }),
-    signInWithGithubRedirect: () =>
+    signInWithGithubRedirect: (opts) =>
       wrap(async () => {
+        await applyPersistence(opts);
         const provider = new GithubAuthProvider();
         provider.addScope('user:email');
         provider.setCustomParameters({ allow_signup: 'true' });
@@ -237,46 +431,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }),
     logOut: () =>
       wrap(async () => {
-        const uid = auth.currentUser?.uid;
-        await signOut(auth);
-        // Do not leave this account's API key or emergency contacts in
-        // browser storage for the next person on a shared device.
-        try {
-          localStorage.removeItem('psw_openrouter_key');
-          localStorage.removeItem('psw_openrouter_model');
-          localStorage.removeItem('psw_sync_key');
-          localStorage.removeItem('psw_chat_provider');
-          localStorage.removeItem('psw_keyless_model');
-          if (uid) {
-            localStorage.removeItem(`psw_emergency_contacts_${uid}`);
-            localStorage.removeItem(`psw_trusted_contacts_${uid}`);
-          }
-        } catch {
-          /* storage may be unavailable; sign-out already succeeded */
+        const uid = auth.currentUser?.uid ?? null;
+        // Device-only data (drama reflections, journal draft,
+        // learning progress, toolbox, chat prefs) never syncs and
+        // sign-out clears it: warn first instead of silently
+        // destroying it. Cancelling keeps the user signed in.
+        if (uid && localOnlyStoresPresent(uid).length > 0) {
+          const { confirmDialog } = await import('../components/ui');
+          const ok = await confirmDialog(
+            authTr(
+              'Some things live only on this device and do not sync: drama reflections, a journal draft, learning progress, toolbox pins, faith and reminder choices, the on-device routine list and chat choices. Signing out removes them from this device. Export a backup in Settings first if you want to keep them. Sign out anyway?',
+              'কিছু জিনিস শুধু এই ডিভাইসেই আছে এবং সিঙ্ক হয় না: ড্রামা রিফ্লেকশন, জার্নালের খসড়া, শেখার অগ্রগতি, টুলবক্স পিন, বিশ্বাস ও রিমাইন্ডারের পছন্দ, ডিভাইসের রুটিন তালিকা ও চ্যাটের পছন্দ। সাইন আউট করলে এগুলো এই ডিভাইস থেকে মুছে যাবে। রাখতে চাইলে আগে সেটিংস থেকে ব্যাকআপ রপ্তানি করুন। তবুও সাইন আউট করবেন?',
+            ),
+            authTr('Sign out', 'সাইন আউট করুন'),
+          );
+          if (!ok) return;
         }
+        await signOut(auth);
+        // Clear this account's local data and memory caches so the
+        // next person on a shared device sees none of it and nothing
+        // resurrects. Encrypted, scoped check-ins + the pending-sync
+        // queue are retained (registry policy) so unsynced entries
+        // can finish syncing on the next sign-in instead of being
+        // lost; they are invisible to other scopes.
+        if (uid) {
+          try {
+            await clearLocalData(uid, { reason: 'logout' });
+          } catch {
+            /* sign-out already succeeded */
+          }
+        }
+        activateDataScope(null);
+        setUser(null);
       }),
     resetPassword: (email) => wrap(() => sendPasswordResetEmail(auth, email)),
-    deleteAccount: (password) =>
+    deleteAccount: (password, opts) =>
       wrap(async () => {
         const current = auth.currentUser;
-        if (!current) throw new Error('You are not signed in.');
-        // Re-authenticate first: Firebase requires a recent login to delete.
-        // Exact provider-id set (not substring matching).
-        const providers = new Set(current.providerData.map((p) => p.providerId));
-        if (providers.has('password')) {
-          if (!current.email || !password) {
-            throw new Error('Enter your password to confirm account deletion.');
-          }
-          await reauthenticateWithCredential(
-            current,
-            EmailAuthProvider.credential(current.email, password),
+        if (!current)
+          throw new Error(
+            authTr('You are not signed in.', 'আপনি সাইন ইন করা নেই।'),
           );
-        } else if (providers.has('github.com')) {
-          await reauthenticateWithPopup(current, new GithubAuthProvider());
-        } else if (providers.has('google.com')) {
-          await reauthenticateWithPopup(current, new GoogleAuthProvider());
-        }
+        // 1. Re-authenticate first: Firebase requires a recent login
+        // to delete, and nothing may be wiped before identity is
+        // verified.
+        await reauthenticateCurrentUser(password);
+        // 2. Caller cleanup (stored-data wipe) while the account —
+        // and its Firestore permissions — still exist.
+        if (opts?.beforeDelete) await opts.beforeDelete();
+        // 3. Delete the account itself.
+        const uid = current.uid;
         await deleteUser(current);
+        // Account gone: remove every local trace of it too.
+        try {
+          await clearLocalData(uid, { reason: 'wipe' });
+        } catch {
+          /* account deletion already succeeded */
+        }
+        activateDataScope(null);
         setUser(null);
       }),
     updateNickname: (nickname) =>

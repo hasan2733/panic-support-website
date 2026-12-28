@@ -31,15 +31,19 @@ describe('PinLockScreen (#80)', () => {
     const input = screen.getByLabelText('PIN');
     fireEvent.change(input, { target: { value: '0000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /does not match/,
-    );
+    // PBKDF2 verify is intentionally slow; allow well past findBy's
+    // 1s default so a loaded CI machine does not flake this.
+    expect(
+      await screen.findByRole('alert', {}, { timeout: 10_000 }),
+    ).toHaveTextContent(/does not match/);
     expect(onUnlock).not.toHaveBeenCalled();
 
     fireEvent.change(input, { target: { value: '4321' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    await waitFor(() => expect(onUnlock).toHaveBeenCalledTimes(1));
-  });
+    await waitFor(() => expect(onUnlock).toHaveBeenCalledTimes(1), {
+      timeout: 10_000,
+    });
+  }, 30_000);
 
   it('forgot-PIN recovery requires an explicit confirmation', async () => {
     await setPin('4321');

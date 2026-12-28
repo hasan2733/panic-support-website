@@ -136,14 +136,140 @@ export interface SiteContentItem {
   title: string;
   subtitle: string;
   body: string;
+  /** Bangla versions; when absent, BN UI shows a disclosure, not silence. */
+  titleBn?: string;
+  subtitleBn?: string;
+  bodyBn?: string;
+  /**
+   * Faith path this item belongs to. Motivational items with a
+   * faithPath are shown only to users who chose that path (never to
+   * secular/no-choice users); faith-section items likewise, with
+   * untagged legacy faith items treated as the Islam path they were
+   * previously shown under.
+   */
+  faithPath?: 'islam' | 'hinduism' | 'christianity' | 'secular';
   reference: string;
   sourceUrl: string;
   published: boolean;
+  /** Optional monotonically increasing revision number for rollback/conflict checks. */
+  version?: number;
   createdAt: number;
   updatedAt: number;
   updatedBy: string;
 }
 
+export type AuditAction =
+  | 'content.create'
+  | 'content.update'
+  | 'content.publish'
+  | 'content.unpublish'
+  | 'content.delete'
+  | 'content.rollback'
+  | 'moderator.appoint'
+  | 'moderator.remove'
+  | 'directory.review_create'
+  | 'directory.review_approve'
+  | 'directory.review_reject';
+
+export type AuditTargetType = 'siteContent' | 'moderator' | 'directoryReview';
+
+export interface AuditDiffField {
+  field: string;
+  before: string;
+  after: string;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  actorUid: string;
+  actorRole: 'admin' | 'moderator';
+  /** SHA-256 hex digest of normalized actor email (never raw email). */
+  actorEmailHash: string;
+  action: AuditAction;
+  targetType: AuditTargetType;
+  targetId: string;
+  targetLabel: string;
+  timestamp: number;
+  version?: number;
+  diffSummary: AuditDiffField[];
+}
+
+export interface SiteContentSnapshot {
+  section: SiteContentSection;
+  title: string;
+  subtitle: string;
+  body: string;
+  titleBn?: string;
+  subtitleBn?: string;
+  bodyBn?: string;
+  faithPath?: 'islam' | 'hinduism' | 'christianity' | 'secular';
+  reference: string;
+  sourceUrl: string;
+  published: boolean;
+}
+
+export interface SiteContentVersion {
+  id: string;
+  version: number;
+  snapshot: SiteContentSnapshot;
+  savedAt: number;
+  savedBy: string;
+  savedByRole: 'admin' | 'moderator';
+  savedByEmailHash: string;
+  reason: 'create' | 'update' | 'publish' | 'unpublish' | 'rollback' | 'baseline';
+  restoredFromVersion?: number;
+}
+
+export type VerificationMethod =
+  | 'official-website'
+  | 'official-list'
+  | 'published-report'
+  | 'direct-call';
+
+export type DirectoryEntryKind = 'helpline' | 'hospital';
+
+export interface DirectorySnapshot {
+  name: string;
+  phone: string;
+  sourceName: string;
+  sourceUrl: string;
+  verifiedOn: string;
+  verifiedBy: string;
+  verificationMethod: VerificationMethod;
+}
+
+export interface DirectoryReviewEntry {
+  id: string;
+  entryKind: DirectoryEntryKind;
+  entryId: string;
+  entryLabel: string;
+  reason: 'stale' | 'osm-diff' | 'manual-flag';
+  status: 'pending' | 'approved' | 'rejected';
+  verifiedSnapshot: DirectorySnapshot;
+  proposedSnapshot: DirectorySnapshot;
+  diffFields: AuditDiffField[];
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+  createdBy: string;
+  reviewedBy: string;
+  reviewedAt: number;
+}
+
+export interface DirectoryProvenanceOverride {
+  entryKind: DirectoryEntryKind;
+  entryId: string;
+  phone: string;
+  sourceName: string;
+  sourceUrl: string;
+  verifiedOn: string;
+  verifiedBy: string;
+  verificationMethod: VerificationMethod;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+/** @deprecated Legacy activity counts. No longer written or shown (F32). */
 export interface AdminUserStats {
   episodes: number;
   thoughtRecords: number;
@@ -154,14 +280,54 @@ export interface AdminUserStats {
   reflections: number;
 }
 
+/**
+ * Minimal member directory entry (`adminUsers/{uid}`). Deliberately
+ * carries NO activity metadata: no journal/episode/faith-note counts
+ * and no last-active time (blueprint F32/F19). `lastActiveAt`/`stats`
+ * remain in the written document only as inert legacy placeholders
+ * (join time / zeros) so the client stays valid under the previously
+ * published Firestore rules, which required those keys; readers must
+ * never display them.
+ */
 export interface AdminUserDirectoryEntry {
   uid: string;
   displayName: string;
   email: string;
   provider: string;
   createdAt: number;
+  /** @deprecated Inert placeholder (= createdAt). Never display. */
   lastActiveAt: number;
+  /** @deprecated Inert zeros. Never display. */
   stats: AdminUserStats;
+}
+
+/**
+ * A moderator appointed by the owner admin. Stored at
+ * `moderators/{normalizedEmail}` in Firestore, so `email` is always the
+ * trimmed, lowercased document id. `uid`/`displayName` are optional
+ * snapshots captured at appointment time and may be empty strings when
+ * the appointee has not signed in yet (identity is proven by the
+ * verified email on their auth token, not by these fields).
+ */
+export interface ModeratorEntry {
+  email: string;
+  uid: string;
+  displayName: string;
+  appointedBy: string;
+  appointedAt: number;
+  /**
+   * Epoch ms when this grant stops working; 0 = no expiry recorded
+   * (legacy grants appointed before expiry existed). New appointments
+   * always set a finite expiry. Enforced client-side and in
+   * `firestore.rules` (`isModerator()`).
+   */
+  expiresAt: number;
+  /**
+   * Granted powers. Today the only scope is `'content'` (edit curated
+   * site notes). Moderators never get the member directory. Legacy
+   * grants without the field are treated as `['content']`.
+   */
+  scopes: string[];
 }
 
 /** Firestore document with its id attached (used by the useCollection hook). */
@@ -171,4 +337,12 @@ export type WithId<T> = T & { id: string };
 export type TabId = 'home' | 'journal' | 'practice' | 'learn' | 'chat' | 'more';
 
 /** Secondary screens reachable from the "More" menu. */
-export type MoreView = 'episodes' | 'faith' | 'settings' | 'emergency-map' | null;
+export type MoreView =
+  | 'checkin'
+  | 'routine'
+  | 'episodes'
+  | 'faith'
+  | 'settings'
+  | 'emergency-map'
+  | 'calm-plan'
+  | null;

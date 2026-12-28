@@ -56,7 +56,7 @@ describe('OneMinuteReset', () => {
     expect(
       screen.getByRole('heading', { name: 'You did it' }),
     ).toBeInTheDocument();
-    expect(screen.getAllByText(/this wave will pass/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/this wave usually eases/i).length).toBeGreaterThan(0);
     expect(screen.getByLabelText('Step 5 of 5')).toBeInTheDocument();
   });
 

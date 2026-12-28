@@ -19,6 +19,7 @@ describe('screenTitleKey', () => {
   it('names the screens opened from More, ahead of the More tab itself', () => {
     expect(screenTitleKey({ ...base, tab: 'more', moreView: 'episodes' })).toBe('nav.episodes');
     expect(screenTitleKey({ ...base, tab: 'more', moreView: 'faith' })).toBe('nav.faith');
+    expect(screenTitleKey({ ...base, tab: 'more', moreView: 'routine' })).toBe('nav.routine');
     expect(screenTitleKey({ ...base, tab: 'more', moreView: 'settings' })).toBe('nav.settings');
     expect(screenTitleKey({ ...base, tab: 'more', moreView: 'emergency-map' })).toBe('nav.hospitals');
   });
@@ -36,7 +37,7 @@ describe('screenTitleKey', () => {
       { ...base, about: true },
       { ...base, panic: true },
       ...(['journal', 'practice', 'learn', 'chat', 'more'] as const).map((tab) => ({ ...base, tab })),
-      ...(['episodes', 'faith', 'settings', 'emergency-map'] as const).map((moreView) => ({ ...base, tab: 'more' as const, moreView })),
+      ...(['episodes', 'faith', 'settings', 'emergency-map', 'routine'] as const).map((moreView) => ({ ...base, tab: 'more' as const, moreView })),
     ];
     for (const state of states) {
       const key = screenTitleKey(state)!;

@@ -1,0 +1,39 @@
+import { isAdminLocation } from './admin';
+import { isAboutLocation } from './aboutRoute';
+
+/**
+ * Installed-app shortcut / shared link (/?panic=1 or #panic): open Calm
+ * space immediately, before auth resolves and with no sign-in or AI.
+ */
+export function wantsPanicDeepLink(
+  loc: Pick<Location, 'search' | 'hash'> = window.location,
+): boolean {
+  try {
+    return (
+      new URLSearchParams(loc.search).get('panic') === '1' ||
+      loc.hash === '#panic'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isShareLocation(
+  loc: Pick<Location, 'hash'> = window.location,
+): boolean {
+  try {
+    return loc.hash.startsWith('#share=');
+  } catch {
+    return false;
+  }
+}
+
+/** True when the URL is handled by one of the app's top-level routes. */
+export function isKnownAppRoute(url: URL): boolean {
+  const loc = { pathname: url.pathname, hash: url.hash, search: url.search };
+  if (isAboutLocation(loc) || isAdminLocation(loc) || isShareLocation(loc)) {
+    return true;
+  }
+  if (wantsPanicDeepLink(loc)) return true;
+  return url.pathname === '/' && url.hash === '' && url.search === '';
+}

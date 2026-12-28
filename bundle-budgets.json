@@ -1,0 +1,22 @@
+{
+  "entry": {
+    "limitBytes": 240000,
+    "reason": "Everyone downloads this before anything shows. Measured 207 kB after full-scan safety/logic fixes (crisis detection, sync/data guards) that must run on first load; precache dropped 845 to 462 kB in the same change. Raised 212 to 213 kB for coping-effectiveness v2: signed-in sync wiring in App plus import tombstone guards in dataStores add ~0.7 kB gzip to entry (212.3 measured); the sync engine and Panic Mode capture stay lazy. Raised 213 to 214 kB for the accent colour picker (#199): accent state, persistence and data-accent application live in AppearanceContext, which must run on first load so the saved accent applies without a flash; the picker UI itself stays in lazy Settings. Raised 214 to 222 kB for the opt-in E2EE pilot (#331): only the dailyCheckins write/read guards live in entry (db/useCollection); the crypto, vault and Settings card are lazy-loaded and legacy accounts never download them. Joya/Joy AI companion entry wiring (feature flag, lazy-screen overlay/deep link, entry callbacks, choice/prefs registration) shares this budget; the companion panel chunk, portraits, fixed-line audio and RAG corpus are lazy on-demand and excluded from the precache."
+  },
+  "panicMode": {
+    "limitBytes": 9500,
+    "reason": "The Calm space screen itself has to open at once. Measured 6 kB; raised 8 to 8.5 kB for rotating EN+BN grounding prompt variants (#173), then 8.5 to 9.5 kB for Sound Garden number-key support with EN/BN hints (#325); both must stay in the instantly-opening Calm space chunk."
+  },
+  "largestLazyChunk": {
+    "limitBytes": 180000,
+    "reason": "The largest one is the Firestore SDK, measured 140 kB. Anything larger is a new heavy dependency. Raised 150 to 160 kB for the E2EE pilot (#331) lazy chunks on current main."
+  },
+  "precache": {
+    "limitBytes": 600000,
+    "reason": "Downloaded on the first visit so that the site works offline. Measured 441 kB after shipping icon-192.png instead of the duplicated 512px logo/icon and dropping install-only icons (maskable/apple-touch/icon-512) from the shell. Raised 500 to 545 kB for the opt-in E2EE pilot (#331): the lazy Settings card, vault and crypto chunks are precached so unlock works offline; legacy/guest entry cost is unchanged apart from the small guards."
+  },
+  "crisisRoute": {
+    "limitBytes": 50000,
+    "reason": "Data-saver crisis route (#388) must stay under 50KB transferred for 2G: public/crisis.html + public/crisis.js are the entire critical path (no images, audio, AI or maps). Measured about 17kB raw / 6kB gzip with all verified helplines in EN+BN; the limit is the issue budget, not a growth allowance."
+  }
+}

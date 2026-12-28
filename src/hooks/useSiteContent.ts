@@ -3,7 +3,7 @@
  * filtered optionally by section (`practice`, `learning`, `faith`, `motivational`, `general`).
  * Fails cleanly offline or inside unit tests where Firestore isn't mocked.
  */
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../lib/firestore';
@@ -31,8 +31,11 @@ export function useSiteContent(
     const allowed = sectionKey ? new Set(sectionKey.split(',')) : null;
     let active = true;
     try {
+      // Query published notes only: firestore.rules deny draft reads
+      // to regular users, and rules are not filters — a whole-collection
+      // listener would be rejected outright once drafts exist.
       const unsub = onSnapshot(
-        collection(db, 'siteContent'),
+        query(collection(db, 'siteContent'), where('published', '==', true)),
         (snap) => {
           if (!active) return;
           const next = snap.docs
@@ -44,6 +47,10 @@ export function useSiteContent(
                 title: raw.title ?? '',
                 subtitle: raw.subtitle ?? '',
                 body: raw.body ?? '',
+                titleBn: raw.titleBn ?? '',
+                subtitleBn: raw.subtitleBn ?? '',
+                bodyBn: raw.bodyBn ?? '',
+                faithPath: raw.faithPath,
                 reference: raw.reference ?? '',
                 sourceUrl: raw.sourceUrl ?? '',
                 published: raw.published === true,

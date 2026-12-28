@@ -8,9 +8,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getUserDoc, setUserDoc } from '../lib/db';
 import {
   MOTIVATIONAL_NOTES,
+  motivationalNoteLabel,
+  motivationalNoteText,
   type MotivationTone,
   type MotivationalNote,
 } from '../data/motivationalNotes';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export type ToneChoice = 'all' | MotivationTone;
 
@@ -36,19 +39,32 @@ function sanitize(raw: Partial<Preferences> | null): Preferences {
 }
 
 export function useMotivationPreferences(uid: string | null) {
+  const { tr } = useLanguage();
+  // Via ref: the no-provider fallback returns a fresh tr each render, and
+  // depending on it would reload preferences on every render.
+  const trRef = useRef(tr);
+  trRef.current = tr;
   const [prefs, setPrefs] = useState<Preferences>(DEFAULTS);
   const [loading, setLoading] = useState(Boolean(uid));
   const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
-    if (!uid) { setLoading(false); return; }
+    if (!uid) {
+      // Guest preferences stay on this device, in the guest scope.
+      try {
+        const raw = localStorage.getItem('psw_motivational_notes_guest');
+        if (raw) setPrefs(sanitize(JSON.parse(raw) as Partial<Preferences>));
+      } catch { /* defaults stand */ }
+      setLoading(false);
+      return;
+    }
     let active = true;
     void (async () => {
       try {
         const doc = await getUserDoc<Preferences>(uid, 'settings', 'motivational-notes');
         if (active) setPrefs(sanitize(doc));
       } catch {
-        if (active) setSaveError('Your note preferences could not be loaded.');
+        if (active) setSaveError(trRef.current('Your note preferences could not be loaded.', 'আপনার নোটের পছন্দ লোড করা যায়নি।'));
       } finally {
         if (active) setLoading(false);
       }
@@ -62,7 +78,15 @@ export function useMotivationPreferences(uid: string | null) {
     setSaveError('');
     const previous = prefsRef.current;
     setPrefs((cur) => ({ ...cur, ...patch }));
-    if (!uid) return;
+    if (!uid) {
+      try {
+        localStorage.setItem(
+          'psw_motivational_notes_guest',
+          JSON.stringify({ ...prefsRef.current, ...patch }),
+        );
+      } catch { /* session-only preference */ }
+      return;
+    }
     try {
       await setUserDoc(uid, 'settings', 'motivational-notes', patch);
     } catch {
@@ -74,7 +98,7 @@ export function useMotivationPreferences(uid: string | null) {
         });
         return next;
       });
-      setSaveError('That preference could not be saved. Please try again.');
+      setSaveError(trRef.current('That preference could not be saved. Please try again.', 'সেই পছন্দটি সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'));
     }
   }, [uid]);
 
@@ -84,13 +108,16 @@ export function useMotivationPreferences(uid: string | null) {
 export function MotivationalNoteControls({
   note, prefs, loading, saveError, update, onToneChange,
 }: {
-  note: MotivationalNote;
+  // Admin-added notes may not have Bangla fields yet.
+  note: Omit<MotivationalNote, 'labelBn' | 'textBn'> &
+    Partial<Pick<MotivationalNote, 'labelBn' | 'textBn'>>;
   prefs: Preferences;
   loading: boolean;
   saveError: string;
   update: (patch: Partial<Preferences>) => Promise<void>;
   onToneChange: () => void;
 }) {
+  const { tr, language } = useLanguage();
   const [copyMsg, setCopyMsg] = useState('');
   const isFavorite = prefs.favoriteIds.includes(note.id);
   const favorites = MOTIVATIONAL_NOTES.filter((n) => prefs.favoriteIds.includes(n.id));
@@ -98,15 +125,15 @@ export function MotivationalNoteControls({
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopyMsg('Note copied.');
+      setCopyMsg(tr('Note copied.', 'নোট কপি করা হয়েছে।'));
     } catch {
-      setCopyMsg('Could not copy automatically.');
+      setCopyMsg(tr('Could not copy automatically.', 'নিজে থেকে কপি করা যায়নি।'));
     }
   };
 
   return (
-    <div className="mt-4 border-t border-night-700/60 pt-3">
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Motivational note tone">
+    <div className="mt-5 border-t border-night-700/60 pt-4">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={tr('Motivational note tone', 'অনুপ্রেরণামূলক নোটের ধরন')}>
         {TONES.map((tone) => (
           <button
             key={tone}
@@ -114,16 +141,16 @@ export function MotivationalNoteControls({
             disabled={loading}
             aria-pressed={prefs.tone === tone}
             onClick={() => { void update({ tone }); onToneChange(); }}
-            className={`min-h-9 rounded-full border px-2.5 py-1 text-[11px] font-medium capitalize disabled:opacity-50 ${
+            className={`min-h-11 min-w-11 rounded-full border px-3.5 py-2 text-xs font-medium capitalize disabled:opacity-50 ${
               prefs.tone === tone
                 ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                 : 'border-night-700 text-mist-500'
             }`}
           >
-            {tone}
+            {tr(tone, { all: 'সব', gentle: 'কোমল', practical: 'ব্যবহারিক', hopeful: 'আশাবাদী' }[tone])}
           </button>
         ))}
-        <span className="mx-1 hidden h-4 w-px bg-night-700 sm:block" aria-hidden="true" />
+        <span className="mx-1 hidden h-5 w-px bg-night-700 lg:block" aria-hidden="true" />
         <button
           type="button"
           disabled={loading}
@@ -133,24 +160,24 @@ export function MotivationalNoteControls({
               ? prefs.favoriteIds.filter((id) => id !== note.id)
               : [...prefs.favoriteIds, note.id],
           })}
-          className="min-h-9 rounded-full border border-night-700 px-2.5 py-1 text-[11px] font-medium text-mist-300 disabled:opacity-50"
+          className="min-h-11 min-w-11 rounded-full border border-night-700 px-3.5 py-2 text-xs font-medium text-mist-300 disabled:opacity-50"
         >
-          {isFavorite ? '♥ Saved' : '♡ Save favourite'}
+          {isFavorite ? tr('♥ Saved', '♥ সংরক্ষিত') : tr('♡ Save favourite', '♡ পছন্দে সংরক্ষণ করুন')}
         </button>
         <button
           type="button"
-          onClick={() => void copy(note.text)}
-          className="min-h-9 rounded-full border border-night-700 px-2.5 py-1 text-[11px] font-medium text-mist-300"
+          onClick={() => void copy(motivationalNoteText(note, language))}
+          className="min-h-11 min-w-11 rounded-full border border-night-700 px-3.5 py-2 text-xs font-medium text-mist-300"
         >
-          Copy note
+          {tr('Copy note', 'নোট কপি করুন')}
         </button>
         <button
           type="button"
           disabled={loading}
           onClick={() => void update({ hidden: true })}
-          className="min-h-9 rounded-full border border-night-700 px-2.5 py-1 text-[11px] font-medium text-mist-500 disabled:opacity-50"
+          className="min-h-11 min-w-11 rounded-full border border-night-700 px-3.5 py-2 text-xs font-medium text-mist-500 disabled:opacity-50"
         >
-          Hide
+          {tr('Hide', 'লুকান')}
         </button>
       </div>
       {copyMsg && <p role="status" className="mt-2 text-xs text-glow-300">{copyMsg}</p>}
@@ -158,21 +185,21 @@ export function MotivationalNoteControls({
       {favorites.length > 0 && (
         <div className="mt-3">
           <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-mist-500">
-            Your favourite notes
+            {tr('Your favourite notes', 'আপনার পছন্দের নোট')}
           </p>
           <ul className="space-y-1.5">
             {favorites.map((fav) => (
               <li key={fav.id} className="flex items-start justify-between gap-2 text-xs leading-relaxed text-mist-300">
-                <span>{fav.text}</span>
+                <span>{motivationalNoteText(fav, language)}</span>
                 <span className="flex shrink-0 gap-1">
-                  <button type="button" onClick={() => void copy(fav.text)} className="px-1 text-glow-300">Copy</button>
+                  <button type="button" onClick={() => void copy(motivationalNoteText(fav, language))} className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-glow-300">{tr('Copy', 'কপি')}</button>
                   <button
                     type="button"
-                    aria-label={`Remove favourite: ${fav.label}`}
+                    aria-label={tr(`Remove favourite: ${fav.label}`, `পছন্দ থেকে সরান: ${motivationalNoteLabel(fav, 'bn')}`)}
                     onClick={() => void update({ favoriteIds: prefs.favoriteIds.filter((id) => id !== fav.id) })}
-                    className="px-1 text-rosesoft-300"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-rosesoft-300"
                   >
-                    Remove
+                    {tr('Remove', 'সরান')}
                   </button>
                 </span>
               </li>

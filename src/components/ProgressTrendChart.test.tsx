@@ -21,7 +21,7 @@ function episode(daysAgo: number, intensity: number): Episode {
     intensity,
     context: 'Test entry',
     afterwards: 'Test entry',
-    classification: 'unsure',
+    classification: 'yes',
     minutesToNormal: null,
     createdAt: timestampDaysAgo(daysAgo),
   };
@@ -377,7 +377,7 @@ describe('ProgressTrendChart', () => {
     expect(chart.querySelector('rect')).toBeTruthy();
   });
 
-  it('counts multiple entries per day and excludes entries older than 30 days', () => {
+  it('counts canonical entries per day and excludes entries older than 30 days', () => {
     render(
       <ProgressTrendChart
         moods={[mood('calm', 0), mood('okay', 0)]}
@@ -393,7 +393,7 @@ describe('ProgressTrendChart', () => {
     fireEvent.pointerMove(chart, { clientX: 588, clientY: 200 });
 
     const tooltip = screen.getByRole('tooltip');
-    expect(tooltip.textContent).toContain('2 mood check-ins');
+    expect(tooltip.textContent).toContain('1 mood check-in');
     expect(tooltip.textContent).toContain('2 episodes');
     expect(tooltip.textContent).not.toContain('3 episodes');
   });

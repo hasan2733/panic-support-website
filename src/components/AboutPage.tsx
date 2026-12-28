@@ -4,10 +4,15 @@
  * footer and Settings. Story is the maintainer's own, shortened;
  * exact dates and medical numbers are intentionally omitted.
  */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LogoMark } from './ui';
 import AppFooter from './AppFooter';
+import {
+  FALLBACK_CONTRIBUTORS,
+  fetchContributors,
+  type Contributor,
+} from '../lib/contributors';
 
 /** Lightweight scroll reveal; global CSS honours prefers-reduced-motion. */
 function Reveal({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
@@ -40,23 +45,6 @@ function Reveal({ children, delay = 0 }: { children: ReactNode; delay?: number }
   );
 }
 
-const CONTRIBUTORS: { name: string; id: string }[] = [
-  { name: 'Abid Hasan', id: 'hasan2733' },
-  { name: 'Bobo', id: 'lb1192176991-lab' },
-  { name: 'Aaditya1305', id: 'Aaditya1305' },
-  { name: 'Akanksha Gupta', id: 'AkankshaakGupta' },
-  { name: 'Ryuto-dev', id: 'Ryuto-dev' },
-  { name: 'Jennydou517', id: 'Jennydou517' },
-  { name: 'Mehal Srivastava', id: 'MeHalogen' },
-  { name: 'Mehmet Ali Kaner', id: 'mehmetalikaner' },
-  { name: 'Ojas Jogdand', id: 'OjasJogdand' },
-  { name: 'LittlePhantom20', id: 'Phantom6Paradise7' },
-  { name: 'RyZe', id: 'ryzetv7505' },
-  { name: 'atom2558', id: 'atom2558' },
-  { name: 'Alex Lanção', id: 'lancao2' },
-  { name: 'DeekshithMallesh', id: 'DeekshithMallesh' },
-];
-
 const copy = {
   en: {
     back: 'Back to the app',
@@ -73,7 +61,7 @@ const copy = {
       'So I built the thing I needed in those moments: a place to track each attack, to feel less alone, to keep my brain busy with small games, to write down what I was thinking and feeling, and to see how long recovery actually takes. That place became this app.',
     ],
     whyTitle: 'Why I built this',
-    why: 'Because in the middle of a panic attack, you do not need a lecture. You need one calm screen, one breathing rhythm, one reminder that this wave will pass, and proof, from your own history, that it has passed before.',
+    why: 'Because in the middle of a panic attack, you do not need a lecture. You need one calm screen, one breathing rhythm, one reminder that panic waves usually peak and ease, and proof, from your own history, that you have come through them before.',
     featuresTitle: 'What is inside',
     features: [
       ['Panic Mode', 'One tap to grounding, breathing, and reassurance, even as a guest, no account needed.'],
@@ -82,8 +70,8 @@ const copy = {
       ['Episode tracking', 'Log attacks and recovery time, and watch your own pattern change.'],
       ['Calm games', 'Small games to keep a racing brain gently busy.'],
       ['Bangla & English', 'The whole core experience in both languages.'],
-      ['Faith corner', 'Optional Islamic comfort and dhikr counter, only if you want it.'],
-      ['Private by design', 'PIN lock, verified accounts, and your data stays yours.'],
+      ['Faith corner', 'Optional Islam, Hindu, Christian, or secular reflection — only the path you choose yourself, nothing pre-selected.'],
+      ['Private by design', 'PIN lock and verified accounts. When you sign in, your name, email, provider and join date go to a member directory only the app owner can see — never moderators, never your private entries. Synced data is rule-protected and encrypted in transit/at rest by Firebase, but not end-to-end encrypted: the project owner with Firebase console access could technically access it, and does not.'],
     ],
     missionTitle: 'Our mission',
     mission: 'Nobody should face a panic attack feeling completely alone.',
@@ -96,6 +84,8 @@ const copy = {
     contributorsTitle: 'Built together',
     contributorsBody:
       'Open source, improved by kind people around the world. Thank you to every contributor:',
+    contributorsMore: (n: number) => `+${n} more`,
+    contributorsLess: 'Show less',
     aboutTitle: 'About the maker',
     about:
       'I am Abid Hasan, a computer science student from Bangladesh, learning in public and building in the open. This app is my recovery space, and now, I hope, a little bit yours too.',
@@ -108,7 +98,7 @@ const copy = {
     supportShare: 'Share the app',
     cta: 'Open your calm space',
     disclaimer:
-      'Panic Support is a self-help companion, not medical advice and not a substitute for professional care. If you feel unsafe or have chest pain, please seek urgent medical help.',
+      'Panic Support is a self-help companion, not medical advice and not a substitute for professional care. If you feel unsafe or have chest pain, call 999 first (free, 24/7) or seek urgent medical help. Kaan Pete Roi 09612-119911 is open daily 3pm–3am (not 24/7; a normal call charge may apply).',
   },
   bn: {
     back: 'অ্যাপে ফিরে যান',
@@ -125,7 +115,7 @@ const copy = {
       'তাই আমি বানালাম সেই জিনিসটা, যা ওই মুহূর্তগুলোতে আমার দরকার ছিল: প্রতিটা অ্যাটাক ট্র্যাক করার জায়গা, একা না লাগার অনুভূতি, ছোট গেমে মস্তিষ্ক ব্যস্ত রাখা, কী ভাবছিলাম আর কী অনুভব করছিলাম তা লিখে রাখা, আর সুস্থ হতে আসলে কতক্ষণ লাগে তা দেখা। সেই জায়গাটাই এই অ্যাপ।',
     ],
     whyTitle: 'কেন বানালাম',
-    why: 'কারণ প্যানিক অ্যাটাকের মাঝখানে লেকচার দরকার হয় না। দরকার একটা শান্ত স্ক্রিন, একটা শ্বাসের ছন্দ, একটা মনে করিয়ে দেওয়া যে এই ঢেউটা কেটে যাবে, আর নিজের ইতিহাস থেকে প্রমাণ, আগেও কেটে গেছে।',
+    why: 'কারণ প্যানিক অ্যাটাকের মাঝখানে লেকচার দরকার হয় না। দরকার একটা শান্ত স্ক্রিন, একটা শ্বাসের ছন্দ, একটা মনে করিয়ে দেওয়া যে প্যানিকের ঢেউ সাধারণত চূড়ায় উঠে কমে, আর নিজের ইতিহাস থেকে প্রমাণ, আগেও আপনি এগুলো পেরিয়ে এসেছেন।',
     featuresTitle: 'ভেতরে যা আছে',
     features: [
       ['Panic Mode', 'এক ট্যাপে গ্রাউন্ডিং, শ্বাস আর আশ্বাস, গেস্ট হিসেবেও, অ্যাকাউন্ট ছাড়াই।'],
@@ -134,8 +124,8 @@ const copy = {
       ['এপিসোড ট্র্যাকিং', 'অ্যাটাক আর সুস্থ হওয়ার সময় লিখুন, নিজের প্যাটার্ন বদলাতে দেখুন।'],
       ['শান্ত গেম', 'দৌড়ানো মস্তিষ্ককে আলতো ব্যস্ত রাখার ছোট গেম।'],
       ['বাংলা ও ইংরেজি', 'পুরো মূল অভিজ্ঞতা দুই ভাষাতেই।'],
-      ['বিশ্বাসের কোণ', 'ঐচ্ছিক ইসলামিক সান্ত্বনা আর জিকির কাউন্টার, শুধু আপনি চাইলে।'],
-      ['ডিজাইনেই প্রাইভেট', 'PIN লক, যাচাই করা অ্যাকাউন্ট, আর আপনার ডেটা আপনারই।'],
+      ['বিশ্বাসের কোণ', 'ঐচ্ছিক ইসলাম, হিন্দু, খ্রিস্টীয় বা ধর্মনিরপেক্ষ ভাবনা — শুধু আপনার নিজের বেছে নেওয়া পথ, কিছুই আগে থেকে বেছে দেওয়া নয়।'],
+      ['ডিজাইনেই প্রাইভেট', 'PIN লক ও যাচাই করা অ্যাকাউন্ট। সাইন ইন করলে আপনার নাম, ইমেইল, প্রোভাইডার ও যোগ দেওয়ার তারিখ একটি মেম্বার ডিরেক্টরিতে যায়, যা শুধু অ্যাপের মালিক দেখতে পারেন — মডারেটররা কখনো নয়, আপনার প্রাইভেট লেখা কখনোই নয়। সিঙ্ক করা ডেটা Firebase-এর নিয়মে সুরক্ষিত ও যাতায়াত/সংরক্ষণে এনক্রিপ্টেড, কিন্তু এন্ড-টু-এন্ড এনক্রিপ্টেড নয়: Firebase কনসোলে প্রবেশাধিকার থাকা প্রজেক্ট মালিক কারিগরিভাবে এটি দেখতে পারতেন, কিন্তু দেখেন না।'],
     ],
     missionTitle: 'আমাদের মিশন',
     mission: 'কেউ যেন সম্পূর্ণ একা অনুভব করে প্যানিক অ্যাটাকের মুখোমুখি না হয়।',
@@ -148,6 +138,8 @@ const copy = {
     contributorsTitle: 'একসাথে বানানো',
     contributorsBody:
       'ওপেন সোর্স, সারা বিশ্বের সদয় মানুষের হাতে উন্নত। প্রতিটি কন্ট্রিবিউটরকে ধন্যবাদ:',
+    contributorsMore: (n: number) => `আরও ${n} জন`,
+    contributorsLess: 'কম দেখান',
     aboutTitle: 'নির্মাতা সম্পর্কে',
     about:
       'আমি আবিদ হাসান, বাংলাদেশের একজন কম্পিউটার সায়েন্স শিক্ষার্থী, প্রকাশ্যে শিখছি আর খোলামেলাভাবে বানাচ্ছি। এই অ্যাপ আমার রিকভারি স্পেস, এখন আশা করি, একটুখানি আপনারও।',
@@ -160,15 +152,77 @@ const copy = {
     supportShare: 'অ্যাপটি শেয়ার করুন',
     cta: 'আপনার শান্ত জায়গা খুলুন',
     disclaimer:
-      'Panic Support একটি সেলফ-হেল্প সঙ্গী, চিকিৎসা পরামর্শ নয় এবং পেশাদার চিকিৎসার বিকল্প নয়। অনিরাপদ বোধ করলে বা বুকে ব্যথা হলে অনুগ্রহ করে জরুরি চিকিৎসা নিন।',
+      'Panic Support একটি সেলফ-হেল্প সঙ্গী, চিকিৎসা পরামর্শ নয় এবং পেশাদার চিকিৎসার বিকল্প নয়। অনিরাপদ বোধ করলে বা বুকে ব্যথা হলে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা) বা জরুরি চিকিৎসা নিন। কান পেতে রই 09612-119911 প্রতিদিন বিকেল ৩টা–রাত ৩টা খোলা (২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)।',
   },
 } as const;
 
-export default function AboutPage({ onExit }: { onExit: () => void }) {
-  const { language } = useLanguage();
-  const c = copy[language === 'bn' ? 'bn' : 'en'];
+
+/** Compact contributor chip; initial-letter fallback if the avatar fails. */
+function ContributorChip({ person }: { person: Contributor }) {
+  const { tr } = useLanguage();
+  const [avatarFailed, setAvatarFailed] = useState(false);
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-10 pt-6 sm:px-6">
+    <a
+      href={`https://github.com/${person.login}`}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={tr(
+        `${person.name} (@${person.login}) on GitHub`,
+        `${person.name} (@${person.login}) GitHub-এ`,
+      )}
+      className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex min-h-11 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 transition"
+    >
+      {avatarFailed ? (
+        <span
+          aria-hidden="true"
+          className="bg-glow-500/15 text-glow-300 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold"
+        >
+          {person.name.charAt(0).toUpperCase()}
+        </span>
+      ) : (
+        <img
+          src={person.avatarUrl}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          width={24}
+          height={24}
+          onError={() => setAvatarFailed(true)}
+          className="h-6 w-6 shrink-0 rounded-full object-cover"
+        />
+      )}
+      <span className="text-mist-50 text-sm font-medium">{person.name}</span>
+      {typeof person.contributions === 'number' && (
+        <span className="text-mist-500 text-xs">{person.contributions}</span>
+      )}
+    </a>
+  );
+}
+
+const CONTRIBUTOR_CAP = 12;
+
+export default function AboutPage({ onExit }: { onExit: () => void }) {
+  const { language, tr } = useLanguage();
+  const c = copy[language === 'bn' ? 'bn' : 'en'];
+  // Bundled snapshot first; live GitHub list replaces it when reachable,
+  // so new contributors appear automatically with no code edit.
+  const [contributors, setContributors] = useState<Contributor[]>(FALLBACK_CONTRIBUTORS);
+  const [showAllContributors, setShowAllContributors] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void fetchContributors().then((list) => {
+      if (!cancelled) setContributors(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const visibleContributors = showAllContributors
+    ? contributors
+    : contributors.slice(0, CONTRIBUTOR_CAP);
+  const hiddenContributors = contributors.length - visibleContributors.length;
+  return (
+    <main className="mx-auto max-w-3xl px-4 pb-10 pt-6 sm:px-6 lg:max-w-4xl xl:max-w-5xl 2xl:max-w-6xl">
       <button
         type="button"
         onClick={onExit}
@@ -181,7 +235,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
         <div aria-hidden="true" className="about-orb" />
         <Reveal>
           <div className="mb-6 flex justify-center">
-            <LogoMark size="lg" />
+            <LogoMark size="xl" />
           </div>
           <p className="text-glow-300 text-xs font-semibold uppercase tracking-[0.2em]">
             {c.heroKicker}
@@ -208,7 +262,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                   aria-hidden="true"
                   className="bg-glow-400 absolute -left-[31px] top-5 h-2.5 w-2.5 rounded-full sm:-left-[47px]"
                 />
-                <p className="text-mist-300 text-base leading-loose sm:text-lg">{para}</p>
+                <p className="text-mist-300 max-w-[68ch] text-base leading-loose sm:text-lg">{para}</p>
               </div>
             </Reveal>
           ))}
@@ -232,7 +286,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
           {c.features.map(([title, body], i) => (
             <Reveal key={title} delay={(i % 2) * 80}>
               <div className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 h-full rounded-3xl border p-6 transition duration-300 hover:-translate-y-1">
-                <p aria-hidden="true" className="text-glow-400 font-display text-sm font-semibold">0{i + 1}</p>
+                <p aria-hidden="true" className="text-glow-300 font-display text-sm font-semibold">0{i + 1}</p>
                 <h3 className="text-mist-50 mt-2 text-lg font-semibold">{title}</h3>
                 <p className="text-mist-300 mt-1.5 text-sm leading-relaxed">{body}</p>
               </div>
@@ -272,9 +326,9 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
             href="https://github.com/hasan2733/panic-support-website/issues/177"
             target="_blank"
             rel="noreferrer"
-            className="text-glow-300 mt-3 inline-block font-medium underline underline-offset-4"
+            className="text-glow-300 mt-1 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
           >
-            GitHub discussion #177 →
+            {tr('GitHub discussion #177 →', 'GitHub আলোচনা #177 →')}
           </a>
         </Reveal>
       </section>
@@ -286,30 +340,34 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
           </h2>
           <p className="text-mist-300 mt-3 leading-relaxed">{c.contributorsBody}</p>
         </Reveal>
-        <ul className="mt-6 grid gap-2.5 sm:grid-cols-2">
-          {CONTRIBUTORS.map((person, i) => (
-            <Reveal key={person.id} delay={(i % 2) * 60}>
-              <li>
-                <a
-                  href={`https://github.com/${person.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex items-center justify-between rounded-2xl border px-4 py-3 transition"
-                >
-                  <span className="flex items-center gap-3">
-                    <span
-                      aria-hidden="true"
-                      className="bg-glow-500/15 text-glow-300 grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-semibold"
-                    >
-                      {person.name.charAt(0).toUpperCase()}
-                    </span>
-                    <span className="text-mist-50 font-medium">{person.name}</span>
-                  </span>
-                  <span className="text-mist-500 text-sm">@{person.id}</span>
-                </a>
-              </li>
-            </Reveal>
+        <ul className="mt-5 flex flex-wrap gap-2">
+          {visibleContributors.map((person) => (
+            <li key={person.login}>
+              <ContributorChip person={person} />
+            </li>
           ))}
+          {hiddenContributors > 0 && (
+            <li>
+              <button
+                type="button"
+                onClick={() => setShowAllContributors(true)}
+                className="border-glow-400/40 text-glow-300 hover:border-glow-400/70 flex min-h-11 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
+              >
+                {c.contributorsMore(hiddenContributors)}
+              </button>
+            </li>
+          )}
+          {showAllContributors && contributors.length > CONTRIBUTOR_CAP && (
+            <li>
+              <button
+                type="button"
+                onClick={() => setShowAllContributors(false)}
+                className="border-night-700/70 text-mist-300 hover:border-glow-400/40 flex min-h-11 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
+              >
+                {c.contributorsLess}
+              </button>
+            </li>
+          )}
         </ul>
       </section>
 
@@ -330,7 +388,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                 href="https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"
                 target="_blank"
                 rel="noreferrer"
-                className="bg-glow-500 hover:bg-glow-400 rounded-full px-6 py-3 font-semibold text-white transition"
+                className="bg-glow-400 hover:bg-glow-300 text-on-accent inline-flex min-h-11 items-center rounded-full px-6 py-3 font-semibold transition"
               >
                 {c.supportCode}
               </a>
@@ -368,7 +426,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
           <button
             type="button"
             onClick={onExit}
-            className="bg-glow-500 hover:bg-glow-400 rounded-full px-8 py-3.5 font-semibold text-white transition"
+            className="bg-glow-400 hover:bg-glow-300 text-on-accent rounded-full px-8 py-3.5 font-semibold transition"
           >
             {c.cta}
           </button>

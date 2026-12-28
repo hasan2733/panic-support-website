@@ -14,6 +14,30 @@ describe('AboutPage (guest accessible)', () => {
       'https://github.com/AkankshaakGupta',
     );
     expect(screen.getByText(/not a substitute for professional care/i)).toBeInTheDocument();
+    expect(screen.getByText(/call 999 first \(free, 24\/7\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Kaan Pete Roi 09612-119911/)).toBeInTheDocument();
+  });
+
+  it('primary CTAs use the AA-contrast accent pairing and 44px targets', () => {
+    render(<AboutPage onExit={vi.fn()} />);
+    // bg-glow-500 + text-white was 3.03:1; bg-glow-400 + text-on-accent is
+    // >=5.06:1 in every theme (PrimaryButton pairing in ui.tsx).
+    for (const cta of [
+      screen.getByRole('link', { name: /Contribute code/i }),
+      screen.getByRole('button', { name: /Open your calm space/i }),
+    ]) {
+      expect(cta.className).toContain('bg-glow-400');
+      expect(cta.className).toContain('text-on-accent');
+      expect(cta.className).not.toContain('bg-glow-500');
+      expect(cta.className).not.toContain('text-white');
+    }
+    expect(screen.getByRole('link', { name: /Contribute code/i }).className).toContain('min-h-11');
+    // Contributor chips and the discussion link are anchors, so the global
+    // button min-height does not cover them; they carry min-h-11 themselves.
+    expect(screen.getByRole('link', { name: /Akanksha Gupta/i }).className).toContain('min-h-11');
+    expect(screen.getByRole('link', { name: /GitHub discussion #177/i }).className).toContain(
+      'min-h-11',
+    );
   });
 
   it('matches /about and #/about routes only', () => {

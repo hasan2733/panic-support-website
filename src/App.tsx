@@ -3,41 +3,67 @@
  * and a floating "need help now" button visible on every screen.
  * Also listens for emergency alert events.
  */
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AuthScreen from './components/AuthScreen';
-import VerifyEmailScreen from './components/VerifyEmailScreen';
 import { needsEmailVerification } from './lib/emailVerification';
 import TabBar from './components/TabBar';
 import { AppearanceProvider } from './context/AppearanceContext';
 import { IslamicComfortProvider } from './context/IslamicComfortContext';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
-import { IconHeart, IconHelp } from './components/icons';
-import { LogoMark, SkeletonCard } from './components/ui';
+import AppHeader from './components/AppHeader';
+import { CrisisFallback, LogoMark, SkeletonCard } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
 import { useCheckInReminder } from './hooks/useCheckInReminder';
+import { useModalDialog } from './hooks/useModalDialog';
+import { useRoutineReminders } from './hooks/useRoutineReminders';
+import {
+  SNOOZE_MINUTES,
+  logOccurrence,
+  snoozeOccurrence,
+  type RoutineOccurrence,
+} from './lib/routine';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  getActiveDataScope,
+  purgeCompanionCaches,
+  type DataScope,
+} from './lib/dataStores';
 import OfflineNotice from './components/OfflineNotice';
+import { isDataSaverOn, openCrisisPage } from './lib/dataSaver';
 import AppFooter from './components/AppFooter';
-import PinLockScreen from './components/PinLockScreen';
+import ErrorBoundary from './components/ErrorBoundary';
 import { useDocumentTitle } from './hooks/useDocumentTitle';
+import { useKeyboardViewport } from './hooks/useKeyboardViewport';
 import { screenTitleKey } from './lib/screenTitle';
 import {
   PIN_LOCK_EVENT,
   clearPin,
   hasPin,
+  isPinIdleExpired,
   isUnlockedForSession,
+  lockNow,
   markUnlocked,
+  touchPinActivity,
 } from './lib/pinLock';
 import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
+import { isShareLocation, wantsPanicDeepLink } from './lib/appRoutes';
+import { readGuestMode, writeGuestMode } from './lib/guestMode';
+import GuestSignInPrompt from './components/GuestSignInPrompt';
+import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
 
 // Heavier screens (including the signed-in Dashboard, which pulls in
 // Firestore) are split into their own chunks and only downloaded when
 // first opened, so the sign-in/guest first screen ships less JS (#123).
 const Dashboard = lazy(() => import('./components/Dashboard'));
+const VerifyEmailScreen = lazy(() => import('./components/VerifyEmailScreen'));
+const PinLockScreen = lazy(() => import('./components/PinLockScreen'));
 const PanicMode = lazy(() => import('./components/PanicMode'));
 const EpisodeTracker = lazy(() => import('./components/EpisodeTracker'));
+const DailyCheckIn = lazy(() => import('./components/DailyCheckIn'));
+const RoutineReminders = lazy(() => import('./components/RoutineReminders'));
 const FaithCorner = lazy(() => import('./components/FaithCorner'));
 const LearningLibrary = lazy(() => import('./components/LearningLibrary'));
 const PracticeStudio = lazy(() => import('./components/PracticeStudio'));
@@ -49,13 +75,39 @@ const EmergencyMap = lazy(() =>
 );
 const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
+const SharePacketViewer = lazy(() => import('./components/SharePacketViewer'));
+const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
+// Slow-connection suggestion (#388) is not first-paint critical, so it
+// stays out of the entry chunk; the preference check itself is tiny.
+const DataSaverSuggestion = lazy(() =>
+  import('./components/DataSaver').then((m) => ({
+    default: m.DataSaverSuggestion,
+  })),
+);
+// AI companion (Joya/Joy): guest-accessible own lazy screen, entered
+// from Chat, Calm space and Settings, plus the ?companion=1 deep
+// link. Lazy so companion code/assets stay out of the entry chunk
+// and the precache (see src/pwa/precache.ts guard).
+const CompanionHost = lazy(
+  () => import('./features/companion/CompanionHost'),
+);
+
+/**
+ * Single rollback flag for the companion: set to false and every
+ * entry point (Chat card, Calm space button, Settings card) plus
+ * the in-app screen and the ?companion=1 deep link disappear,
+ * because entry components only render their entry when App passes
+ * them the onOpenCompanion callback. Nothing else changes.
+ */
+export const COMPANION_ENABLED = true;
 
 function LoadingFallback() {
+  const { tr } = useLanguage();
   return (
-    <div role="status" aria-label="Loading" className="mx-auto max-w-3xl px-4 pt-10">
+    <div role="status" aria-label={tr('Loading', 'লোড হচ্ছে')} className="mx-auto max-w-3xl px-4 pt-10 lg:max-w-5xl xl:max-w-6xl">
       <div className="mb-6 flex items-center gap-3">
         <LogoMark size="md" />
-        <p className="text-mist-500 text-sm">Settling into your space…</p>
+        <p className="text-mist-500 text-sm">{tr('Settling into your space…', 'আপনার জায়গায় গুছিয়ে নেওয়া হচ্ছে…')}</p>
       </div>
       <div className="space-y-3">
         <SkeletonCard lines={3} />
@@ -65,18 +117,72 @@ function LoadingFallback() {
   );
 }
 
+const PANIC_INTENT_KEY = 'psw_panic_intent';
+
+function readPanicIntent(): boolean {
+  try { return sessionStorage.getItem(PANIC_INTENT_KEY) === '1'; } catch { return false; }
+}
+
 function Shell() {
+  // Shared mobile-keyboard viewport vars + data-keyboard-open (#338).
+  useKeyboardViewport();
   const { user, loading, authError, logOut } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr, language } = useLanguage();
   const [tab, setTab] = useState<TabId>('home');
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreView, setMoreView] = useState<MoreView>(null);
   const [navExpanded, setNavExpanded] = useState(true);
   const [panicOpen, setPanicOpen] = useState(false);
-  const [guestPanicOpen, setGuestPanicOpen] = useState(false);
+  // Companion is its own full-screen overlay (like Panic Mode), not
+  // a tab/moreView: reachable from Chat/Calm/Settings for guests and
+  // signed-in users alike, and only rendered inside the main shell
+  // below, so the auth/PIN-lock gates above it apply unchanged.
+  const [companionOpen, setCompanionOpen] = useState(false);
+  // Rollback flag off: purge the companion offline pack so cached
+  // URLs cannot reveal a previous companion/language choice.
+  useEffect(() => {
+    if (!COMPANION_ENABLED) void purgeCompanionCaches();
+  }, []);
+  const [neutralOpen, setNeutralOpen] = useState(false);
+  const [screenAnnouncement, setScreenAnnouncement] = useState('');
+  const mainRef = useRef<HTMLElement>(null);
+  const prevScreenRef = useRef<string | null>(null);
+  const [guestPanicOpen, setGuestPanicOpen] = useState(() => wantsPanicDeepLink() || readPanicIntent());
+  // Data-saver crisis mode (#388): when opted in, panic entry points
+  // open the standalone text-first page instead of the overlay.
+  const openGuestPanic = () => {
+    if (isDataSaverOn()) openCrisisPage();
+    else setGuestPanicOpen(true);
+  };
+  useEffect(() => {
+    if (guestPanicOpen && isDataSaverOn()) openCrisisPage();
+    // Only the initial deep-link/intent opening is redirected.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Guest mode: the full shell without an account (Panic Mode,
+  // breathing/grounding, games, helplines, hospitals, learning, chat,
+  // local contacts, basic settings). Account-only screens show a
+  // sign-in prompt instead of dead controls. Persisted so a reload
+  // returns to the guest shell; cleared once a verified user is in,
+  // so signing out lands on the sign-in screen (guest data itself is
+  // never wiped — see lib/guestMode).
+  const [guestMode, setGuestMode] = useState(() => readGuestMode());
+  // A guest who taps "Sign in" inside the app sees AuthScreen over
+  // the guest shell, with a way back.
+  const [authOpen, setAuthOpen] = useState(false);
+  const isGuest = !user && guestMode && !authOpen;
   const [showEmergencyAlert, setShowEmergencyAlert] = useState(false);
+  // Scope-tagged: a due banner belongs to the account/guest scope it
+  // fired in. It is cleared on any scope/auth change and its actions
+  // re-check the scope, so a previous account's medicine name is
+  // never shown to (or logged into) the next scope on this device.
+  const [routineDue, setRoutineDue] = useState<{
+    occurrence: RoutineOccurrence;
+    scope: DataScope;
+  } | null>(null);
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
+  const [shareRoute, setShareRoute] = useState(() => isShareLocation());
   // Optional device PIN lock (#80): locked on fresh load until unlocked
   // for this tab session. Guest calm tools stay reachable while locked.
   const [pinLocked, setPinLocked] = useState(
@@ -84,13 +190,69 @@ function Shell() {
   );
 
   useEffect(() => {
-    const onLockNow = () => setPinLocked(hasPin());
+    if (!wantsPanicDeepLink()) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('panic');
+    if (url.hash === '#panic') url.hash = '';
+    window.history.replaceState({}, '', url);
+  }, []);
+
+  // Reload (incl. offline) while Calm space is open returns to Calm
+  // space, not Home: the deep-link param is cleaned above, so persist
+  // the intent for this tab session only. Closing clears it.
+  useEffect(() => {
+    try {
+      if (guestPanicOpen) sessionStorage.setItem(PANIC_INTENT_KEY, '1');
+      else sessionStorage.removeItem(PANIC_INTENT_KEY);
+    } catch { /* private mode: deep link still works for this load */ }
+  }, [guestPanicOpen]);
+
+  useEffect(() => {
+    const onLockNow = () => {
+      setPinLocked(hasPin());
+      // Companion must be unreachable while PIN-locked, and must not
+      // silently reappear on unlock either.
+      setCompanionOpen(false);
+    };
     window.addEventListener(PIN_LOCK_EVENT, onLockNow);
     return () => window.removeEventListener(PIN_LOCK_EVENT, onLockNow);
   }, []);
 
+  // PIN idle auto-lock (F18): re-lock an unlocked signed-in session
+  // after 15 idle minutes. Panic Mode / emergency alert are exempt —
+  // help is never interrupted or blocked — and activity there counts
+  // as activity. Guest mode has no PIN session to lock.
   useEffect(() => {
-    const syncRoute = () => { setAdminRoute(isAdminLocation()); setAboutRoute(isAboutLocation()); };
+    if (!user || pinLocked || !hasPin()) return;
+    const onActivity = () => touchPinActivity();
+    const checkIdle = () => {
+      if (panicOpen || guestPanicOpen || showEmergencyAlert) {
+        touchPinActivity();
+        return;
+      }
+      if (isPinIdleExpired()) {
+        lockNow();
+        setPinLocked(true);
+      }
+    };
+    window.addEventListener('pointerdown', onActivity);
+    window.addEventListener('keydown', onActivity);
+    document.addEventListener('visibilitychange', checkIdle);
+    const timer = window.setInterval(checkIdle, 30_000);
+    return () => {
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      document.removeEventListener('visibilitychange', checkIdle);
+      window.clearInterval(timer);
+    };
+  }, [user, pinLocked, panicOpen, guestPanicOpen, showEmergencyAlert]);
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setAdminRoute(isAdminLocation());
+      setAboutRoute(isAboutLocation());
+      setShareRoute(isShareLocation());
+    };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
     return () => {
@@ -98,6 +260,17 @@ function Shell() {
       window.removeEventListener('hashchange', syncRoute);
     };
   }, []);
+
+  useEffect(() => {
+    if (user && !needsEmailVerification(user)) {
+      setAuthOpen(false);
+      if (guestMode) {
+        writeGuestMode(false);
+        setGuestMode(false);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- guestMode read once per sign-in
+  }, [user]);
 
   useEffect(() => {
     if (user && !adminRoute && !needsEmailVerification(user)) {
@@ -109,23 +282,136 @@ function Shell() {
     }
   }, [user, adminRoute]);
 
-  useCheckInReminder(Boolean(user), () => {
+  // Local-only reminder; guests who opted in on this device get it too.
+  useCheckInReminder(Boolean(user) || isGuest, () => {
     if ('Notification' in window && Notification.permission === 'granted') {
-      const notification = new Notification('A gentle check-in', {
-        body: 'How are you feeling right now? Tap to open your calm space.',
+      const notification = new Notification(tr('A gentle check-in', 'একটি হালকা চেক-ইন'), {
+        body: tr('Time for your daily check-in. How are you feeling right now?', 'আপনার প্রতিদিনের চেক-ইনের সময় হয়েছে। এখন কেমন অনুভব করছেন?'),
         tag: 'psw-checkin-reminder',
+        lang: language === 'bn' ? 'bn-BD' : 'en',
       });
       notification.onclick = () => {
         window.focus();
-        setPanicOpen(false);
-        setShowEmergencyAlert(false);
+        // Never close Panic Mode or an emergency alert from a reminder tap.
         setMoreOpen(false);
-        setMoreView(null);
-        setTab('practice');
+        setTab('more');
+        setMoreView('checkin');
         notification.close();
       };
     }
   });
+
+  // Medicine/routine reminders: guests included (device-only);
+  // signed-in rows sync to the account database. Hidden tab +
+  // permission → system notification; visible → in-app banner below.
+  // Notification body stays generic: no medicine name on a lock screen.
+  useRoutineReminders(
+    Boolean(user) || isGuest,
+    ({ occurrence, notified }) => {
+      if (!notified) {
+        setRoutineDue({ occurrence, scope: getActiveDataScope() });
+      }
+    },
+    (occurrence) => {
+      if (!('Notification' in window) || Notification.permission !== 'granted') {
+        return false;
+      }
+      const notification = new Notification(tr('Reminder', 'রিমাইন্ডার'), {
+        body: tr(
+          'A routine reminder is due. Tap to open.',
+          'একটি রুটিন রিমাইন্ডারের সময় হয়েছে। খুলতে ট্যাপ করুন।',
+        ),
+        tag: `psw-routine-${occurrence.itemId}-${occurrence.scheduledFor}`,
+        lang: language === 'bn' ? 'bn-BD' : 'en',
+      });
+      notification.onclick = () => {
+        window.focus();
+        // Never close Panic Mode or an emergency alert from a reminder tap.
+        setMoreOpen(false);
+        setTab('more');
+        setMoreView('routine');
+        notification.close();
+      };
+      return true;
+    },
+  );
+
+  // Drop any due banner the moment the data scope or signed-in
+  // identity changes (sign-out, account switch, guest -> sign-in):
+  // it names the previous scope's medicine.
+  const routineScopeUid = user?.uid ?? null;
+  useEffect(() => {
+    // Mismatch only: an unconditional clear would also wipe a banner
+    // that legitimately fired for the current scope on mount, or
+    // one the reminder hook just fired for the new scope.
+    setRoutineDue((current) =>
+      current && current.scope !== routineScopeUid ? null : current,
+    );
+  }, [routineScopeUid, isGuest]);
+  useEffect(() => {
+    const clearDue = () =>
+      setRoutineDue((current) =>
+        current && current.scope !== getActiveDataScope() ? null : current,
+      );
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, clearDue);
+    return () =>
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, clearDue);
+  }, []);
+
+  // Signed-in medicine/routine sync: pull the account database copy
+  // and flush queued writes; retry on reconnect. Guest rows are
+  // never adopted into the account (see lib/routine).
+  // Failure (offline / rules not published) keeps local data working.
+  useEffect(() => {
+    if (!user || needsEmailVerification(user)) return;
+    const uid = user.uid;
+    let retryTimer: number | undefined;
+    const run = () => {
+      void import('./lib/routine')
+        .then((m) => m.syncRoutineWithCloud(uid))
+        .then(({ remaining }) => {
+          if (remaining > 0) {
+            window.clearTimeout(retryTimer);
+            retryTimer = window.setTimeout(run, 15000);
+          }
+        })
+        .catch(() => {});
+    };
+    run();
+    window.addEventListener('online', run);
+    return () => {
+      window.removeEventListener('online', run);
+      window.clearTimeout(retryTimer);
+    };
+  }, [user]);
+
+  // Signed-in coping-feedback sync: pull the account copy and
+  // flush queued rating writes; retry on reconnect. Guest ratings
+  // are never adopted into the account (see lib/copingFeedback).
+  // Failure (offline / rules not published yet) keeps the encrypted
+  // local ratings working and the queue retrying.
+  useEffect(() => {
+    if (!user || needsEmailVerification(user)) return;
+    const uid = user.uid;
+    let retryTimer: number | undefined;
+    const run = () => {
+      void import('./lib/copingFeedback')
+        .then((m) => m.syncCopingFeedbackWithCloud(uid))
+        .then(({ remaining }) => {
+          if (remaining > 0) {
+            window.clearTimeout(retryTimer);
+            retryTimer = window.setTimeout(run, 15000);
+          }
+        })
+        .catch(() => {});
+    };
+    run();
+    window.addEventListener('online', run);
+    return () => {
+      window.removeEventListener('online', run);
+      window.clearTimeout(retryTimer);
+    };
+  }, [user]);
 
   useEffect(() => {
     const handleEmergencyAlert = () => {
@@ -137,24 +423,136 @@ function Shell() {
     };
   }, []);
 
+  // Panic and emergency screens never wait for a screen transition.
+  useLayoutEffect(() => {
+    if (panicOpen || showEmergencyAlert) skipScreenTransition();
+  }, [panicOpen, showEmergencyAlert]);
+
   const titleKey = screenTitleKey({
     about: aboutRoute,
     panic: panicOpen || guestPanicOpen,
     tab,
     moreView,
   });
-  // only signed-in app screens are titled; sign-in, admin and loading keep the base title
-  const signedInScreen = !loading && !adminRoute && !!user && !needsEmailVerification(user) && !pinLocked;
+  // only app screens are titled; sign-in, admin and loading keep the base title
+  const signedInScreen =
+    !loading &&
+    !adminRoute &&
+    ((!!user && !needsEmailVerification(user) && !pinLocked) || isGuest);
   useDocumentTitle(aboutRoute || signedInScreen || guestPanicOpen ? (titleKey ? t(titleKey) : null) : null);
 
+  // Screen changes (accessibility P0-3): move focus to the main container
+  // and announce the new screen politely. Suppressed on first mount and
+  // while a modal (Panic / emergency) owns focus; preventScroll keeps the
+  // existing scroll-to-top behaviour in goTab/goMore. This runs after
+  // TabBar's More-sheet selection handler (which refocuses its trigger),
+  // so the final focus lands on the new screen, not back on the trigger.
+  const screenId = `${tab}:${moreView ?? ''}`;
+  useEffect(() => {
+    if (prevScreenRef.current === null) {
+      prevScreenRef.current = screenId;
+      return;
+    }
+    if (prevScreenRef.current === screenId) return;
+    prevScreenRef.current = screenId;
+    if (!signedInScreen || panicOpen || guestPanicOpen || showEmergencyAlert) return;
+    const nameKey =
+      screenTitleKey({ about: false, panic: false, tab, moreView }) ?? 'nav.home';
+    setScreenAnnouncement(t(nameKey));
+    mainRef.current?.focus({ preventScroll: true });
+  }, [screenId, tab, moreView, signedInScreen, panicOpen, guestPanicOpen, showEmergencyAlert, t]);
+
+  // The companion entry inside Calm space is offered only from the
+  // normal guest/signed-in shell: never while auth is loading, on
+  // the sign-in/verify screens, or while PIN-locked, where this
+  // guest rendering must not reach account-scoped screens.
+  const openCompanion =
+    COMPANION_ENABLED && signedInScreen
+      ? () => setCompanionOpen(true)
+      : undefined;
+  const companionScreen = (onClose?: () => void, overlay = true) => (
+    <ErrorBoundary>
+      <Suspense
+        fallback={<CrisisFallback />}
+      >
+        <CompanionHost onClose={onClose} overlay={overlay} />
+      </Suspense>
+    </ErrorBoundary>
+  );
+  const openCompanionFrom = (close: () => void) =>
+    openCompanion
+      ? () => {
+          close();
+          openCompanion();
+        }
+      : undefined;
+
+  const guestPanicOverlay = guestPanicOpen ? (
+    <ErrorBoundary>
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-50 bg-night-950/95">
+            <LoadingFallback />
+          </div>
+        }
+      >
+        <PanicMode
+          guest
+          allowPersonalCard={false}
+          onClose={() => setGuestPanicOpen(false)}
+          onCompanion={openCompanionFrom(() => setGuestPanicOpen(false))}
+        />
+      </Suspense>
+    </ErrorBoundary>
+  ) : null;
+
   if (loading) {
-    return <LoadingFallback />;
+    // Auth can take seconds (or time out at 10s) offline. Calm space
+    // must not wait for it: precached, guest-rendered, no AI/sign-in.
+    return (
+      <>
+        <OfflineNotice />
+        <LoadingFallback />
+        <div className="mx-auto max-w-3xl px-4 lg:max-w-5xl">
+          <button
+            type="button"
+            onClick={openGuestPanic}
+            className="inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-400/10 px-4 text-sm font-semibold text-glow-300"
+          >
+            {tr('I need calm space now', 'আমার এখন শান্ত জায়গা দরকার')}
+          </button>
+        </div>
+        {guestPanicOverlay}
+      </>
+    );
+  }
+
+  if (shareRoute) {
+    return (
+      <>
+        <AppHeader variant="public" />
+        <OfflineNotice />
+        <ErrorBoundary>
+          <Suspense fallback={<LoadingFallback />}>
+            <SharePacketViewer
+              onExit={() => {
+                window.history.pushState({}, '', '/');
+                setShareRoute(false);
+                window.scrollTo({ top: 0 });
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      </>
+    );
   }
 
   if (aboutRoute) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
+        <ErrorBoundary>
         <Suspense fallback={<LoadingFallback />}>
           <AboutPage
             onExit={() => {
@@ -164,14 +562,30 @@ function Shell() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       </>
     );
+  }
+
+  // Companion deep link: guest-first, no account needed. The one
+  // gate it does not bypass is the PIN lock: a locked signed-in
+  // session falls through to the PIN screen below instead, so the
+  // companion (and its stored choice) stays unreachable while locked.
+  if (
+    COMPANION_ENABLED &&
+    !(user && pinLocked) &&
+    new URLSearchParams(window.location.search).get('companion') === '1'
+  ) {
+    // No OfflineNotice here: the companion's own sticky crisis bar
+    // is the single visible tel:999 on this screen, offline too.
+    return <>{companionScreen(undefined, false)}</>;
   }
 
   if (adminRoute) {
     return (
       <>
         <OfflineNotice />
+        <ErrorBoundary>
         <Suspense fallback={<LoadingFallback />}>
           <AdminConsole
             onExit={() => {
@@ -184,29 +598,29 @@ function Shell() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       </>
     );
   }
 
-  if (!user) {
+  if (!user && !isGuest) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
         <AuthScreen
           startupError={authError}
-          onGuestHelp={() => setGuestPanicOpen(true)}
+          onGuestHelp={openGuestPanic}
+          onContinueAsGuest={() => {
+            writeGuestMode(true);
+            setGuestMode(true);
+            setAuthOpen(false);
+          }}
+          onBackToGuest={
+            guestMode ? () => setAuthOpen(false) : undefined
+          }
         />
-        {guestPanicOpen && (
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-night-950/95">
-                <LoadingFallback />
-              </div>
-            }
-          >
-            <PanicMode guest onClose={() => setGuestPanicOpen(false)} />
-          </Suspense>
-        )}
+        {guestPanicOverlay}
       </>
     );
   }
@@ -214,34 +628,30 @@ function Shell() {
   if (needsEmailVerification(user)) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
-        <VerifyEmailScreen onGuestHelp={() => setGuestPanicOpen(true)} />
-        <AppFooter />
-        {guestPanicOpen && (
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-night-950/95">
-                <LoadingFallback />
-              </div>
-            }
-          >
-            <PanicMode guest onClose={() => setGuestPanicOpen(false)} />
+        <ErrorBoundary>
+          <Suspense fallback={<CrisisFallback />}>
+            <VerifyEmailScreen onGuestHelp={openGuestPanic} />
           </Suspense>
-        )}
+        </ErrorBoundary>
+        <AppFooter />
+        {guestPanicOverlay}
       </>
     );
   }
 
-  if (pinLocked) {
+  if (user && pinLocked) {
     return (
       <>
+        <AppHeader variant="public" />
         <OfflineNotice />
-        <PinLockScreen
+        <ErrorBoundary><Suspense fallback={<CrisisFallback />}><PinLockScreen
           onUnlock={() => {
             markUnlocked();
             setPinLocked(false);
           }}
-          onGuestHelp={() => setGuestPanicOpen(true)}
+          onGuestHelp={openGuestPanic}
           onForgotPin={() => {
             // Recovery needs the account password: remove the device PIN
             // and sign out, so no private data is exposed.
@@ -249,49 +659,80 @@ function Shell() {
             setPinLocked(false);
             void logOut();
           }}
-        />
+        /></Suspense></ErrorBoundary>
         <AppFooter />
-        {guestPanicOpen && (
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-50 bg-night-950/95">
-                <LoadingFallback />
-              </div>
-            }
-          >
-            <PanicMode guest onClose={() => setGuestPanicOpen(false)} />
-          </Suspense>
-        )}
+        {guestPanicOverlay}
       </>
     );
   }
 
-  const goTab = (t: TabId) => {
-    setTab(t);
-    setMoreView(null);
-    setMoreOpen(false);
-    window.scrollTo({ top: 0 });
-  };
+  const goTab = (t: TabId) =>
+    runScreenTransition(() => {
+      setTab(t);
+      setMoreView(null);
+      setMoreOpen(false);
+      window.scrollTo({ top: 0 });
+    });
 
   const goMore = (v: Exclude<MoreView, null>) => {
-    setTab('more');
-    setMoreView(v);
-    setMoreOpen(false);
-    window.scrollTo({ top: 0 });
+    const show = () => {
+      setTab('more');
+      setMoreView(v);
+      setMoreOpen(false);
+      window.scrollTo({ top: 0 });
+    };
+    if (v === 'emergency-map') {
+      // Someone looking for a hospital should not wait for an animation.
+      skipScreenTransition();
+      show();
+    } else {
+      runScreenTransition(show);
+    }
   };
 
-  const openPanic = () => setPanicOpen(true);
+  const openPanic = () => {
+    if (isDataSaverOn()) openCrisisPage();
+    else setPanicOpen(true);
+  };
 
   const renderMore = () => {
     switch (moreView) {
+      case 'checkin':
+        return <DailyCheckIn />;
+      case 'routine':
+        return <RoutineReminders />;
       case 'episodes':
-        return <EpisodeTracker />;
+        return isGuest ? (
+          <GuestSignInPrompt
+            title={tr('Episode tracker needs an account', 'এপিসোড ট্র্যাকারের জন্য অ্যাকাউন্ট লাগবে')}
+            body={tr(
+              'Episode history is saved to your account so patterns stay private and follow you across devices. As a guest, today’s check-in still keeps notes on this device.',
+              'এপিসোডের ইতিহাস আপনার অ্যাকাউন্টে সংরক্ষিত হয়, যাতে ধাঁচগুলো ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়। অতিথি হিসেবে আজকের চেক-ইন এই ডিভাইসেই নোট রাখে।',
+            )}
+            onSignIn={() => setAuthOpen(true)}
+            onGuestTools={() => goMore('checkin')}
+          />
+        ) : (
+          <EpisodeTracker />
+        );
       case 'faith':
-        return <FaithCorner />;
+        return <FaithCorner onSignIn={() => setAuthOpen(true)} />;
       case 'settings':
-        return <Settings />;
+        return (
+          <Settings
+            onSignIn={() => setAuthOpen(true)}
+            onOpenCompanion={openCompanion}
+          />
+        );
       case 'emergency-map':
         return <EmergencyMap />;
+      case 'calm-plan':
+        return (
+          <CalmSetupScreen
+            onQuickExit={() => setNeutralOpen(true)}
+            sidebarExpanded={navExpanded}
+          />
+        );
       default:
         return null;
     }
@@ -310,9 +751,21 @@ function Shell() {
           />
         );
       case 'journal':
-        return <ThoughtJournal />;
+        return isGuest ? (
+          <GuestSignInPrompt
+            title={tr('Thought journal needs an account', 'ভাবনার জার্নালের জন্য অ্যাকাউন্ট লাগবে')}
+            body={tr(
+              'Journal entries are saved to your account so they stay private and follow you across devices.',
+              'জার্নালের লেখা আপনার অ্যাকাউন্টে সংরক্ষিত হয়, যাতে তা ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়।',
+            )}
+            onSignIn={() => setAuthOpen(true)}
+            onGuestTools={() => goTab('practice')}
+          />
+        ) : (
+          <ThoughtJournal />
+        );
       case 'practice':
-        return <PracticeStudio />;
+        return <PracticeStudio onSignIn={() => setAuthOpen(true)} />;
       case 'learn':
         return <LearningLibrary />;
       case 'chat':
@@ -321,6 +774,7 @@ function Shell() {
             onSettings={() => goMore('settings')}
             onPanic={openPanic}
             onEmergency={() => setShowEmergencyAlert(true)}
+            onOpenCompanion={openCompanion}
           />
         );
       case 'more':
@@ -332,14 +786,14 @@ function Shell() {
 
   return (
     <div
-      className={`transition-[padding] ${navExpanded ? 'lg:pl-64' : 'lg:pl-20'} ${
+      className={`transition-[padding] ${navExpanded ? 'lg:pl-64 xl:pl-72' : 'lg:pl-20'} ${
         onChatScreen
           ? // Chat is a viewport-height app shell: the transcript and the
             // side rail scroll inside it, so the page itself must not scroll
             // (a 100dvh chat plus an in-flow footer left a blank scroll
             // block and clipped the rail). Bottom padding reserves room for
             // the fixed mobile tab bar; desktop uses a sidebar instead.
-            'flex h-dvh flex-col overflow-hidden pb-[calc(5.6rem+env(safe-area-inset-bottom))] lg:pb-0'
+            'chat-shell flex h-dvh flex-col overflow-hidden pb-[calc(3.25rem+env(safe-area-inset-bottom))] lg:pb-0 [@media(max-height:600px)]:[&>header]:hidden'
           : 'min-h-dvh'
       }`}
     >
@@ -357,49 +811,143 @@ function Shell() {
       >
         {t('nav.skipToMain')}
       </a>
-      {!onChatScreen && (
-        <div className="sticky top-0 z-30 border-b border-night-700/60 bg-night-950/85 backdrop-blur-md lg:hidden">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
-            <span className="flex items-center gap-2">
-              <LogoMark size="sm" />
-              <span className="font-display text-sm font-semibold text-mist-50">
-                Panic Support
-              </span>
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openPanic}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-glow-400/35 bg-glow-500/15 px-3 text-xs font-semibold text-glow-300"
-              >
-                <IconHelp className="h-3.5 w-3.5" />
-                {t('nav.calmSpace')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowEmergencyAlert(true)}
-                aria-label={t('nav.reachRelative')}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/15 px-3 text-xs font-semibold text-rosesoft-300"
-              >
-                <IconHeart className="h-3.5 w-3.5" />
-                {t('app.reachOut')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Sticky header on every screen (desktop included): current
+          screen title plus Bangla/English and day/night toggles.
+          Inside the lg:pl-* shell padding, so it spans the content
+          area beside the floating sidebar, not over it. On the chat
+          shell it is a flex child and the transcript shrinks. */}
+      <AppHeader
+        compact={onChatScreen}
+        title={
+          titleKey === 'nav.routine'
+            ? t('header.routineShort')
+            : titleKey === 'nav.hospitals'
+              ? t('header.hospitalsShort')
+              : titleKey
+                ? t(titleKey)
+                : null
+        }
+        guest={isGuest}
+        onSignIn={() => setAuthOpen(true)}
+        onPanic={openPanic}
+        onEmergency={() => setShowEmergencyAlert(true)}
+      />
 
-      <OfflineNotice />
+      {!companionOpen && <OfflineNotice />}
+      <Suspense fallback={null}>
+        <DataSaverSuggestion />
+      </Suspense>
+      {/* Polite screen-change announcement (EN/BN via t()); focus itself
+          moves to <main> in the effect above. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {screenAnnouncement}
+      </div>
+      {/* TabBar is fixed-positioned, so DOM order is free: placing it
+          before <main> makes keyboard order match the visual nav-first
+          order instead of navigation-last (accessibility P0-3). The skip
+          link above stays the first focusable element. */}
+      <TabBar
+        tab={tab}
+        moreView={moreView}
+        onTab={goTab}
+        moreOpen={moreOpen}
+        onMoreOpen={setMoreOpen}
+        onMoreSelect={goMore}
+        navExpanded={navExpanded}
+        onNavToggle={() => setNavExpanded((expanded) => !expanded)}
+        onPanic={openPanic}
+        onEmergency={() => setShowEmergencyAlert(true)}
+        emergencyUid={user?.uid ?? null}
+        emergencySenderName={user?.displayName ?? undefined}
+        emergencySenderEmail={user?.email ?? undefined}
+        emergencyGetIdToken={user ? () => user.getIdToken() : undefined}
+        guest={isGuest}
+        compact={onChatScreen}
+      />
       <main
+        ref={mainRef}
         id="main-content"
         tabIndex={-1}
         className={`outline-none ${onChatScreen ? 'min-h-0 flex-1' : ''}`}
       >
-        <Suspense fallback={<LoadingFallback />}>{renderTab()}</Suspense>
+        {/* Inner boundary: a lazy-chunk/render failure in one screen shows
+            ErrorBoundary's reload + calm-space recovery inside <main> only,
+            leaving header/nav (and thus PanicMode) reachable. Keyed by
+            screen so navigating away clears the crashed screen. */}
+        <ErrorBoundary key={screenId}>
+          <Suspense fallback={<LoadingFallback />}>{renderTab()}</Suspense>
+        </ErrorBoundary>
       </main>
       {/* No footer on the chat shell: it would sit below the fold and force
           page scroll. Footer links stay on every other screen. */}
       {!onChatScreen && <AppFooter />}
+
+      {/* Routine reminder due while the tab is visible. */}
+      {routineDue &&
+        routineDue.scope === getActiveDataScope() &&
+        !panicOpen &&
+        !showEmergencyAlert && (
+        <div
+          role="status"
+          className="reminder-toast card-surface fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 rounded-3xl p-4 lg:inset-x-auto lg:bottom-6 lg:right-6 lg:w-96"
+        >
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-glow-300">
+            {tr('Reminder', 'রিমাইন্ডার')}
+          </p>
+          <p className="mt-1 font-medium text-mist-50">{routineDue.occurrence.item.name}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300"
+              onClick={() => {
+                // Scope guard: log only into the scope the banner
+                // fired in, and only if that scope is still active.
+                if (getActiveDataScope() === routineDue.scope) {
+                  logOccurrence(
+                    routineDue.occurrence.itemId,
+                    routineDue.occurrence.scheduledFor,
+                    'taken',
+                    routineDue.scope,
+                  );
+                }
+                setRoutineDue(null);
+              }}
+            >
+              {routineDue.occurrence.item.type === 'medicine'
+                ? tr('Taken', 'নেওয়া হয়েছে')
+                : tr('Done', 'করা হয়েছে')}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100"
+              onClick={() => {
+                if (getActiveDataScope() === routineDue.scope) {
+                  snoozeOccurrence(
+                    routineDue.occurrence.itemId,
+                    routineDue.occurrence.scheduledFor,
+                    SNOOZE_MINUTES,
+                    routineDue.scope,
+                  );
+                }
+                setRoutineDue(null);
+              }}
+            >
+              {tr('Snooze 10 min', '১০ মিনিট পরে')}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100"
+              onClick={() => setRoutineDue(null)}
+            >
+              {tr('Dismiss', 'বন্ধ করুন')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {neutralOpen && (
+        <QuickExitDialog onClose={() => setNeutralOpen(false)} />
+      )}
 
       {/* Emergency Alert Modal - shown when reach out button is clicked */}
       {showEmergencyAlert && (
@@ -412,20 +960,8 @@ function Shell() {
         />
       )}
 
-      <TabBar
-        tab={tab}
-        moreView={moreView}
-        onTab={goTab}
-        moreOpen={moreOpen}
-        onMoreOpen={setMoreOpen}
-        onMoreSelect={goMore}
-        navExpanded={navExpanded}
-        onNavToggle={() => setNavExpanded((expanded) => !expanded)}
-        onPanic={openPanic}
-        onEmergency={() => setShowEmergencyAlert(true)}
-      />
-
       {panicOpen && (
+        <ErrorBoundary>
         <Suspense
           fallback={
             <div className="fixed inset-0 z-50 bg-night-950/95">
@@ -434,7 +970,10 @@ function Shell() {
           }
         >
           <PanicMode
+            guest={isGuest}
+            allowPersonalCard={Boolean(user)}
             onClose={() => setPanicOpen(false)}
+            onQuickExit={() => { setPanicOpen(false); setNeutralOpen(true); }}
             onLogEpisode={() => {
               setPanicOpen(false);
               goMore('episodes');
@@ -443,9 +982,51 @@ function Shell() {
               setPanicOpen(false);
               setShowEmergencyAlert(true);
             }}
+            onCompanion={openCompanionFrom(() => setPanicOpen(false))}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
+      {!panicOpen && guestPanicOverlay}
+
+      {/* Companion screen: full-screen overlay inside the gated
+          shell (guests included, PIN-locked excluded by the gates
+          above). The panel takes no props, so App supplies the
+          back chrome; its own 999/Kaan bar stays inside the panel. */}
+      {COMPANION_ENABLED &&
+        companionOpen &&
+        companionScreen(() => setCompanionOpen(false))}
+    </div>
+  );
+}
+
+function QuickExitDialog({ onClose }: { onClose: () => void }) {
+  const { tr } = useLanguage();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const returnRef = useRef<HTMLButtonElement>(null);
+  useModalDialog(dialogRef, onClose, returnRef);
+  return (
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-[70] grid place-items-center bg-night-950 px-4 outline-none"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tr('A quiet page', 'একটি নিরিবিলি পৃষ্ঠা')}
+    >
+      <div className="text-center">
+        <p className="font-display text-2xl text-mist-50">
+          {tr('A quiet moment.', 'একটি নিরিবিলি মুহূর্ত।')}
+        </p>
+        <button
+          ref={returnRef}
+          type="button"
+          onClick={onClose}
+          className="mt-5 min-h-11 rounded-full border border-night-700/70 px-5 text-sm font-medium text-mist-100 hover:bg-night-850"
+        >
+          {tr('Return', 'ফিরুন')}
+        </button>
+      </div>
     </div>
   );
 }

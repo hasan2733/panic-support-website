@@ -1,0 +1,5 @@
+# Data Dictionary
+
+Private tree `users/{uid}/{collection}/{doc}`, owner+verified only, whitelist: thoughtRecords, episodes, reflections, practiceSessions, favorites, faithNotes, chatMessages, plans (fixed safety-plan), copingCards (fixed default), moodLogs, sleepLogs, settings (incl. trustedContacts <=50, openrouter key/model), exposureSteps, dailyCheckins, routineItems (name<=80, <=6 times, food enum), routineLog (taken/skipped).
+Shared: adminUsers/{uid} directory summary (owner writes own name/email/provider/join date, email bound to token; owner/admin read, moderators cannot; no private content), siteContent (published: verified read; drafts: admin/moderator only; admin/moderator write), moderators/{email} (admin writes; own-doc read).
+On-device: guest data, theme/language, PIN hash, provider choice; export/delete-all via dataStores registry (secrets such as the BYOK key are redacted from exports and never imported). Retention: until user deletes/export-wipes; no server retention jobs.

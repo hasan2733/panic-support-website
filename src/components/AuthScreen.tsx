@@ -5,20 +5,29 @@ import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Card, Field, LogoMark, PrimaryButton, SafetyNote } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
+import { CrisisPillStrip } from './CrisisPills';
 import AppFooter from './AppFooter';
+import { readAuthPersistenceChoice } from '../lib/authPersistence';
 
 type Mode = 'signin' | 'signup' | 'reset';
 
 export default function AuthScreen({
   startupError,
   onGuestHelp,
+  onContinueAsGuest,
+  onBackToGuest,
 }: {
   startupError?: string | null;
   /** Opens guest Panic Mode — calming tools without an account. */
   onGuestHelp?: () => void;
+  /** Enters the full guest shell (practice, games, helplines, hospitals,
+   * learning, chat, contacts, basic settings) without an account. */
+  onContinueAsGuest?: () => void;
+  /** Shown when a guest opened sign-in from inside the app. */
+  onBackToGuest?: () => void;
 }) {
   const { signIn, signUp, resetPassword, signInWithGoogle } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -27,6 +36,11 @@ export default function AuthScreen({
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Remember-me (LOCAL persistence) vs shared-device (SESSION only).
+  // Defaults to this device's last choice; never gates guest help.
+  const [rememberMe, setRememberMe] = useState(
+    () => readAuthPersistenceChoice() !== 'session',
+  );
 
   const changeMode = (next: Mode) => {
     // Never carry a revealed password across auth modes.
@@ -44,8 +58,10 @@ export default function AuthScreen({
     }
     setBusy(true);
     try {
-      if (mode === 'signin') await signIn(email.trim(), password);
-      else if (mode === 'signup') await signUp(email.trim(), password, nickname.trim());
+      if (mode === 'signin')
+        await signIn(email.trim(), password, { rememberMe });
+      else if (mode === 'signup')
+        await signUp(email.trim(), password, nickname.trim(), { rememberMe });
       else {
         await resetPassword(email.trim());
         setInfo(t('auth.resetSent'));
@@ -62,7 +78,7 @@ export default function AuthScreen({
     setInfo('');
     setBusy(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle({ rememberMe });
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.somethingWrong'));
     } finally {
@@ -77,13 +93,13 @@ export default function AuthScreen({
   };
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center px-5 py-12">
+    <div className="min-h-[calc(100dvh-3.75rem)] flex flex-col items-center justify-center px-5 py-6 sm:py-12">
       <div className="w-full max-w-sm rise-in">
-        <div className="text-center mb-9">
-          <div className="flex justify-center mb-5">
+        <div className="text-center mb-3.5">
+          <div className="flex justify-center mb-3">
             <LogoMark size="lg" />
           </div>
-          <p className="text-[11px] uppercase tracking-[0.22em] text-glow-400/80 mb-2 font-medium">
+          <p className="text-[11px] uppercase tracking-[0.22em] text-glow-300 mb-2 font-medium">
             {t('auth.tagline')}
           </p>
           <h1 className="font-display text-3xl text-mist-50 font-medium">
@@ -93,6 +109,39 @@ export default function AuthScreen({
             {t('auth.subtitle')}
           </p>
         </div>
+
+        <CrisisPillStrip className="mb-3.5" />
+
+        {onGuestHelp && (
+          <button
+            type="button"
+            onClick={onGuestHelp}
+            className="mb-3 w-full rounded-2xl border border-glow-400/30 bg-glow-400/10 px-4 py-3.5 text-sm font-medium text-glow-300 transition hover:bg-glow-400/20"
+          >
+            {t('auth.guestHelp')}
+          </button>
+        )}
+
+        {onContinueAsGuest && (
+          <>
+            <button
+              type="button"
+              onClick={onContinueAsGuest}
+              className="mb-2 w-full rounded-2xl border border-night-700/70 bg-night-900/60 px-4 py-3.5 text-sm font-medium text-mist-100 transition hover:bg-night-850"
+            >
+              {tr(
+                'Continue as guest — no account needed',
+                'অতিথি হিসেবে চালিয়ে যান — অ্যাকাউন্ট লাগবে না',
+              )}
+            </button>
+            <p className="mb-5 text-center text-xs leading-relaxed text-mist-500">
+              {tr(
+                'As a guest you can use Panic Mode, breathing and grounding, calm games, helplines and hospitals, learning, chat, check-ins, your own contacts and basic settings. Anything you save stays on this device.',
+                'অতিথি হিসেবে Panic Mode, শ্বাস-প্রশ্বাস ও গ্রাউন্ডিং, শান্ত করার খেলা, হেল্পলাইন ও হাসপাতাল, শেখা, চ্যাট, চেক-ইন, নিজের কন্টাক্ট এবং সাধারণ সেটিংস ব্যবহার করতে পারবেন। যা সংরক্ষণ করবেন তা এই ডিভাইসেই থাকবে।',
+              )}
+            </p>
+          </>
+        )}
 
         <Card className="bg-glow-500/5">
           <h2 className="font-display text-xl text-mist-50 mb-5">{titles[mode]}</h2>
@@ -104,7 +153,7 @@ export default function AuthScreen({
               <p>{startupError}</p>
               <button
                 type="button"
-                className="underline underline-offset-2 mt-2"
+                className="inline-flex min-h-11 items-center underline underline-offset-2"
                 onClick={() => window.location.reload()}
               >
                 {t('auth.reload')}
@@ -120,6 +169,7 @@ export default function AuthScreen({
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 autoComplete="email"
+                enterKeyHint={mode === 'reset' ? 'send' : 'next'}
               />
             </Field>
             {mode === 'signup' && (
@@ -131,6 +181,7 @@ export default function AuthScreen({
                   onChange={(e) => setNickname(e.target.value)}
                   placeholder={t('auth.namePlaceholder')}
                   autoComplete="name"
+                  enterKeyHint="next"
                 />
               </Field>
             )}
@@ -144,6 +195,7 @@ export default function AuthScreen({
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                    enterKeyHint="done"
                     className="pr-14"
                   />
                   <button
@@ -151,12 +203,39 @@ export default function AuthScreen({
                     aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute inset-y-0 right-1 rounded-lg px-2.5 text-xs font-medium text-mist-500 hover:text-glow-300"
+                    className="absolute inset-y-0 right-1 min-w-11 rounded-lg px-2.5 text-xs font-medium text-mist-500 hover:text-glow-300"
                   >
                     {showPassword ? t('auth.hide') : t('auth.show')}
                   </button>
                 </div>
               </Field>
+            )}
+            {mode !== 'reset' && (
+              <div className="mb-3">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-mist-300">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="h-5 w-5 shrink-0"
+                  />
+                  {tr(
+                    'Remember me on this device',
+                    'এই ডিভাইসে আমাকে মনে রাখুন',
+                  )}
+                </label>
+                <p className="mt-0.5 text-xs leading-relaxed text-mist-500">
+                  {rememberMe
+                    ? tr(
+                        'You stay signed in on this device. Uncheck this on a shared device.',
+                        'আপনি এই ডিভাইসে সাইন ইন থাকবেন। ভাগ করে ব্যবহার করা ডিভাইসে এটি আনচেক করুন।',
+                      )
+                    : tr(
+                        'Shared-device mode: you will be signed out when this tab or browser closes. Panic Mode and helplines always work without signing in.',
+                        'ভাগ করা ডিভাইসের মোড: এই ট্যাব বা ব্রাউজার বন্ধ করলেই সাইন আউট হয়ে যাবেন। Panic Mode ও হেল্পলাইন সাইন ইন ছাড়াই সবসময় কাজ করে।',
+                      )}
+                </p>
+              </div>
             )}
             {error && (
               <p className="text-sm text-rosesoft-300 bg-rosesoft-300/10 border border-rosesoft-300/25 rounded-2xl px-3.5 py-2.5 mb-3">
@@ -178,6 +257,14 @@ export default function AuthScreen({
                     : t('auth.sendReset')}
             </PrimaryButton>
           </form>
+          {mode !== 'reset' && (
+            <p className="mt-3 text-xs leading-relaxed text-mist-500">
+              {tr(
+                'When you sign in, your name, email, sign-in provider and join date are saved to a member directory only the app owner (admin) can see — never moderators, and never your journal, check-ins or other private data. Synced data is protected by Firebase rules and encryption in transit/at rest, but it is not end-to-end encrypted: the project owner with Firebase console access could technically access it, and does not.',
+                'সাইন ইন করলে আপনার নাম, ইমেইল, সাইন-ইন প্রোভাইডার ও যোগ দেওয়ার তারিখ একটি মেম্বার ডিরেক্টরিতে সংরক্ষিত হয়, যা শুধু অ্যাপের মালিক (অ্যাডমিন) দেখতে পারেন — মডারেটররা কখনো নয়, আর আপনার জার্নাল, চেক-ইন বা অন্য প্রাইভেট ডেটা কখনোই নয়। সিঙ্ক করা ডেটা Firebase-এর নিয়ম ও যাতায়াত/সংরক্ষণে এনক্রিপশন দিয়ে সুরক্ষিত, কিন্তু এটি এন্ড-টু-এন্ড এনক্রিপ্টেড নয়: Firebase কনসোলে প্রবেশাধিকার থাকা প্রজেক্ট মালিক কারিগরিভাবে এটি দেখতে পারতেন, কিন্তু দেখেন না।',
+              )}
+            </p>
+          )}
 
           {mode !== 'reset' && (
             <button
@@ -194,13 +281,13 @@ export default function AuthScreen({
             {mode === 'signin' && (
               <>
                 <button
-                  className="text-glow-300 block w-full"
+                  className="text-glow-300 flex min-h-11 w-full items-center justify-center"
                   onClick={() => changeMode('signup')}
                 >
                   {t('auth.newHere')}
                 </button>
                 <button
-                  className="text-mist-500 hover:text-mist-300 block w-full"
+                  className="text-mist-500 hover:text-mist-300 flex min-h-11 w-full items-center justify-center"
                   onClick={() => changeMode('reset')}
                 >
                   {t('auth.forgot')}
@@ -209,7 +296,7 @@ export default function AuthScreen({
             )}
             {mode !== 'signin' && (
               <button
-                className="text-glow-300 block w-full"
+                className="text-glow-300 flex min-h-11 w-full items-center justify-center"
                 onClick={() => changeMode('signin')}
               >
                 {t('auth.backToSignIn')}
@@ -218,13 +305,13 @@ export default function AuthScreen({
           </div>
         </Card>
 
-        {onGuestHelp && (
+        {onBackToGuest && (
           <button
             type="button"
-            onClick={onGuestHelp}
-            className="mt-5 w-full rounded-2xl border border-glow-400/30 bg-glow-400/10 px-4 py-3.5 text-sm font-medium text-glow-300 transition hover:bg-glow-400/20"
+            onClick={onBackToGuest}
+            className="mt-3 min-h-11 w-full rounded-2xl px-4 py-2 text-sm font-medium text-mist-500 transition hover:text-mist-100"
           >
-            {t('auth.guestHelp')}
+            {tr('Back to guest mode', 'অতিথি মোডে ফিরুন')}
           </button>
         )}
 

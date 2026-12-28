@@ -56,12 +56,14 @@ const appCheckSiteKey =
   '6Ldv9kguAAAAAMV3-9jQNrEnhL2GMkA1ml_sNnFH';
 if (appCheckSiteKey) {
   if (
+    import.meta.env.VITE_APPCHECK_DEBUG === 'true' &&
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' ||
       window.location.hostname === '127.0.0.1')
   ) {
-    // Local dev: print a debug token to register in Firebase Console
-    // (App Check > Manage debug tokens) instead of failing attestation.
+    // Opt-in only (VITE_APPCHECK_DEBUG=true, localhost): the SDK then
+    // prints a debug token for Firebase Console registration. Default
+    // off so test/dev/CI logs never contain a debug token.
     (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN =
       true;
   }

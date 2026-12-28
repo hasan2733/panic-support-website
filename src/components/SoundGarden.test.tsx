@@ -161,12 +161,72 @@ describe('SoundGarden', () => {
     expect(totalOscillators()).toBe(1);
   });
 
+  it('shows number-key hints, aria-keyshortcuts and a focus ring', () => {
+    render(<SoundGarden />);
+    expect(
+      screen.getByText('Keyboard: press 1–7 to play a stone.'),
+    ).toBeInTheDocument();
+    const stones = screen.getAllByRole('button', { name: /tone stone/i });
+    stones.forEach((stone, index) => {
+      expect(stone).toHaveAttribute('aria-keyshortcuts', String(index + 1));
+      expect(stone).toHaveTextContent(String(index + 1));
+      expect(stone.className).toContain('focus-visible:outline-2');
+      expect(stone.className).toContain('focus-visible:outline-glow-400');
+    });
+  });
+
+  it('plays stones with number keys 1-7 only', () => {
+    render(<SoundGarden />);
+    fireEvent.keyDown(window, { key: '3' });
+    expect(totalOscillators()).toBe(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Tone 3 played.');
+
+    fireEvent.keyDown(window, { key: '7' });
+    expect(totalOscillators()).toBe(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Tone 7 played.');
+
+    for (const event of [
+      { key: '0' },
+      { key: '8' },
+      { key: 'a' },
+      { key: '1', ctrlKey: true },
+      { key: '1', metaKey: true },
+      { key: '1', altKey: true },
+      { key: '1', repeat: true },
+    ]) {
+      fireEvent.keyDown(window, event);
+    }
+    expect(totalOscillators()).toBe(2);
+  });
+
+  it('does not fire number keys while typing', () => {
+    render(
+      <>
+        <SoundGarden />
+        <input aria-label="Name" />
+        <textarea aria-label="Note" />
+        <select aria-label="Choice">
+          <option value="1">One</option>
+        </select>
+        <div aria-label="Editor" role="textbox" contentEditable suppressContentEditableWarning />
+      </>,
+    );
+    for (const label of ['Name', 'Note', 'Choice', 'Editor']) {
+      fireEvent.keyDown(screen.getByLabelText(label), { key: '1' });
+    }
+    expect(MockAudioContext.instances).toHaveLength(0);
+    expect(totalOscillators()).toBe(0);
+  });
+
   it('uses Bangla strings when the language is Bangla', () => {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, 'bn');
     render(<SoundGarden />);
     expect(screen.getByRole('button', { name: 'শুনুন' })).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'শব্দ বন্ধ করুন' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('কীবোর্ড: পাথর বাজাতে 1–7 চাপুন।'),
     ).toBeInTheDocument();
   });
 });

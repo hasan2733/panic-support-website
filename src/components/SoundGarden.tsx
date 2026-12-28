@@ -1,8 +1,8 @@
 /**
  * Sound Garden (issue #211): seven glowing tone stones.
  *
- * Tap a stone to hear a gentle C-major pentatonic tone, or press
- * Listen and let a slow sequence play on its own. There is no score,
+ * Tap a stone (or press number keys 1-7) to hear a gentle C-major
+ * pentatonic tone, or press Listen and let a slow sequence play. There is no score,
  * no timer and no way to fail — every combination sounds calm.
  *
  * Audio is generated with WebAudio (no audio files). The AudioContext
@@ -47,6 +47,17 @@ const LISTEN_STEP_MS = 1600;
 const GLOW_MS = 900;
 /** Keep the master level low: this sits next to a panic tool. */
 const MASTER_GAIN = 0.12;
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.isContentEditable ||
+    target.closest(
+      'input, textarea, select, [contenteditable="true"], ' +
+        '[contenteditable=""], [contenteditable="plaintext-only"]',
+    ) !== null
+  );
+}
 
 function readMuted(): boolean {
   try {
@@ -130,6 +141,24 @@ export default function SoundGarden() {
     osc.stop(now + 2.5);
   };
 
+  const playStoneRef = useRef(playStone);
+  playStoneRef.current = playStone;
+
+  // Number keys 1-7 play stones while Sound Garden is on screen.
+  // Never fire while typing, with modifier keys, or on key repeat.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (isTypingTarget(event.target)) return;
+      if (!/^[1-7]$/.test(event.key)) return;
+      playStoneRef.current(Number(event.key) - 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const stopListening = (announceStop = true) => {
     if (listenTimerRef.current !== null) {
       window.clearInterval(listenTimerRef.current);
@@ -188,6 +217,7 @@ export default function SoundGarden() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-mist-300">{t('garden.intro')}</p>
+      <p className="text-xs text-mist-500">{t('garden.keyboardHint')}</p>
 
       <div
         className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-night-700 bg-night-950/60 px-4 py-6"
@@ -202,8 +232,9 @@ export default function SoundGarden() {
               type="button"
               aria-pressed={isActive}
               aria-label={t('garden.stone', { n: index + 1 })}
+              aria-keyshortcuts={String(index + 1)}
               onClick={() => playStone(index)}
-              className={`sound-stone-glow flex h-20 w-20 min-h-16 min-w-16 items-center justify-center rounded-full border text-base font-semibold sm:h-24 sm:w-24 ${STONE_CLASSES[index]}`}
+              className={`sound-stone-glow flex h-20 w-20 min-h-16 min-w-16 flex-col items-center justify-center gap-1 rounded-full border text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400 sm:h-24 sm:w-24 ${STONE_CLASSES[index]}`}
               style={{
                 transition:
                   'transform 450ms ease-out, box-shadow 450ms ease-out, background-color 450ms ease-out',
@@ -214,6 +245,12 @@ export default function SoundGarden() {
               }}
             >
               <span aria-hidden="true">{stone.note}</span>
+              <kbd
+                aria-hidden="true"
+                className="rounded border border-current/40 px-1.5 text-xs font-medium opacity-80"
+              >
+                {index + 1}
+              </kbd>
             </button>
           );
         })}
@@ -224,7 +261,7 @@ export default function SoundGarden() {
           type="button"
           onClick={listening ? () => stopListening() : startListening}
           aria-pressed={listening}
-          className="min-h-11 rounded-2xl bg-glow-400 px-5 text-sm font-semibold text-night-950 hover:bg-glow-300"
+          className="min-h-11 rounded-2xl bg-glow-400 px-5 text-sm font-semibold text-on-accent hover:bg-glow-300"
         >
           {listening ? t('garden.stopListening') : t('garden.listen')}
         </button>

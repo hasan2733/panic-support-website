@@ -1,3 +1,5 @@
+> **Historical snapshot — stale, do not rely on this file.** It describes an early implementation (including mock hospital data, simulated email/contacts, and files that no longer exist). Those features are real now. See [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md) for current behaviour.
+
 # Panic Support Website - Implementation Summary
 
 All 7 requested issues have been successfully implemented!

@@ -1,0 +1,224 @@
+/**
+ * "My calm plan" setup (Phase 1): a personal recovery-plan sequence,
+ * a one-tap communication card, a non-breathing preference, a
+ * sensory-safe display profile, and discreet mode.
+ *
+ * Device-local only, account-scoped like the toolbox, so a guest's
+ * choices never leak into an account (or the reverse) on a shared
+ * device. Nothing here is medical advice: the plan is the user's own
+ * order of existing calm tools, and every step can be skipped.
+ *
+ * Storage: AES-GCM encrypted at rest via encryptedObjectStore
+ * (issue #381), under the same account-scoped key as before
+ * (`psw_calm_setup` guest / `psw_calm_setup_<uid>`), so legacy
+ * plaintext values migrate in place on first read. Reads are
+ * sync-with-`pending` while decryption lands; consumers subscribe
+ * (useCalmSetup) and must not save over a pending read, or a
+ * stale default could overwrite the real card message. dataStores
+ * registers the `encrypted-calm-setup` kind so export decrypts
+ * (restorable backup JSON, never ciphertext) and import
+ * re-encrypts; wipe/logout clear it like before.
+ */
+import { getActiveDataScope, scopedKey, type DataScope } from './dataStores';
+import { createEncryptedObjectStore } from './encryptedObjectStore';
+
+export const CALM_SETUP_STORAGE_KEY = 'psw_calm_setup';
+export const calmSetupStorageKey = (scope: DataScope = getActiveDataScope()) =>
+  scopedKey(CALM_SETUP_STORAGE_KEY, scope);
+
+/** Steps a recovery plan can contain, in catalogue order. */
+export const PLAN_STEPS = [
+  'orient',
+  'grounding',
+  'breathing',
+  'non-breathing',
+  'card',
+  'contact',
+] as const;
+export type PlanStepId = (typeof PLAN_STEPS)[number];
+export const PLAN_MAX_STEPS = 5;
+
+export interface SensoryProfile {
+  reduceMotion: boolean;
+  largeText: boolean;
+  highContrast: boolean;
+  minimalWords: boolean;
+  noSound: boolean;
+}
+
+export interface CalmSetup {
+  /** Ordered plan steps (2–5 when customised; empty = not set up yet). */
+  plan: PlanStepId[];
+  /** User's own communication-card message; empty = built-in card. */
+  cardMessage: string;
+  /** Breathing focus feels wrong: lead with non-breathing tools. */
+  preferNonBreathing: boolean;
+  sensory: SensoryProfile;
+  /** Neutral labels + a Quick Exit control in Panic Mode. */
+  discreet: boolean;
+}
+
+export const DEFAULT_CALM_SETUP: CalmSetup = {
+  plan: [],
+  cardMessage: '',
+  preferNonBreathing: false,
+  sensory: {
+    reduceMotion: false,
+    largeText: false,
+    highContrast: false,
+    minimalWords: false,
+    noSound: false,
+  },
+  discreet: false,
+};
+
+/** Suggested starter plan shown until the user saves their own. */
+export const SUGGESTED_PLAN: readonly PlanStepId[] = [
+  'orient',
+  'grounding',
+  'card',
+  'contact',
+];
+
+const isPlanStep = (v: unknown): v is PlanStepId =>
+  typeof v === 'string' && (PLAN_STEPS as readonly string[]).includes(v);
+
+const bool = (v: unknown): boolean => v === true;
+
+/** Keeps known steps once each, in order, up to {@link PLAN_MAX_STEPS}. */
+export function sanitizePlan(value: unknown): PlanStepId[] {
+  if (!Array.isArray(value)) return [];
+  const out: PlanStepId[] = [];
+  for (const item of value) {
+    if (isPlanStep(item) && !out.includes(item) && out.length < PLAN_MAX_STEPS)
+      out.push(item);
+  }
+  return out;
+}
+
+export function sanitizeCalmSetup(value: unknown): CalmSetup {
+  if (!value || typeof value !== 'object') return structuredClone(DEFAULT_CALM_SETUP);
+  const raw = value as Record<string, unknown>;
+  const sensory =
+    raw.sensory && typeof raw.sensory === 'object'
+      ? (raw.sensory as Record<string, unknown>)
+      : {};
+  return {
+    plan: sanitizePlan(raw.plan),
+    cardMessage:
+      typeof raw.cardMessage === 'string' ? raw.cardMessage.slice(0, 500) : '',
+    preferNonBreathing: bool(raw.preferNonBreathing),
+    sensory: {
+      reduceMotion: bool(sensory.reduceMotion),
+      largeText: bool(sensory.largeText),
+      highContrast: bool(sensory.highContrast),
+      minimalWords: bool(sensory.minimalWords),
+      noSound: bool(sensory.noSound),
+    },
+    discreet: bool(raw.discreet),
+  };
+}
+
+const store = createEncryptedObjectStore<CalmSetup>({
+  keyId: 'calm-setup-aes-gcm',
+  storageKey: calmSetupStorageKey,
+  storageKeyPrefix: CALM_SETUP_STORAGE_KEY,
+  parse: sanitizeCalmSetup,
+  empty: () => structuredClone(DEFAULT_CALM_SETUP),
+  changedEvent: 'psw-calm-setup-changed',
+});
+
+export const isCalmSetupEmpty = (setup: CalmSetup): boolean =>
+  setup.plan.length === 0 &&
+  setup.cardMessage === '' &&
+  !setup.preferNonBreathing &&
+  !setup.discreet &&
+  !Object.values(setup.sensory).some(Boolean);
+
+/**
+ * Sync read; `pending` while an encrypted setup is decrypting
+ * (legacy plaintext is served immediately and migrated in place).
+ * Callers must not save while pending.
+ */
+export function readCalmSetup(
+  scope: DataScope = getActiveDataScope(),
+): { setup: CalmSetup; pending: boolean } {
+  const { value, pending } = store.read(scope);
+  return { setup: value, pending };
+}
+
+/** Async read that waits for decryption/migration (export/import). */
+export const readCalmSetupAsync = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<CalmSetup> => store.readAsync(scope);
+
+export function saveCalmSetup(
+  setup: CalmSetup,
+  scope: DataScope = getActiveDataScope(),
+): void {
+  store.write(setup, scope);
+}
+
+export const flushCalmSetupWrites = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<void> => store.flush(scope);
+export const decryptCalmSetup = (raw: string): Promise<CalmSetup> =>
+  store.decryptRaw(raw);
+export const clearCalmSetupCache = (scope: DataScope): void =>
+  store.clearCache(scope);
+export const subscribeCalmSetup = (onChange: () => void): (() => void) =>
+  store.subscribe(onChange);
+
+/** Toggles a step in the plan; adding stops at {@link PLAN_MAX_STEPS}. */
+export function togglePlanStep(
+  plan: readonly PlanStepId[],
+  step: PlanStepId,
+): PlanStepId[] {
+  if (plan.includes(step)) return plan.filter((s) => s !== step);
+  if (plan.length >= PLAN_MAX_STEPS) return [...plan];
+  return [...plan, step];
+}
+
+/** Moves a plan step one place earlier (-1) or later (1). */
+export function movePlanStep(
+  plan: readonly PlanStepId[],
+  step: PlanStepId,
+  direction: -1 | 1,
+): PlanStepId[] {
+  const from = plan.indexOf(step);
+  const to = from + direction;
+  if (from < 0 || to < 0 || to >= plan.length) return [...plan];
+  const next = [...plan];
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
+/** True when the text contains Bengali script (U+0980–U+09FF). */
+export const hasBengaliScript = (text: string): boolean =>
+  /[\u0980-\u09FF]/.test(text);
+
+/**
+ * Voice language for reading the communication card aloud.
+ *
+ * A custom message is read in the language it is actually written
+ * in: Bengali script => bn-BD, anything else (English, Roman
+ * Bangla, digits) => en-US, regardless of the built-in card's
+ * EN/BN toggle. The built-in card follows the toggle. Callers must
+ * pair this with pickVoice and, when no voice for the language
+ * exists on the device, say so instead of reading Bangla text in
+ * an English voice (the AIChat/LearningAudio pattern).
+ */
+export function cardVoiceLang(
+  message: string,
+  showBn: boolean,
+  hasCustom: boolean,
+): 'bn-BD' | 'en-US' {
+  if (hasCustom) return hasBengaliScript(message) ? 'bn-BD' : 'en-US';
+  return showBn ? 'bn-BD' : 'en-US';
+}
+
+/** Built-in communication card, shown to a nearby person. */
+export const CARD_MESSAGE_EN =
+  'I am feeling very uncomfortable right now. Please stay near me, speak slowly, and help me contact my support person if I ask.';
+export const CARD_MESSAGE_BN =
+  'আমি এখন খুব অস্বস্তি অনুভব করছি। দয়া করে আমার পাশে একটু থাকুন, ধীরে কথা বলুন, আর আমি চাইলে আমার সাপোর্ট পারসনের সঙ্গে যোগাযোগ করতে সাহায্য করুন।';

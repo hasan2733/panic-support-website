@@ -2,24 +2,47 @@
  * Settings: Appearance, AI chat provider & key/presets, Safety plan,
  * Trusted relatives/friends contacts, data export, delete-all, and sign out.
  */
-import { useEffect, useState } from 'react';
+import { clearLocalFeatureData } from '../lib/checkin';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { THEMES, useAppearance, type Theme } from '../context/AppearanceContext';
+import {
+  ACCENTS,
+  THEMES,
+  useAppearance,
+  type Accent,
+  type Theme,
+} from '../context/AppearanceContext';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
 import {
   exportUserData,
+  exportUserDataV2,
   getUserDoc,
-  importUserData,
+  importUserDataV2,
   setUserDoc,
-  validateImportData,
   wipeUserData,
 } from '../lib/db';
+// validateImportData() returns only the Firestore collections, dropping
+// the v2 envelope's local section and exportedAt — validateBackup()
+// keeps the whole shape, and the raw parsed file is what
+// importUserDataV2() restores from.
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  clearLocalData,
+  scopedKey,
+  validateBackup,
+} from '../lib/dataStores';
 import type { PlanDoc, SupportMessageTemplate, TrustedContact } from '../types';
 import {
+  SETTINGS_CHANGED_EVENT,
+  clearStoredModel,
   clearSyncedSettings,
   getStoredKey,
   getStoredModel,
+  getSyncPref,
+  notifySettingsChanged,
   pushSyncedSettings,
+  setStoredKey,
+  setStoredModel,
   setSyncPref,
   useSyncedSettings,
 } from '../hooks/useSyncedSettings';
@@ -37,28 +60,37 @@ import {
   DEFAULT_SUPPORT_MESSAGES,
   loadCustomSupportMessages,
   saveCustomSupportMessages,
+  supportMessageLabel,
+  supportMessageText,
 } from '../lib/supportMessages';
 import { IconCheck } from './icons';
 import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
+import { DataSaverSettings } from './DataSaver';
 import PinLockSettings from './PinLockSettings';
+import EmergencyContacts from './EmergencyContacts';
+const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
+const E2eeSettings = lazy(() => import('./E2eeSettings'));
+import ShareCards from './ShareCards';
 import {
   DEFAULT_REMINDER,
   REMINDER_CHANGED_EVENT,
-  REMINDER_STORAGE_KEY,
   isValidReminderTime,
   readCheckInReminder,
+  reminderStorageKey,
   saveCheckInReminder,
   type CheckInReminderSettings,
 } from '../hooks/useCheckInReminder';
 import {
-  SUGGESTED_COPING_STEPS,
+  SUGGESTED_COPING_STEP_ITEMS,
   buildSafetyPlanPrintHtml,
   buildSafetyPlanText,
   copyTextToClipboard,
   formatPlanLines,
   formatPlanSteps,
   isSafetyPlanEmpty,
+  loadGuestSafetyPlan,
+  saveGuestSafetyPlan,
   parsePlanLines,
   parsePlanSteps,
   type SafetyPlanFields,
@@ -69,14 +101,22 @@ import {
   GhostButton,
   PageHeader,
   PrimaryButton,
-  SafetyNote,
   Screen,
+  Switch,
 } from './ui';
 
-const KEY_STORAGE = 'psw_openrouter_key';
-const MODEL_STORAGE = 'psw_openrouter_model';
+// Key/model storage lives in hooks/useSyncedSettings (single source
+// of truth); never write those localStorage keys directly here.
 const emergencyContactsStorageKey = (uid: string | null) =>
   `psw_emergency_contacts_${uid ?? 'guest'}`;
+
+/** Accent families (#199): swatch dot previews the family colour;
+    picking applies at once (live preview) via html[data-accent]. */
+const ACCENT_SWATCH: Record<Accent, { dot: string; label: [string, string] }> = {
+  sage: { dot: '#3f7659', label: ['Sage — calm green (default)', 'সেজ — শান্ত সবুজ (ডিফল্ট)'] },
+  ocean: { dot: '#466d86', label: ['Ocean — deep blue', 'ওশান — গভীর নীল'] },
+  clay: { dot: '#846337', label: ['Clay — warm earth', 'ক্লে — উষ্ণ মাটির রঙ'] },
+};
 
 const THEME_SWATCH: Record<Theme, { bg: string; accent: string; labelKey: StringKey }> = {
   day: { bg: '#f7f8f4', accent: '#3f7659', labelKey: 'theme.day' },
@@ -89,10 +129,235 @@ const THEME_SWATCH: Record<Theme, { bg: string; accent: string; labelKey: String
   midnight: { bg: '#0c1424', accent: '#7fb0dd', labelKey: 'theme.midnight' },
 };
 
-export default function Settings() {
+/** Friendly names for on-device stores an export can fail to read (PR #372). */
+const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
+  dailyCheckinsLocal: ['daily check-ins', 'দৈনিক চেক-ইন'],
+  dramaReflections: ['Drama reflections', 'ড্রামা প্রতিফলন'],
+  dramaRecent: ['recent Drama items', 'সাম্প্রতিক ড্রামা আইটেম'],
+  journalDraft: ['journal draft', 'জার্নালের খসড়া'],
+  guestSafetyPlan: ['safety plan', 'নিরাপত্তা পরিকল্পনা'],
+  trustedContactsLocal: ['trusted contacts', 'বিশ্বস্ত যোগাযোগ'],
+  supportMessagesLocal: ['saved support messages', 'সংরক্ষিত সহায়তার বার্তা'],
+  emergencyContacts: ['emergency contacts', 'জরুরি যোগাযোগ'],
+  learningProgress: ['learning progress', 'শেখার অগ্রগতি'],
+  checkinReminder: ['check-in reminder', 'চেক-ইন রিমাইন্ডার'],
+  routineItems: ['routine items', 'রুটিন তালিকা'],
+  routineLog: ['routine log', 'রুটিন লগ'],
+  copingFeedback: ['coping ratings', 'কোপিং রেটিং'],
+  toolbox: ['toolbox', 'টুলবক্স'],
+  faithChoice: ['faith choice', 'বিশ্বাসের পছন্দ'],
+  companionChoice: ['companion choice', 'সঙ্গীর পছন্দ'],
+  companionPrefs: ['companion settings', 'সঙ্গীর সেটিংস'],
+  backupTooLargeToRestore: [
+    'a backup this large cannot be restored by the app yet — please keep this file safe and contact support before deleting anything',
+    'এত বড় ব্যাকআপ অ্যাপ এখনো ফিরিয়ে আনতে পারে না — ফাইলটি নিরাপদে রাখুন এবং কিছু মোছার আগে সহায়তায় যোগাযোগ করুন',
+  ],
+};
+
+interface ImportPreviewState {
+  /** Raw parsed backup file, handed unchanged to importUserDataV2. */
+  data: unknown;
+  counts: Record<string, number>;
+  localStores: string[];
+}
+
+function SettingsSectionHeading({ id, title }: { id: string; title: string }) {
+  return (
+    <div id={id} className="scroll-mt-24 px-1 pt-2 first:pt-0">
+      <h2 className="font-display text-xl font-medium leading-snug text-mist-50">
+        {title}
+      </h2>
+    </div>
+  );
+}
+
+type CompanionChoice = 'joya' | 'joy';
+
+/**
+ * AI companion (Joya/Joy) settings row. The choice and prefs live
+ * only in this device's localStorage, scoped per account exactly
+ * like the faith choice (lib/faithChoice.ts precedent): never
+ * synced, never sent to an AI provider, nothing pre-selected.
+ * Registered in lib/dataStores.ts, so export/delete-all/logout
+ * cover them. Rendered only when App passes onOpenCompanion
+ * (feature flag on); the companion code itself is never imported
+ * here — opening it is a callback, choosing is plain storage.
+ */
+function CompanionSettingsCard({
+  uid,
+  onOpenCompanion,
+}: {
+  uid: string | null;
+  onOpenCompanion: () => void;
+}) {
+  const { tr } = useLanguage();
+  const choiceKey = scopedKey('psw_companion_choice', uid);
+  const prefsKey = scopedKey('psw_companion_prefs', uid);
+  const readChoice = useCallback((): CompanionChoice | null => {
+    try {
+      const stored = localStorage.getItem(choiceKey);
+      return stored === 'joya' || stored === 'joy' ? stored : null;
+    } catch {
+      return null;
+    }
+  }, [choiceKey]);
+  const readLowData = useCallback((): boolean => {
+    try {
+      const raw = localStorage.getItem(prefsKey);
+      if (!raw) return false;
+      const parsed: unknown = JSON.parse(raw);
+      return (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        (parsed as { lowData?: unknown }).lowData === true
+      );
+    } catch {
+      return false;
+    }
+  }, [prefsKey]);
+  const [choice, setChoice] = useState<CompanionChoice | null>(readChoice);
+  const [lowData, setLowData] = useState<boolean>(readLowData);
+
+  // Stay in step if the choice changes on the companion screen, an
+  // import/wipe clears it, or the account scope switches.
+  useEffect(() => {
+    const sync = () => {
+      setChoice(readChoice());
+      setLowData(readLowData());
+    };
+    sync();
+    window.addEventListener('psw-companion-choice-changed', sync);
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, sync);
+    return () => {
+      window.removeEventListener('psw-companion-choice-changed', sync);
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, sync);
+    };
+  }, [readChoice, readLowData]);
+
+  const writeChoice = (next: CompanionChoice | null) => {
+    setChoice(next);
+    try {
+      if (next === null) localStorage.removeItem(choiceKey);
+      else localStorage.setItem(choiceKey, next);
+    } catch {
+      /* storage unavailable: choice applies to this visit only */
+    }
+    try {
+      window.dispatchEvent(new Event('psw-companion-choice-changed'));
+    } catch {
+      /* non-DOM environment */
+    }
+  };
+
+  const writeLowData = (next: boolean) => {
+    setLowData(next);
+    try {
+      const raw = localStorage.getItem(prefsKey);
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      const prefs =
+        typeof parsed === 'object' && parsed !== null
+          ? { ...(parsed as Record<string, unknown>) }
+          : {};
+      prefs.lowData = next;
+      localStorage.setItem(prefsKey, JSON.stringify(prefs));
+    } catch {
+      /* storage unavailable: pref applies to this visit only */
+    }
+  };
+
+  const choiceLabel =
+    choice === 'joya'
+      ? tr('Joya', 'জয়া')
+      : choice === 'joy'
+        ? tr('Joy', 'জয়')
+        : tr('Not chosen yet', 'এখনো বেছে নেওয়া হয়নি');
+
+  return (
+    <Card>
+      <h3 className="mb-1 font-display text-lg text-mist-50">
+        {tr('Try the AI companion (beta)', 'এআই সঙ্গী ব্যবহার করে দেখুন (বেটা)')}
+      </h3>
+      <p className="mb-3 text-xs leading-relaxed text-mist-400">
+        {tr(
+          'A calm voice companion, not a counsellor or emergency service. Your choice stays on this device only — it is never synced or shared. Avatar and voice files load only when you open the companion, so they use no data before that.',
+          'একটি শান্ত ভয়েস সঙ্গী, পরামর্শদাতা বা জরুরি সেবা নয়। আপনার পছন্দ শুধু এই ডিভাইসেই থাকে — কখনো সিঙ্ক বা শেয়ার হয় না। অ্যাভাটার ও ভয়েস ফাইল শুধু সঙ্গী খুললেই লোড হয়, তার আগে কোনো ডেটা খরচ হয় না।',
+        )}
+      </p>
+      <p className="mb-3 text-sm text-mist-100">
+        {tr('Current companion:', 'বর্তমান সঙ্গী:')}{' '}
+        <span className="font-semibold text-mist-50">{choiceLabel}</span>
+      </p>
+      <div
+        className="mb-3 flex flex-wrap gap-2"
+        role="group"
+        aria-label={tr('Choose your companion', 'আপনার সঙ্গী বেছে নিন')}
+      >
+        {(
+          [
+            { id: 'joya', label: tr('Joya', 'জয়া') },
+            { id: 'joy', label: tr('Joy', 'জয়') },
+          ] as const
+        ).map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={choice === option.id}
+            onClick={() => writeChoice(option.id)}
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold ${
+              choice === option.id
+                ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+                : 'border-night-600/60 text-mist-300 hover:border-glow-400/40 hover:text-mist-100'
+            }`}
+          >
+            {option.label}
+            {choice === option.id && <IconCheck className="h-4 w-4" />}
+          </button>
+        ))}
+        {choice !== null && (
+          <GhostButton onClick={() => writeChoice(null)}>
+            {tr('Clear choice', 'পছন্দ মুছে ফেলুন')}
+          </GhostButton>
+        )}
+      </div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm text-mist-100">
+          {tr('Low-data mode', 'কম ডেটা মোড')}
+          <span className="block text-xs leading-relaxed text-mist-400">
+            {tr(
+              'Asks the companion to prefer lighter visuals and audio.',
+              'সঙ্গীকে হালকা ছবি ও অডিও ব্যবহার করতে বলে।',
+            )}
+          </span>
+        </span>
+        <Switch
+          checked={lowData}
+          onChange={writeLowData}
+          label={tr('Low-data mode', 'কম ডেটা মোড')}
+        />
+      </div>
+      <GhostButton onClick={onOpenCompanion}>
+        {tr('Meet Joya and Joy', 'জয়া ও জয়ের সঙ্গে পরিচিত হোন')}
+      </GhostButton>
+    </Card>
+  );
+}
+
+export default function Settings({
+  onSignIn,
+  onOpenCompanion,
+}: {
+  /** Guest state: where the account card's Sign-in button goes. */
+  onSignIn?: () => void;
+  /**
+   * Navigate to the AI companion (Joya/Joy) screen. Absent = the
+   * companion settings card is hidden (feature flag off in App).
+   */
+  onOpenCompanion?: () => void;
+} = {}) {
   const { user, logOut, updateNickname, deleteAccount } = useAuth();
-  const { theme, fontSize, setTheme, setFontSize } = useAppearance();
-  const { t } = useLanguage();
+  const { theme, fontSize, accent, setTheme, setFontSize, setAccent } =
+    useAppearance();
+  const { t, tr, language } = useLanguage();
   const uid = user?.uid ?? null;
   const { enabled: syncedSettings, error: syncError } = useSyncedSettings(uid);
 
@@ -100,8 +365,29 @@ export default function Settings() {
   const [keySaved, setKeySaved] = useState(false);
   const [model, setModel] = useState('');
   const [modelMsg, setModelMsg] = useState('');
-  const [sync, setSync] = useState(false);
+  const [sync, setSync] = useState(() => Boolean(uid) && getSyncPref());
   const [syncActionError, setSyncActionError] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError('');
+    try {
+      await logOut();
+    } catch {
+      setSigningOut(false);
+      setSignOutError(
+        tr(
+          'Sign-out did not finish. Check your connection and try again.',
+          'সাইন আউট শেষ হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।',
+        ),
+      );
+    }
+  };
+  const modelInputRef = useRef<HTMLInputElement>(null);
+  const modelDirtyRef = useRef(false);
   const [chatProvider, setChatProviderState] = useState<ChatProvider>(() =>
     getChatProvider(),
   );
@@ -122,6 +408,12 @@ export default function Settings() {
   const [contactBusy, setContactBusy] = useState(false);
   const [contactsStatus, setContactsStatus] = useState('');
   const [contactsError, setContactsError] = useState('');
+  // Which contact field contactsError belongs to ('phone-or-email' marks
+  // both), so it is announced with the field via aria-invalid +
+  // aria-describedby; null for save/remove failures (plain alert).
+  const [contactsErrorField, setContactsErrorField] = useState<
+    'name' | 'phone-or-email' | 'email' | null
+  >(null);
 
   // Reusable custom support messages for trusted circle outreach
   const [customMessages, setCustomMessages] = useState<SupportMessageTemplate[]>([]);
@@ -132,9 +424,9 @@ export default function Settings() {
   const [msgError, setMsgError] = useState('');
 
   // Safety plan
-  const [steps, setSteps] = useState('');
-  const [contacts, setContacts] = useState('');
-  const [emergency, setEmergency] = useState('');
+  const [steps, setSteps] = useState(() => (uid ? '' : loadGuestSafetyPlan().steps));
+  const [contacts, setContacts] = useState(() => (uid ? '' : loadGuestSafetyPlan().contacts));
+  const [emergency, setEmergency] = useState(() => (uid ? '' : loadGuestSafetyPlan().emergency));
   const [newStepText, setNewStepText] = useState('');
   const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
   const [editingStepText, setEditingStepText] = useState('');
@@ -144,6 +436,12 @@ export default function Settings() {
   const [showBackupNotes, setShowBackupNotes] = useState(false);
   const [confirmClearPlan, setConfirmClearPlan] = useState(false);
   const [planMsg, setPlanMsg] = useState('');
+  // Safety-plan load guard (same pattern as the coping card in
+  // PanicMode): editing stays paused until the saved plan has loaded
+  // successfully, so a failed/malformed load can never overwrite the
+  // cloud plan with a blank one. Signed-out has no cloud plan to lose.
+  const [planLoaded, setPlanLoaded] = useState(() => !uid);
+  const [planLoadFailed, setPlanLoadFailed] = useState(false);
 
   const [exportMsg, setExportMsg] = useState('');
   const [planBusy, setPlanBusy] = useState(false);
@@ -153,7 +451,14 @@ export default function Settings() {
   const [wipeBusy, setWipeBusy] = useState(false);
   const [wipeError, setWipeError] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
-  const [importPreview, setImportPreview] = useState<Record<string, Record<string, unknown>[]> | null>(null);
+  const [importPreview, setImportPreview] =
+    useState<ImportPreviewState | null>(null);
+  // Deleted-after-backup items an import skipped. They are restored
+  // only if the user explicitly asks — never silently resurrected.
+  const [pendingResurrect, setPendingResurrect] = useState<{
+    data: unknown;
+    skippedDeleted: number;
+  } | null>(null);
   const [importMsg, setImportMsg] = useState('');
   const [deleteWord, setDeleteWord] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
@@ -165,52 +470,193 @@ export default function Settings() {
   );
   const [reminderMsg, setReminderMsg] = useState('');
 
+  // Latest uid for async completions: a save/load started under
+  // account A must not write its result into account B's screen.
+  const uidRef = useRef(uid);
+  // Latest tr for loadSafetyPlan, whose identity must stay stable:
+  // depending on tr would reload (and overwrite unsaved edits to)
+  // the safety plan whenever the language switches on this screen.
+  const trRef = useRef(tr);
+  useEffect(() => {
+    trRef.current = tr;
+  }, [tr]);
+  // Bumped on every local contacts/messages mutation so a slow
+  // initial load cannot overwrite a just-saved list with stale data.
+  const contactsVersionRef = useRef(0);
+  const messagesVersionRef = useRef(0);
+  useEffect(() => {
+    uidRef.current = uid;
+  }, [uid]);
+
+  // Cross-account reset: when the signed-in account changes (shared
+  // device, multi-tab sign-in), drop the previous account's safety
+  // plan, trusted contacts and support messages — including form
+  // drafts and editing ids — before anything for the new account
+  // renders, so nothing of A's can be shown or saved into B.
+  const [stateUid, setStateUid] = useState(uid);
+  if (uid !== stateUid) {
+    setStateUid(uid);
+    setNickname(user?.displayName ?? '');
+    // AI-chat + reminder state is account-scoped too: a typed API-key
+    // draft, provider/model choice or reminder time from account A
+    // must never be shown to — or saved into — account B. (Auth
+    // activates B's data scope before this render, so the re-reads
+    // below already see B's stored values.)
+    setKey('');
+    setKeySaved(getStoredKey().length > 0);
+    setModel(getStoredModel());
+    setModelMsg('');
+    setSync(getSyncPref());
+    setSyncActionError('');
+    setSyncBusy(false);
+    setChatProviderState(getChatProvider());
+    setReminder(readCheckInReminder());
+    setReminderMsg('');
+    setProfileMsg('');
+    setExportMsg('');
+    setExportError('');
+    setTrustedList([]);
+    setContactName('');
+    setContactRelation('');
+    setContactPhone('');
+    setContactEmail('');
+    setContactMessage('');
+    setEditingContactId(null);
+    setContactBusy(false);
+    setContactsStatus('');
+    setContactsError('');
+    setCustomMessages([]);
+    setMsgLabel('');
+    setMsgText('');
+    setMsgBusy(false);
+    setMsgFeedback('');
+    setMsgError('');
+    setSteps('');
+    setContacts('');
+    setEmergency('');
+    setNewStepText('');
+    setEditingStepIdx(null);
+    setEditingStepText('');
+    setNewEmergencyText('');
+    setEditingEmergencyIdx(null);
+    setEditingEmergencyText('');
+    setShowBackupNotes(false);
+    setConfirmClearPlan(false);
+    setPlanMsg('');
+    setPlanError('');
+    setPlanBusy(false);
+    setPlanLoaded(!uid);
+    setPlanLoadFailed(false);
+    setImportPreview(null);
+    setPendingResurrect(null);
+    setImportMsg('');
+    setDeleteWord('');
+    setDeletePassword('');
+    setDeleteBusy(false);
+    setDeleteError('');
+    setConfirmWipe(false);
+    setWipeWord('');
+    setWipeBusy(false);
+    setWipeError('');
+    setExportBusy(false);
+  }
+
+  const planEditingPaused = Boolean(uid) && !planLoaded;
+
+  const planLoadSeqRef = useRef(0);
+  const loadSafetyPlan = useCallback(async (forUid: string) => {
+    const seq = ++planLoadSeqRef.current;
+    const stale = () =>
+      uidRef.current !== forUid || planLoadSeqRef.current !== seq;
+    try {
+      const p = await getUserDoc<PlanDoc>(forUid, 'plans', 'safety-plan');
+      if (stale()) return;
+      if (!p) {
+        // No saved plan yet: a blank plan is the real state.
+        setSteps('');
+        setContacts('');
+        setEmergency('');
+        setShowBackupNotes(false);
+        setPlanLoadFailed(false);
+        setPlanLoaded(true);
+        return;
+      }
+      const parsed: unknown = JSON.parse(p.body);
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed) ||
+        ['steps', 'contacts', 'emergency'].some((field) => {
+          const value = (parsed as Record<string, unknown>)[field];
+          return value !== undefined && typeof value !== 'string';
+        })
+      ) {
+        throw new Error('Malformed safety plan');
+      }
+      const plan = parsed as SafetyPlanFields;
+      setSteps(plan.steps ?? '');
+      setContacts(plan.contacts ?? '');
+      setEmergency(plan.emergency ?? '');
+      setShowBackupNotes(Boolean(plan.contacts?.trim()));
+      setPlanError('');
+      setPlanLoadFailed(false);
+      setPlanLoaded(true);
+    } catch {
+      if (stale()) return;
+      // Failed or malformed load: keep editing paused (planLoaded
+      // stays false) so the saved cloud plan is not overwritten.
+      setPlanLoaded(false);
+      setPlanLoadFailed(true);
+      setPlanError(
+        trRef.current(
+          'Your saved safety plan could not be loaded. Editing is paused so it is not overwritten — check your connection and try again.',
+          'আপনার সংরক্ষিত নিরাপত্তা পরিকল্পনা লোড করা যায়নি। যাতে আগেরটির ওপর নতুন করে লেখা না হয়, সম্পাদনা থামিয়ে রাখা হয়েছে — সংযোগ দেখে আবার চেষ্টা করুন।',
+        ),
+      );
+    }
+  }, []);
+
   useEffect(() => {
     setKeySaved(getStoredKey().length > 0);
     setModel(getStoredModel());
-    setNickname(user?.displayName ?? '');
     let active = true;
-    void loadTrustedContacts(uid).then((list) => {
-      if (active) setTrustedList(list);
-    });
-    void loadCustomSupportMessages(uid).then((list) => {
-      if (active) setCustomMessages(list);
-    });
-    const onContactsChanged = () => {
-      void loadTrustedContacts(uid).then((list) => {
-        if (active) setTrustedList(list);
-      });
+    // loadTrustedContacts writes the local cache, which dispatches
+    // 'psw-contacts-changed' — without an in-flight guard that event
+    // reloads, writes, dispatches again, and loops forever.
+    let contactsLoadInFlight = false;
+    const reloadTrustedContacts = () => {
+      if (contactsLoadInFlight) return;
+      contactsLoadInFlight = true;
+      const version = contactsVersionRef.current;
+      void loadTrustedContacts(uid)
+        .then((list) => {
+          if (active && contactsVersionRef.current === version) {
+            setTrustedList(list);
+          }
+        })
+        .finally(() => {
+          contactsLoadInFlight = false;
+        });
     };
+    reloadTrustedContacts();
+    const messagesVersion = messagesVersionRef.current;
+    void loadCustomSupportMessages(uid).then((list) => {
+      if (active && messagesVersionRef.current === messagesVersion) {
+        setCustomMessages(list);
+      }
+    });
+    const onContactsChanged = reloadTrustedContacts;
     window.addEventListener('psw-contacts-changed', onContactsChanged);
-    if (uid) {
-      getUserDoc<PlanDoc>(uid, 'plans', 'safety-plan').then((p) => {
-        if (!active || !p) return;
-        try {
-          const parsed = JSON.parse(p.body) as {
-            steps?: string;
-            contacts?: string;
-            emergency?: string;
-          };
-          setSteps(parsed.steps ?? '');
-          setContacts(parsed.contacts ?? '');
-          setEmergency(parsed.emergency ?? '');
-          if (parsed.contacts?.trim()) setShowBackupNotes(true);
-        } catch {
-          /* ignore malformed plan */
-        }
-      }).catch(() => {
-        if (active) {
-          setPlanError(
-            'Your saved safety plan could not be loaded. Check your connection and reopen Settings.',
-          );
-        }
-      });
-    }
+    if (uid) void loadSafetyPlan(uid);
     return () => {
       active = false;
       window.removeEventListener('psw-contacts-changed', onContactsChanged);
     };
-  }, [uid, user?.displayName]);
+  }, [uid, loadSafetyPlan]);
+
+  useEffect(() => {
+    setNickname(user?.displayName ?? '');
+  }, [user?.displayName]);
 
   useEffect(() => {
     setSync(syncedSettings);
@@ -218,68 +664,121 @@ export default function Settings() {
     setModel(getStoredModel());
   }, [syncedSettings]);
 
+  // Key/model/provider/sync can change outside this screen (AI chat,
+  // another tab, a key synced from another device, account switch):
+  // re-read the single stored source so this screen never shows —
+  // or overwrites with — a stale copy. An unsaved model draft being
+  // typed is left alone.
+  useEffect(() => {
+    const refreshAiSettings = () => {
+      setKeySaved(getStoredKey().length > 0);
+      setChatProviderState(getChatProvider());
+      setSync(Boolean(uid) && getSyncPref());
+      if (
+        !modelDirtyRef.current &&
+        document.activeElement !== modelInputRef.current
+      ) {
+        setModel(getStoredModel());
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key === null ||
+        event.key.startsWith('psw_openrouter_') ||
+        event.key.startsWith('psw_chat_provider') ||
+        event.key.startsWith('psw_sync_key')
+      ) {
+        refreshAiSettings();
+      }
+    };
+    window.addEventListener(SETTINGS_CHANGED_EVENT, refreshAiSettings);
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, refreshAiSettings);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(SETTINGS_CHANGED_EVENT, refreshAiSettings);
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, refreshAiSettings);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [uid]);
+
   useEffect(() => {
     const syncReminder = () => setReminder(readCheckInReminder());
     const onStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === REMINDER_STORAGE_KEY) syncReminder();
+      // Signed-in reminders live under the account-scoped key; the
+      // unscoped key alone missed every cross-tab change.
+      if (
+        e.key === null ||
+        e.key === reminderStorageKey() ||
+        e.key.startsWith('psw_checkin_reminder')
+      ) {
+        syncReminder();
+      }
     };
+    syncReminder();
     window.addEventListener('storage', onStorage);
     window.addEventListener(REMINDER_CHANGED_EVENT, syncReminder);
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, syncReminder);
     return () => {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener(REMINDER_CHANGED_EVENT, syncReminder);
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, syncReminder);
     };
-  }, []);
+  }, [uid]);
 
   const toggleReminder = async (on: boolean) => {
     setReminderMsg('');
     if (!on) {
-      saveCheckInReminder({ ...reminder, enabled: false });
+      saveCheckInReminder({ ...readCheckInReminder(), enabled: false });
       return;
     }
     if (!('Notification' in window)) {
-      setReminderMsg('Notifications are not supported in this browser.');
+      setReminderMsg(tr('Notifications are not supported in this browser.', 'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়।'));
       return;
     }
     let permission = Notification.permission;
     if (permission === 'default') permission = await Notification.requestPermission();
     if (permission !== 'granted') {
-      setReminderMsg('Notification permission was not granted, so the reminder stays off.');
+      setReminderMsg(tr('Notification permission was not granted, so the reminder stays off.', 'নোটিফিকেশনের অনুমতি দেওয়া হয়নি, তাই রিমাইন্ডার বন্ধই থাকবে।'));
       return;
     }
-    const time = isValidReminderTime(reminder.time)
-      ? reminder.time
-      : readCheckInReminder().time;
+    // Re-read after the permission prompt: the time may have been
+    // changed (here or in another tab) while it was open.
+    const fresh = readCheckInReminder();
+    const time = isValidReminderTime(fresh.time)
+      ? fresh.time
+      : DEFAULT_REMINDER.time;
     saveCheckInReminder({ enabled: true, time });
-    setReminderMsg('Daily check-in reminder is on. It fires from an open tab and can arrive a little late.');
+    setReminderMsg(tr('Daily check-in reminder is on. It fires from an open tab and can arrive a little late.', 'দৈনিক চেক-ইন রিমাইন্ডার চালু হয়েছে। এটি খোলা ট্যাব থেকে আসে এবং কিছুটা দেরি হতে পারে।'));
   };
 
   const changeReminderTime = (time: string) => {
     setReminder((prev) => ({ ...prev, time }));
     if (!isValidReminderTime(time)) return;
-    saveCheckInReminder({ ...reminder, time });
-  };
-
-  const notifySettingsChanged = () => {
-    window.dispatchEvent(new Event('psw-settings-changed'));
+    // Base on the stored value, not possibly-stale state, so changing
+    // the time can never flip enabled back on/off by accident.
+    saveCheckInReminder({ ...readCheckInReminder(), time });
   };
 
   const saveKey = async () => {
     const trimmed = key.trim();
     if (!trimmed) return;
-    localStorage.setItem(KEY_STORAGE, trimmed);
+    await setStoredKey(trimmed); // encrypts at rest + broadcasts
     setKey('');
     setKeySaved(true);
     setSyncActionError('');
-    notifySettingsChanged();
     if (sync) {
       try {
         await pushSyncedSettings(uid, trimmed, getStoredModel());
       } catch (error) {
         setSyncActionError(
-          `Key saved on this device, but could not sync: ${
-            error instanceof Error ? error.message : 'Unknown error.'
-          }`,
+          tr(
+            `Key saved on this device, but could not sync: ${
+              error instanceof Error ? error.message : 'Unknown error.'
+            }`,
+            `কী এই ডিভাইসে সংরক্ষিত হয়েছে, কিন্তু সিঙ্ক করা যায়নি: ${
+              error instanceof Error ? error.message : 'অজানা ত্রুটি।'
+            }`,
+          ),
         );
       }
     }
@@ -294,57 +793,80 @@ export default function Settings() {
         setSyncPref(false);
       } catch (error) {
         setSyncActionError(
-          `Could not remove the synced key: ${
-            error instanceof Error ? error.message : 'Unknown error.'
-          }`,
+          tr(
+            `Could not remove the synced key: ${
+              error instanceof Error ? error.message : 'Unknown error.'
+            }`,
+            `সিঙ্ক করা কী সরানো যায়নি: ${
+              error instanceof Error ? error.message : 'অজানা ত্রুটি।'
+            }`,
+          ),
         );
         return;
       }
     }
-    localStorage.removeItem(KEY_STORAGE);
+    await setStoredKey('');
     setKeySaved(false);
-    notifySettingsChanged();
   };
 
   const saveModel = async (overrideModel?: string) => {
-    const value = (overrideModel ?? model).trim() || 'openai/gpt-oss-20b:free';
+    const value = (overrideModel ?? model).trim() || getStoredModel();
+    modelDirtyRef.current = false;
     setModel(value);
-    localStorage.setItem(MODEL_STORAGE, value);
+    setStoredModel(value); // writes + broadcasts to AI chat etc.
     setSyncActionError('');
-    setModelMsg('Model saved.');
-    notifySettingsChanged();
+    setModelMsg(tr('Model saved.', 'মডেল সংরক্ষিত হয়েছে।'));
     window.setTimeout(() => setModelMsg(''), 2500);
     if (sync) {
       try {
         await pushSyncedSettings(uid, getStoredKey(), value);
       } catch (error) {
         setSyncActionError(
-          `Model saved on this device, but could not sync: ${
-            error instanceof Error ? error.message : 'Unknown error.'
-          }`,
+          tr(
+            `Model saved on this device, but could not sync: ${
+              error instanceof Error ? error.message : 'Unknown error.'
+            }`,
+            `মডেল এই ডিভাইসে সংরক্ষিত হয়েছে, কিন্তু সিঙ্ক করা যায়নি: ${
+              error instanceof Error ? error.message : 'অজানা ত্রুটি।'
+            }`,
+          ),
         );
       }
     }
   };
 
   const toggleSync = async (on: boolean) => {
+    if (!uid || syncBusy) return;
     setSyncActionError('');
-    setSync(on);
-    setSyncPref(on);
+    setSyncBusy(true);
     try {
       if (on) {
-        await pushSyncedSettings(uid, getStoredKey(), getStoredModel());
+        // Push FIRST, flip the pref only on success: the old order
+        // let a no-doc snapshot switch sync back off mid-enable
+        // (and the push then silently no-opped on the pref guard).
+        await pushSyncedSettings(uid, getStoredKey(), getStoredModel(), {
+          force: true,
+        });
+        setSyncPref(true);
+        setSync(true);
       } else {
         await clearSyncedSettings(uid);
+        setSyncPref(false);
+        setSync(false);
       }
     } catch (error) {
-      setSync(!on);
-      setSyncPref(!on);
       setSyncActionError(
-        `Could not ${on ? 'enable' : 'disable'} account sync: ${
-          error instanceof Error ? error.message : 'Unknown error.'
-        }`,
+        tr(
+          `Could not ${on ? 'enable' : 'disable'} account sync: ${
+            error instanceof Error ? error.message : 'Unknown error.'
+          }`,
+          `অ্যাকাউন্ট সিঙ্ক ${on ? 'চালু' : 'বন্ধ'} করা যায়নি: ${
+            error instanceof Error ? error.message : 'অজানা ত্রুটি।'
+          }`,
+        ),
       );
+    } finally {
+      setSyncBusy(false);
     }
   };
 
@@ -354,16 +876,38 @@ export default function Settings() {
     try {
       await updateNickname(nickname.trim());
       setNicknameSaving(false);
-      setProfileMsg('Name saved.');
+      setProfileMsg(tr('Name saved.', 'নাম সংরক্ষিত হয়েছে।'));
       window.setTimeout(() => setProfileMsg(''), 3000);
     } catch (error) {
       setNicknameSaving(false);
       setProfileMsg(
-        `Failed to save nickname: ${
-          error instanceof Error ? error.message : 'Unknown error.'
-        }`,
+        tr(
+          `Failed to save nickname: ${
+            error instanceof Error ? error.message : 'Unknown error.'
+          }`,
+          `নাম সংরক্ষণ করা যায়নি: ${
+            error instanceof Error ? error.message : 'অজানা ত্রুটি।'
+          }`,
+        ),
       );
     }
+  };
+
+  const failContactField = (
+    field: 'name' | 'phone-or-email' | 'email',
+    message: string,
+  ) => {
+    setContactsError(message);
+    setContactsErrorField(field);
+    document
+      .getElementById(
+        field === 'name'
+          ? 'settings-contact-name'
+          : field === 'email'
+            ? 'settings-contact-email'
+            : 'settings-contact-phone',
+      )
+      ?.focus();
   };
 
   const resetContactForm = () => {
@@ -374,10 +918,12 @@ export default function Settings() {
     setContactEmail('');
     setContactMessage('');
     setContactsError('');
+    setContactsErrorField(null);
   };
 
   const startEditContact = (contact: TrustedContact) => {
     setContactsError('');
+    setContactsErrorField(null);
     setContactsStatus('');
     setEditingContactId(contact.id);
     setContactName(contact.name);
@@ -390,20 +936,21 @@ export default function Settings() {
   const saveContactForm = async () => {
     if (contactBusy) return;
     setContactsError('');
+    setContactsErrorField(null);
     setContactsStatus('');
     if (!contactName.trim()) {
-      setContactsError('Please enter the person’s name.');
+      failContactField('name', tr('Please enter the person’s name.', 'অনুগ্রহ করে ব্যক্তির নাম লিখুন।'));
       return;
     }
     if (!contactPhone.trim() && !contactEmail.trim()) {
-      setContactsError('Please add a phone/WhatsApp number or an email address.');
+      failContactField('phone-or-email', tr('Please add a phone/WhatsApp number or an email address.', 'অনুগ্রহ করে ফোন/WhatsApp নম্বর বা ইমেইল ঠিকানা যোগ করুন।'));
       return;
     }
     if (
       contactEmail.trim() &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())
     ) {
-      setContactsError(`Check this email address: ${contactEmail.trim()}`);
+      failContactField('email', tr(`Check this email address: ${contactEmail.trim()}`, `এই ইমেইল ঠিকানাটি দেখে নিন: ${contactEmail.trim()}`));
       return;
     }
     const updatedContact: TrustedContact = {
@@ -418,19 +965,26 @@ export default function Settings() {
     const next = isEditing
       ? trustedList.map((c) => (c.id === editingContactId ? updatedContact : c))
       : [...trustedList, updatedContact];
+    const forUid = uid;
+    contactsVersionRef.current += 1;
     setContactBusy(true);
     try {
-      await saveTrustedContacts(uid, next);
+      await saveTrustedContacts(forUid, next);
+      if (uidRef.current !== forUid) return;
       setTrustedList(next);
       resetContactForm();
       setContactsStatus(
-        isEditing ? 'Contact updated and synced.' : 'Contact added and synced.',
+        isEditing
+          ? tr('Contact updated and synced.', 'যোগাযোগ হালনাগাদ ও সিঙ্ক হয়েছে।')
+          : tr('Contact added and synced.', 'যোগাযোগ যোগ ও সিঙ্ক হয়েছে।'),
       );
       window.setTimeout(() => setContactsStatus(''), 3000);
     } catch {
-      setContactsError('Could not save contact right now. Please try again.');
+      if (uidRef.current === forUid) {
+        setContactsError(tr('Could not save contact right now. Please try again.', 'এখন যোগাযোগ সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।'));
+      }
     } finally {
-      setContactBusy(false);
+      if (uidRef.current === forUid) setContactBusy(false);
     }
   };
 
@@ -438,14 +992,19 @@ export default function Settings() {
     setContactsError('');
     setContactsStatus('');
     try {
+      const forUid = uid;
+      contactsVersionRef.current += 1;
       const next = trustedList.filter((c) => c.id !== id);
-      await saveTrustedContacts(uid, next);
+      await saveTrustedContacts(forUid, next);
+      if (uidRef.current !== forUid) return;
       setTrustedList(next);
       if (editingContactId === id) resetContactForm();
-      setContactsStatus('Contact removed.');
+      setContactsStatus(tr('Contact removed.', 'যোগাযোগ সরানো হয়েছে।'));
       window.setTimeout(() => setContactsStatus(''), 3000);
     } catch {
-      setContactsError('Could not remove contact right now.');
+      if (uidRef.current === uid) {
+        setContactsError(tr('Could not remove contact right now.', 'এখন যোগাযোগ সরানো যায়নি।'));
+      }
     }
   };
 
@@ -454,27 +1013,37 @@ export default function Settings() {
     setMsgError('');
     setMsgFeedback('');
     if (!msgText.trim()) {
-      setMsgError('Write a short message to save.');
+      setMsgError(tr('Write a short message to save.', 'সংরক্ষণের জন্য একটি ছোট বার্তা লিখুন।'));
       return;
     }
     const created: SupportMessageTemplate = {
       id: `msg-${Date.now()}`,
-      label: msgLabel.trim() || `Saved message ${customMessages.length + 1}`,
+      label:
+        msgLabel.trim() ||
+        tr(
+          `Saved message ${customMessages.length + 1}`,
+          `সংরক্ষিত বার্তা ${customMessages.length + 1}`,
+        ),
       text: msgText.trim(),
     };
+    const forUid = uid;
+    messagesVersionRef.current += 1;
     setMsgBusy(true);
     try {
       const next = [...customMessages, created];
-      await saveCustomSupportMessages(uid, next);
+      await saveCustomSupportMessages(forUid, next);
+      if (uidRef.current !== forUid) return;
       setCustomMessages(next);
       setMsgLabel('');
       setMsgText('');
-      setMsgFeedback('Message saved for trusted person outreach.');
+      setMsgFeedback(tr('Message saved for trusted person outreach.', 'বিশ্বস্ত ব্যক্তির সঙ্গে যোগাযোগের জন্য বার্তা সংরক্ষিত হয়েছে।'));
       window.setTimeout(() => setMsgFeedback(''), 3000);
     } catch {
-      setMsgError('Could not save message right now. Please try again.');
+      if (uidRef.current === forUid) {
+        setMsgError(tr('Could not save message right now. Please try again.', 'এখন বার্তা সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।'));
+      }
     } finally {
-      setMsgBusy(false);
+      if (uidRef.current === forUid) setMsgBusy(false);
     }
   };
 
@@ -482,13 +1051,18 @@ export default function Settings() {
     setMsgError('');
     setMsgFeedback('');
     try {
+      const forUid = uid;
+      messagesVersionRef.current += 1;
       const next = customMessages.filter((item) => item.id !== id);
-      await saveCustomSupportMessages(uid, next);
+      await saveCustomSupportMessages(forUid, next);
+      if (uidRef.current !== forUid) return;
       setCustomMessages(next);
-      setMsgFeedback('Saved message removed.');
+      setMsgFeedback(tr('Saved message removed.', 'সংরক্ষিত বার্তা সরানো হয়েছে।'));
       window.setTimeout(() => setMsgFeedback(''), 3000);
     } catch {
-      setMsgError('Could not remove message right now.');
+      if (uidRef.current === uid) {
+        setMsgError(tr('Could not remove message right now.', 'এখন বার্তা সরানো যায়নি।'));
+      }
     }
   };
 
@@ -496,31 +1070,49 @@ export default function Settings() {
     nextPlan: SafetyPlanFields,
     successText: string,
   ) => {
+    if (planEditingPaused) {
+      setPlanError(
+        tr(
+          'Your saved safety plan has not loaded yet. Editing is paused so it is not overwritten — check your connection and try again.',
+          'আপনার সংরক্ষিত নিরাপত্তা পরিকল্পনা এখনো লোড হয়নি। যাতে আগেরটির ওপর নতুন করে লেখা না হয়, সম্পাদনা থামিয়ে রাখা হয়েছে — সংযোগ দেখে আবার চেষ্টা করুন।',
+        ),
+      );
+      return;
+    }
+    const forUid = uid;
+    planLoadSeqRef.current += 1;
     setSteps(nextPlan.steps);
     setContacts(nextPlan.contacts);
     setEmergency(nextPlan.emergency);
     setPlanError('');
     setPlanMsg('');
-    if (!uid) {
+    if (!forUid) {
+      saveGuestSafetyPlan(nextPlan);
       setPlanMsg(successText);
       window.setTimeout(() => setPlanMsg(''), 3000);
       return;
     }
     setPlanBusy(true);
     try {
-      await setUserDoc(uid, 'plans', 'safety-plan', {
+      await setUserDoc(forUid, 'plans', 'safety-plan', {
         title: 'Safety plan',
         body: JSON.stringify(nextPlan),
         updatedAt: Date.now(),
       });
+      if (uidRef.current !== forUid) return;
       setPlanMsg(successText);
       window.setTimeout(() => setPlanMsg(''), 3000);
     } catch {
-      setPlanError(
-        'Your safety plan could not be saved. Your changes are still visible — please try again.',
-      );
+      if (uidRef.current === forUid) {
+        setPlanError(
+          tr(
+            'Your safety plan could not be saved. Your changes are still visible — please try again.',
+            'আপনার নিরাপত্তা পরিকল্পনা সংরক্ষণ করা যায়নি। আপনার পরিবর্তনগুলো এখনো দেখা যাচ্ছে — আবার চেষ্টা করুন।',
+          ),
+        );
+      }
     } finally {
-      setPlanBusy(false);
+      if (uidRef.current === forUid) setPlanBusy(false);
     }
   };
 
@@ -528,17 +1120,19 @@ export default function Settings() {
   const emergencyItems = parsePlanLines(emergency);
 
   const addPlanStep = async (rawText = newStepText) => {
+    if (planEditingPaused) return;
     const clean = rawText.replace(/\s*\n+\s*/g, ' ').trim();
     if (!clean) {
-      setPlanError('Write a coping step first before adding.');
+      setPlanError(tr('Write a coping step first before adding.', 'যোগ করার আগে প্রথমে একটি সামলে ওঠার ধাপ লিখুন।'));
       return;
     }
     const nextSteps = formatPlanSteps([...stepItems, clean]);
     if (rawText === newStepText) setNewStepText('');
-    await persistPlan({ steps: nextSteps, contacts, emergency }, 'Coping step added and saved.');
+    await persistPlan({ steps: nextSteps, contacts, emergency }, tr('Coping step added and saved.', 'সামলে ওঠার ধাপ যোগ ও সংরক্ষিত হয়েছে।'));
   };
 
   const saveEditedStep = async () => {
+    if (planEditingPaused) return;
     if (editingStepIdx === null) return;
     const clean = editingStepText.replace(/\s*\n+\s*/g, ' ').trim();
     if (!clean) {
@@ -550,32 +1144,35 @@ export default function Settings() {
     const updated = stepItems.map((item, idx) => (idx === editingStepIdx ? clean : item));
     setEditingStepIdx(null);
     setEditingStepText('');
-    await persistPlan({ steps: formatPlanSteps(updated), contacts, emergency }, 'Coping step updated.');
+    await persistPlan({ steps: formatPlanSteps(updated), contacts, emergency }, tr('Coping step updated.', 'সামলে ওঠার ধাপ হালনাগাদ হয়েছে।'));
   };
 
   const removePlanStep = async (index: number) => {
+    if (planEditingPaused) return;
     const remaining = stepItems.filter((_, idx) => idx !== index);
     if (editingStepIdx === index) {
       setEditingStepIdx(null);
       setEditingStepText('');
     }
-    await persistPlan({ steps: formatPlanSteps(remaining), contacts, emergency }, 'Coping step removed.');
+    await persistPlan({ steps: formatPlanSteps(remaining), contacts, emergency }, tr('Coping step removed.', 'সামলে ওঠার ধাপ সরানো হয়েছে।'));
   };
 
   const addEmergencyItem = async () => {
+    if (planEditingPaused) return;
     const clean = newEmergencyText.replace(/\s*\n+\s*/g, ' ').trim();
     if (!clean) {
-      setPlanError('Enter an emergency number, clinic, or backup note first.');
+      setPlanError(tr('Enter an emergency number, clinic, or backup note first.', 'প্রথমে জরুরি নম্বর, ক্লিনিক বা ব্যাকআপ নোট লিখুন।'));
       return;
     }
     setNewEmergencyText('');
     await persistPlan(
       { steps, contacts, emergency: formatPlanLines([...emergencyItems, clean]) },
-      'Emergency note added and saved.',
+      tr('Emergency note added and saved.', 'জরুরি নোট যোগ ও সংরক্ষিত হয়েছে।'),
     );
   };
 
   const saveEditedEmergencyItem = async () => {
+    if (planEditingPaused) return;
     if (editingEmergencyIdx === null) return;
     const clean = editingEmergencyText.replace(/\s*\n+\s*/g, ' ').trim();
     if (!clean) {
@@ -589,11 +1186,12 @@ export default function Settings() {
     setEditingEmergencyText('');
     await persistPlan(
       { steps, contacts, emergency: formatPlanLines(updated) },
-      'Emergency note updated.',
+      tr('Emergency note updated.', 'জরুরি নোট হালনাগাদ হয়েছে।'),
     );
   };
 
   const removeEmergencyItem = async (index: number) => {
+    if (planEditingPaused) return;
     const remaining = emergencyItems.filter((_, idx) => idx !== index);
     if (editingEmergencyIdx === index) {
       setEditingEmergencyIdx(null);
@@ -601,48 +1199,61 @@ export default function Settings() {
     }
     await persistPlan(
       { steps, contacts, emergency: formatPlanLines(remaining) },
-      'Emergency note removed.',
+      tr('Emergency note removed.', 'জরুরি নোট সরানো হয়েছে।'),
     );
   };
 
   const clearBackupNotes = async () => {
+    if (planEditingPaused) return;
     setShowBackupNotes(false);
-    await persistPlan({ steps, contacts: '', emergency }, 'Backup contact notes cleared.');
+    await persistPlan({ steps, contacts: '', emergency }, tr('Backup contact notes cleared.', 'ব্যাকআপ যোগাযোগের নোট মুছে ফেলা হয়েছে।'));
   };
 
   const clearEntirePlan = async () => {
+    if (planEditingPaused) return;
     setConfirmClearPlan(false);
     setEditingStepIdx(null);
     setEditingEmergencyIdx(null);
     setNewStepText('');
     setNewEmergencyText('');
     setShowBackupNotes(false);
-    await persistPlan({ steps: '', contacts: '', emergency: '' }, 'Safety plan cleared.');
+    await persistPlan({ steps: '', contacts: '', emergency: '' }, tr('Safety plan cleared.', 'নিরাপত্তা পরিকল্পনা মুছে ফেলা হয়েছে।'));
   };
 
   const savePlan = async () => {
-    if (!uid || planBusy) return;
-    await persistPlan({ steps, contacts, emergency }, 'Safety plan saved.');
+    if (planBusy || planEditingPaused) return;
+    await persistPlan({ steps, contacts, emergency }, tr('Safety plan saved.', 'নিরাপত্তা পরিকল্পনা সংরক্ষিত হয়েছে।'));
   };
 
   const currentPlan = (): SafetyPlanFields => ({ steps, contacts, emergency });
+  // Print/copy include trusted people's numbers by default so the
+  // offline plan actually works; explicit toggle to leave them out.
+  const [includePlanContacts, setIncludePlanContacts] = useState(true);
+  const planExportOptions = () => ({
+    contacts: trustedList.map((c) => ({
+      name: c.name,
+      relation: c.relation,
+      phone: c.phone,
+      email: c.email,
+    })),
+    includeContacts: includePlanContacts,
+  });
 
   const printPlan = () => {
     setPlanMsg('');
     setPlanError('');
-    if (isSafetyPlanEmpty(currentPlan())) {
-      setPlanError('Add something to your safety plan first, then print it.');
-      return;
-    }
     const win = window.open('', '_blank', 'width=860,height=900');
     if (!win) {
-      setPlanError('Your browser blocked the print window. Allow pop-ups for this site and try again.');
+      setPlanError(tr('Your browser blocked the print window. Allow pop-ups for this site and try again.', 'আপনার ব্রাউজার ছাপার উইন্ডো আটকে দিয়েছে। এই সাইটের জন্য পপ-আপ অনুমতি দিয়ে আবার চেষ্টা করুন।'));
       return;
     }
-    const dateStr = new Date().toLocaleDateString(undefined, {
-      year: 'numeric', month: 'long', day: 'numeric',
-    });
-    win.document.write(buildSafetyPlanPrintHtml(currentPlan(), dateStr));
+    const dateStr = new Date().toLocaleDateString(
+      language === 'bn' ? 'bn-BD' : undefined,
+      { year: 'numeric', month: 'long', day: 'numeric' },
+    );
+    win.document.write(
+      buildSafetyPlanPrintHtml(currentPlan(), dateStr, language, planExportOptions()),
+    );
     win.document.close();
     win.opener = null;
     win.focus();
@@ -653,27 +1264,27 @@ export default function Settings() {
   const copyPlan = async () => {
     setPlanMsg('');
     setPlanError('');
-    if (isSafetyPlanEmpty(currentPlan())) {
-      setPlanError('Add something to your safety plan first, then copy it.');
-      return;
-    }
-    const copied = await copyTextToClipboard(buildSafetyPlanText(currentPlan()));
+    const copied = await copyTextToClipboard(
+      buildSafetyPlanText(currentPlan(), language, planExportOptions()),
+    );
     if (copied) {
-      setPlanMsg('Safety plan copied as text.');
+      setPlanMsg(tr('Safety plan copied as text.', 'নিরাপত্তা পরিকল্পনা টেক্সট হিসেবে কপি হয়েছে।'));
       window.setTimeout(() => setPlanMsg(''), 3000);
     } else {
-      setPlanError('Could not copy automatically. Select the text above and copy it manually.');
+      setPlanError(tr('Could not copy automatically. Use Print instead, or copy the crisis numbers above by hand: 999 first; Kaan Pete Roi 09612-119911 (daily 3pm–3am, not 24/7; normal call charge may apply).', 'নিজে থেকে কপি করা যায়নি। প্রিন্ট ব্যবহার করুন, অথবা ওপরের জরুরি নম্বরগুলো হাতে লিখে নিন: প্রথমে 999; কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা, ২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)।'));
     }
   };
 
   const doExport = async () => {
-    if (!uid || exportBusy) return;
+    // Guests export their on-device (registry) data too; uid null
+    // exports local stores only, no account records.
+    if (exportBusy) return;
     setExportBusy(true);
     setExportError('');
     setExportMsg('');
     let url = '';
     try {
-      const data = await exportUserData(uid);
+      const data = await exportUserDataV2(uid);
       const blob = new Blob([JSON.stringify(data, null, 2)], {
         type: 'application/json',
       });
@@ -684,11 +1295,30 @@ export default function Settings() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setExportMsg('Downloaded your data as JSON.');
-      window.setTimeout(() => setExportMsg(''), 3000);
+      const warnings = (data as { exportWarnings?: string[] }).exportWarnings;
+      if (warnings?.length) {
+        // Partial export: name what is missing instead of plain success.
+        const missing = warnings
+          .map((id) => {
+            const label = LOCAL_STORE_LABELS[id];
+            return label ? tr(label[0], label[1]) : id;
+          })
+          .join(', ');
+        setExportError(
+          tr(
+            `Your backup was downloaded, but some on-device data could not be read and was left out: ${missing}. The rest of your data is in the file.`,
+            `আপনার ব্যাকআপ ডাউনলোড হয়েছে, কিন্তু ডিভাইসের কিছু ডেটা পড়া যায়নি তাই বাদ পড়েছে: ${missing}। বাকি ডেটা ফাইলে আছে।`,
+          ),
+        );
+      } else {
+        setExportMsg(tr('Downloaded your data as JSON.', 'আপনার ডেটা JSON হিসেবে ডাউনলোড হয়েছে।'));
+        window.setTimeout(() => setExportMsg(''), 3000);
+      }
     } catch {
       setExportError(
-        'Your data could not be exported. Please check your connection and try again.',
+        uid
+          ? tr('Your data could not be exported. Please check your connection and try again.', 'আপনার ডেটা রপ্তানি করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।')
+          : tr('Your guest data could not be exported. Please try again.', 'আপনার অতিথি ডেটা রপ্তানি করা যায়নি। আবার চেষ্টা করুন।'),
       );
     } finally {
       if (url) URL.revokeObjectURL(url);
@@ -725,10 +1355,10 @@ export default function Settings() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setExportMsg('Downloaded episodes and mood logs as CSV.');
+      setExportMsg(tr('Downloaded episodes and mood logs as CSV.', 'এপিসোড ও মেজাজের লগ CSV হিসেবে ডাউনলোড হয়েছে।'));
       window.setTimeout(() => setExportMsg(''), 3000);
     } catch {
-      setExportError('Your data could not be exported. Please check your connection and try again.');
+      setExportError(tr('Your data could not be exported. Please check your connection and try again.', 'আপনার ডেটা রপ্তানি করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।'));
     } finally {
       if (url) URL.revokeObjectURL(url);
       setExportBusy(false);
@@ -736,112 +1366,376 @@ export default function Settings() {
   };
 
   const onImportFile = async (file: File | undefined) => {
+    const forUid = uid;
     setImportMsg('');
     setExportError('');
     setImportPreview(null);
+    setPendingResurrect(null);
     if (!file) return;
     try {
       const parsed: unknown = JSON.parse(await file.text());
-      setImportPreview(validateImportData(parsed));
+      if (uidRef.current !== forUid) return;
+      // Full-shape validation (Firestore collections + local section);
+      // keep the raw file so importUserDataV2 can restore both.
+      const validated = validateBackup(parsed);
+      setImportPreview({
+        data: parsed,
+        // Preview only what import will actually attempt: the
+        // synced-key and tombstone settings docs are never imported.
+        counts: Object.fromEntries(
+          Object.entries(validated.firestore).map(([k, v]) => [
+            k,
+            k === 'settings'
+              ? v.filter(
+                  (r) => r.id !== 'openrouter' && r.id !== 'dataTombstones',
+                ).length
+              : v.length,
+          ]),
+        ),
+        localStores: Object.keys(validated.local),
+      });
     } catch (e) {
-      setExportError(e instanceof Error ? e.message : 'That file could not be read as a JSON backup.');
+      if (uidRef.current === forUid) {
+        setExportError(e instanceof Error ? e.message : tr('That file could not be read as a JSON backup.', 'ওই ফাইলটি JSON ব্যাকআপ হিসেবে পড়া যায়নি।'));
+      }
+    }
+  };
+
+  const runImport = async (
+    data: unknown,
+    allowResurrectDeleted: boolean,
+    onlyResurrectDeleted = false,
+  ): Promise<boolean> => {
+    // Guests restore on-device data only; account records in a
+    // backup are not restored without signing in (preview says so).
+    if (exportBusy) return false;
+    const forUid = uid;
+    setExportBusy(true);
+    setExportError('');
+    try {
+      const result = await importUserDataV2(forUid, data, {
+        allowResurrectDeleted,
+        onlyResurrectDeleted,
+      });
+      if (uidRef.current !== forUid) return true;
+      const total = Object.values(result.counts).reduce((a, b) => a + b, 0);
+      const countsText = Object.entries(result.counts)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(', ');
+      const parts: string[] = forUid
+        ? [
+            tr(
+              `Restored ${total} records (${countsText || 'no account records'}).`,
+              `${total}টি রেকর্ড ফিরিয়ে আনা হয়েছে (${countsText || 'অ্যাকাউন্টের কোনো রেকর্ড নেই'})।`,
+            ),
+          ]
+        : [];
+      if (result.localStores.length > 0) {
+        parts.push(
+          tr(
+            `Restored on-device data: ${result.localStores.join(', ')}.`,
+            `ডিভাইসের ডেটা ফিরিয়ে আনা হয়েছে: ${result.localStores.join(', ')}।`,
+          ),
+        );
+      } else if (!forUid) {
+        parts.push(
+          tr(
+            'No on-device guest data was in that backup, so nothing was restored. Account records in a backup need sign-in to restore.',
+            'ওই ব্যাকআপে ডিভাইসের অতিথি ডেটা ছিল না, তাই কিছুই ফিরিয়ে আনা হয়নি। ব্যাকআপের অ্যাকাউন্ট রেকর্ড ফিরিয়ে আনতে সাইন ইন লাগবে।',
+          ),
+        );
+      }
+      if (result.skippedNewer > 0) {
+        parts.push(
+          tr(
+            `${result.skippedNewer} record${result.skippedNewer === 1 ? '' : 's'} in this backup ${result.skippedNewer === 1 ? 'was' : 'were'} older than your current data and ${result.skippedNewer === 1 ? 'was' : 'were'} kept as-is.`,
+            `এই ব্যাকআপের ${result.skippedNewer}টি রেকর্ড আপনার বর্তমান ডেটার চেয়ে পুরোনো ছিল, তাই সেগুলো আগের মতোই রাখা হয়েছে।`,
+          ),
+        );
+      }
+      if (result.skippedDeleted > 0 && !allowResurrectDeleted) {
+        parts.push(
+          tr(
+            `${result.skippedDeleted} item${result.skippedDeleted === 1 ? '' : 's'} deleted after this backup ${result.skippedDeleted === 1 ? 'was' : 'were'} not restored.`,
+            `এই ব্যাকআপের পরে মোছা ${result.skippedDeleted}টি আইটেম ফিরিয়ে আনা হয়নি।`,
+          ),
+        );
+        setPendingResurrect({ data, skippedDeleted: result.skippedDeleted });
+      } else {
+        setPendingResurrect(null);
+      }
+      setImportMsg(parts.join(' '));
+      // Refresh what this screen shows so restored contacts, messages
+      // and safety plan appear without a reload.
+      // Via the event so the effect's in-flight guard applies (a
+      // direct load would re-trigger itself through the local-cache
+      // write event and loop).
+      contactsVersionRef.current += 1;
+      messagesVersionRef.current += 1;
+      window.dispatchEvent(new Event('psw-contacts-changed'));
+      const messagesVersion = messagesVersionRef.current;
+      void loadCustomSupportMessages(forUid).then((list) => {
+        if (
+          uidRef.current === forUid &&
+          messagesVersionRef.current === messagesVersion
+        ) {
+          setCustomMessages(list);
+        }
+      });
+      if (forUid) {
+        void loadSafetyPlan(forUid);
+      } else {
+        const plan = loadGuestSafetyPlan();
+        setSteps(plan.steps);
+        setContacts(plan.contacts);
+        setEmergency(plan.emergency);
+      }
+      setReminder(readCheckInReminder());
+      notifySettingsChanged();
+      return true;
+    } catch {
+      if (uidRef.current === forUid) {
+        setExportError(
+          forUid
+            ? tr('Restore failed part-way. Check your connection and try again — restoring again will not duplicate records, and deleted items stay deleted unless you explicitly choose to bring them back.', 'ফিরিয়ে আনা মাঝপথে ব্যর্থ হয়েছে। সংযোগ দেখে আবার চেষ্টা করুন — আবার ফিরিয়ে আনলে রেকর্ড দ্বিগুণ হবে না, আর মোছা আইটেম মোছাই থাকবে, নিজে স্পষ্টভাবে ফিরিয়ে আনতে না চাইলে।')
+            : tr('Restore failed part-way. Please try again — restoring again will not duplicate records.', 'ফিরিয়ে আনা মাঝপথে ব্যর্থ হয়েছে। আবার চেষ্টা করুন — আবার ফিরিয়ে আনলে রেকর্ড দ্বিগুণ হবে না।'),
+        );
+      }
+      return false;
+    } finally {
+      if (uidRef.current === forUid) setExportBusy(false);
     }
   };
 
   const doImport = async () => {
-    if (!uid || !importPreview || exportBusy) return;
-    setExportBusy(true);
-    setExportError('');
-    try {
-      const counts = await importUserData(uid, importPreview);
-      const total = Object.values(counts).reduce((a, b) => a + b, 0);
-      setImportMsg(`Restored ${total} records (${Object.entries(counts).map(([k, v]) => `${k}: ${v}`).join(', ')}). Reload to see everything.`);
+    if (!importPreview) return;
+    const forUid = uid;
+    // First pass never resurrects deleted items.
+    if (
+      (await runImport(importPreview.data, false)) &&
+      uidRef.current === forUid
+    ) {
       setImportPreview(null);
-    } catch {
-      setExportError('Restore failed part-way. Check your connection and try again — restoring again will not duplicate records.');
-    } finally {
-      setExportBusy(false);
     }
+  };
+
+  const restoreDeletedAnyway = async () => {
+    if (!pendingResurrect) return;
+    // Only the skipped-deleted subset, never the whole stale backup.
+    await runImport(pendingResurrect.data, true, true);
   };
 
   const doDeleteAccount = async () => {
     if (!uid || deleteBusy || deleteWord !== 'DELETE') return;
+    const forUid = uid;
     setDeleteBusy(true);
     setDeleteError('');
+    // deleteAccount re-authenticates FIRST, then runs beforeDelete
+    // (the data wipe), then deletes the account. Track the stage so
+    // the error copy says honestly what did and did not happen: a
+    // wrong password / cancelled prompt deletes nothing.
+    let stage: 'verify' | 'wipe' | 'delete' = 'verify';
     try {
-      await wipeUserData(uid);
-    } catch {
-      setDeleteError('Your stored data could not be fully deleted, so the account was NOT deleted. Check your connection and try again.');
-      setDeleteBusy(false);
-      return;
-    }
-    try {
-      await deleteAccount(deletePassword || undefined);
+      await deleteAccount(deletePassword || undefined, {
+        beforeDelete: async () => {
+          stage = 'wipe';
+          // No tombstone is kept — the account itself is about to
+          // stop existing.
+          await wipeUserData(forUid, { keepTombstone: false });
+          clearLocalFeatureData(forUid);
+          planLoadSeqRef.current += 1;
+          if (uidRef.current !== forUid) {
+            stage = 'delete';
+            return;
+          }
+          // Data is gone; stop showing it even if deleting the
+          // account itself needs a retry.
+          contactsVersionRef.current += 1;
+          messagesVersionRef.current += 1;
+          setTrustedList([]);
+          setCustomMessages([]);
+          resetContactForm();
+          setMsgLabel('');
+          setMsgText('');
+          setSteps('');
+          setContacts('');
+          setEmergency('');
+          setNewStepText('');
+          setNewEmergencyText('');
+          setEditingStepIdx(null);
+          setEditingEmergencyIdx(null);
+          setShowBackupNotes(false);
+          setPlanLoaded(true);
+          setPlanLoadFailed(false);
+          setKeySaved(false);
+          setSync(false);
+          setSyncPref(false);
+          setImportPreview(null);
+          setPendingResurrect(null);
+          stage = 'delete';
+        },
+      });
     } catch (e) {
+      if (uidRef.current !== forUid) return;
+      const detail = e instanceof Error ? e.message : tr('unknown error', 'অজানা ত্রুটি');
       setDeleteError(
-        `Your stored data was deleted, but the account itself could not be deleted yet (${e instanceof Error ? e.message : 'unknown error'}). Sign in again and retry to finish.`,
+        stage === 'verify'
+          ? tr(
+              `Nothing was deleted. We could not verify it is you (${detail}) Check your password, or finish the sign-in prompt, and try again.`,
+              `কিছুই মোছা হয়নি। আপনি-ই যে, তা যাচাই করা যায়নি (${detail}) পাসওয়ার্ড দেখুন, বা সাইন-ইন প্রম্পট শেষ করে আবার চেষ্টা করুন।`,
+            )
+          : stage === 'wipe'
+            ? tr(
+                'Your identity was verified, but your stored data could not be fully deleted, so the account was NOT deleted. Check your connection and try again.',
+                'আপনার পরিচয় যাচাই হয়েছে, কিন্তু সংরক্ষিত ডেটা পুরোপুরি মোছা যায়নি, তাই অ্যাকাউন্টটি মোছা হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।',
+              )
+            : tr(
+                `Your stored data was deleted, but the account itself could not be deleted yet (${detail}) Sign in again and retry to finish deleting the empty account.`,
+                `আপনার সংরক্ষিত ডেটা মোছা হয়েছে, কিন্তু অ্যাকাউন্টটি এখনো মোছা যায়নি (${detail}) আবার সাইন ইন করে খালি অ্যাকাউন্টটি মোছা শেষ করুন।`,
+              ),
       );
       setDeleteBusy(false);
     }
   };
 
   const doWipe = async () => {
-    if (!uid || wipeBusy) return;
+    if (wipeBusy) return;
+    const forUid = uid;
     setWipeBusy(true);
     setWipeError('');
     try {
-      await wipeUserData(uid);
-      await clearSyncedSettings(uid);
+      if (forUid) {
+        await wipeUserData(forUid);
+        await clearSyncedSettings(forUid);
+      } else {
+        // Guest delete-all: registry-driven wipe of the guest scope
+        // only (covers every registered guest store, present and
+        // future). Account data and device PIN/language/appearance
+        // are untouched.
+        await clearLocalData(null, { reason: 'wipe' });
+      }
     } catch {
-      setWipeError(
-        'Delete did not finish, so some data may still remain. Please check your connection and try again.',
-      );
-      setWipeBusy(false);
+      if (uidRef.current === forUid) {
+        setWipeError(
+          forUid
+            ? tr(
+                'Delete did not finish, so some data may still remain. Please check your connection and try again.',
+                'মোছা শেষ হয়নি, তাই কিছু ডেটা এখনো থেকে যেতে পারে। সংযোগ দেখে আবার চেষ্টা করুন।',
+              )
+            : tr(
+                'Delete did not finish, so some guest data may still remain on this device. Please try again.',
+                'মোছা শেষ হয়নি, তাই কিছু অতিথি ডেটা এই ডিভাইসে থেকে যেতে পারে। আবার চেষ্টা করুন।',
+              ),
+        );
+        setWipeBusy(false);
+      }
       return;
     }
+    planLoadSeqRef.current += 1;
+    if (uidRef.current !== forUid) return;
     setConfirmWipe(false);
     setWipeWord('');
-    localStorage.removeItem(KEY_STORAGE);
-    localStorage.removeItem(MODEL_STORAGE);
+    setStoredKey('');
+    clearStoredModel();
+    // Scoped variants too: removing only the unscoped keys left the
+    // signed-in account's provider/model/reminder choices behind.
     localStorage.removeItem('psw_chat_provider');
+    if (forUid) localStorage.removeItem(`psw_chat_provider_${forUid}`);
     localStorage.removeItem('psw_keyless_model');
-    localStorage.removeItem(emergencyContactsStorageKey(uid));
-    localStorage.removeItem(`psw_trusted_contacts_${uid}`);
-    localStorage.removeItem(`psw_trusted_contacts_enc_${uid}`);
-    localStorage.removeItem(`psw_support_messages_enc_${uid}`);
-    localStorage.removeItem(REMINDER_STORAGE_KEY);
+    if (forUid) localStorage.removeItem(`psw_keyless_model_${forUid}`);
+    localStorage.removeItem(emergencyContactsStorageKey(forUid));
+    localStorage.removeItem(`psw_trusted_contacts_${forUid ?? 'guest'}`);
+    localStorage.removeItem(`psw_trusted_contacts_enc_${forUid ?? 'guest'}`);
+    localStorage.removeItem(`psw_support_messages_enc_${forUid ?? 'guest'}`);
+    localStorage.removeItem(reminderStorageKey(forUid));
+    modelDirtyRef.current = false;
+    setModel(getStoredModel());
+    setChatProviderState(getChatProvider());
+    clearLocalFeatureData(forUid);
     window.dispatchEvent(new Event(REMINDER_CHANGED_EVENT));
     setReminder({ ...DEFAULT_REMINDER });
+    contactsVersionRef.current += 1;
+    messagesVersionRef.current += 1;
     setTrustedList([]);
     setCustomMessages([]);
+    resetContactForm();
+    setMsgLabel('');
+    setMsgText('');
     setSteps('');
     setContacts('');
     setEmergency('');
+    setNewStepText('');
+    setNewEmergencyText('');
+    setEditingStepIdx(null);
+    setEditingEmergencyIdx(null);
+    setShowBackupNotes(false);
+    setConfirmClearPlan(false);
+    setPlanError('');
+    setPlanLoaded(true);
+    setPlanLoadFailed(false);
+    setImportPreview(null);
+    setPendingResurrect(null);
     setKeySaved(false);
     setSync(false);
-    setSyncPref(false);
+    // Guest wipe already removed the stored pref; writing 'false'
+    // back would recreate a guest key right after deleting it.
+    if (forUid) setSyncPref(false);
     setWipeBusy(false);
     notifySettingsChanged();
   };
 
   return (
-    <Screen>
+    // Settings is a form column, not a dashboard: cap it narrower than
+    // the shared Screen so it stays centred beside the sidebar instead
+    // of stretching edge to edge, but let it grow on desktop/laptop
+    // widths so it does not float in empty space on wide screens.
+    <Screen className="!max-w-4xl xl:!max-w-5xl 2xl:!max-w-7xl">
       <PageHeader
-        kicker="Account"
-        title="Settings"
-        sub="Appearance, AI chat options, trusted relatives/friends, safety plan, and private data controls."
+        kicker={uid ? tr('Account', 'অ্যাকাউন্ট') : tr('Guest · This device', 'অতিথি · এই ডিভাইস')}
+        title={tr('Settings', 'সেটিংস')}
       />
 
-      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+      {/* Quick jump: one tap to each group, no long scroll-hunting. */}
+      <nav
+        aria-label={tr('Settings sections', 'সেটিংসের অংশসমূহ')}
+        className="mb-6 flex flex-wrap gap-2"
+      >
+        {(
+          [
+            ['settings-look', tr('Look & language', 'রূপ ও ভাষা')],
+            ['settings-comfort', tr('Comfort & reminders', 'সান্ত্বনা ও রিমাইন্ডার')],
+            ['settings-privacy', tr('Privacy', 'গোপনীয়তা')],
+            ['settings-ai', tr('AI chat', 'AI চ্যাট')],
+            ['settings-people', tr('People & safety', 'ব্যক্তি ও নিরাপত্তা')],
+            ['settings-data', tr('Data & account', 'ডেটা ও অ্যাকাউন্ট')],
+          ] as const
+        ).map(([id, label]) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            className="card-surface inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-mist-100 hover:border-glow-400/50 hover:text-mist-50"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      {/* One stacked column in quick-jump order. A two-column split
+          (Look/AI/Profile left, People/Data right) left a blank
+          half-page once the shorter column ended, because the
+          People/Data forms are far taller and grow with the user's
+          contacts and safety plan. */}
+      <div className="space-y-5">
         <div className="space-y-5">
+          <SettingsSectionHeading
+            id="settings-look"
+            title={tr('Look & language', 'রূপ ও ভাষা')}
+          />
           {/* Appearance */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">
-              Appearance &amp; reading
+            <h3 className="mb-4 font-display text-lg text-mist-50">
+              {tr('Appearance & reading', 'থিম ও পড়া')}
             </h3>
-            <p className="mb-4 text-sm leading-relaxed text-mist-500">
-              These preferences apply throughout the app and stay saved on this device.
-            </p>
             <fieldset className="mb-5">
               <legend className="mb-2 text-sm font-medium text-mist-300">{t('theme.legend')}</legend>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -857,12 +1751,12 @@ export default function Settings() {
                       className={`flex min-h-14 items-center gap-3 rounded-2xl p-3 text-left transition-colors ${
                         selected
                           ? 'border-2 border-glow-400 bg-glow-500/12'
-                          : 'border border-night-700/70 bg-night-950/50 hover:border-glow-400/40 hover:bg-night-900/70'
+                          : 'border border-night-600/70 bg-night-950/50 hover:border-glow-400/40 hover:bg-night-900/70'
                       }`}
                     >
                       <span
                         aria-hidden="true"
-                        className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-night-700/60"
+                        className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-night-600/60"
                         style={{ background: swatch.bg }}
                       >
                         <span
@@ -879,32 +1773,66 @@ export default function Settings() {
                 })}
               </div>
             </fieldset>
+            <fieldset className="mb-5">
+              <legend className="mb-2 text-sm font-medium text-mist-300">
+                {tr('Accent colour', 'অ্যাকসেন্ট রঙ')}
+              </legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {ACCENTS.map((option) => {
+                  const swatch = ACCENT_SWATCH[option];
+                  const selected = accent === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setAccent(option)}
+                      aria-pressed={selected}
+                      className={`flex min-h-14 items-center gap-3 rounded-2xl p-3 text-left transition-colors ${
+                        selected
+                          ? 'border-2 border-glow-400 bg-glow-500/12'
+                          : 'border border-night-600/70 bg-night-950/50 hover:border-glow-400/40 hover:bg-night-900/70'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-8 w-8 shrink-0 rounded-full border-2 border-night-600/60"
+                        style={{ background: swatch.dot }}
+                      />
+                      <span className="flex-1 text-sm font-medium leading-snug text-mist-100">
+                        {tr(swatch.label[0], swatch.label[1])}
+                      </span>
+                      {selected && (
+                        <IconCheck className="h-4 w-4 shrink-0 text-glow-300" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
             <fieldset>
-              <legend className="text-sm font-medium text-mist-300">Text size</legend>
-              <p className="mb-1.5 mt-1 text-xs leading-relaxed text-mist-500">
-                Choose a comfortable size. Larger sizes also increase spacing.
-              </p>
-              <div className="flex flex-col gap-2">
+              <legend className="mb-2 text-sm font-medium text-mist-300">{tr('Text size', 'লেখার আকার')}</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
                 {(['normal', 'large', 'larger'] as const).map((f) => (
                   <button
                     key={f}
+                    type="button"
                     onClick={() => setFontSize(f)}
                     aria-pressed={fontSize === f}
                     className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
                       fontSize === f
                         ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
-                        : 'border border-night-700/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
+                        : 'border border-night-600/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
                     }`}
                   >
-                    <span className="w-16 text-xs text-mist-500">
-                      {f === 'normal' ? 'Normal' : f === 'large' ? 'Large' : 'XL'}
+                    <span className="shrink-0 text-xs font-medium text-mist-400">
+                      {f === 'normal' ? tr('Normal', 'সাধারণ') : f === 'large' ? tr('Large', 'বড়') : 'XL'}
                     </span>
                     <span className="flex-1 text-sm font-medium text-mist-100">
                       {f === 'normal'
-                        ? 'Normal (16px)'
+                        ? tr('Normal (16px)', 'সাধারণ (16px)')
                         : f === 'large'
-                          ? 'Large (18px)'
-                          : 'Extra large (20px)'}
+                          ? tr('Large (18px)', 'বড় (18px)')
+                          : tr('Extra large (20px)', 'অতিরিক্ত বড় (20px)')}
                     </span>
                     {fontSize === f && <IconCheck className="h-4 w-4 text-glow-300" />}
                   </button>
@@ -913,76 +1841,89 @@ export default function Settings() {
             </fieldset>
           </Card>
 
-          {/* Islamic comfort opt-in (#125): device-local, off by default */}
-          <IslamicComfortSettings />
-
           {/* Language (#78): English / Bangla core UI */}
           <LanguageSettings />
 
-          {/* PIN lock (#80): optional, device-local, off by default */}
-          <PinLockSettings />
+          {/* Data-saver crisis mode (#388): text-first crisis page */}
+          <DataSaverSettings />
+
+          <SettingsSectionHeading
+            id="settings-comfort"
+            title={tr('Comfort & reminders', 'সান্ত্বনা ও রিমাইন্ডার')}
+          />
+          {/* Faith/reflection chooser (#350): device-local, nothing pre-selected */}
+          <IslamicComfortSettings />
+
+          {/* Voice companion choice/prefs: device-local, nothing
+              pre-selected; hidden entirely when the flag is off. */}
+          {onOpenCompanion && (
+            <CompanionSettingsCard uid={uid} onOpenCompanion={onOpenCompanion} />
+          )}
 
           {/* Daily check-in reminder */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">
-              Daily check-in reminder
+              {tr('Daily check-in reminder', 'দৈনিক চেক-ইন রিমাইন্ডার')}
             </h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
-              Optional and local to this device. When this tab is open in the
-              background at your chosen time, a gentle notification invites a
-              check-in. Nothing is sent to a server.
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
+              {tr(
+                'Works only while this tab is open in the background. Nothing is sent to a server.',
+                'শুধু এই ট্যাব পেছনে খোলা থাকলেই কাজ করে। সার্ভারে কিছুই পাঠানো হয় না।',
+              )}
             </p>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="flex items-center gap-2 text-sm text-mist-100">
-                Remind me at
+                {tr('Remind me at', 'মনে করিয়ে দেওয়ার সময়')}
                 <input
                   type="time"
                   value={reminder.time}
                   onChange={(e) => changeReminderTime(e.target.value)}
                   onBlur={() => setReminder(readCheckInReminder())}
-                  aria-label="Daily check-in reminder time"
+                  aria-label={tr('Daily check-in reminder time', 'দৈনিক চেক-ইন রিমাইন্ডারের সময়')}
                   className="!w-auto"
                 />
               </label>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={reminder.enabled}
-                aria-label="Daily check-in reminder"
-                onClick={() => void toggleReminder(!reminder.enabled)}
-                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
-                  reminder.enabled ? 'border-glow-400 bg-glow-400' : 'border-night-700/60 bg-night-700'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
-                    reminder.enabled ? 'translate-x-6' : 'translate-x-0.5'
-                  }`}
-                />
-              </button>
+              <Switch
+                checked={reminder.enabled}
+                onChange={(next) => void toggleReminder(next)}
+                label={tr('Daily check-in reminder', 'দৈনিক চেক-ইন রিমাইন্ডার')}
+              />
             </div>
             {reminderMsg && (
-              <p role="status" className="mt-2 text-xs leading-relaxed text-mist-500">
+              <p role="status" className="mt-2 text-xs leading-relaxed text-mist-400">
                 {reminderMsg}
               </p>
             )}
           </Card>
 
+          <SettingsSectionHeading
+            id="settings-privacy"
+            title={tr('Privacy', 'গোপনীয়তা')}
+          />
+          {/* PIN lock (#80): optional, device-local, off by default */}
+          <PinLockSettings />
+
+          {/* E2EE cloud sync (#331 phase 1 pilot): opt-in only */}
+          <Suspense fallback={null}>
+            <E2eeSettings uid={uid} />
+          </Suspense>
+
+          <SettingsSectionHeading
+            id="settings-ai"
+            title={tr('AI chat', 'AI চ্যাট')}
+          />
           {/* AI Chat Settings */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">AI chat provider</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
-              Keyless AI works immediately with multiple free models (LLM7, Pollinations, and Offline CBT Guide). You can also add your own OpenRouter key below.
-            </p>
+            <h3 className="mb-3 font-display text-lg text-mist-50">{tr('AI chat provider', 'AI চ্যাট প্রোভাইডার')}</h3>
             <div
               className="mb-4 grid gap-2 sm:grid-cols-2"
               role="group"
-              aria-label="Choose AI chat provider"
+              aria-label={tr('Choose AI chat provider', 'AI চ্যাট প্রোভাইডার বেছে নিন')}
             >
               {(
                 [
-                  { id: 'keyless', label: 'Keyless AI', hint: 'No key needed · multiple free models' },
-                  { id: 'own-key', label: 'My own API key', hint: 'OpenRouter key below' },
+                  { id: 'keyless', label: 'Keyless AI', hint: tr('No key needed · multiple free models', 'কী লাগে না · একাধিক ফ্রি মডেল') },
+                  { id: 'own-key', label: tr('My own API key', 'আমার নিজের API কী'), hint: tr('OpenRouter key below', 'নিচে OpenRouter কী') },
                 ] as const
               ).map((option) => (
                 <button
@@ -997,13 +1938,13 @@ export default function Settings() {
                   className={`rounded-2xl border p-3 text-left ${
                     chatProvider === option.id
                       ? 'border-glow-400/50 bg-glow-500/15'
-                      : 'border-night-700/60 hover:bg-night-850'
+                      : 'border-night-600/60 hover:bg-night-850'
                   }`}
                 >
                   <span className="block text-sm font-semibold text-mist-50">
                     {option.label}
                   </span>
-                  <span className="mt-1 block text-xs leading-relaxed text-mist-500">
+                  <span className="mt-1 block text-xs leading-relaxed text-mist-400">
                     {option.hint}
                   </span>
                 </button>
@@ -1011,19 +1952,22 @@ export default function Settings() {
             </div>
 
             <h4 className="mb-1 text-sm font-semibold text-mist-100">
-              OpenRouter API key
+              {tr('OpenRouter API key', 'OpenRouter API কী')}
             </h4>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
-              Stored on this device by default (or synced privately under your account if enabled). Never sent to keyless providers.
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
+              {tr(
+                'Encrypted on this device by default with a device-only key — that protects a copied browser storage, not an unlocked device. If sync is on, the synced copy is stored unencrypted in your account database. Never sent to keyless providers.',
+                'সাধারণত এই ডিভাইসেই শুধু এই ডিভাইসের কী দিয়ে এনক্রিপ্ট করে রাখা হয় — এটি কপি করা ব্রাউজার স্টোরেজ থেকে রক্ষা করে, আনলক করা ডিভাইস থেকে নয়। সিঙ্ক চালু থাকলে সিঙ্ক করা কপি আপনার অ্যাকাউন্ট ডাটাবেসে এনক্রিপ্ট ছাড়াই থাকে। কী-ছাড়া প্রোভাইডারদের কাছে কখনো পাঠানো হয় না।',
+              )}
             </p>
             {keySaved ? (
               <div className="mb-3 flex items-center justify-between gap-2">
-                <span className="text-sm text-glow-300">●●●●●●●● saved ✓</span>
+                <span className="text-sm text-glow-300">{tr('●●●●●●●● saved ✓', '●●●●●●●● সংরক্ষিত ✓')}</span>
                 <button
                   onClick={clearKey}
-                  className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80"
+                  className="inline-flex min-h-11 items-center px-2 text-xs font-medium text-rosesoft-300"
                 >
-                  Remove key
+                  {tr('Remove key', 'কী সরান')}
                 </button>
               </div>
             ) : (
@@ -1037,48 +1981,55 @@ export default function Settings() {
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  aria-label="OpenRouter API key"
+                  aria-label={tr('OpenRouter API key', 'OpenRouter API কী')}
+                  enterKeyHint="done"
                 />
                 <button
                   onClick={saveKey}
                   disabled={!key.trim()}
-                  className="shrink-0 rounded-2xl bg-glow-400 px-4 font-semibold text-night-950 hover:bg-glow-300 disabled:opacity-50"
+                  className="shrink-0 rounded-2xl bg-glow-400 px-4 font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-50"
                 >
-                  Save
+                  {tr('Save', 'সংরক্ষণ করুন')}
                 </button>
               </div>
             )}
 
-            <Field label="OpenRouter model" hint="Tap a free preset or enter any OpenRouter model ID.">
+            <Field label={tr('OpenRouter model', 'OpenRouter মডেল')}>
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {OPENROUTER_FREE_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
+                    aria-pressed={model === preset.id}
                     onClick={() => void saveModel(preset.id)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                    className={`inline-flex min-h-11 items-center rounded-full border px-3 py-1 text-xs font-medium ${
                       model === preset.id
                         ? 'border-glow-400 bg-glow-500/20 text-glow-300'
-                        : 'border-night-700 text-mist-500 hover:text-mist-100'
+                        : 'border-night-600 text-mist-400 hover:text-mist-100'
                     }`}
                   >
-                    {preset.label}
+                    {tr(preset.label, preset.labelBn)}
                   </button>
                 ))}
               </div>
               <div className="flex gap-2">
                 <input
+                  ref={modelInputRef}
                   value={model}
-                  onChange={(e) => setModel(e.target.value)}
+                  onChange={(e) => {
+                    modelDirtyRef.current = true;
+                    setModel(e.target.value);
+                  }}
                   placeholder="openai/gpt-oss-20b:free"
+                  enterKeyHint="done"
                   autoComplete="off"
                 />
                 <button
                   type="button"
                   onClick={() => void saveModel()}
-                  className="shrink-0 rounded-2xl border border-night-700/60 px-4 text-sm text-mist-300 hover:bg-night-850"
+                  className="min-h-11 shrink-0 rounded-2xl border border-night-700/70 px-4 text-sm font-medium text-mist-300 hover:bg-night-850 hover:text-mist-100"
                 >
-                  Save
+                  {tr('Save', 'সংরক্ষণ করুন')}
                 </button>
               </div>
               {modelMsg && (
@@ -1088,50 +2039,51 @@ export default function Settings() {
               )}
             </Field>
 
-            <div className="mt-4 rounded-2xl border border-night-700/50 p-3.5">
+            <div className="mt-4 rounded-2xl border border-night-600/50 p-3.5">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-mist-100">Sync key across devices</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-mist-600">
-                    Stores your OpenRouter key + model under your signed-in account.
+                  <p className="text-sm font-medium text-mist-100">{tr('Sync key across devices', 'সব ডিভাইসে কী সিঙ্ক করুন')}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-mist-400">
+                    {tr(
+                      'Stores your OpenRouter key + model under your signed-in account, unencrypted in the account database (only your account can read it). Prefer a spend-limited key.',
+                      'আপনার OpenRouter কী + মডেল সাইন-ইন করা অ্যাকাউন্টের ডাটাবেসে এনক্রিপ্ট ছাড়াই সংরক্ষণ করে (শুধু আপনার অ্যাকাউন্টই পড়তে পারে)। খরচের সীমা দেওয়া কী ব্যবহার করা ভালো।',
+                    )}
                   </p>
                 </div>
-                <button
-                  onClick={() => toggleSync(!sync)}
-                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
-                    sync ? 'border-glow-400 bg-glow-400' : 'border-night-700/60 bg-night-700'
-                  }`}
-                  aria-pressed={sync}
-                  aria-label="Sync AI chat settings across devices"
-                >
-                  <span
-                    className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
-                      sync ? 'translate-x-6' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
+                <Switch
+                  checked={sync}
+                  disabled={!uid || syncBusy}
+                  onChange={(next) => void toggleSync(next)}
+                  label={tr('Sync AI chat settings across devices', 'সব ডিভাইসে AI চ্যাট সেটিংস সিঙ্ক করুন')}
+                />
               </div>
+              {!uid && (
+                <p className="mt-2 text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'Sign in to sync your key across devices.',
+                    'সব ডিভাইসে কী সিঙ্ক করতে সাইন ইন করুন।',
+                  )}
+                </p>
+              )}
             </div>
             {(syncError || syncActionError) && (
               <p className="mt-2 text-xs text-rosesoft-300">
-                {syncActionError || `Could not load synced chat settings: ${syncError}`}
+                {syncActionError || tr(`Could not load synced chat settings: ${syncError}`, `সিঙ্ক করা চ্যাট সেটিংস লোড করা যায়নি: ${syncError}`)}
               </p>
             )}
           </Card>
 
           {/* Profile */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">Profile</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
-              This is the name shown on your dashboard.
-            </p>
-            <Field label="Dashboard name">
+            <h3 className="mb-3 font-display text-lg text-mist-50">{tr('Profile', 'প্রোফাইল')}</h3>
+            <Field label={tr('Dashboard name', 'ড্যাশবোর্ডের নাম')}>
               <input
                 type="text"
                 required
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
-                placeholder="Your name"
+                placeholder={tr('Your name', 'আপনার নাম')}
+                enterKeyHint="done"
                 className={nicknameSaving ? 'opacity-50' : ''}
               />
             </Field>
@@ -1139,54 +2091,73 @@ export default function Settings() {
               <p
                 role="status"
                 className={`mb-2 text-sm ${
-                  profileMsg === 'Name saved.' ? 'text-glow-300' : 'text-rosesoft-300'
+                  profileMsg === tr('Name saved.', 'নাম সংরক্ষিত হয়েছে।') ? 'text-glow-300' : 'text-rosesoft-300'
                 }`}
               >
                 {profileMsg}
               </p>
             )}
+            {!uid && (
+              <p className="mb-2 text-xs leading-relaxed text-mist-400">
+                {tr(
+                  'Sign in to save a dashboard name.',
+                  'ড্যাশবোর্ডের নাম সংরক্ষণ করতে সাইন ইন করুন।',
+                )}
+              </p>
+            )}
             <PrimaryButton
               onClick={saveNickname}
-              disabled={nicknameSaving || !nickname.trim()}
+              disabled={!uid || nicknameSaving || !nickname.trim()}
             >
-              {nicknameSaving ? 'Saving...' : 'Save name'}
+              {nicknameSaving ? tr('Saving...', 'সংরক্ষণ হচ্ছে...') : tr('Save name', 'নাম সংরক্ষণ করুন')}
             </PrimaryButton>
           </Card>
         </div>
 
         <div className="space-y-5">
+          <SettingsSectionHeading
+            id="settings-people"
+            title={tr('People & safety', 'ব্যক্তি ও নিরাপত্তা')}
+          />
+          <EmergencyContacts />
           {/* Trusted Relatives & Friends */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">
-              Trusted relatives &amp; friends
+              {tr('Trusted relatives & friends', 'বিশ্বস্ত আত্মীয় ও বন্ধু')}
             </h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-500">
-              Add family or friends to your Trusted Circle so you can call, WhatsApp, SMS, Share, or Email them in 1 tap from &ldquo;Reach someone&rdquo;.
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
+              {tr(
+                'People you can call or message in 1 tap from “Reach someone”.',
+                '“কারো সঙ্গে যোগাযোগ করুন” থেকে ১ ট্যাপে কল বা বার্তা পাঠানোর মানুষ।',
+              )}
             </p>
 
             {/* Saved contacts list */}
             {trustedList.length === 0 ? (
-              <p className="mb-4 rounded-2xl border border-dashed border-night-700/80 px-3 py-3 text-xs text-mist-500">
-                No trusted people added yet. Use the form below to add someone (for example, Mom, brother, or a close friend).
+              <p className="mb-4 rounded-2xl border border-dashed border-night-600/80 px-3 py-3 text-xs text-mist-400">
+                {tr(
+                  'No trusted people yet. Add someone below.',
+                  'এখনো কোনো বিশ্বস্ত ব্যক্তি নেই। নিচে কাউকে যোগ করুন।',
+                )}
               </p>
             ) : (
-              <div className="mb-4 space-y-2.5">
+              <div className="mb-4 grid gap-2.5 lg:grid-cols-2">
                 {trustedList.map((c) => (
                   <div
                     key={c.id}
-                    className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3"
+                    className="rounded-2xl border border-night-600/80 bg-night-950/50 p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-mist-100">
                           {c.name}
                           {c.relation && (
-                            <span className="ml-2 rounded-full border border-night-700 px-2 py-0.5 text-[11px] font-normal text-mist-500">
+                            <span className="ml-2 rounded-full border border-night-600 px-2 py-0.5 text-xs font-normal text-mist-400">
                               {c.relation}
                             </span>
                           )}
                         </p>
-                        <p className="mt-0.5 break-all text-xs text-mist-500">
+                        <p className="mt-0.5 break-all text-xs text-mist-400">
                           {[c.phone, c.email].filter(Boolean).join(' · ')}
                         </p>
                       </div>
@@ -1194,24 +2165,24 @@ export default function Settings() {
                         <button
                           type="button"
                           onClick={() => startEditContact(c)}
-                          aria-label={`Edit trusted contact ${c.name}`}
-                          className="min-h-9 rounded-lg px-2 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
+                          aria-label={tr(`Edit trusted contact ${c.name}`, `বিশ্বস্ত যোগাযোগ সম্পাদনা করুন: ${c.name}`)}
+                          className="min-h-11 rounded-lg px-2.5 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
                         >
-                          Edit
+                          {tr('Edit', 'সম্পাদনা করুন')}
                         </button>
                         <button
                           type="button"
                           onClick={() => void removeTrustedContact(c.id)}
-                          aria-label={`Remove trusted contact ${c.name}`}
-                          className="min-h-9 rounded-lg px-2 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
+                          aria-label={tr(`Remove trusted contact ${c.name}`, `বিশ্বস্ত যোগাযোগ সরান: ${c.name}`)}
+                          className="min-h-11 rounded-lg px-2.5 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
                         >
-                          Remove
+                          {tr('Remove', 'সরান')}
                         </button>
                       </div>
                     </div>
                     {c.message && (
-                      <p className="mt-2 rounded-xl border border-night-700/70 bg-night-900/60 px-2.5 py-2 text-xs leading-relaxed text-mist-300">
-                        <span className="font-semibold text-mist-500">Personal message: </span>
+                      <p className="mt-2 rounded-xl border border-night-600/70 bg-night-900/60 px-2.5 py-2 text-xs leading-relaxed text-mist-300">
+                        <span className="font-semibold text-mist-400">{tr('Personal message: ', 'ব্যক্তিগত বার্তা: ')}</span>
                         {c.message}
                       </p>
                     )}
@@ -1221,75 +2192,91 @@ export default function Settings() {
             )}
 
             {/* Add / Edit Contact Form */}
-            <div className="rounded-2xl border border-night-700/80 bg-night-950/35 p-3.5">
+            <div className="rounded-2xl border border-night-600/80 bg-night-950/35 p-3.5">
               <div className="mb-2.5 flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-glow-300">
-                  {editingContactId ? 'Edit trusted person' : 'Add a trusted person'}
+                  {editingContactId ? tr('Edit trusted person', 'বিশ্বস্ত ব্যক্তি সম্পাদনা করুন') : tr('Add a trusted person', 'বিশ্বস্ত ব্যক্তি যোগ করুন')}
                 </p>
                 {editingContactId && (
                   <button
                     type="button"
                     onClick={resetContactForm}
-                    className="text-xs text-mist-500 underline hover:text-mist-200"
+                    className="inline-flex min-h-11 items-center text-xs text-mist-400 underline hover:text-mist-100"
                   >
-                    Cancel edit
+                    {tr('Cancel edit', 'সম্পাদনা বাতিল করুন')}
                   </button>
                 )}
               </div>
 
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-500">Name *</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Name *', 'নাম *')}</span>
                   <input
+                    id="settings-contact-name"
+                    aria-required="true"
+                    aria-invalid={contactsErrorField === 'name' ? true : undefined}
+                    aria-describedby={contactsErrorField === 'name' ? 'settings-contact-error' : undefined}
                     value={contactName}
                     onChange={(e) => setContactName(e.target.value)}
-                    placeholder="e.g. Mom, Ali"
-                    aria-label="Trusted contact name"
+                    placeholder={tr('e.g. Mom, Ali', 'যেমন: মা, আলি')}
+                    aria-label={tr('Trusted contact name', 'বিশ্বস্ত যোগাযোগের নাম')}
+                    enterKeyHint="next"
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-500">Relation (optional)</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Relation (optional)', 'সম্পর্ক (ঐচ্ছিক)')}</span>
                   <input
                     value={contactRelation}
                     onChange={(e) => setContactRelation(e.target.value)}
-                    placeholder="e.g. Mother, Friend"
-                    aria-label="Trusted contact relation"
+                    placeholder={tr('e.g. Mother, Friend', 'যেমন: মা, বন্ধু')}
+                    aria-label={tr('Trusted contact relation', 'বিশ্বস্ত যোগাযোগের সম্পর্ক')}
+                    enterKeyHint="next"
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-500">Phone / WhatsApp</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Phone / WhatsApp', 'ফোন / WhatsApp')}</span>
                   <input
+                    id="settings-contact-phone"
                     type="tel"
+                    aria-invalid={contactsErrorField === 'phone-or-email' ? true : undefined}
+                    aria-describedby={contactsErrorField === 'phone-or-email' ? 'settings-contact-error' : undefined}
                     value={contactPhone}
                     onChange={(e) => setContactPhone(e.target.value)}
-                    placeholder="e.g. +8801..."
-                    aria-label="Trusted contact phone"
+                    placeholder={tr('e.g. +8801...', 'যেমন: +8801...')}
+                    aria-label={tr('Trusted contact phone', 'বিশ্বস্ত যোগাযোগের ফোন')}
+                    inputMode="tel"
+                    enterKeyHint="next"
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-500">Email (optional)</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Email (optional)', 'ইমেইল (ঐচ্ছিক)')}</span>
                   <input
+                    id="settings-contact-email"
                     type="email"
+                    aria-invalid={contactsErrorField === 'email' || contactsErrorField === 'phone-or-email' ? true : undefined}
+                    aria-describedby={contactsErrorField === 'email' || contactsErrorField === 'phone-or-email' ? 'settings-contact-error' : undefined}
                     value={contactEmail}
                     onChange={(e) => setContactEmail(e.target.value)}
                     placeholder="name@example.com"
-                    aria-label="Trusted contact email"
+                    aria-label={tr('Trusted contact email', 'বিশ্বস্ত যোগাযোগের ইমেইল')}
+                    inputMode="email"
+                    enterKeyHint="done"
                   />
                 </label>
               </div>
 
               <div className="mt-2.5">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="contact-custom-msg" className="text-xs text-mist-500">
-                    Message for this person (optional)
+                  <label htmlFor="contact-custom-msg" className="text-xs text-mist-400">
+                    {tr('Message for this person (optional)', 'এই ব্যক্তির জন্য বার্তা (ঐচ্ছিক)')}
                   </label>
                   {contactMessage.trim() && (
                     <button
                       type="button"
                       onClick={() => setContactMessage('')}
-                      className="text-[11px] text-rosesoft-300 underline"
+                      className="inline-flex min-h-11 items-center text-xs text-rosesoft-300 underline"
                     >
-                      Clear message
+                      {tr('Clear message', 'বার্তা মুছুন')}
                     </button>
                   )}
                 </div>
@@ -1298,10 +2285,10 @@ export default function Settings() {
                     <button
                       key={tpl.id}
                       type="button"
-                      onClick={() => setContactMessage(tpl.text)}
-                      className="rounded-full border border-night-700 px-2.5 py-0.5 text-[11px] text-mist-400 hover:border-glow-400/50 hover:text-mist-100"
+                      onClick={() => setContactMessage(supportMessageText(tpl, language))}
+                      className="inline-flex min-h-11 items-center rounded-full border border-night-600 px-3 py-1 text-xs font-medium text-mist-300 hover:border-glow-400/50 hover:text-mist-100"
                     >
-                      + {tpl.label}
+                      + {supportMessageLabel(tpl, language)}
                     </button>
                   ))}
                 </div>
@@ -1311,8 +2298,8 @@ export default function Settings() {
                   maxLength={500}
                   value={contactMessage}
                   onChange={(e) => setContactMessage(e.target.value)}
-                  placeholder="Optional personal note sent when you reach this person (e.g. Mom, I'm having a panic wave right now, please call me)."
-                  aria-label="Personal message for this trusted person"
+                  placeholder={tr("Optional personal note sent when you reach this person (e.g. Mom, I'm having a panic wave right now, please call me).", "এই ব্যক্তির সঙ্গে যোগাযোগের সময় পাঠানো ঐচ্ছিক ব্যক্তিগত নোট (যেমন: মা, আমার এখন প্যানিকের ঢেউ আসছে, দয়া করে আমাকে কল করো)।")}
+                  aria-label={tr('Personal message for this trusted person', 'এই বিশ্বস্ত ব্যক্তির জন্য ব্যক্তিগত বার্তা')}
                 />
               </div>
 
@@ -1322,13 +2309,13 @@ export default function Settings() {
                   disabled={contactBusy}
                 >
                   {contactBusy
-                    ? 'Saving…'
+                    ? tr('Saving…', 'সংরক্ষণ হচ্ছে…')
                     : editingContactId
-                      ? 'Save contact changes'
-                      : 'Add trusted contact'}
+                      ? tr('Save contact changes', 'যোগাযোগের পরিবর্তন সংরক্ষণ করুন')
+                      : tr('Add trusted contact', 'বিশ্বস্ত যোগাযোগ যোগ করুন')}
                 </PrimaryButton>
                 {editingContactId && (
-                  <GhostButton onClick={resetContactForm}>Cancel</GhostButton>
+                  <GhostButton onClick={resetContactForm}>{tr('Cancel', 'বাতিল করুন')}</GhostButton>
                 )}
               </div>
             </div>
@@ -1339,59 +2326,67 @@ export default function Settings() {
               </p>
             )}
             {contactsError && (
-              <p role="alert" className="mt-2 text-sm text-rosesoft-300">
+              <p
+                id="settings-contact-error"
+                role={contactsErrorField ? undefined : 'alert'}
+                className="mt-2 text-sm text-rosesoft-300"
+              >
                 {contactsError}
               </p>
             )}
 
             {/* Reusable messages for trusted circle */}
-            <div className="mt-4 border-t border-night-700/70 pt-4">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-mist-500">
-                Saved messages for trusted person
+            <div className="mt-4 border-t border-night-600/70 pt-4">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-mist-400">
+                {tr('Saved messages for trusted person', 'বিশ্বস্ত ব্যক্তির জন্য সংরক্ষিত বার্তা')}
               </p>
-              <p className="mb-3 text-xs leading-relaxed text-mist-500">
-                Add or remove custom one-tap messages used in &ldquo;Reach someone&rdquo;. Built-in starters are always available too.
+              <p className="mb-3 text-xs leading-relaxed text-mist-400">
+                {tr(
+                  'Custom one-tap messages for “Reach someone”.',
+                  '“কারো সঙ্গে যোগাযোগ করুন”-এর জন্য নিজের এক-ট্যাপ বার্তা।',
+                )}
               </p>
 
               {customMessages.length > 0 && (
-                <div className="mb-3 space-y-2">
-                  {customMessages.map((item) => (
+                <div className="mb-3 grid gap-2 lg:grid-cols-2">
+                  {customMessages.map((item, itemIdx) => (
                     <div
                       key={item.id}
-                      className="flex items-start justify-between gap-2 rounded-2xl border border-night-700/80 bg-night-950/45 px-3 py-2.5"
+                      className="flex items-start justify-between gap-2 rounded-2xl border border-night-600/80 bg-night-950/45 px-3 py-2.5"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-glow-300">{item.label}</p>
-                        <p className="mt-0.5 text-xs leading-relaxed text-mist-300">{item.text}</p>
+                        <p className="text-xs font-semibold text-glow-300">{supportMessageLabel(item, language, itemIdx)}</p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-mist-300">{supportMessageText(item, language)}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => void removeCustomSupportMessage(item.id)}
-                        aria-label={`Remove saved message ${item.label}`}
-                        className="min-h-9 shrink-0 rounded-lg px-2 text-xs text-rosesoft-300 hover:bg-rosesoft-300/10"
+                        aria-label={tr(`Remove saved message ${item.label}`, `সংরক্ষিত বার্তা সরান: ${supportMessageLabel(item, language, itemIdx)}`)}
+                        className="min-h-11 shrink-0 rounded-lg px-2.5 text-xs text-rosesoft-300 hover:bg-rosesoft-300/10"
                       >
-                        Remove
+                        {tr('Remove', 'সরান')}
                       </button>
                     </div>
                   ))}
                 </div>
               )}
 
-              <div className="rounded-2xl border border-night-700/70 bg-night-950/30 p-3">
+              <div className="rounded-2xl border border-night-600/70 bg-night-950/30 p-3">
                 <div className="grid gap-2">
                   <input
                     value={msgLabel}
                     onChange={(e) => setMsgLabel(e.target.value)}
-                    placeholder="Short label (e.g. Need a calm call)"
-                    aria-label="Custom message label"
+                    placeholder={tr('Short label (e.g. Need a calm call)', 'ছোট লেবেল (যেমন: শান্ত কল দরকার)')}
+                    aria-label={tr('Custom message label', 'নিজের বার্তার লেবেল')}
+                    enterKeyHint="done"
                   />
                   <textarea
                     rows={2}
                     maxLength={500}
                     value={msgText}
                     onChange={(e) => setMsgText(e.target.value)}
-                    placeholder="Write a message you want ready in 1 tap when reaching out…"
-                    aria-label="Custom message text"
+                    placeholder={tr('Write a message you want ready in 1 tap when reaching out…', 'পৌঁছানোর সময় ১ ট্যাপে তৈরি রাখতে চান এমন বার্তা লিখুন…')}
+                    aria-label={tr('Custom message text', 'নিজের বার্তার লেখা')}
                   />
                 </div>
                 <PrimaryButton
@@ -1399,7 +2394,7 @@ export default function Settings() {
                   disabled={msgBusy}
                   className="mt-2.5"
                 >
-                  {msgBusy ? 'Saving…' : 'Add message template'}
+                  {msgBusy ? tr('Saving…', 'সংরক্ষণ হচ্ছে…') : tr('Add message template', 'বার্তার টেমপ্লেট যোগ করুন')}
                 </PrimaryButton>
                 {msgFeedback && (
                   <p role="status" className="mt-2 text-xs text-glow-300">
@@ -1417,27 +2412,59 @@ export default function Settings() {
 
           {/* Safety plan */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">Safety plan</h3>
-            <p className="mb-4 text-xs leading-relaxed text-mist-500">
-              Write this when calm. Add clear coping steps and emergency notes — each item is shown in full and can be edited or removed anytime.
+            <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Safety plan', 'নিরাপত্তা পরিকল্পনা')}</h3>
+            <p className="mb-4 text-xs leading-relaxed text-mist-400">
+              {tr(
+                'Write this while calm.',
+                'শান্ত থাকা অবস্থায় এটি লিখুন।',
+              )}
             </p>
+            {planEditingPaused && (
+              <div className="mb-4 rounded-2xl border border-rosesoft-300/30 p-3">
+                <p role="status" className="text-sm leading-relaxed text-rosesoft-300">
+                  {planLoadFailed
+                    ? tr(
+                        'Your saved safety plan could not be loaded, so editing is paused to avoid overwriting it.',
+                        'আপনার সংরক্ষিত নিরাপত্তা পরিকল্পনা লোড করা যায়নি, তাই আগেরটির ওপর লেখা এড়াতে সম্পাদনা থামিয়ে রাখা হয়েছে।',
+                      )
+                    : tr(
+                        'Loading your saved safety plan… editing is paused until it arrives.',
+                        'আপনার সংরক্ষিত নিরাপত্তা পরিকল্পনা লোড হচ্ছে… এটি না আসা পর্যন্ত সম্পাদনা থামিয়ে রাখা হয়েছে।',
+                      )}
+                </p>
+                {planLoadFailed && uid && (
+                  <GhostButton
+                    onClick={() => void loadSafetyPlan(uid)}
+                    className="mt-2"
+                  >
+                    {tr('Try loading again', 'আবার লোড করার চেষ্টা করুন')}
+                  </GhostButton>
+                )}
+              </div>
+            )}
 
             {/* 1. Coping steps list (Add / Edit / Remove) */}
             <div className="mb-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
-                My coping steps ({stepItems.length})
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-400">
+                {tr(
+                  `My coping steps (${stepItems.length})`,
+                  `আমার সামলে ওঠার ধাপ (${stepItems.length})`,
+                )}
               </p>
 
               {stepItems.length === 0 ? (
-                <p className="mb-3 rounded-2xl border border-dashed border-night-700/80 px-3 py-3 text-xs text-mist-500">
-                  No coping steps saved yet. Add your first step below or tap a quick suggestion.
+                <p className="mb-3 rounded-2xl border border-dashed border-night-600/80 px-3 py-3 text-xs text-mist-400">
+                  {tr(
+                    'No coping steps yet. Add one below.',
+                    'এখনো কোনো সামলে ওঠার ধাপ নেই। নিচে একটি যোগ করুন।',
+                  )}
                 </p>
               ) : (
-                <ol className="mb-3 space-y-2">
+                <ol className="mb-3 grid gap-2 lg:grid-cols-2">
                   {stepItems.map((step, idx) => (
                     <li
                       key={`${idx}-${step.slice(0, 24)}`}
-                      className="rounded-2xl border border-night-700/80 bg-night-950/50 p-3"
+                      className="rounded-2xl border border-night-600/80 bg-night-950/50 p-3"
                     >
                       {editingStepIdx === idx ? (
                         <div className="space-y-2">
@@ -1445,11 +2472,12 @@ export default function Settings() {
                             rows={3}
                             value={editingStepText}
                             onChange={(e) => setEditingStepText(e.target.value)}
-                            aria-label={`Edit coping step ${idx + 1}`}
+                            disabled={planEditingPaused}
+                            aria-label={tr(`Edit coping step ${idx + 1}`, `সামলে ওঠার ধাপ সম্পাদনা করুন: ${idx + 1}`)}
                           />
                           <div className="flex flex-wrap gap-2">
-                            <PrimaryButton onClick={() => void saveEditedStep()}>
-                              Save step
+                            <PrimaryButton onClick={() => void saveEditedStep()} disabled={planEditingPaused}>
+                              {tr('Save step', 'ধাপ সংরক্ষণ করুন')}
                             </PrimaryButton>
                             <GhostButton
                               onClick={() => {
@@ -1457,7 +2485,7 @@ export default function Settings() {
                                 setEditingStepText('');
                               }}
                             >
-                              Cancel
+                              {tr('Cancel', 'বাতিল করুন')}
                             </GhostButton>
                           </div>
                         </div>
@@ -1474,18 +2502,20 @@ export default function Settings() {
                                 setEditingStepIdx(idx);
                                 setEditingStepText(step);
                               }}
-                              aria-label={`Edit coping step ${idx + 1}`}
-                              className="min-h-9 rounded-lg px-2 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
+                              disabled={planEditingPaused}
+                            aria-label={tr(`Edit coping step ${idx + 1}`, `সামলে ওঠার ধাপ সম্পাদনা করুন: ${idx + 1}`)}
+                              className="min-h-11 rounded-lg px-2.5 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
                             >
-                              Edit
+                              {tr('Edit', 'সম্পাদনা করুন')}
                             </button>
                             <button
                               type="button"
                               onClick={() => void removePlanStep(idx)}
-                              aria-label={`Remove coping step ${idx + 1}`}
-                              className="min-h-9 rounded-lg px-2 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
+                              disabled={planEditingPaused}
+                              aria-label={tr(`Remove coping step ${idx + 1}`, `সামলে ওঠার ধাপ সরান: ${idx + 1}`)}
+                              className="min-h-11 rounded-lg px-2.5 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
                             >
-                              Remove
+                              {tr('Remove', 'সরান')}
                             </button>
                           </div>
                         </div>
@@ -1496,48 +2526,57 @@ export default function Settings() {
               )}
 
               {/* Add coping step form */}
-              <div className="rounded-2xl border border-night-700/70 bg-night-950/35 p-3">
+              <div className="rounded-2xl border border-night-600/70 bg-night-950/35 p-3">
                 <label
                   htmlFor="new-safety-step"
                   className="mb-1.5 block text-xs font-medium text-mist-400"
                 >
-                  Add a coping step
+                  {tr('Add a coping step', 'সামলে ওঠার ধাপ যোগ করুন')}
                 </label>
                 <textarea
                   id="new-safety-step"
+                  disabled={planEditingPaused}
                   rows={2}
                   value={newStepText}
                   onChange={(e) => setNewStepText(e.target.value)}
-                  placeholder="e.g. Breathe in 4s, out 6s; sit somewhere cool and quiet."
+                  placeholder={tr('e.g. Breathe in 4s, out 6s; sit somewhere cool and quiet.', 'যেমন: 4s শ্বাস নিন, 6s ছাড়ুন; ঠান্ডা ও নিরিবিলি জায়গায় বসুন।')}
                 />
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <PrimaryButton onClick={() => void addPlanStep()} disabled={planBusy}>
-                    {planBusy ? 'Saving…' : 'Add step'}
+                  <PrimaryButton onClick={() => void addPlanStep()} disabled={planBusy || planEditingPaused}>
+                    {planBusy ? tr('Saving…', 'সংরক্ষণ হচ্ছে…') : tr('Add step', 'ধাপ যোগ করুন')}
                   </PrimaryButton>
                 </div>
 
-                {SUGGESTED_COPING_STEPS.some(
+                {SUGGESTED_COPING_STEP_ITEMS.some(
                   (suggestion) =>
                     !stepItems.some(
-                      (existing) => existing.toLowerCase() === suggestion.toLowerCase(),
+                      (existing) =>
+                        existing.toLowerCase() === suggestion.en.toLowerCase() ||
+                        existing === suggestion.bn,
                     ),
                 ) && (
                   <div className="mt-3">
-                    <p className="mb-1.5 text-[11px] text-mist-500">Quick suggestions:</p>
+                    <p className="mb-1.5 text-xs text-mist-400">{tr('Quick suggestions:', 'দ্রুত পরামর্শ:')}</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {SUGGESTED_COPING_STEPS.filter(
+                      {SUGGESTED_COPING_STEP_ITEMS.filter(
                         (suggestion) =>
                           !stepItems.some(
-                            (existing) => existing.toLowerCase() === suggestion.toLowerCase(),
+                            (existing) =>
+                              existing.toLowerCase() ===
+                                suggestion.en.toLowerCase() ||
+                              existing === suggestion.bn,
                           ),
                       ).map((suggestion) => (
                         <button
-                          key={suggestion}
+                          key={suggestion.en}
                           type="button"
-                          onClick={() => void addPlanStep(suggestion)}
-                          className="rounded-full border border-night-700 px-2.5 py-1 text-left text-[11px] text-mist-400 hover:border-glow-400/50 hover:text-mist-100"
+                          disabled={planEditingPaused}
+                        onClick={() =>
+                          void addPlanStep(tr(suggestion.en, suggestion.bn))
+                        }
+                          className="inline-flex min-h-11 items-center rounded-full border border-night-600 px-3 py-1 text-left text-xs font-medium text-mist-300 hover:border-glow-400/50 hover:text-mist-100"
                         >
-                          + {suggestion}
+                          + {tr(suggestion.en, suggestion.bn)}
                         </button>
                       ))}
                     </div>
@@ -1547,24 +2586,28 @@ export default function Settings() {
             </div>
 
             {/* 2. Trusted circle summary (no duplicate phone box!) + optional backup notes */}
-            <div className="mb-4 rounded-2xl border border-night-700/70 bg-night-950/35 p-3">
+            <div className="mb-4 rounded-2xl border border-night-600/70 bg-night-950/35 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-mist-500">
-                  Trusted people on your plan
+                <p className="text-xs font-semibold uppercase tracking-wider text-mist-400">
+                  {tr('Trusted people on your plan', 'আপনার পরিকল্পনায় বিশ্বস্ত ব্যক্তি')}
                 </p>
                 {!showBackupNotes && (
                   <button
                     type="button"
+                    disabled={planEditingPaused}
                     onClick={() => setShowBackupNotes(true)}
-                    className="text-xs text-glow-300 underline"
+                    className="inline-flex min-h-11 items-center text-xs text-glow-300 underline"
                   >
-                    + Add extra backup contact note
+                    {tr('+ Add extra backup contact note', '+ অতিরিক্ত ব্যাকআপ যোগাযোগের নোট যোগ করুন')}
                   </button>
                 )}
               </div>
               {trustedList.length > 0 ? (
                 <p className="mt-1.5 text-xs leading-relaxed text-mist-300">
-                  Linked from &ldquo;Trusted relatives &amp; friends&rdquo; above:{' '}
+                  {tr(
+                    'Linked from “Trusted relatives & friends” above:',
+                    'উপরে “বিশ্বস্ত আত্মীয় ও বন্ধু” থেকে যুক্ত:',
+                  )}{' '}
                   <span className="font-medium text-mist-100">
                     {trustedList
                       .map((c) => `${c.name}${c.relation ? ` (${c.relation})` : ''}`)
@@ -1572,33 +2615,41 @@ export default function Settings() {
                   </span>
                 </p>
               ) : (
-                <p className="mt-1.5 text-xs text-mist-500">
-                  Add people in &ldquo;Trusted relatives &amp; friends&rdquo; above so they appear for 1-tap calls &amp; messages.
+                <p className="mt-1.5 text-xs text-mist-400">
+                  {tr(
+                    'Add people above for 1-tap calls and messages.',
+                    '১-ট্যাপ কল ও বার্তার জন্য উপরে ব্যক্তি যোগ করুন।',
+                  )}
                 </p>
               )}
 
               {showBackupNotes && (
-                <div className="mt-3 border-t border-night-700/60 pt-2.5">
+                <div className="mt-3 border-t border-night-600/60 pt-2.5">
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <label htmlFor="safety-backup-contacts" className="text-xs text-mist-400">
-                      Extra backup contact notes (for Print / Copy)
+                      {tr(
+                        'Extra backup contact notes (for Print / Copy)',
+                        'অতিরিক্ত ব্যাকআপ যোগাযোগের নোট (ছাপা / কপির জন্য)',
+                      )}
                     </label>
                     {(contacts.trim() || showBackupNotes) && (
                       <button
                         type="button"
-                        onClick={() => void clearBackupNotes()}
-                        className="text-xs text-rosesoft-300 underline"
+                        disabled={planEditingPaused}
+                      onClick={() => void clearBackupNotes()}
+                        className="inline-flex min-h-11 items-center text-xs text-rosesoft-300 underline"
                       >
-                        Remove notes
+                        {tr('Remove notes', 'নোট সরান')}
                       </button>
                     )}
                   </div>
                   <textarea
                     id="safety-backup-contacts"
+                    disabled={planEditingPaused}
                     rows={2}
                     value={contacts}
                     onChange={(e) => setContacts(e.target.value)}
-                    placeholder="Optional offline backup numbers or doctor name for printing."
+                    placeholder={tr('Optional offline backup numbers or doctor name for printing.', 'ছাপার জন্য ঐচ্ছিক অফলাইন ব্যাকআপ নম্বর বা ডাক্তারের নাম।')}
                   />
                 </div>
               )}
@@ -1606,27 +2657,32 @@ export default function Settings() {
 
             {/* 3. Emergency notes list (Add / Remove) */}
             <div className="mb-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-500">
-                Emergency &amp; doctor notes ({emergencyItems.length})
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-mist-400">
+                {tr(
+                  `Emergency & doctor notes (${emergencyItems.length})`,
+                  `জরুরি ও ডাক্তারের নোট (${emergencyItems.length})`,
+                )}
               </p>
 
               {emergencyItems.length > 0 && (
-                <ul className="mb-2.5 space-y-2">
+                <ul className="mb-2.5 grid gap-2 lg:grid-cols-2">
                   {emergencyItems.map((note, idx) => (
                     <li
                       key={`${idx}-${note.slice(0, 24)}`}
-                      className="rounded-2xl border border-night-700/80 bg-night-950/50 px-3 py-2.5"
+                      className="rounded-2xl border border-night-600/80 bg-night-950/50 px-3 py-2.5"
                     >
                       {editingEmergencyIdx === idx ? (
                         <div className="space-y-2">
                           <input
                             value={editingEmergencyText}
                             onChange={(e) => setEditingEmergencyText(e.target.value)}
-                            aria-label={`Edit emergency note ${idx + 1}`}
+                            enterKeyHint="done"
+                            disabled={planEditingPaused}
+                            aria-label={tr(`Edit emergency note ${idx + 1}`, `জরুরি নোট সম্পাদনা করুন: ${idx + 1}`)}
                           />
                           <div className="flex flex-wrap gap-2">
-                            <PrimaryButton onClick={() => void saveEditedEmergencyItem()}>
-                              Save note
+                            <PrimaryButton onClick={() => void saveEditedEmergencyItem()} disabled={planEditingPaused}>
+                              {tr('Save note', 'নোট সংরক্ষণ করুন')}
                             </PrimaryButton>
                             <GhostButton
                               onClick={() => {
@@ -1634,7 +2690,7 @@ export default function Settings() {
                                 setEditingEmergencyText('');
                               }}
                             >
-                              Cancel
+                              {tr('Cancel', 'বাতিল করুন')}
                             </GhostButton>
                           </div>
                         </div>
@@ -1648,18 +2704,20 @@ export default function Settings() {
                                 setEditingEmergencyIdx(idx);
                                 setEditingEmergencyText(note);
                               }}
-                              aria-label={`Edit emergency note ${idx + 1}`}
-                              className="min-h-9 rounded-lg px-2 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
+                              disabled={planEditingPaused}
+                            aria-label={tr(`Edit emergency note ${idx + 1}`, `জরুরি নোট সম্পাদনা করুন: ${idx + 1}`)}
+                              className="min-h-11 rounded-lg px-2.5 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
                             >
-                              Edit
+                              {tr('Edit', 'সম্পাদনা করুন')}
                             </button>
                             <button
                               type="button"
                               onClick={() => void removeEmergencyItem(idx)}
-                              aria-label={`Remove emergency note ${idx + 1}`}
-                              className="min-h-9 rounded-lg px-2 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
+                              disabled={planEditingPaused}
+                              aria-label={tr(`Remove emergency note ${idx + 1}`, `জরুরি নোট সরান: ${idx + 1}`)}
+                              className="min-h-11 rounded-lg px-2.5 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/10"
                             >
-                              Remove
+                              {tr('Remove', 'সরান')}
                             </button>
                           </div>
                         </div>
@@ -1673,46 +2731,66 @@ export default function Settings() {
                 <input
                   value={newEmergencyText}
                   onChange={(e) => setNewEmergencyText(e.target.value)}
-                  placeholder="e.g. National emergency: 999 or nearest hospital"
-                  aria-label="Add emergency note"
+                  placeholder={tr('e.g. National emergency: 999 or nearest hospital', 'যেমন: জাতীয় জরুরি: 999 বা কাছের হাসপাতাল')}
+                  disabled={planEditingPaused}
+                  aria-label={tr('Add emergency note', 'জরুরি নোট যোগ করুন')}
+                  enterKeyHint="done"
                 />
                 <GhostButton
+                  disabled={planEditingPaused}
                   onClick={() => void addEmergencyItem()}
                   className="sm:w-auto sm:shrink-0"
                 >
-                  Add note
+                  {tr('Add note', 'নোট যোগ করুন')}
                 </GhostButton>
               </div>
             </div>
 
             {showBackupNotes && (
-              <PrimaryButton onClick={() => void savePlan()} disabled={planBusy} className="mb-2">
-                {planBusy ? 'Saving…' : 'Save safety plan'}
+              <PrimaryButton onClick={() => void savePlan()} disabled={planBusy || planEditingPaused} className="mb-2">
+                {planBusy ? tr('Saving…', 'সংরক্ষণ হচ্ছে…') : tr('Save safety plan', 'নিরাপত্তা পরিকল্পনা সংরক্ষণ করুন')}
               </PrimaryButton>
             )}
 
+            <label className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-mist-300">
+              <input
+                type="checkbox"
+                checked={includePlanContacts}
+                onChange={(e) => setIncludePlanContacts(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                {tr(
+                  "Print/copy includes your trusted people's names and phone numbers so the plan works offline. Only print or share it where you are comfortable with those numbers being seen.",
+                  'প্রিন্ট/কপিতে বিশ্বস্ত মানুষদের নাম ও ফোন নম্বর থাকবে, যাতে পরিকল্পনাটি অফলাইনেও কাজ করে। যেখানে এই নম্বরগুলো দেখা যাওয়ায় আপনি স্বস্তি বোধ করেন, শুধু সেখানেই প্রিন্ট বা শেয়ার করুন।',
+                )}
+              </span>
+            </label>
             <div className="grid grid-cols-2 gap-2">
-              <GhostButton onClick={printPlan}>Print</GhostButton>
-              <GhostButton onClick={() => void copyPlan()}>Copy as text</GhostButton>
+              <GhostButton onClick={printPlan} disabled={planEditingPaused}>{tr('Print', 'ছাপুন')}</GhostButton>
+              <GhostButton onClick={() => void copyPlan()} disabled={planEditingPaused}>{tr('Copy as text', 'টেক্সট হিসেবে কপি করুন')}</GhostButton>
             </div>
 
             {!isSafetyPlanEmpty(currentPlan()) && (
               <div className="mt-2">
                 {!confirmClearPlan ? (
-                  <GhostButton danger onClick={() => setConfirmClearPlan(true)}>
-                    Remove entire safety plan
+                  <GhostButton danger disabled={planEditingPaused} onClick={() => setConfirmClearPlan(true)}>
+                    {tr('Remove entire safety plan', 'পুরো নিরাপত্তা পরিকল্পনা সরান')}
                   </GhostButton>
                 ) : (
                   <div className="rounded-2xl border border-rosesoft-300/30 p-3">
                     <p className="mb-2 text-xs text-rosesoft-300">
-                      Clear all coping steps and notes from your safety plan?
+                      {tr(
+                        'Clear all coping steps and notes from your safety plan?',
+                        'আপনার নিরাপত্তা পরিকল্পনা থেকে সব সামলে ওঠার ধাপ ও নোট মুছে ফেলবেন?',
+                      )}
                     </p>
                     <div className="flex gap-2">
                       <GhostButton onClick={() => setConfirmClearPlan(false)}>
-                        Cancel
+                        {tr('Cancel', 'বাতিল করুন')}
                       </GhostButton>
-                      <GhostButton danger onClick={() => void clearEntirePlan()}>
-                        Yes, clear safety plan
+                      <GhostButton danger disabled={planEditingPaused} onClick={() => void clearEntirePlan()}>
+                        {tr('Yes, clear safety plan', 'হ্যাঁ, নিরাপত্তা পরিকল্পনা মুছুন')}
                       </GhostButton>
                     </div>
                   </div>
@@ -1720,8 +2798,11 @@ export default function Settings() {
               </div>
             )}
 
-            <p className="mt-2 text-xs leading-relaxed text-mist-600">
-              Print and copy include your coping steps, backup contact notes, and emergency notes on this device. Your private trusted circle contacts are managed above.
+            <p className="mt-2 text-xs leading-relaxed text-mist-400">
+              {tr(
+                'Print and copy include the steps and notes on this device.',
+                'ছাপা ও কপিতে এই ডিভাইসের ধাপ ও নোট থাকে।',
+              )}
             </p>
             {planError && (
               <p role="alert" className="mt-2 text-sm text-rosesoft-300">
@@ -1735,21 +2816,55 @@ export default function Settings() {
             )}
           </Card>
 
+          {/* F31/F39 free alternatives: local summary + care-partner
+              cards (print/copy/download), no share-link backend. */}
+          <ShareCards uid={uid} plan={currentPlan()} trustedList={trustedList} />
+
+          <SettingsSectionHeading
+            id="settings-data"
+            title={tr('Data & account', 'ডেটা ও অ্যাকাউন্ট')}
+          />
           {/* Data controls */}
+          <Suspense fallback={null}>
+            <ClinicianSharePanel />
+          </Suspense>
+
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">Your data</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-600">
-              Everything is stored under your account only. Export a copy anytime; deletion is permanent.
+            <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Your data', 'আপনার ডেটা')}</h3>
+            <p className="mb-3 text-xs leading-relaxed text-mist-400">
+              {uid
+                ? tr(
+                    'Stored under your account only. Deletion is permanent.',
+                    'শুধু আপনার অ্যাকাউন্টেই সংরক্ষিত। মোছা স্থায়ী।',
+                  )
+                : tr(
+                    'Guest data is stored on this device only. It is not moved into an account if you sign in. Deletion is permanent.',
+                    'অতিথি ডেটা শুধু এই ডিভাইসেই সংরক্ষিত। সাইন ইন করলে তা কোনো অ্যাকাউন্টে চলে যায় না। মোছা স্থায়ী।',
+                  )}
             </p>
             <div className="space-y-2">
-              <GhostButton onClick={doExport} disabled={exportBusy}>
-                {exportBusy ? 'Preparing export…' : 'Export all data (JSON)'}
-              </GhostButton>
-              <GhostButton onClick={doExportCsv} disabled={exportBusy}>
-                Export episodes & mood logs (CSV)
-              </GhostButton>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <GhostButton onClick={doExport} disabled={exportBusy}>
+                  {exportBusy
+                    ? tr('Preparing export…', 'রপ্তানি তৈরি হচ্ছে…')
+                    : uid
+                      ? tr('Export all data (JSON)', 'সব ডেটা রপ্তানি করুন (JSON)')
+                      : tr('Export guest data (JSON)', 'অতিথি ডেটা রপ্তানি করুন (JSON)')}
+                </GhostButton>
+                <GhostButton onClick={doExportCsv} disabled={!uid || exportBusy}>
+                  {tr('Export episodes & mood logs (CSV)', 'এপিসোড ও মেজাজের লগ রপ্তানি করুন (CSV)')}
+                </GhostButton>
+              </div>
+              {!uid && (
+                <p className="text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'The episodes & mood CSV needs an account. Guest check-ins are included in the guest JSON export above.',
+                    'এপিসোড ও মেজাজের CSV-এর জন্য অ্যাকাউন্ট লাগবে। অতিথি চেক-ইন উপরের অতিথি JSON রপ্তানিতে থাকে।',
+                  )}
+                </p>
+              )}
               <label className="block text-sm text-mist-300">
-                Restore from a JSON backup
+                {tr('Restore from a JSON backup', 'JSON ব্যাকআপ থেকে ফিরিয়ে আনুন')}
                 <input
                   type="file"
                   accept="application/json,.json"
@@ -1759,19 +2874,75 @@ export default function Settings() {
               </label>
               {importPreview && (
                 <div className="rounded-2xl border border-glow-400/30 p-3.5">
-                  <p className="mb-2 text-sm text-mist-100">
-                    Backup contains: {Object.entries(importPreview).map(([k, v]) => `${k}: ${v.length}`).join(', ')}.
-                    Restoring merges into your account and will not duplicate records.
+                  <p className="mb-2 text-sm leading-relaxed text-mist-100">
+                    {tr(
+                      `Backup contains: ${
+                        [
+                          ...Object.entries(importPreview.counts).map(
+                            ([k, v]) => `${k}: ${v}`,
+                          ),
+                          ...(importPreview.localStores.length > 0
+                            ? [
+                                `on-device data (${importPreview.localStores.join(', ')})`,
+                              ]
+                            : []),
+                        ].join(', ') || 'nothing'
+                      }. ${
+                        uid
+                          ? 'Restoring merges into your account and will not duplicate records. Anything you deleted after this backup was made stays deleted, unless you explicitly choose to bring it back afterwards.'
+                          : 'As a guest, only the on-device data in this backup is restored on this device; account records in it are not restored without signing in. Restoring will not duplicate records.'
+                      }`,
+                      `ব্যাকআপে আছে: ${
+                        [
+                          ...Object.entries(importPreview.counts).map(
+                            ([k, v]) => `${k}: ${v}`,
+                          ),
+                          ...(importPreview.localStores.length > 0
+                            ? [
+                                `ডিভাইসের ডেটা (${importPreview.localStores.join(', ')})`,
+                              ]
+                            : []),
+                        ].join(', ') || 'কিছুই নেই'
+                      }। ${
+                        uid
+                          ? 'ফিরিয়ে আনলে আপনার অ্যাকাউন্টে মিশে যাবে, রেকর্ড দ্বিগুণ হবে না। এই ব্যাকআপের পরে যা মুছেছেন তা মোছাই থাকবে, পরে নিজে স্পষ্টভাবে ফিরিয়ে আনতে না চাইলে।'
+                          : 'অতিথি হিসেবে এই ব্যাকআপের শুধু ডিভাইসের ডেটা এই ডিভাইসে ফিরিয়ে আনা হবে; সাইন ইন ছাড়া এতে থাকা অ্যাকাউন্ট রেকর্ড ফিরিয়ে আনা হবে না। ফিরিয়ে আনলে রেকর্ড দ্বিগুণ হবে না।'
+                      }`,
+                    )}
                   </p>
                   <div className="flex gap-2">
-                    <GhostButton onClick={() => setImportPreview(null)}>Cancel</GhostButton>
+                    <GhostButton onClick={() => setImportPreview(null)}>{tr('Cancel', 'বাতিল করুন')}</GhostButton>
                     <PrimaryButton onClick={() => void doImport()} disabled={exportBusy}>
-                      {exportBusy ? 'Restoring…' : 'Restore backup'}
+                      {exportBusy ? tr('Restoring…', 'ফিরিয়ে আনা হচ্ছে…') : tr('Restore backup', 'ব্যাকআপ ফিরিয়ে আনুন')}
                     </PrimaryButton>
                   </div>
                 </div>
               )}
               {importMsg && <p role="status" className="text-sm text-glow-300">{importMsg}</p>}
+              {pendingResurrect && (
+                <div className="rounded-2xl border border-rosesoft-300/30 p-3.5">
+                  <p className="mb-2 text-sm leading-relaxed text-mist-100">
+                    {tr(
+                      `${pendingResurrect.skippedDeleted} deleted item${pendingResurrect.skippedDeleted === 1 ? ' was' : 's were'} left out. Restoring ${pendingResurrect.skippedDeleted === 1 ? 'it' : 'them'} will bring back data you deleted after this backup. Only do this if that is what you want.`,
+                      `${pendingResurrect.skippedDeleted}টি মোছা আইটেম বাদ রাখা হয়েছে। সেগুলো ফিরিয়ে আনলে এই ব্যাকআপের পরে মোছা ডেটা ফিরে আসবে। শুধু সত্যিই চাইলে তবেই করুন।`,
+                    )}
+                  </p>
+                  <div className="flex gap-2">
+                    <GhostButton
+                      onClick={() => setPendingResurrect(null)}
+                      disabled={exportBusy}
+                    >
+                      {tr('Keep them deleted', 'মোছাই রাখুন')}
+                    </GhostButton>
+                    <PrimaryButton
+                      onClick={() => void restoreDeletedAnyway()}
+                      disabled={exportBusy}
+                    >
+                      {exportBusy ? tr('Restoring…', 'ফিরিয়ে আনা হচ্ছে…') : tr('Restore deleted items anyway', 'তবুও মোছা আইটেম ফিরিয়ে আনুন')}
+                    </PrimaryButton>
+                  </div>
+                </div>
+              )}
               {exportError && (
                 <p role="alert" className="text-sm text-rosesoft-300">
                   {exportError}
@@ -1784,21 +2955,37 @@ export default function Settings() {
               )}
               {!confirmWipe ? (
                 <GhostButton danger onClick={() => setConfirmWipe(true)}>
-                  Delete all my data…
+                  {uid
+                    ? tr('Delete all my data…', 'আমার সব ডেটা মুছুন…')
+                    : tr(
+                        'Delete guest data on this device…',
+                        'এই ডিভাইসের অতিথি ডেটা মুছুন…',
+                      )}
                 </GhostButton>
               ) : (
                 <div className="rounded-2xl border border-rosesoft-300/30 p-3.5">
                   <p className="mb-3 text-sm leading-relaxed text-rosesoft-300">
-                    This permanently deletes every journal entry, episode, note and message. This cannot be undone.
+                    {uid
+                      ? tr(
+                          'This permanently deletes every journal entry, episode, note and message. This cannot be undone.',
+                          'এটি প্রতিটি জার্নাল এন্ট্রি, এপিসোড, নোট ও বার্তা স্থায়ীভাবে মুছে ফেলে। এটি ফেরানো যাবে না।',
+                        )
+                      : tr(
+                          'This permanently deletes the guest data saved on this device — check-ins, medicine list, contacts and guest settings. Account data on this device, and device language and appearance, are not deleted. This cannot be undone.',
+                          'এটি এই ডিভাইসে সংরক্ষিত অতিথি ডেটা স্থায়ীভাবে মুছে ফেলে — চেক-ইন, ওষুধের তালিকা, কন্টাক্ট ও অতিথি সেটিংস। এই ডিভাইসের অ্যাকাউন্ট ডেটা এবং ডিভাইসের ভাষা ও রূপ মোছা হবে না। এটি ফেরানো যাবে না।',
+                        )}
                   </p>
-                  <p className="mb-1.5 text-xs text-mist-500">
-                    Type <span className="font-semibold text-mist-100">DELETE</span> to confirm.
+                  <p className="mb-1.5 text-xs text-mist-400">
+                    {tr('Type', 'নিশ্চিত করতে')}{' '}
+                    <span className="font-semibold text-mist-100">DELETE</span>{' '}
+                    {tr('to confirm.', 'লিখুন।')}
                   </p>
                   <input
                     type="text"
                     value={wipeWord}
                     onChange={(event) => setWipeWord(event.target.value)}
                     placeholder="DELETE"
+                    enterKeyHint="done"
                     autoComplete="off"
                     spellCheck={false}
                     className="mb-3 w-full"
@@ -1812,14 +2999,18 @@ export default function Settings() {
                         setWipeError('');
                       }}
                     >
-                      Cancel
+                      {tr('Cancel', 'বাতিল করুন')}
                     </GhostButton>
                     <button
                       onClick={doWipe}
                       disabled={wipeWord !== 'DELETE' || wipeBusy}
-                      className="w-full rounded-2xl bg-rosesoft-300/80 px-4 py-2.5 text-sm font-semibold text-night-950 hover:bg-rosesoft-300 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="w-full rounded-2xl bg-rosesoft-300 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-rosesoft-300/85 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      {wipeBusy ? 'Deleting…' : 'Yes, delete everything'}
+                      {wipeBusy
+                        ? tr('Deleting…', 'মোছা হচ্ছে…')
+                        : uid
+                          ? tr('Yes, delete everything', 'হ্যাঁ, সবকিছু মুছুন')
+                          : tr('Yes, delete guest data', 'হ্যাঁ, অতিথি ডেটা মুছুন')}
                     </button>
                   </div>
                   {wipeError && (
@@ -1834,56 +3025,85 @@ export default function Settings() {
 
           {/* Disclaimer + Account */}
           <Card>
-            <h3 className="mb-2 font-display text-lg text-mist-50">Important</h3>
+            <h3 className="mb-2 font-display text-lg text-mist-50">{tr('Important', 'গুরুত্বপূর্ণ')}</h3>
             <p className="text-sm leading-relaxed text-mist-300">
-              This app is a personal support tool. It is not medical advice, not a diagnosis, and not a replacement for professional treatment. If you notice new or severe physical symptoms, seek urgent medical evaluation rather than assuming they are anxiety.
+              {tr(
+                'This app is a personal support tool. It is not medical advice, not a diagnosis, and not a replacement for professional treatment. If you notice new or severe physical symptoms, seek urgent medical evaluation rather than assuming they are anxiety.',
+                'এই অ্যাপটি ব্যক্তিগত সহায়তার একটি টুল। এটি চিকিৎসা পরামর্শ নয়, রোগ নির্ণয় নয় এবং পেশাদার চিকিৎসার বিকল্পও নয়। নতুন বা গুরুতর শারীরিক লক্ষণ দেখলে উদ্বেগ ধরে না নিয়ে জরুরি চিকিৎসা মূল্যায়ন নিন।',
+              )}
             </p>
           </Card>
 
           <Card>
-            <p className="mb-1 text-sm text-mist-500">Signed in as</p>
-            <p className="mb-4 text-sm font-medium text-mist-100">{user?.email}</p>
-            <GhostButton onClick={() => logOut()}>Sign out</GhostButton>
+            {user ? (
+              <>
+                <p className="mb-1 text-sm text-mist-400">{tr('Signed in as', 'সাইন ইন করা আছে')}</p>
+                <p className="mb-4 break-all text-sm font-medium text-mist-100">{user.email}</p>
+                <GhostButton onClick={() => void handleSignOut()} disabled={signingOut}>
+                  {signingOut ? tr('Signing out…', 'সাইন আউট হচ্ছে…') : tr('Sign out', 'সাইন আউট করুন')}
+                </GhostButton>
+                {signOutError && (
+                  <p role="alert" className="mt-2 text-xs leading-relaxed text-rosesoft-300">{signOutError}</p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="mb-4 text-sm leading-relaxed text-mist-300">
+                  {tr(
+                    'You are browsing as a guest. Sign in to sync settings and data across devices.',
+                    'আপনি অতিথি হিসেবে দেখছেন। সেটিংস ও ডেটা সব ডিভাইসে সিঙ্ক করতে সাইন ইন করুন।',
+                  )}
+                </p>
+                {onSignIn && (
+                  <GhostButton onClick={onSignIn}>{tr('Sign in', 'সাইন ইন করুন')}</GhostButton>
+                )}
+              </>
+            )}
+            {user && (
             <div className="mt-5 rounded-2xl border border-rosesoft-300/30 p-3.5">
-              <h4 className="mb-1 text-sm font-semibold text-rosesoft-300">Delete my account</h4>
-              <p className="mb-3 text-xs leading-relaxed text-mist-500">
-                Deletes all your stored data, then deletes the account itself.
-                You will be asked to re-authenticate. This cannot be undone.
+              <h4 className="mb-1 text-sm font-semibold text-rosesoft-300">{tr('Delete my account', 'আমার অ্যাকাউন্ট মুছুন')}</h4>
+              <p className="mb-3 text-xs leading-relaxed text-mist-400">
+                {tr(
+                  'First we verify it is you — your password, or a sign-in prompt for Google/GitHub. Only after that succeeds are your stored data and then the account itself deleted. If verification fails, nothing is deleted. This cannot be undone.',
+                  'প্রথমে আমরা যাচাই করি আপনি-ই কিনা — আপনার পাসওয়ার্ড, বা Google/GitHub-এর সাইন-ইন প্রম্পট দিয়ে। তা সফল হলেই আপনার সংরক্ষিত ডেটা ও তারপর অ্যাকাউন্টটি মোছা হয়। যাচাই ব্যর্থ হলে কিছুই মোছা হয় না। এটি ফেরানো যাবে না।',
+                )}
               </p>
               <input
                 type="password"
                 value={deletePassword}
                 onChange={(e) => setDeletePassword(e.target.value)}
-                placeholder="Your password (email sign-in only)"
+                placeholder={tr('Your password (email sign-in only)', 'আপনার পাসওয়ার্ড (শুধু ইমেইল সাইন-ইনের জন্য)')}
                 autoComplete="current-password"
-                aria-label="Your password"
+                aria-label={tr('Your password', 'আপনার পাসওয়ার্ড')}
+                enterKeyHint="done"
                 className="mb-2 w-full"
               />
               <input
                 type="text"
                 value={deleteWord}
                 onChange={(e) => setDeleteWord(e.target.value)}
-                placeholder="Type DELETE to confirm"
+                placeholder={tr('Type DELETE to confirm', 'নিশ্চিত করতে DELETE লিখুন')}
                 autoComplete="off"
                 spellCheck={false}
-                aria-label="Type DELETE to confirm account deletion"
+                aria-label={tr('Type DELETE to confirm account deletion', 'অ্যাকাউন্ট মোছা নিশ্চিত করতে DELETE লিখুন')}
+                enterKeyHint="done"
                 className="mb-3 w-full"
               />
               <button
                 type="button"
                 onClick={() => void doDeleteAccount()}
                 disabled={deleteWord !== 'DELETE' || deleteBusy}
-                className="w-full rounded-2xl bg-rosesoft-300/80 px-4 py-2.5 text-sm font-semibold text-night-950 disabled:cursor-not-allowed disabled:opacity-40"
+                className="w-full rounded-2xl bg-rosesoft-300 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-rosesoft-300/85 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {deleteBusy ? 'Deleting…' : 'Delete my account permanently'}
+                {deleteBusy ? tr('Deleting…', 'মোছা হচ্ছে…') : tr('Delete my account permanently', 'আমার অ্যাকাউন্ট স্থায়ীভাবে মুছুন')}
               </button>
               {deleteError && <p role="alert" className="mt-3 text-sm text-rosesoft-300">{deleteError}</p>}
             </div>
+            )}
           </Card>
         </div>
       </div>
 
-      <SafetyNote />
     </Screen>
   );
 }

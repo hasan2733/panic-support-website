@@ -1,0 +1,47 @@
+# Free emergency-email Worker (issue #122) — Cloudflare Workers Free.
+# No secrets in this file, ever. BREVO_SENDER_EMAIL is set as a
+# Cloudflare dashboard variable and BREVO_API_KEY as a dashboard
+# secret (Worker → Settings → Variables and Secrets); keep_vars
+# below stops deploys from wiping them. See README.md in this
+# folder for the full free setup.
+
+name = "panic-emergency-email"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+keep_vars = true
+
+# Persist Workers Logs across deploys (dashboard-only enablement is
+# wiped by the next Git deploy). Stage+category logs only.
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[vars]
+FIREBASE_PROJECT_ID = "anotherpanicattack"
+# BREVO_SENDER_EMAIL: set in the Cloudflare dashboard (variable),
+# matching the verified "Panic Support" sender in Brevo. The real
+# address is deliberately not committed here.
+BREVO_SENDER_NAME = "Panic Support"
+# CORS exact-origin allowlist. Default in code is ONLY the production
+# origin; add http://localhost:5173 here temporarily for local dev.
+ALLOWED_ORIGINS = "https://anotherpanicattack.web.app"
+# Kill switch: set to "true" and redeploy to disable sending instantly
+# (app falls back to EmailJS/FormSubmit/mailto).
+EMERGENCY_EMAIL_DISABLED = "false"
+# Local dev only: allow running without KV. NEVER "true" in production.
+# ALLOW_UNBOUND_KV_DEV = "true"
+
+# REQUIRED in production: without this binding the Worker returns 503
+# (rate limit + idempotency are not optional). Namespace
+# panic-emergency-email-rate-limit, created 2026-12-28 (id is not
+# a secret).
+[[kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "aac4410d21e04a8cb6fd48b8ae67b6c0"

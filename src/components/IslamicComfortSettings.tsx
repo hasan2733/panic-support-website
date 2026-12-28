@@ -1,51 +1,27 @@
 /**
- * Settings toggle for the opt-in Islamic comfort content (issue #125).
- * The choice stays on this device only — it is not synced or shared.
+ * Settings control for the neutral faith / reflection chooser
+ * (issue #350, replacing the Islam-only toggle from #125).
+ * The choice stays on this device only — it is not synced or shared,
+ * and it can be changed or cleared here at any time.
  */
-import { useIslamicComfort } from '../context/IslamicComfortContext';
+import { useLanguage } from '../i18n/LanguageContext';
+import FaithChooser from './FaithChooser';
 import { Card } from './ui';
 
 export default function IslamicComfortSettings() {
-  const { optedIn, setOptedIn } = useIslamicComfort();
-
+  const { tr } = useLanguage();
   return (
     <Card>
       <h3 className="mb-1 font-display text-lg text-mist-50">
-        Islamic comfort content
+        {tr('Faith & reflection choice', 'ধর্ম ও ভাবনার পছন্দ')}
       </h3>
-      <p className="mb-3 text-sm leading-relaxed text-mist-500">
-        Optional Qur’an verses, duas, and reflections for practicing Muslim
-        users. This content is hidden unless you turn it on, stays separate
-        from the general motivational notes, and is a faith practice — not
-        medical treatment or a replacement for professional or emergency help.
-        Your choice is kept only on this device and is never shared.
+      <p className="mb-3 text-sm leading-relaxed text-mist-400">
+        {tr(
+          'Optional faith or secular reflection content in the Faith corner, hidden unless you choose a path. A faith or reflection practice — not medical treatment. Kept only on this device.',
+          'বিশ্বাস ও উক্তি অংশে ঐচ্ছিক ধর্মীয় বা ধর্মনিরপেক্ষ ভাবনার বিষয়বস্তু — পথ না বাছলে লুকানো থাকে। এটি ধর্মীয় বা ভাবনার অনুশীলন, চিকিৎসা নয়। শুধু এই ডিভাইসেই রাখা হয়।',
+        )}
       </p>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm text-mist-100" id="islamic-comfort-label">
-          Show Islamic comfort content
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={optedIn}
-          aria-labelledby="islamic-comfort-label"
-          onClick={() => setOptedIn(!optedIn)}
-          className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border transition-colors ${
-            optedIn ? 'border-glow-400 bg-glow-400' : 'border-night-700/60 bg-night-700'
-          }`}
-        >
-          <span
-            className={`absolute top-0.5 h-6 w-6 rounded-full bg-night-950 transition-transform ${
-              optedIn ? 'translate-x-6' : 'translate-x-0.5'
-            }`}
-          />
-        </button>
-      </div>
-      <p role="status" className="mt-2 text-xs leading-relaxed text-mist-500">
-        {optedIn
-          ? 'On — Islamic reflections are visible in the Faith corner and on your dashboard.'
-          : 'Off — no Islamic content is shown anywhere in the app.'}
-      </p>
+      <FaithChooser />
     </Card>
   );
 }

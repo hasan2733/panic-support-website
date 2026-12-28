@@ -8,6 +8,89 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-28: Data-saver crisis mode (#388): a standalone text-first
+  crisis page (`/crisis.html`, ~17kB raw for HTML+JS, CI budget
+  <50KB) with 999 first, verified helplines, breathing + grounding
+  as pure text, EN/BN toggle and a clear exit — no images, audio, AI
+  or maps. Opt-in in Settings (panic/help buttons then open it),
+  suggested once on slow connections, preference remembered on the
+  device for guests and signed-in users, precached for offline use.
+
+- 2026-12-28: Free server-sent emergency email path (#122, not yet
+  deployed): a dependency-free Cloudflare Worker
+  (`worker/emergency-email/`) verifies the Firebase ID token, resolves
+  saved trusted-contact IDs server-side, and sends via Brevo Free
+  (300/day; Workers Free 100k requests/day) with KV rate limits +
+  idempotency. The client tries it first for signed-in users only when
+  `VITE_EMERGENCY_EMAIL_ENDPOINT` is configured, and keeps
+  EmailJS/FormSubmit/mailto fallbacks. Maintainer account/deploy/test
+  steps remain before it goes live.
+
+- 2026-12-27: Bangla audio now plays on any device — pre-generated Bangla
+  MP3s (257 files, ~13 MB, bn-BD voice) for the 3 guided meditations,
+  10 techniques and every Bangla Learning chapter paragraph, with synced
+  transcript highlighting; device Bangla TTS is only a fallback, so the
+  "no Bangla voice" notice no longer blocks Practice/Learning audio.
+
+- 2026-12-27: Learning diagrams are now chapter-specific flowcharts —
+  every chapter gets its own diagram (flow / steps / cycle / decision /
+  triangle shapes) carrying that chapter's key ideas in EN/BN, so the
+  idea lands before reading; no repeated generic diagram.
+- 2026-12-27: Phone UI fixes — chat message area at least 65% of the phone
+  screen (999 stays one tap), dashboard 30-day trend legend no longer wraps
+  into a giant oval, Learning docs expanded beyond the abstract into full
+  EN/BN chapters with capped wrap-safe diagrams, and Practice meditations
+  and techniques speak Bangla (bn-BD voice + Bangla transcript) in Bangla
+  mode, English in English mode, with honest no-Bangla-voice fallback.
+- 2026-12-27: Learning reader overhaul — one language model (article follows
+  app language, no conflicting toggles; AI translate now translates into the
+  language being read), one chapter at a time with resume, progress and
+  EN/BN SVG diagrams, per-chapter AI summary, and Listen audio for every
+  article (Bangla mode = bn-BD voice, English = en voice) with the article
+  text as a synced transcript and honest no-Bangla-voice fallback.
+
+- 2026-12-27: Medicine & routine reminders (#358): medicine/exercise/breathing
+  reminders with a taken/skipped log and calendar export. Signed-in reminders
+  sync to the account database (`routineItems`/`routineLog`, owner-only;
+  admin/moderators cannot read them) with an AES-GCM-encrypted on-device
+  cache; guest reminders stay on the device only.
+- 2026-12-27: Emergency contacts are now AES-GCM-encrypted at rest on the
+  device (CodeQL #8/#9 fix); signed-in trusted contacts sync privately to
+  Firestore with the encrypted on-device cache.
+- 2026-12-27: Desktop/laptop layout width (#354), guest Sign-in pills removed
+  from navigation (#355), sticky app header with day/night and Bangla/English
+  toggles (#356), and decluttered Settings copy (#357).
+- 2026-12-26: Guest mode: panic tools, games, helplines, hospitals, learning,
+  chat, check-in and reminders without an account; guest data is saved only
+  on the device in a separate guest scope. Journal and episode history remain
+  sign-in features.
+- 2026-12-26: Synced settings and trusted contacts, "Reach someone" auto-email
+  (FormSubmit by default — the first email to each recipient is an activation
+  link they must tap once; EmailJS only if configured), hospitals ranked by
+  driving time with verified numbers, Learning in-app reader with AI
+  summary/translate and MCQ practice, and full Bangla coverage.
+- 2026-12-26: The Offline CBT Guide (#351) now follows the conversation: grounding for
+  panic, one tiny step for low energy, and testing a worried thought move forward
+  step by step instead of restarting. It replies in English, Bangla or romanized
+  Bangla, varies its wording, and can mention an earlier answer. It works this
+  out from the chat on screen and stores nothing extra. Its crisis replies list
+  Kaan Pete Roi, with its hours, after 999.
+- 2026-12-26: Moderator system for the `/admin` console: the owner admin can
+  appoint/remove moderators by verified email (or from the user directory);
+  moderators sign in with that email to view the overview and read-only user
+  directory and manage site notes, with a role badge, English/Bangla strings,
+  directory search/sort/expandable details, and content search plus
+  section/status filters. Moderator access needs the current Firestore rules
+  published; if the console ever shows a rules reminder, republish
+  `firestore.rules`.
+- 2026-12-25: Crisis-language detection in Bangla and romanized Bangla (#348).
+- 2026-12-25: About page contributors now update automatically from GitHub
+  (compact avatar chips, capped with a show-more toggle; bundled snapshot
+  fallback when offline or rate-limited).
+- 2026-12-25: New green leaf logo across the sidebar, mobile header, About
+  page (slightly larger, fully visible), favicon, PWA icons (including
+  maskable), and social preview image, replacing the previous logo (the
+  2026-12-23 orb-and-leaf logo below was replaced again by this one).
 - 2026-12-23: Five new calm themes (Ocean Mist, Forest Sage, Lavender Dusk,
   Rose Dawn, Midnight) alongside Day, Night, and Read, with a swatch picker in
   Settings and Bangla theme names.
@@ -39,6 +122,9 @@ when changes landed in the repository, not when they were deployed.
 
 ### Fixed
 
+- 2026-12-27: Backups with up to 100,000 cloud rows can be restored, and
+  Settings names on-device data that could not be read and was left out of an
+  export (#372, thanks AdityaSinghShishodia).
 - 2026-12-16: Google sign-in now uses a redirect rather than relying on the
   popup flow.
 - 2026-12-16: The map offers manual location entry when browser location is

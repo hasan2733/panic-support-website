@@ -1,68 +1,138 @@
 /**
- * Opt-in gate for Islamic comfort content (issue #125).
+ * Self-selected faith / reflection path (issue #350), replacing the
+ * Islam-only opt-in gate (#125) with a neutral chooser.
  *
- * Islamic reflections (Qur'an verses, duas, sheikh notes, dhikr) are hidden
- * by default and shown only after the user explicitly opts in. The choice is
- * stored ONLY in this device's localStorage: it is never synced to the
- * account, never shared, and can be turned off at any time. General
- * motivational content stays completely separate and is unaffected.
+ * Nothing is pre-selected: faithChoice is null until the user picks
+ * Islam, Hinduism, Christianity, or secular/agnostic reflection
+ * themselves. A pre-#350 Islamic opt-in still reads as 'islam',
+ * because that user explicitly chose it. Religion is never inferred.
+ *
+ * The choice is stored ONLY in this device's localStorage, scoped per
+ * account, and is never synced or shared (see lib/faithChoice.ts).
+ * General motivational content stays completely separate.
  */
 import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
 } from 'react';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  getActiveDataScope,
+  type DataScope,
+} from '../lib/dataStores';
+import {
+  FAITH_CHOICE_CHANGED_EVENT,
+  faithChoiceStorageKey,
+  legacyIslamicComfortStorageKey,
+  readFaithChoice,
+  writeFaithChoice,
+  type FaithChoice,
+} from '../lib/faithChoice';
 
 export const ISLAMIC_COMFORT_STORAGE_KEY = 'psw_islamic_comfort_opt_in';
 
-interface IslamicComfort {
+/**
+ * Account-scoped key; the guest scope keeps the historical key.
+ * One account's choice never shows faith content to another account
+ * (or a guest) on the same device.
+ */
+export const islamicComfortStorageKey = (
+  scope: DataScope = getActiveDataScope(),
+) => legacyIslamicComfortStorageKey(scope);
+
+interface FaithChoiceValue {
+  /** Null until the user self-selects; nothing is pre-selected. */
+  faithChoice: FaithChoice | null;
+  setFaithChoice: (choice: FaithChoice | null) => void;
+  /** Back-compat: true only when the chosen path is Islam. */
   optedIn: boolean;
   setOptedIn: (optedIn: boolean) => void;
 }
 
-const IslamicComfortContext = createContext<IslamicComfort | null>(null);
+const IslamicComfortContext = createContext<FaithChoiceValue | null>(null);
 
-export function readIslamicComfortOptIn(): boolean {
-  try {
-    return localStorage.getItem(ISLAMIC_COMFORT_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function writeIslamicComfortOptIn(optedIn: boolean) {
-  try {
-    localStorage.setItem(ISLAMIC_COMFORT_STORAGE_KEY, String(optedIn));
-  } catch {
-    // Storage unavailable (private mode): the in-memory choice still applies
-    // for this session, and content stays hidden on the next visit.
-  }
+export function readIslamicComfortOptIn(
+  scope: DataScope = getActiveDataScope(),
+): boolean {
+  return readFaithChoice(scope) === 'islam';
 }
 
 export function IslamicComfortProvider({ children }: { children: ReactNode }) {
-  const [optedIn, setOptedInState] = useState(readIslamicComfortOptIn);
+  const [faithChoice, setFaithChoiceState] = useState<FaithChoice | null>(() =>
+    readFaithChoice(),
+  );
 
-  const setOptedIn = useCallback((next: boolean) => {
-    writeIslamicComfortOptIn(next);
-    setOptedInState(next);
+  // Account switch / sign-out, cross-tab change, delete-all, or an
+  // import: re-read the current scope's choice so a previous
+  // account's (or a deleted) choice never carries over.
+  useEffect(() => {
+    const refresh = () => setFaithChoiceState(readFaithChoice());
+    const onStorage = (e: StorageEvent) => {
+      if (
+        e.key === null ||
+        e.key === faithChoiceStorageKey() ||
+        e.key === islamicComfortStorageKey()
+      ) {
+        refresh();
+      }
+    };
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, refresh);
+    window.addEventListener(FAITH_CHOICE_CHANGED_EVENT, refresh);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, refresh);
+      window.removeEventListener(FAITH_CHOICE_CHANGED_EVENT, refresh);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
+  const setFaithChoice = useCallback((next: FaithChoice | null) => {
+    writeFaithChoice(next);
+    setFaithChoiceState(next);
+  }, []);
+
+  const setOptedIn = useCallback(
+    (next: boolean) => {
+      if (next) {
+        setFaithChoice('islam');
+      } else if (readFaithChoice() === 'islam') {
+        setFaithChoice(null);
+      }
+    },
+    [setFaithChoice],
+  );
+
   return (
-    <IslamicComfortContext.Provider value={{ optedIn, setOptedIn }}>
+    <IslamicComfortContext.Provider
+      value={{
+        faithChoice,
+        setFaithChoice,
+        optedIn: faithChoice === 'islam',
+        setOptedIn,
+      }}
+    >
       {children}
     </IslamicComfortContext.Provider>
   );
 }
 
-export function useIslamicComfort(): IslamicComfort {
+export function useIslamicComfort(): FaithChoiceValue {
   const value = useContext(IslamicComfortContext);
   if (value) return value;
-  // Safe fallback for isolated renders/tests: hidden by default, and opting
-  // in still records the choice on this device.
+  // Safe fallback for isolated renders/tests: nothing chosen by
+  // default, and picking a path still records it on this device.
+  const faithChoice = readFaithChoice();
   return {
-    optedIn: readIslamicComfortOptIn(),
-    setOptedIn: writeIslamicComfortOptIn,
+    faithChoice,
+    setFaithChoice: (next: FaithChoice | null) => writeFaithChoice(next),
+    optedIn: faithChoice === 'islam',
+    setOptedIn: (next: boolean) => {
+      if (next) writeFaithChoice('islam');
+      else if (readFaithChoice() === 'islam') writeFaithChoice(null);
+    },
   };
 }

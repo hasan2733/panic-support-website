@@ -20,7 +20,8 @@ const CLOSERS = new Set(['"', "'", ')', ']', '”', '’', '»']);
 function isBoundary(line: string, end: number): boolean {
   // `end` is the index of the last terminator in a run such as "?!" or "...".
   const next = line[end + 1];
-  if (next !== undefined && !/\s/.test(next) && !CLOSERS.has(next)) return false;
+  if (next !== undefined && !/\s/.test(next) && !CLOSERS.has(next))
+    return false;
   if (line[end] !== '.') return true;
   const before = line.slice(0, end);
   const word = /([A-Za-z]+(?:\.[A-Za-z]+)*)$/.exec(before)?.[1]?.toLowerCase();
@@ -86,6 +87,10 @@ export function splitSentences(text: string): string[] {
 
 export interface SpeechQueueOptions {
   rate?: number;
+  /** BCP-47 language for every utterance, e.g. 'bn-BD' or 'en-US'. */
+  lang?: string;
+  /** Device voice matching `lang`, when one exists. */
+  voice?: SpeechSynthesisVoice | null;
   /**
    * Called once, when every sentence has either finished or failed (a failed
    * sentence does not stop the ones after it), or when the queue is cancelled.
@@ -104,7 +109,7 @@ export function speakInSentences(
   synth: Pick<SpeechSynthesis, 'cancel' | 'speak'>,
   createUtterance: (text: string) => SpeechSynthesisUtterance,
   text: string,
-  { rate = 0.95, onEnd }: SpeechQueueOptions,
+  { rate = 0.95, lang, voice, onEnd }: SpeechQueueOptions,
 ): number {
   const queue = ++currentQueue;
   synth.cancel();
@@ -117,9 +122,37 @@ export function speakInSentences(
   for (const sentence of sentences) {
     const utterance = createUtterance(sentence);
     utterance.rate = rate;
+    if (lang) utterance.lang = lang;
+    if (voice) utterance.voice = voice;
     utterance.onend = settled;
     utterance.onerror = settled;
     synth.speak(utterance);
   }
   return sentences.length;
+}
+
+/**
+ * Picks the device voice for a language: exact BCP-47 match first
+ * (bn-BD), then any voice for the same language (bn-IN, en-GB…),
+ * preferring a local/default voice among equals. Returns null when the
+ * device has no voice for that language — callers must say so honestly
+ * instead of silently reading Bangla in an English voice.
+ */
+export function pickVoice(
+  voices: readonly SpeechSynthesisVoice[],
+  lang: string,
+): SpeechSynthesisVoice | null {
+  const wanted = lang.toLowerCase();
+  const base = wanted.split('-')[0];
+  const norm = (v: SpeechSynthesisVoice) =>
+    v.lang.toLowerCase().replace('_', '-');
+  const exact = voices.filter((v) => norm(v) === wanted);
+  const sameLanguage = voices.filter(
+    (v) => norm(v) === base || norm(v).startsWith(`${base}-`),
+  );
+  const pool = exact.length > 0 ? exact : sameLanguage;
+  if (pool.length === 0) return null;
+  return (
+    pool.find((v) => v.default) ?? pool.find((v) => v.localService) ?? pool[0]
+  );
 }

@@ -291,3 +291,6 @@ export const DHIKR_SOURCE = {
 /** Gentle framing shown at the top of the Faith Corner. */
 export const FAITH_INTRO =
   'An optional space for reflection and comfort. Faith and evidence-based treatment can support one another — feeling afraid is not a failing, and seeking help is not a lack of trust.';
+
+export const FAITH_INTRO_BN =
+  'ভাবনা ও সান্ত্বনার জন্য একটি ঐচ্ছিক জায়গা। বিশ্বাস ও প্রমাণভিত্তিক চিকিৎসা একে অন্যকে সহায়তা করতে পারে — ভয় পাওয়া ব্যর্থতা নয়, আর সাহায্য চাওয়া আস্থার অভাব নয়।';

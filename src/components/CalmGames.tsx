@@ -8,6 +8,14 @@
  * 2. Breath Orb — interactive press-and-hold OR guided 4-6 / Box / 4-7-8 breathing orb.
  * 3. Memory Match — SVG nature icon pairs (4 or 6 pairs) with gentle chime feedback.
  * 4. Zen Grid — interactive 4x4 harmonic marimba light-tile board.
+ * 5. Calm Dot — tap one large dot; it only moves when tapped (no chasing).
+ * 6. Color Match — tap the tile matching the named color + shape.
+ * 7. Count Back — count back by 3 from 30, picking each next number.
+ *
+ * Games 5–7 keep their pure logic in lib/calmGames.ts. No game here
+ * persists anything: a finished round is reported to the parent via
+ * `onSessionComplete`, and `initialTab` lets chat / Panic Mode open
+ * straight on one game (remount with a new `key` to switch later).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card } from './ui';
@@ -15,6 +23,26 @@ import WorryBalloon from './WorryBalloon';
 import SoundGarden from './SoundGarden';
 import OneMinuteReset from './OneMinuteReset';
 import { useLanguage } from '../i18n/LanguageContext';
+import {
+  COLOUR_GOAL,
+  COLOUR_TILES,
+  COUNT_BACK_START,
+  DOT_GOAL,
+  DOT_POSITIONS,
+  chooseColour,
+  chooseCountBack,
+  createColourGame,
+  createCountBack,
+  createDotGame,
+  dotPositionIndex,
+  restartColourGame,
+  restartCountBack,
+  tapDot,
+  type CalmGameSessionResult,
+  type ColourTileId,
+} from '../lib/calmGames';
+
+export type { CalmGameSessionResult };
 import {
   IconGround,
   IconHeart,
@@ -24,7 +52,28 @@ import {
   IconWave,
 } from './icons';
 
-type GameTab = 'reset' | 'ripples' | 'breath' | 'match' | 'grid' | 'garden' | 'worry';
+export type CalmGamesTab =
+  | 'reset'
+  | 'ripples'
+  | 'breath'
+  | 'match'
+  | 'grid'
+  | 'garden'
+  | 'worry'
+  | 'dot'
+  | 'colour'
+  | 'countback';
+
+type GameTab = CalmGamesTab;
+
+const COLOUR_TILE_CLASSES: Record<ColourTileId, string> = {
+  'green-circle': 'border-glow-400/70 bg-glow-500/25 text-glow-300',
+  'blue-square': 'border-softblue-300/70 bg-softblue-300/20 text-softblue-300',
+  'warm-triangle': 'border-warm-300/70 bg-warm-300/20 text-warm-300',
+  'rose-diamond': 'border-rosesoft-300/70 bg-rosesoft-300/20 text-rosesoft-300',
+  'pale-moon': 'border-mist-300/60 bg-mist-300/15 text-mist-100',
+  'soft-cross': 'border-night-600 bg-night-800 text-mist-100',
+};
 
 interface Orb {
   id: number;
@@ -32,7 +81,9 @@ interface Orb {
   y: number;
   size: number;
   word: string;
+  wordBn: string;
   phrase: string;
+  phraseBn: string;
   tone: 'glow' | 'blue' | 'warm';
   delay: number;
 }
@@ -45,14 +96,14 @@ interface RippleRing {
 }
 
 const ORB_WORDS = [
-  { word: 'Breathe', phrase: 'Drop your shoulders and soften your jaw.' },
-  { word: 'Here', phrase: 'Feel your feet resting on the floor.' },
-  { word: 'Pass', phrase: 'Adrenaline waves peak and pass on their own.' },
-  { word: 'Steady', phrase: 'Notice the chair or floor supporting you.' },
-  { word: 'Soften', phrase: 'Let your hands unclench gently.' },
-  { word: 'Safe', phrase: 'You only need this single moment right now.' },
-  { word: 'Anchor', phrase: 'Name one steady color you can see.' },
-  { word: 'Ease', phrase: 'Longer out-breath — nothing to force.' },
+  { word: 'Breathe', wordBn: 'শ্বাস নিন', phrase: 'Drop your shoulders and soften your jaw.', phraseBn: 'কাঁধ নামিয়ে চোয়ালের টান ছেড়ে দিন।' },
+  { word: 'Here', wordBn: 'এখানে', phrase: 'Feel your feet resting on the floor.', phraseBn: 'পায়ের পাতা মেঝেতে আছে অনুভব করুন।' },
+  { word: 'Ease', wordBn: 'কমে', phrase: 'Panic waves usually peak and ease. If you have worrying physical symptoms or feel unsafe, call 999 first or seek urgent care.', phraseBn: 'প্যানিকের ঢেউ সাধারণত চূড়ায় উঠে কমে। উদ্বেগজনক শারীরিক লক্ষণ থাকলে বা অনিরাপদ বোধ করলে প্রথমে 999-এ কল করুন বা জরুরি চিকিৎসা নিন।' },
+  { word: 'Steady', wordBn: 'স্থির', phrase: 'Notice the chair or floor supporting you.', phraseBn: 'চেয়ার বা মেঝে আপনাকে ধরে রেখেছে, লক্ষ করুন।' },
+  { word: 'Soften', wordBn: 'নরম করুন', phrase: 'Let your hands unclench gently.', phraseBn: 'হাতের মুঠো আলতো করে খুলে দিন।' },
+  { word: 'Safe', wordBn: 'নিরাপদ', phrase: 'You only need this single moment right now.', phraseBn: 'এখন শুধু এই একটি মুহূর্তই দরকার।' },
+  { word: 'Anchor', wordBn: 'ভরসা', phrase: 'Name one steady color you can see.', phraseBn: 'দেখতে পাওয়া একটি স্থির রঙের নাম বলুন।' },
+  { word: 'Ease', wordBn: 'সহজ', phrase: 'Longer out-breath — nothing to force.', phraseBn: 'শ্বাস ছাড়া একটু লম্বা করুন — জোর করার কিছু নেই।' },
 ];
 
 const ORB_ZONES = [
@@ -65,18 +116,18 @@ const ORB_ZONES = [
 ];
 
 const BREATH_MODES = [
-  { id: 'calm', label: 'Calm 4–6', in: 4, hold: 0, out: 6, rest: 0 },
-  { id: 'box', label: 'Box 4–4–4–4', in: 4, hold: 4, out: 4, rest: 4 },
-  { id: 'relax', label: 'Relax 4–7–8', in: 4, hold: 7, out: 8, rest: 0 },
+  { id: 'calm', label: 'Calm 4–6', labelBn: 'শান্ত 4–6', in: 4, hold: 0, out: 6, rest: 0 },
+  { id: 'box', label: 'Box 4–4–4–4', labelBn: 'বক্স 4–4–4–4', in: 4, hold: 4, out: 4, rest: 4 },
+  { id: 'relax', label: 'Relax 4–7–8', labelBn: 'রিল্যাক্স 4–7–8', in: 4, hold: 7, out: 8, rest: 0 },
 ] as const;
 
 const MATCH_CARDS = [
-  { id: 'leaf', label: 'Leaf', Icon: IconLeaf },
-  { id: 'wave', label: 'Wave', Icon: IconWave },
-  { id: 'star', label: 'Star', Icon: IconStar },
-  { id: 'heart', label: 'Heart', Icon: IconHeart },
-  { id: 'spark', label: 'Light', Icon: IconSpark },
-  { id: 'earth', label: 'Earth', Icon: IconGround },
+  { id: 'leaf', label: 'Leaf', labelBn: 'পাতা', Icon: IconLeaf },
+  { id: 'wave', label: 'Wave', labelBn: 'ঢেউ', Icon: IconWave },
+  { id: 'star', label: 'Star', labelBn: 'তারা', Icon: IconStar },
+  { id: 'heart', label: 'Heart', labelBn: 'হৃদয়', Icon: IconHeart },
+  { id: 'spark', label: 'Light', labelBn: 'আলো', Icon: IconSpark },
+  { id: 'earth', label: 'Earth', labelBn: 'পৃথিবী', Icon: IconGround },
 ];
 
 // Gentle C-major pentatonic scale across 3 octaves (Hz)
@@ -100,7 +151,9 @@ function spawnOrb(id: number, zoneIdx: number): Orb {
     y: Math.max(18, Math.min(82, zone.y + jitterY)),
     size: 72 + (id % 3) * 10,
     word: item.word,
+    wordBn: item.wordBn,
     phrase: item.phrase,
+    phraseBn: item.phraseBn,
     tone: tones[id % tones.length],
     delay: (zoneIdx % 4) * 0.45,
   };
@@ -201,11 +254,38 @@ function useCalmAudio(soundOn: boolean) {
   return { playTone, playChord };
 }
 
-export default function CalmGames({ compact = false }: { compact?: boolean }) {
-  const { t } = useLanguage();
-  const [tab, setTab] = useState<GameTab>('ripples');
+export default function CalmGames({
+  compact = false,
+  initialTab = 'ripples',
+  onSessionComplete,
+}: {
+  compact?: boolean;
+  /** Game shown on mount, e.g. 'dot' when launched from chat/panic. */
+  initialTab?: CalmGamesTab;
+  /** Called once per finished round of the dot / color / count-back games. */
+  onSessionComplete?: (result: CalmGameSessionResult) => void;
+}) {
+  const { t, tr } = useLanguage();
+  const [tab, setTab] = useState<GameTab>(initialTab);
   const [soundOn, setSoundOn] = useState(true);
   const { playTone, playChord } = useCalmAudio(soundOn);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const GAME_TABS = [
+    'reset', 'ripples', 'breath', 'match', 'grid',
+    'garden', 'worry', 'dot', 'colour', 'countback',
+  ] as const;
+  const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight') next = (index + 1) % GAME_TABS.length;
+    else if (e.key === 'ArrowLeft')
+      next = (index - 1 + GAME_TABS.length) % GAME_TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = GAME_TABS.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    setTab(GAME_TABS[next]);
+    tabRefs.current[next]?.focus();
+  };
 
   // --- 1. Calm Ripples ---
   const nextOrbId = useRef(7);
@@ -216,9 +296,10 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
   );
   const [ripples, setRipples] = useState<RippleRing[]>([]);
   const [tapCount, setTapCount] = useState(0);
-  const [activePhrase, setActivePhrase] = useState(
-    'Tap any floating orb (or touch the pond) to send a calm ripple.',
-  );
+  const [activePhrase, setActivePhrase] = useState({
+    en: 'Tap any floating orb (or touch the pond) to send a calm ripple.',
+    bn: 'শান্ত ঢেউ পাঠাতে যেকোনো ভাসমান গোলকে ট্যাপ করুন (অথবা পুকুরে ছোঁয়ান)।',
+  });
 
   const addRippleAt = (xPct: number, yPct: number, tone: RippleRing['tone']) => {
     const rid = nextRippleId.current;
@@ -237,9 +318,12 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
     setTapCount(next);
     if (next % ROUND_GOAL === 0) {
       playChord([261.63, 329.63, 392.0, 523.25], 1.15);
-      setActivePhrase(`Round complete (${next} ripples). Keep going or rest here.`);
+      setActivePhrase({
+        en: `Round complete (${next} ripples). Keep going or rest here.`,
+        bn: `রাউন্ড শেষ (${next}টি ঢেউ)। চালিয়ে যান বা এখানে বিশ্রাম নিন।`,
+      });
     } else {
-      setActivePhrase(orb.phrase);
+      setActivePhrase({ en: orb.phrase, bn: orb.phraseBn });
     }
     const freshId = nextOrbId.current;
     nextOrbId.current += 1;
@@ -318,22 +402,34 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
 
   const breathInstruction = breathAuto
     ? breathPhase === 'in'
-      ? `Breathe in (${phaseSecondsLeft}s)`
+      ? tr(`Breathe in (${phaseSecondsLeft}s)`, `শ্বাস নিন (${phaseSecondsLeft} সেকেন্ড)`)
       : breathPhase === 'hold'
-        ? `Hold gently (${phaseSecondsLeft}s)`
+        ? tr(`Hold gently (${phaseSecondsLeft}s)`, `আলতো করে ধরে রাখুন (${phaseSecondsLeft} সেকেন্ড)`)
         : breathPhase === 'out'
-          ? `Breathe out (${phaseSecondsLeft}s)`
-          : `Rest (${phaseSecondsLeft}s)`
+          ? tr(`Breathe out (${phaseSecondsLeft}s)`, `শ্বাস ছাড়ুন (${phaseSecondsLeft} সেকেন্ড)`)
+          : tr(`Rest (${phaseSecondsLeft}s)`, `বিশ্রাম (${phaseSecondsLeft} সেকেন্ড)`)
     : holding
-      ? 'Breathe in slowly while holding…'
-      : 'Press & hold orb to inhale, release to exhale';
+      ? tr('Breathe in slowly while holding…', 'ধরে রেখে ধীরে শ্বাস নিন…')
+      : tr('Press & hold orb to inhale, release to exhale', 'শ্বাস নিতে গোলকটি চেপে ধরে রাখুন, শ্বাস ছাড়তে ছেড়ে দিন');
+
+  // Screen readers hear the phase change only — never the per-second
+  // countdown, which would announce every second (#148).
+  const breathPhaseAnnouncement = breathAuto
+    ? breathPhase === 'in'
+      ? tr('Breathe in', 'শ্বাস নিন')
+      : breathPhase === 'hold'
+        ? tr('Hold gently', 'আলতো করে ধরে রাখুন')
+        : breathPhase === 'out'
+          ? tr('Breathe out', 'শ্বাস ছাড়ুন')
+          : tr('Rest', 'বিশ্রাম')
+    : breathInstruction;
 
   // --- 3. Nature Pair Match ---
   const [pairCount, setPairCount] = useState<4 | 6>(4);
   const [cards, setCards] = useState(() => shuffledDeck(4));
   const [flipped, setFlipped] = useState<number[]>([]);
   const [matched, setMatched] = useState<string[]>([]);
-  const [matchFeedback, setMatchFeedback] = useState('Tap any card to begin.');
+  const [matchFeedback, setMatchFeedback] = useState({ en: 'Tap any card to begin.', bn: 'শুরু করতে যেকোনো কার্ডে ট্যাপ করুন।' });
   const lockRef = useRef(false);
 
   useEffect(() => {
@@ -345,17 +441,17 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
       setFlipped([]);
       if (nextMatched.length === pairCount) {
         playChord([261.63, 329.63, 392.0, 523.25], 1.2);
-        setMatchFeedback('All pairs matched. Take one slow breath.');
+        setMatchFeedback({ en: 'All pairs matched. Take one slow breath.', bn: 'সব জোড়া মিলেছে। একটি ধীর শ্বাস নিন।' });
       } else {
         playChord([329.63, 392.0], 0.6);
-        setMatchFeedback('Matched! Find another pair.');
+        setMatchFeedback({ en: 'Matched! Find another pair.', bn: 'মিলেছে! আরেকটি জোড়া খুঁজুন।' });
       }
     } else {
       lockRef.current = true;
-      setMatchFeedback('Different symbols — take your time.');
+      setMatchFeedback({ en: 'Different symbols — take your time.', bn: 'আলাদা চিহ্ন — সময় নিন।' });
       const timer = window.setTimeout(() => {
         setFlipped([]);
-        setMatchFeedback('Tap any card.');
+        setMatchFeedback({ en: 'Tap any card.', bn: 'যেকোনো কার্ডে ট্যাপ করুন।' });
         lockRef.current = false;
       }, 850);
       return () => window.clearTimeout(timer);
@@ -367,7 +463,7 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
       return;
     }
     playTone(392.0, 0.28, 0.035, false);
-    if (flipped.length === 0) setMatchFeedback('Pick a second card.');
+    if (flipped.length === 0) setMatchFeedback({ en: 'Pick a second card.', bn: 'দ্বিতীয় কার্ডটি বেছে নিন।' });
     setFlipped((f) => [...f, idx]);
   };
 
@@ -376,7 +472,7 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
     setCards(shuffledDeck(nextCount));
     setFlipped([]);
     setMatched([]);
-    setMatchFeedback('Tap any card to begin.');
+    setMatchFeedback({ en: 'Tap any card to begin.', bn: 'শুরু করতে যেকোনো কার্ডে ট্যাপ করুন।' });
     lockRef.current = false;
   };
 
@@ -410,33 +506,104 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
 
   const litCount = gridActive.filter(Boolean).length;
 
+  // --- 5. Calm Dot (moves only when tapped; no chasing, no timer) ---
+  const [dot, setDot] = useState(createDotGame);
+  const dotPos = DOT_POSITIONS[dotPositionIndex(dot)];
+
+  const handleTapDot = () => {
+    const result = tapDot(dot);
+    setDot(result.state);
+    if (result.justCompleted) {
+      playChord([261.63, 329.63, 392.0, 523.25], 1.15);
+      onSessionComplete?.({
+        game: 'dot',
+        roundsCompleted: result.state.rounds,
+        actions: result.state.actions,
+      });
+    } else {
+      playTone(
+        PENTATONIC_HZ[result.state.taps % PENTATONIC_HZ.length],
+        0.6,
+        0.05,
+        true,
+      );
+    }
+  };
+
+  // --- 6. Color + Shape Match ---
+  const [colour, setColour] = useState(() => createColourGame());
+  const colourTarget =
+    COLOUR_TILES.find((tile) => tile.id === colour.targetId) ?? COLOUR_TILES[0];
+
+  const handleChooseColour = (id: ColourTileId) => {
+    const result = chooseColour(colour, id);
+    setColour(result.state);
+    if (result.justCompleted) {
+      playChord([261.63, 329.63, 392.0, 523.25], 1.15);
+      onSessionComplete?.({
+        game: 'colour',
+        roundsCompleted: result.state.rounds,
+        actions: result.state.actions,
+      });
+    } else if (result.correct) {
+      playChord([329.63, 392.0], 0.6);
+    } else {
+      playTone(261.63, 0.4, 0.03, false);
+    }
+  };
+
+  // --- 7. Count Back by 3 ---
+  const [countBack, setCountBack] = useState(() => createCountBack());
+
+  const handleChooseCountBack = (value: number) => {
+    const result = chooseCountBack(countBack, value);
+    setCountBack(result.state);
+    if (result.justCompleted) {
+      playChord([261.63, 329.63, 392.0, 523.25], 1.15);
+      onSessionComplete?.({
+        game: 'countback',
+        roundsCompleted: result.state.rounds,
+        actions: result.state.actions,
+      });
+    } else if (result.correct) {
+      // Pitch eases down as the count does.
+      const idx = Math.max(
+        0,
+        Math.min(7, Math.round(result.state.current / 4)),
+      );
+      playTone(PENTATONIC_HZ[idx], 0.55, 0.045, true);
+    } else {
+      playTone(261.63, 0.4, 0.03, false);
+    }
+  };
+
   return (
     <Card className={compact ? '!p-4' : ''}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-display text-xl text-mist-50">Interactive calm games</h3>
+          <h3 className="font-display text-xl text-mist-50">{tr('Interactive calm games', 'ইন্টারঅ্যাক্টিভ মন শান্ত করার খেলা')}</h3>
           <p className="mt-0.5 text-xs text-mist-500">
-            Gentle sensory grounding with soft chimes — no timers, no fail states.
+            {tr('Gentle sensory grounding with soft chimes — no timers, no fail states.', 'নরম ঘণ্টার শব্দে হালকা ইন্দ্রিয়-ভিত্তিক গ্রাউন্ডিং — কোনো টাইমার নেই, ব্যর্থ হওয়ারও কিছু নেই।')}
           </p>
         </div>
         <button
           type="button"
           aria-pressed={soundOn}
           onClick={() => setSoundOn((s) => !s)}
-          className={`min-h-11 rounded-full border px-3 text-xs font-semibold transition-colors ${
+          className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-semibold transition-colors ${
             soundOn
               ? 'border-glow-400 bg-glow-500/20 text-glow-300'
               : 'border-night-700 text-mist-500 hover:text-mist-100'
           }`}
         >
-          Sound {soundOn ? 'on' : 'muted'}
+          {soundOn ? tr('Sound on', 'শব্দ চালু') : tr('Sound muted', 'শব্দ বন্ধ')}
         </button>
       </div>
 
       <button
         type="button"
         onClick={() => setTab('reset')}
-        className="mb-4 flex min-h-16 w-full flex-col items-center justify-center rounded-3xl bg-glow-400 px-4 py-3 text-night-950 transition-colors hover:bg-glow-300"
+        className="mb-4 flex min-h-16 w-full flex-col items-center justify-center rounded-3xl bg-glow-400 px-4 py-3 text-on-accent transition-colors hover:bg-glow-300"
       >
         <span className="text-base font-bold">{t('games.calmNow')}</span>
         <span className="text-xs font-medium opacity-80">{t('games.calmNowHint')}</span>
@@ -444,28 +611,38 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
 
       {/* Mode Tabs */}
       <div
-        className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4"
+        className="mb-4 grid grid-cols-3 gap-2 sm:grid-cols-5"
         role="tablist"
-        aria-label="Choose a calming game"
+        aria-label={tr('Choose a calming game', 'মন শান্ত করার একটি খেলা বেছে নিন')}
       >
         {(
           [
             { id: 'reset', label: t('reset.tab') },
-            { id: 'ripples', label: 'Calm ripples' },
-            { id: 'breath', label: 'Breath orb' },
-            { id: 'match', label: 'Memory match' },
-            { id: 'grid', label: 'Zen grid' },
+            { id: 'ripples', label: tr('Calm ripples', 'শান্ত ঢেউ') },
+            { id: 'breath', label: tr('Breath orb', 'শ্বাসের গোলক') },
+            { id: 'match', label: tr('Memory match', 'স্মৃতি মেলানো') },
+            { id: 'grid', label: tr('Zen grid', 'জেন গ্রিড') },
             { id: 'garden', label: t('garden.tab') },
             { id: 'worry', label: t('worry.tab') },
+            { id: 'dot', label: tr('Calm dot', 'শান্ত বিন্দু') },
+            { id: 'colour', label: tr('Color match', 'রঙ মেলানো') },
+            { id: 'countback', label: tr('Count back', 'উল্টো গোনা') },
           ] as const
-        ).map((item) => (
+        ).map((item, index) => (
           <button
             key={item.id}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
+            id={`calm-games-tab-${item.id}`}
             type="button"
             role="tab"
             aria-selected={tab === item.id}
+            aria-controls={`calm-games-panel-${item.id}`}
+            tabIndex={tab === item.id ? 0 : -1}
             onClick={() => setTab(item.id)}
-            className={`min-h-11 rounded-2xl border px-3 text-xs font-semibold transition-colors ${
+            onKeyDown={(e) => onTabKeyDown(e, index)}
+            className={`min-h-11 min-w-11 rounded-2xl border px-2 text-xs font-semibold leading-tight transition-colors ${
               tab === item.id
                 ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                 : 'border-night-700 bg-night-950/40 text-mist-500 hover:text-mist-100'
@@ -476,25 +653,38 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
         ))}
       </div>
 
-      {tab === 'reset' && <OneMinuteReset />}
-      {tab === 'garden' && <SoundGarden />}
+      {tab === 'reset' && (
+        <div role="tabpanel" id="calm-games-panel-reset" aria-labelledby="calm-games-tab-reset">
+          <OneMinuteReset />
+        </div>
+      )}
+      {tab === 'garden' && (
+        <div role="tabpanel" id="calm-games-panel-garden" aria-labelledby="calm-games-tab-garden">
+          <SoundGarden />
+        </div>
+      )}
 
       {/* GAME 1: Calm Ripples */}
       {tab === 'ripples' && (
-        <div className="space-y-3">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-ripples"
+          aria-labelledby="calm-games-tab-ripples"
+          className="space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-glow-400/25 bg-glow-500/10 px-4 py-2.5">
             <p className="text-sm font-medium text-mist-50" role="status" aria-live="polite">
-              {activePhrase}
+              {tr(activePhrase.en, activePhrase.bn)}
             </p>
             <span className="shrink-0 text-xs font-semibold text-glow-300">
-              {tapCount} {tapCount === 1 ? 'ripple' : 'ripples'}
+              {tr(`${tapCount} ${tapCount === 1 ? 'ripple' : 'ripples'}`, `${tapCount}টি ঢেউ`)}
             </span>
           </div>
 
           <div
             className="h-2 overflow-hidden rounded-full bg-night-800"
             role="progressbar"
-            aria-label="Round ripples"
+            aria-label={tr('Round ripples', 'রাউন্ডের ঢেউ')}
             aria-valuemin={0}
             aria-valuemax={ROUND_GOAL}
             aria-valuenow={tapCount % ROUND_GOAL || (tapCount > 0 ? ROUND_GOAL : 0)}
@@ -547,7 +737,7 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                     e.stopPropagation();
                     popOrb(orb, zoneIdx);
                   }}
-                  aria-label={`Tap calm orb ${orb.word}: ${orb.phrase}`}
+                  aria-label={tr(`Tap calm orb ${orb.word}: ${orb.phrase}`, `শান্ত গোলকটিতে ট্যাপ করুন ${orb.wordBn}: ${orb.phraseBn}`)}
                   style={{
                     left: `${orb.x}%`,
                     top: `${orb.y}%`,
@@ -557,7 +747,7 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                   }}
                   className={`float-orb absolute grid place-items-center rounded-full border-2 text-xs font-semibold shadow-md transition-transform hover:scale-105 active:scale-90 ${toneClasses}`}
                 >
-                  {orb.word}
+                  {tr(orb.word, orb.wordBn)}
                 </button>
               );
             })}
@@ -567,7 +757,12 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
 
       {/* GAME 2: Interactive Breath Orb */}
       {tab === 'breath' && (
-        <div className="space-y-4 text-center">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-breath"
+          aria-labelledby="calm-games-tab-breath"
+          className="space-y-4 text-center"
+        >
           <div className="flex flex-wrap items-center justify-center gap-2">
             {BREATH_MODES.map((m) => (
               <button
@@ -579,38 +774,59 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                   setPhaseSecondsLeft(m.in);
                 }}
                 aria-pressed={breathModeId === m.id}
-                className={`min-h-11 rounded-full border px-3 text-xs font-semibold ${
+                className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-semibold ${
                   breathModeId === m.id
                     ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                     : 'border-night-700 text-mist-500 hover:text-mist-100'
                 }`}
               >
-                {m.label}
+                {tr(m.label, m.labelBn)}
               </button>
             ))}
           </div>
 
-          <p className="font-display text-xl text-mist-50" role="status" aria-live="polite">
+          <p
+            className="font-display text-xl text-mist-50"
+            aria-hidden={breathAuto || undefined}
+            role={breathAuto ? undefined : 'status'}
+            aria-live={breathAuto ? undefined : 'polite'}
+          >
             {breathInstruction}
           </p>
+          {breathAuto && (
+            <p className="sr-only" role="status" aria-live="polite">
+              {breathPhaseAnnouncement}
+            </p>
+          )}
 
           <div className="flex h-56 items-center justify-center">
             <button
               type="button"
               aria-label={
                 breathAuto
-                  ? `Breathing orb active: ${
-                      breathPhase === 'in'
-                        ? 'breathe in'
-                        : breathPhase === 'hold'
-                          ? 'hold'
-                          : breathPhase === 'out'
-                            ? 'breathe out'
-                            : 'rest'
-                    }`
+                  ? tr(
+                      `Breathing orb active: ${
+                        breathPhase === 'in'
+                          ? 'breathe in'
+                          : breathPhase === 'hold'
+                            ? 'hold'
+                            : breathPhase === 'out'
+                              ? 'breathe out'
+                              : 'rest'
+                      }`,
+                      `শ্বাসের গোলক চালু আছে: ${
+                        breathPhase === 'in'
+                          ? 'শ্বাস নিন'
+                          : breathPhase === 'hold'
+                            ? 'ধরে রাখুন'
+                            : breathPhase === 'out'
+                              ? 'শ্বাস ছাড়ুন'
+                              : 'বিশ্রাম'
+                      }`,
+                    )
                   : holding
-                    ? 'Inhaling, release to breathe out'
-                    : 'Press and hold to breathe in'
+                    ? tr('Inhaling, release to breathe out', 'শ্বাস নিচ্ছেন, শ্বাস ছাড়তে ছেড়ে দিন')
+                    : tr('Press and hold to breathe in', 'শ্বাস নিতে চেপে ধরে রাখুন')
               }
               onPointerDown={() => {
                 if (!breathAuto) {
@@ -657,15 +873,15 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
             >
               {breathAuto
                 ? breathPhase === 'in'
-                  ? 'In'
+                  ? tr('In', 'শ্বাস নিন')
                   : breathPhase === 'hold'
-                    ? 'Hold'
+                    ? tr('Hold', 'ধরে রাখুন')
                     : breathPhase === 'out'
-                      ? 'Out'
-                      : 'Rest'
+                      ? tr('Out', 'শ্বাস ছাড়ুন')
+                      : tr('Rest', 'বিশ্রাম')
                 : holding
-                  ? 'Inhaling…'
-                  : 'Hold me'}
+                  ? tr('Inhaling…', 'শ্বাস নিচ্ছেন…')
+                  : tr('Hold me', 'আমাকে ধরে রাখুন')}
             </button>
           </div>
 
@@ -682,12 +898,15 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                   playTone(329.63, 0.8, 0.04, false);
                 }
               }}
-              className="min-h-11 rounded-2xl border border-glow-400/40 bg-glow-500/15 px-4 text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
+              className="min-h-11 min-w-11 rounded-2xl border border-glow-400/40 bg-glow-500/15 px-4 text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
             >
-              {breathAuto ? 'Switch to manual hold' : 'Start guided auto-pace'}
+              {breathAuto ? tr('Switch to manual hold', 'নিজে ধরে রাখার ধরনে যান') : tr('Start guided auto-pace', 'গাইডেড অটো-গতি শুরু করুন')}
             </button>
             <span className="text-xs text-mist-500">
-              {breathCycles} {breathCycles === 1 ? 'breath' : 'breaths'} completed
+              {tr(
+                `${breathCycles} ${breathCycles === 1 ? 'breath' : 'breaths'} completed`,
+                `${breathCycles}টি শ্বাস সম্পন্ন হয়েছে`,
+              )}
             </span>
           </div>
         </div>
@@ -695,42 +914,48 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
 
       {/* GAME 3: Nature Memory Match */}
       {tab === 'match' && (
-        <div className="space-y-3">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-match"
+          aria-labelledby="calm-games-tab-match"
+          className="space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-mist-100" role="status" aria-live="polite">
-              {matchFeedback} ({matched.length}/{pairCount} pairs)
+              {tr(matchFeedback.en, matchFeedback.bn)}{' '}
+              {tr(`(${matched.length}/${pairCount} pairs)`, `(${matched.length}/${pairCount} জোড়া)`)}
             </p>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 aria-pressed={pairCount === 4}
                 onClick={() => resetMatch(4)}
-                className={`min-h-11 rounded-full border px-3 text-xs font-medium ${
+                className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-medium ${
                   pairCount === 4
                     ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                     : 'border-night-700 text-mist-500'
                 }`}
               >
-                4 pairs
+                {tr('4 pairs', '4 জোড়া')}
               </button>
               <button
                 type="button"
                 aria-pressed={pairCount === 6}
                 onClick={() => resetMatch(6)}
-                className={`min-h-11 rounded-full border px-3 text-xs font-medium ${
+                className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-medium ${
                   pairCount === 6
                     ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                     : 'border-night-700 text-mist-500'
                 }`}
               >
-                6 pairs
+                {tr('6 pairs', '6 জোড়া')}
               </button>
               <button
                 type="button"
                 onClick={() => resetMatch(pairCount)}
-                className="min-h-11 rounded-full border border-night-700 px-3 text-xs font-medium text-glow-300"
+                className="min-h-11 min-w-11 rounded-full border border-night-700 px-3 text-xs font-medium text-glow-300"
               >
-                Shuffle
+                {tr('Shuffle', 'এলোমেলো করুন')}
               </button>
             </div>
           </div>
@@ -748,10 +973,10 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                   disabled={isDone}
                   aria-label={
                     isDone
-                      ? `${card.label} card, matched`
+                      ? tr(`${card.label} card, matched`, `${card.labelBn} কার্ড, মিলেছে`)
                       : isOpen
-                        ? `${card.label} card`
-                        : `Hidden card ${idx + 1}`
+                        ? tr(`${card.label} card`, `${card.labelBn} কার্ড`)
+                        : tr(`Hidden card ${idx + 1}`, `লুকানো কার্ড ${idx + 1}`)
                   }
                   aria-pressed={isOpen}
                   className={`flex min-h-20 flex-col items-center justify-center rounded-2xl border-2 p-2 transition-all active:scale-95 ${
@@ -765,7 +990,7 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                   {isOpen ? (
                     <>
                       <IconComp className="h-6 w-6" aria-hidden="true" />
-                      <span className="mt-1 text-[11px] font-semibold">{card.label}</span>
+                      <span className="mt-1 text-[11px] font-semibold">{tr(card.label, card.labelBn)}</span>
                     </>
                   ) : (
                     <span aria-hidden="true" className="text-lg font-medium text-mist-600">•</span>
@@ -778,20 +1003,32 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
       )}
 
       {/* GAME 4: Harmonic Zen Grid */}
-      {tab === 'worry' && <WorryBalloon />}
+      {tab === 'worry' && (
+        <div role="tabpanel" id="calm-games-panel-worry" aria-labelledby="calm-games-tab-worry">
+          <WorryBalloon />
+        </div>
+      )}
 
       {tab === 'grid' && (
-        <div className="space-y-3">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-grid"
+          aria-labelledby="calm-games-tab-grid"
+          className="space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-mist-300">
-              Tap tiles to play soft notes and light calm ripples ({litCount} lit · {gridTaps} taps).
+              {tr(
+                `Tap tiles to play soft notes and light calm ripples (${litCount} lit · ${gridTaps} taps).`,
+                `নরম সুর বাজাতে ও শান্ত ঢেউ জ্বালাতে টাইলসে ট্যাপ করুন (${litCount}টি জ্বলছে · ${gridTaps}টি ট্যাপ)।`,
+              )}
             </p>
             <button
               type="button"
               onClick={() => setGridActive(Array(16).fill(false))}
-              className="min-h-11 rounded-full border border-night-700 px-3 text-xs font-medium text-glow-300"
+              className="min-h-11 min-w-11 rounded-full border border-night-700 px-3 text-xs font-medium text-glow-300"
             >
-              Clear board
+              {tr('Clear board', 'বোর্ড পরিষ্কার করুন')}
             </button>
           </div>
           <div className="mx-auto grid max-w-sm grid-cols-4 gap-2.5">
@@ -803,7 +1040,7 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
                   type="button"
                   onClick={() => tapZenTile(idx)}
                   aria-pressed={on}
-                  aria-label={`Zen tile ${idx + 1}${on ? ' lit' : ''}`}
+                  aria-label={tr(`Zen tile ${idx + 1}${on ? ' lit' : ''}`, `জেন টাইল ${idx + 1}${on ? ' জ্বলছে' : ''}`)}
                   className={`aspect-square min-h-14 rounded-2xl border-2 transition-all duration-200 active:scale-90 ${
                     on
                       ? 'border-glow-400 bg-glow-500/35 shadow-[0_6px_18px_rgba(36,56,43,0.14)]'
@@ -815,6 +1052,202 @@ export default function CalmGames({ compact = false }: { compact?: boolean }) {
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* GAME 5: Calm Dot — one large dot, moves only when tapped */}
+      {tab === 'dot' && (
+        <div
+          role="tabpanel"
+          id="calm-games-panel-dot"
+          aria-labelledby="calm-games-tab-dot"
+          className="space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-glow-400/25 bg-glow-500/10 px-4 py-2.5">
+            <p
+              className="text-sm font-medium text-mist-50"
+              role="status"
+              aria-live="polite"
+            >
+              {dot.complete
+                ? tr(
+                    'Round complete. Rest here, or tap the dot to go again.',
+                    'রাউন্ড শেষ। এখানে বিশ্রাম নিন, অথবা আবার খেলতে বিন্দুটিতে ট্যাপ করুন।',
+                  )
+                : tr(
+                    'Tap the dot. It only moves when you tap — nothing is timed.',
+                    'বিন্দুটিতে ট্যাপ করুন। আপনি ট্যাপ করলেই শুধু নড়ে — কোনো সময়ের চাপ নেই।',
+                  )}
+            </p>
+            <span className="shrink-0 text-xs font-semibold text-glow-300">
+              {tr(
+                `${dot.taps}/${DOT_GOAL} taps`,
+                `${dot.taps}/${DOT_GOAL} ট্যাপ`,
+              )}
+            </span>
+          </div>
+          <div className="relative h-64 w-full overflow-hidden rounded-3xl border border-night-700/80 bg-night-950/60 select-none sm:h-72">
+            <button
+              type="button"
+              onClick={handleTapDot}
+              aria-label={
+                dot.complete
+                  ? tr(
+                      'Calm dot, round complete, tap to play again',
+                      'শান্ত বিন্দু, রাউন্ড শেষ, আবার খেলতে ট্যাপ করুন',
+                    )
+                  : tr(
+                      `Calm dot, tap ${dot.taps + 1} of ${DOT_GOAL}`,
+                      `শান্ত বিন্দু, ${DOT_GOAL}টির মধ্যে ${dot.taps + 1} নম্বর ট্যাপ`,
+                    )
+              }
+              style={{
+                left: `${dotPos.x}%`,
+                top: `${dotPos.y}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="absolute grid h-[88px] w-[88px] touch-manipulation place-items-center rounded-full border-2 border-glow-400/70 bg-glow-500/25 text-xs font-semibold text-mist-50 shadow-md motion-safe:transition-[left,top] motion-safe:duration-500 motion-safe:ease-in-out motion-safe:active:scale-95"
+            >
+              {dot.complete ? tr('Done', 'শেষ') : tr('Tap', 'ট্যাপ করুন')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* GAME 6: Color + Shape Match */}
+      {tab === 'colour' && (
+        <div
+          role="tabpanel"
+          id="calm-games-panel-colour"
+          aria-labelledby="calm-games-tab-colour"
+          className="space-y-3"
+        >
+          <div className="rounded-2xl border border-glow-400/25 bg-glow-500/10 px-4 py-2.5">
+            <p
+              className="text-sm font-medium text-mist-50"
+              role="status"
+              aria-live="polite"
+            >
+              {colour.complete
+                ? tr(
+                    'All matched. Take one slow breath — keep going only if you want.',
+                    'সব মিলেছে। একটি ধীর শ্বাস নিন — ইচ্ছে হলেই কেবল চালিয়ে যান।',
+                  )
+                : colour.lastPick === 'gentle'
+                  ? tr(
+                      `Not that one — no rush. Find the ${colourTarget.label.toLowerCase()}.`,
+                      `ওটা নয় — তাড়া নেই। ${colourTarget.labelBn} খুঁজুন।`,
+                    )
+                  : tr(
+                      `Tap the ${colourTarget.label.toLowerCase()}.`,
+                      `${colourTarget.labelBn} ট্যাপ করুন।`,
+                    )}{' '}
+              <span className="text-xs font-semibold text-glow-300">
+                {tr(
+                  `(${colour.matches}/${COLOUR_GOAL} matched)`,
+                  `(${colour.matches}/${COLOUR_GOAL} মিলেছে)`,
+                )}
+              </span>
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {colour.optionIds.map((id) => {
+              const tile =
+                COLOUR_TILES.find((item) => item.id === id) ?? COLOUR_TILES[0];
+              const tried = colour.triedIds.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={colour.complete}
+                  onClick={() => handleChooseColour(id)}
+                  aria-label={tr(tile.label, tile.labelBn)}
+                  className={`flex min-h-24 touch-manipulation flex-col items-center justify-center rounded-3xl border-2 p-3 motion-safe:transition-opacity motion-safe:active:scale-95 ${COLOUR_TILE_CLASSES[id]} ${tried ? 'opacity-40' : ''}`}
+                >
+                  <span aria-hidden="true" className="text-3xl leading-none">
+                    {tile.symbol}
+                  </span>
+                  <span className="mt-1.5 text-xs font-semibold text-mist-50">
+                    {tr(tile.label, tile.labelBn)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {colour.complete && (
+            <button
+              type="button"
+              onClick={() => setColour((prev) => restartColourGame(prev))}
+              className="min-h-12 w-full rounded-2xl border border-glow-400/40 bg-glow-500/15 px-4 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
+            >
+              {tr('Keep going', 'চালিয়ে যান')}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* GAME 7: Count Back by 3 */}
+      {tab === 'countback' && (
+        <div
+          role="tabpanel"
+          id="calm-games-panel-countback"
+          aria-labelledby="calm-games-tab-countback"
+          className="space-y-3 text-center"
+        >
+          <p className="text-sm text-mist-300" role="status" aria-live="polite">
+            {countBack.complete
+              ? tr(
+                  'You reached zero. Rest, or start again when you are ready.',
+                  'শূন্যে পৌঁছেছেন। বিশ্রাম নিন, অথবা প্রস্তুত হলে আবার শুরু করুন।',
+                )
+              : countBack.lastPick === 'gentle'
+                ? tr(
+                    'Not that one — try another. No rush, nothing to lose.',
+                    'ওটা নয় — আরেকটি চেষ্টা করুন। তাড়া নেই, হারানোর কিছু নেই।',
+                  )
+                : tr(
+                    'Count back by 3. Which number comes next?',
+                    '3 করে উল্টো গুনুন। পরের সংখ্যাটি কোনটি?',
+                  )}
+          </p>
+          <p
+            className="font-display text-6xl text-mist-50"
+            aria-label={tr(
+              `Current number ${countBack.current}`,
+              `বর্তমান সংখ্যা ${countBack.current}`,
+            )}
+          >
+            {countBack.current}
+          </p>
+          {!countBack.complete && (
+            <div className="mx-auto grid max-w-sm grid-cols-3 gap-2.5">
+              {countBack.choices.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => handleChooseCountBack(value)}
+                  aria-label={tr(`Next number ${value}`, `পরের সংখ্যা ${value}`)}
+                  className="min-h-16 touch-manipulation rounded-3xl border-2 border-night-700 bg-night-950/60 text-2xl font-semibold text-mist-50 hover:border-glow-400/50 motion-safe:active:scale-95"
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setCountBack((prev) => restartCountBack(prev))}
+            className={`min-h-12 rounded-2xl border px-4 text-sm font-semibold ${
+              countBack.complete
+                ? 'w-full border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25'
+                : 'border-night-700 text-glow-300'
+            }`}
+          >
+            {tr(
+              `Start again from ${COUNT_BACK_START}`,
+              `${COUNT_BACK_START} থেকে আবার শুরু করুন`,
+            )}
+          </button>
         </div>
       )}
     </Card>

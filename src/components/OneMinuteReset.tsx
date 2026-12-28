@@ -94,7 +94,6 @@ export default function OneMinuteReset() {
     return () => window.clearTimeout(id);
     // goTo is stable enough for this pacer; re-running on its identity
     // would reset the one-second tick.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, paused, secondsLeft, phase, breath]);
 
   if (stage === 'intro') {
@@ -106,7 +105,7 @@ export default function OneMinuteReset() {
         <button
           type="button"
           onClick={() => goTo('shoulders')}
-          className="min-h-[72px] w-full rounded-3xl bg-glow-400 px-6 text-lg font-semibold text-night-950 hover:bg-glow-300"
+          className="min-h-[72px] w-full rounded-3xl bg-glow-400 px-6 text-lg font-semibold text-on-accent hover:bg-glow-300"
         >
           {t('reset.start')}
         </button>
@@ -198,7 +197,7 @@ export default function OneMinuteReset() {
         <button
           type="button"
           onClick={next}
-          className="min-h-[72px] w-full rounded-3xl bg-glow-400 px-6 text-lg font-semibold text-night-950 hover:bg-glow-300"
+          className="min-h-[72px] w-full rounded-3xl bg-glow-400 px-6 text-lg font-semibold text-on-accent hover:bg-glow-300"
         >
           {t('reset.next')}
         </button>
@@ -208,7 +207,7 @@ export default function OneMinuteReset() {
         <button
           type="button"
           onClick={() => goTo('shoulders')}
-          className="min-h-[72px] w-full rounded-3xl bg-glow-400 px-6 text-lg font-semibold text-night-950 hover:bg-glow-300"
+          className="min-h-[72px] w-full rounded-3xl bg-glow-400 px-6 text-lg font-semibold text-on-accent hover:bg-glow-300"
         >
           {t('reset.restart')}
         </button>

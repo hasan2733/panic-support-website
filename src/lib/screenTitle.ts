@@ -17,10 +17,13 @@ const TAB_KEYS: Record<TabId, StringKey | null> = {
 };
 
 const MORE_KEYS: Record<Exclude<MoreView, null>, StringKey> = {
+  checkin: 'nav.checkin',
+  routine: 'nav.routine',
   episodes: 'nav.episodes',
   faith: 'nav.faith',
   settings: 'nav.settings',
   'emergency-map': 'nav.hospitals',
+  'calm-plan': 'nav.calmPlan',
 };
 
 export interface ScreenState {

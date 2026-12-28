@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_UTTERANCE_CHARS, speakInSentences, splitSentences } from './speech';
+import {
+  MAX_UTTERANCE_CHARS,
+  pickVoice,
+  speakInSentences,
+  splitSentences,
+} from './speech';
 
 describe('splitSentences', () => {
   it('splits English on . ! and ?', () => {
@@ -34,11 +39,12 @@ describe('splitSentences', () => {
   });
 
   it('does not split inside numbers or after common abbreviations', () => {
-    expect(splitSentences('Breathe for 3.5 seconds. Dr. Khan agrees.')).toEqual([
-      'Breathe for 3.5 seconds.',
-      'Dr. Khan agrees.',
+    expect(splitSentences('Breathe for 3.5 seconds. Dr. Khan agrees.')).toEqual(
+      ['Breathe for 3.5 seconds.', 'Dr. Khan agrees.'],
+    );
+    expect(splitSentences('Use e.g. a slow count.')).toEqual([
+      'Use e.g. a slow count.',
     ]);
-    expect(splitSentences('Use e.g. a slow count.')).toEqual(['Use e.g. a slow count.']);
   });
 
   it('does not treat a list number as a sentence', () => {
@@ -77,8 +83,11 @@ describe('splitSentences', () => {
     const long = `${'word, '.repeat(80)}end.`;
     const parts = splitSentences(long);
     expect(parts.length).toBeGreaterThan(1);
-    for (const part of parts) expect(part.length).toBeLessThanOrEqual(MAX_UTTERANCE_CHARS);
-    expect(parts.join(' ').replace(/\s+/g, ' ')).toBe(long.replace(/\s+/g, ' ').trim());
+    for (const part of parts)
+      expect(part.length).toBeLessThanOrEqual(MAX_UTTERANCE_CHARS);
+    expect(parts.join(' ').replace(/\s+/g, ' ')).toBe(
+      long.replace(/\s+/g, ' ').trim(),
+    );
   });
 
   it('cuts a very long run without spaces', () => {
@@ -154,7 +163,9 @@ describe('speakInSentences', () => {
     speakInSentences(synth, makeUtterance, 'One. Two.', { onEnd: first });
     const old = [...synth.spoken];
     speakInSentences(synth, makeUtterance, 'Three.', { onEnd: second });
-    old.forEach((u) => u.onerror?.(new Event('error') as SpeechSynthesisErrorEvent));
+    old.forEach((u) =>
+      u.onerror?.(new Event('error') as SpeechSynthesisErrorEvent),
+    );
     expect(first).not.toHaveBeenCalled();
     expect(second).not.toHaveBeenCalled();
     synth.spoken[2].onend?.(new Event('end') as SpeechSynthesisEvent);
@@ -163,13 +174,57 @@ describe('speakInSentences', () => {
 
   it('uses the given rate', () => {
     const synth = fakeSynth();
-    speakInSentences(synth, makeUtterance, 'One.', { rate: 1.2, onEnd: vi.fn() });
+    speakInSentences(synth, makeUtterance, 'One.', {
+      rate: 1.2,
+      onEnd: vi.fn(),
+    });
     expect(synth.spoken[0].rate).toBe(1.2);
   });
 
   it('still cancels earlier speech but queues nothing for empty text', () => {
     const synth = fakeSynth();
-    expect(speakInSentences(synth, makeUtterance, ' ', { onEnd: vi.fn() })).toBe(0);
+    expect(
+      speakInSentences(synth, makeUtterance, ' ', { onEnd: vi.fn() }),
+    ).toBe(0);
     expect(synth.calls).toEqual(['cancel']);
+  });
+});
+
+describe('pickVoice', () => {
+  const voice = (lang: string, extra: Partial<SpeechSynthesisVoice> = {}) =>
+    ({
+      lang,
+      name: lang,
+      default: false,
+      localService: false,
+      ...extra,
+    }) as SpeechSynthesisVoice;
+
+  it('prefers an exact bn-BD voice, then any Bangla voice', () => {
+    const voices = [voice('en-US'), voice('bn-IN'), voice('bn-BD')];
+    expect(pickVoice(voices, 'bn-BD')?.lang).toBe('bn-BD');
+    expect(pickVoice(voices.slice(0, 2), 'bn-BD')?.lang).toBe('bn-IN');
+  });
+
+  it('picks an English voice for English and null when none matches', () => {
+    expect(pickVoice([voice('bn-BD'), voice('en-GB')], 'en-US')?.lang).toBe(
+      'en-GB',
+    );
+    expect(pickVoice([voice('en-US')], 'bn-BD')).toBeNull();
+    expect(pickVoice([], 'bn-BD')).toBeNull();
+  });
+
+  it('sets lang and voice on every utterance', () => {
+    const synth = fakeSynth();
+    const bn = voice('bn-BD');
+    speakInSentences(synth, makeUtterance, 'শ্বাস নিন। আপনি পারবেন।', {
+      lang: 'bn-BD',
+      voice: bn,
+      onEnd: vi.fn(),
+    });
+    expect(synth.spoken).toHaveLength(2);
+    expect(
+      synth.spoken.every((u) => u.lang === 'bn-BD' && u.voice === bn),
+    ).toBe(true);
   });
 });

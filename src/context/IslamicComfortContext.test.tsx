@@ -35,7 +35,9 @@ describe('Islamic comfort opt-in (#125)', () => {
     expect(localStorage.getItem(ISLAMIC_COMFORT_STORAGE_KEY)).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'toggle' }));
     expect(screen.getByText('islamic-content-hidden')).toBeInTheDocument();
-    expect(localStorage.getItem(ISLAMIC_COMFORT_STORAGE_KEY)).toBe('false');
+    // Clearing removes both keys so nothing is chosen (#350).
+    expect(localStorage.getItem(ISLAMIC_COMFORT_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem('psw_faith_choice')).toBeNull();
   });
 
   it('restores a previous opt-in from this device only', () => {

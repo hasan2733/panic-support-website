@@ -5,6 +5,12 @@
  * or cleared time never silently re-arms the 19:30 default.
  */
 import { useEffect, useRef } from 'react';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  getActiveDataScope,
+  scopedKey,
+  type DataScope,
+} from '../lib/dataStores';
 
 export interface CheckInReminderSettings {
   enabled: boolean;
@@ -12,6 +18,10 @@ export interface CheckInReminderSettings {
 }
 
 export const REMINDER_STORAGE_KEY = 'psw_checkin_reminder';
+
+/** Account-scoped key; the guest scope keeps the historical key. */
+export const reminderStorageKey = (scope: DataScope = getActiveDataScope()) =>
+  scopedKey(REMINDER_STORAGE_KEY, scope);
 export const REMINDER_CHANGED_EVENT = 'psw-checkin-reminder-changed';
 export const DEFAULT_REMINDER: CheckInReminderSettings = {
   enabled: false,
@@ -21,9 +31,11 @@ export const DEFAULT_REMINDER: CheckInReminderSettings = {
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const isValidReminderTime = (t: string) => TIME_RE.test(t);
 
-export function readCheckInReminder(): CheckInReminderSettings {
+export function readCheckInReminder(
+  scope: DataScope = getActiveDataScope(),
+): CheckInReminderSettings {
   try {
-    const saved = localStorage.getItem(REMINDER_STORAGE_KEY);
+    const saved = localStorage.getItem(reminderStorageKey(scope));
     if (saved) {
       const value = JSON.parse(saved) as Partial<CheckInReminderSettings>;
       if (typeof value.time === 'string' && isValidReminderTime(value.time)) {
@@ -38,12 +50,15 @@ export function readCheckInReminder(): CheckInReminderSettings {
   return { ...DEFAULT_REMINDER };
 }
 
-export function saveCheckInReminder(settings: CheckInReminderSettings): void {
+export function saveCheckInReminder(
+  settings: CheckInReminderSettings,
+  scope: DataScope = getActiveDataScope(),
+): void {
   const safe = isValidReminderTime(settings.time)
     ? settings
     : { ...DEFAULT_REMINDER };
   try {
-    localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(safe));
+    localStorage.setItem(reminderStorageKey(scope), JSON.stringify(safe));
   } catch {
     /* storage unavailable */
   }
@@ -81,14 +96,22 @@ export function useCheckInReminder(active: boolean, onRemind: () => void) {
       }, msUntilNext(settings.time));
     };
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === REMINDER_STORAGE_KEY) schedule();
+      if (
+        event.key === null ||
+        event.key === REMINDER_STORAGE_KEY ||
+        event.key === reminderStorageKey()
+      ) {
+        schedule();
+      }
     };
     schedule();
     window.addEventListener(REMINDER_CHANGED_EVENT, schedule);
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, schedule);
     window.addEventListener('storage', onStorage);
     return () => {
       clear();
       window.removeEventListener(REMINDER_CHANGED_EVENT, schedule);
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, schedule);
       window.removeEventListener('storage', onStorage);
     };
   }, [active]);

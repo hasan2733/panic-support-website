@@ -21,10 +21,15 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { formatMessage } from './icu';
 // NOTE: lib/db (Firestore) is imported dynamically below, only when
 // signed in, so it stays out of the first-screen entry chunk (#123).
 
 export type Language = 'en' | 'bn';
+
+/** Ready for future RTL locales; current supported locales (en, bn) are LTR. */
+export const directionForLanguage = (language: Language): 'ltr' | 'rtl' =>
+  language === 'en' || language === 'bn' ? 'ltr' : 'rtl';
 
 export const LANGUAGE_STORAGE_KEY = 'psw_language';
 
@@ -35,14 +40,17 @@ const en = {
   'nav.learn': 'Learn',
   'nav.chat': 'Chat',
   'nav.more': 'More',
+  'nav.checkin': 'Daily check-in',
+  'nav.routine': 'Medicine & routine',
+  'header.routineShort': 'Medicine',
+  'header.hospitalsShort': 'Hospitals',
+  'dash.cardCheckinTitle': 'Daily check-in',
+  'dash.cardCheckinBody': 'Where your time went, five inner voices, your patterns — 2 minutes each evening.',
   'nav.episodes': 'Episode tracker',
   'nav.faith': 'Faith corner',
   'nav.hospitals': 'Nearby hospitals',
   'nav.settings': 'Settings',
-  'nav.episodesHint': 'A calm record of what passed',
-  'nav.faithHint': 'Optional space for reflection',
-  'nav.hospitalsHint': 'Find hospitals near you',
-  'nav.settingsHint': 'Appearance, profile, and safety',
+  'nav.calmPlan': 'My calm plan',
   'nav.navigation': 'Navigation',
   'nav.skipToMain': 'Skip to main content',
   'nav.collapse': 'Collapse navigation',
@@ -54,6 +62,9 @@ const en = {
   'nav.reachRelative': 'Reach relative or friend',
   'nav.reachHint': 'Call, WhatsApp, SMS, or email support',
   'app.reachOut': 'Reach out',
+  'header.language': 'Language',
+  'header.toNight': 'Switch to night theme',
+  'header.toDay': 'Switch to day theme',
 
   'auth.tagline': 'Private · Calm · Yours',
   'auth.subtitle':
@@ -85,6 +96,9 @@ const en = {
   'auth.resetSent': 'Password reset email sent. Check your inbox.',
   'auth.somethingWrong': 'Something went wrong.',
   'about.link': 'About this app, our story',
+  'chat.conversation': 'Conversation',
+  'chat.quickPrompts': 'Quick prompts',
+  'chat.supportPanel': 'Quick support and starter prompts',
   'chat.privacyNote':
     'Privacy: cloud AI chat sends your messages to an external AI provider (Keyless AI or OpenRouter) to generate replies. The Offline CBT Guide stays fully on this device and sends nothing.',
   'chat.autoRouteSwitching':
@@ -107,13 +121,6 @@ const en = {
   'dash.goodMorning': 'Good morning',
   'dash.goodAfternoon': 'Good afternoon',
   'dash.goodEvening': 'Good evening',
-  'dash.sub':
-    'Everything you need for panic waves, anxiety, or heavy low-energy days is right here.',
-  'dash.whatNeed': 'What do you need?',
-  'dash.whatNeedSub': 'All tools in one place — jump straight to what fits right now.',
-  'dash.cardCalmTitle': 'Calm space & games',
-  'dash.cardCalmBody':
-    'Breathing, 5-4-3-2-1 grounding, and interactive calm games.',
   'dash.cardNotesTitle': 'Notes: feel, think, behave',
   'dash.cardNotesBody': '30-second checkboxes & prompts or full CBT records.',
   'dash.cardPracticeTitle': 'Practice & synced audio',
@@ -125,9 +132,9 @@ const en = {
   'dash.cardReachBody': '1-tap Call, WhatsApp, SMS, Share, or Email.',
   'dash.cardFaithTitle': 'Quotes & Faith corner',
   'dash.cardFaithBodyOn':
-    'Hourly motivational & verified Islamic reflections.',
+    'Hourly motivational notes, plus the faith or reflection path you chose.',
   'dash.cardFaithBodyOff':
-    'Hourly motivational notes, plus optional faith reflections you can turn on.',
+    'Hourly motivational notes, plus optional faith or secular reflection you can choose yourself.',
   'dash.cardEpisodesTitle': 'Episode tracker',
   'dash.cardEpisodesBody': 'Spot patterns and build confidence after attacks.',
   'dash.cardHospitalsTitle': 'Nearby hospitals',
@@ -146,6 +153,12 @@ const en = {
   'empty.episodesTitle': 'No episodes logged yet',
   'empty.episodesBody': 'Nothing here yet — log an episode when you feel ready. Each record helps you notice patterns over time.',
   'empty.episodesCta': 'Log your first episode',
+  'episodes.panicLogged': 'panic episodes logged',
+  'episodes.notCounted': '{n} marked “not panic / unsure” — not counted as panic.',
+  'episodes.fromCheckin': 'From daily check-in',
+  'episodes.linkedCheckin': 'Linked to daily check-in',
+  'episodes.todaySummary': 'Today: {panic} panic episode(s) in the tracker. Your daily check-in shows the same count — logging in both places never double-counts.',
+  'episodes.checkinAlready': 'A panic from today’s check-in is already logged here. Logging another entry adds a separate episode.',
   'dash.toolboxEmpty': 'Pin the tools you use most so they are one tap away.',
   'dash.toolboxPin': 'Pin',
   'dash.toolboxUnpin': 'Unpin',
@@ -180,13 +193,50 @@ const en = {
   'dash.smallStepNote':
     'Doing one meaningful thing, even with some anxiety present, is how confidence grows.',
 
-  'dash.calmNowBody': 'Breathing, grounding, and calm games — one tap, nothing to decide.',
   'dash.progressEmptyTitle': 'Your progress will grow here',
   'dash.progressEmptyBody':
     'Practices, notes, and gentle streaks will appear here as you use your space. There is nothing to catch up on — start with one small, kind step.',
   'dash.quoteAuto': 'Auto-updates hourly',
   'dash.quoteIslamic': 'Islamic',
   'dash.quoteFaithLink': 'Open full Faith & Quotes space →',
+  'dash.today': 'Today',
+  'dash.todayMood': 'Mood',
+  'dash.todayCheckin': 'Daily check-in',
+  'dash.todaySleep': 'Sleep',
+  'dash.todayPractice': 'Practice',
+  'dash.done': 'Done',
+  'dash.notYet': 'Not yet',
+  'dash.moodScore': '{score}/10',
+  'dash.sleepValue': '{hours}h · {quality}',
+  'dash.practiceCount': '{n} today',
+  'dash.loadingToday': 'Loading today…',
+  'dash.nextStep': 'One gentle next step',
+  'dash.nextMood':
+    'Pick the face that fits right now — ten seconds, nothing to explain.',
+  'dash.nextSleep': "Note last night's sleep, roughly is fine.",
+  'dash.nextPractice': 'One short practice counts. Two minutes is enough.',
+  'dash.nextCheckin':
+    "Today's check-in takes about two minutes, whenever you are ready.",
+  'dash.nextDoneTitle': 'Everything gentle is done for today',
+  'dash.nextDoneBody':
+    'Mood, sleep, practice and check-in are all noted. Rest is allowed.',
+  'dash.chooseMood': 'Choose a mood',
+  'dash.logSleep': 'Log sleep',
+  'dash.goPractice': 'Open practice',
+  'dash.goCheckin': 'Open daily check-in',
+  'dash.pattern': 'Your last 7 days',
+  'dash.weekActive': 'Active days',
+  'dash.weekCheckins': 'Check-ins',
+  'dash.weekSleepAvg': 'Avg sleep',
+  'dash.ofSeven': '{n} of 7',
+  'dash.welcomeTitle': 'Welcome — start small',
+  'dash.welcomeBody':
+    'Nothing is logged yet, and there is nothing to catch up on. One mood tap or a two-minute check-in is a complete start.',
+  'dash.welcomeGuestBody':
+    "You are browsing as a guest. Today's check-in keeps your mood and patterns on this device only — no account needed.",
+  'dash.welcomeCta': "Do today's check-in",
+  'dash.moodGuest':
+    "Mood faces save to an account. As a guest, today's check-in keeps your mood on this device.",
   'theme.legend': 'Theme',
   'theme.day': 'Day — light and fresh',
   'theme.night': 'Night — low-light colours',
@@ -227,9 +277,9 @@ const en = {
   'sleep.noteMore': ' Keep logging; patterns are easier to notice with more days recorded.',
 
   'panic.youAreHere': 'You are here',
-  'panic.youAreSafe': 'You are safe.',
+  'panic.youAreSafe': 'One moment at a time.',
   'panic.feelingPass':
-    'This feeling is uncomfortable, not dangerous. It will pass on its own.',
+    'This feeling is uncomfortable, and panic waves usually pass. This app cannot tell whether symptoms need medical care — if you have chest pain, trouble breathing, fainting, or feel unsafe, call 999 or seek urgent care.',
   'panic.reachSomeone': 'Reach someone',
   'panic.close': 'Close panic mode',
   'worry.tab': 'Worry balloon',
@@ -250,6 +300,7 @@ const en = {
   'garden.intro':
   'Tap a stone and listen. Every sound fits together — there is no score and nothing to get wrong.',
   'garden.stonesLabel': 'Tone stones',
+  'garden.keyboardHint': 'Keyboard: press 1–7 to play a stone.',
   'garden.stone': 'Tone stone {n}',
   'garden.played': 'Tone {n} played.',
   'garden.mute': 'Mute sound',
@@ -281,7 +332,7 @@ const en = {
   'reset.feetTitle': 'Feet on the floor',
   'reset.feetBody': 'Press both feet flat into the floor. Feel the ground holding you. Now look around and name one colour you can see.',
   'reset.doneTitle': 'You did it',
-  'reset.doneBody': 'You are here, in this moment. This wave will pass, like the ones before it. Stay seated, sip some water if you can.',
+  'reset.doneBody': 'You are here, in this moment. This wave usually eases with time. Stay seated, sip some water if you can. If you have worrying physical symptoms or feel unsafe, call 999 first.',
   'reset.next': 'Next',
   'reset.back': 'Back',
   'reset.skip': 'Skip this step',
@@ -326,7 +377,7 @@ const en = {
     'Tap each circle as you notice one ({done}/{total}). No rush.',
   'panic.wellDone': 'Well done.',
   'panic.hereMoment':
-    'You are here, in this moment. The feeling will pass.',
+    'You are here, in this moment. This wave usually eases with time.',
   'panic.doAgain': 'Do it again',
   'panic.back': 'Back',
   'panic.next': 'Next',
@@ -346,7 +397,118 @@ const en = {
     'When it passes, logging what happened builds evidence that you got through it.',
   'panic.logEpisode': 'Log this episode',
   'panic.guestNote':
-    'Guest mode shows calming tools only — nothing is saved. Closing this space returns to the sign-in screen.',
+    'Guest mode: calming tools work without an account. Anything you save as a guest stays on this device.',
+  'panic.reachOutTitle': 'Need a person right now?',
+  'panic.reachOutBody':
+    'In immediate danger, call 999 first (free, 24/7). Kaan Pete Roi 09612-119911 is open daily 3pm–3am (not 24/7; a normal call charge may apply). You do not need an account to reach out — or reach a trusted person below.',
+  'panic.call999': 'Call 999 (emergency)',
+  'panic.reachOutBodySignedIn':
+    'In immediate danger, call 999 first (free, 24/7). Kaan Pete Roi 09612-119911 is open daily 3pm–3am (not 24/7; a normal call charge may apply). Or reach a trusted person below.',
+  'panic.callKaan':
+    'Kaan Pete Roi 09612-119911 (daily 3pm–3am, not 24/7; normal call charge may apply)',
+  'error.eyebrow': 'Something went wrong',
+  'error.title': 'The app hit an unexpected problem',
+  'error.body':
+    'Your data is safe. You can reload the app, or stay here in a calm space for a moment first.',
+  'error.reload': 'Reload app',
+  'error.calm': 'Open calm space',
+  'error.calmTitle': 'A quiet moment, right here',
+  'error.calmBody':
+    'Drop your shoulders and unclench your jaw. Breathe in gently for 4 seconds, then let the out-breath fall out for 6. Name 3 steady things you can see. If you feel unsafe or have worrying physical symptoms, call 999.',
+  'error.call999': 'Call 999 (emergency)',
+  'offline.body':
+    "You're offline. Calm space, breathing, grounding, games and helplines still work. Your safety plan or chat may need a connection the first time. Sync will resume when you're back online.",
+  'offline.dismiss': 'Dismiss offline notice',
+  'footer.navLabel': 'Footer',
+  'footer.builtWith': 'Built with ❤️ by',
+  'chat.unsavedTitle': 'This reply could not be saved',
+  'chat.unsavedBody':
+    'It is still shown here so you do not lose it. Check your connection, then try saving again — no need to send your message again.',
+  'chat.retrySave': 'Try saving again',
+  'chat.savingReply': 'Saving…',
+
+  'admin.roleAdmin': 'Admin',
+  'admin.roleModerator': 'Moderator',
+  'admin.roleBadgeLabel': 'Your role: {role}',
+  'admin.checkingRole': 'Checking your access…',
+  'admin.kickerAdmin': 'Owner Console · Verified session',
+  'admin.kickerModerator': 'Moderator Console · Verified session',
+  'admin.subModerator':
+    'Moderator dashboard for live notes across Practice, Learning, Faith, and Motivational sections. Member directory and activity are not visible to moderators.',
+  'admin.gateExplain':
+    'Admins sign in with the owner GitHub account or the verified owner email. Moderators sign in with the verified email the admin appointed, then open /admin.',
+  'admin.unauthorizedExplain':
+    'This account is not an admin or moderator yet. If the admin appointed you as a moderator, sign in with that exact verified email, then open /admin again.',
+  'admin.rulesBanner':
+    'Moderator access needs the new Firestore rules published in Firebase Console. Admin access still works; moderator sign-in will work once the rules are published.',
+  'admin.roleCheckFailed':
+    'Could not check your access right now. Check your connection and reload.',
+  'admin.moderatorsTab': 'Moderators',
+  'admin.moderatorsTitle': 'Moderators',
+  'admin.moderatorsSub':
+    'Moderators can manage site notes until their access expires. They cannot see the member directory. Only the admin can appoint or remove moderators.',
+  'admin.moderatorsCannotManage':
+    'Moderators cannot manage moderators. Ask the admin if someone should be added or removed.',
+  'admin.addModerator': 'Add a moderator',
+  'admin.moderatorEmailLabel': 'Moderator email',
+  'admin.moderatorEmailPlaceholder': 'name@example.com',
+  'admin.appoint': 'Appoint moderator',
+  'admin.appointing': 'Appointing…',
+  'admin.appointHint':
+    'Use the exact email they will sign in with. It must be a verified email on their account.',
+  'admin.invalidEmail': 'Enter a valid email address.',
+  'admin.ownerEmailError':
+    'That is the owner email — the owner is already the admin.',
+  'admin.alreadyModerator': '{email} is already a moderator.',
+  'admin.appointed':
+    '{email} is now a moderator. They can sign in with that verified email and open /admin.',
+  'admin.appointFailed':
+    'Could not appoint this moderator. Please try again.',
+  'admin.noModerators': 'No moderators yet',
+  'admin.noModeratorsBody':
+    'Add one by email above, or appoint a member from the Users tab.',
+  'admin.appointedOn': 'Appointed {date}',
+  'admin.removeModerator': 'Remove',
+  'admin.removeModeratorConfirm':
+    'Remove {email} as moderator? They will lose moderator access right away.',
+  'admin.confirmRemove': 'Confirm remove',
+  'admin.cancel': 'Cancel',
+  'admin.removed': '{email} is no longer a moderator.',
+  'admin.removeFailed':
+    'Could not remove this moderator. Please try again.',
+  'admin.moderatorsLoadFailed': 'Could not load the moderator list.',
+  'admin.appointFromDirectory': 'Appoint as moderator',
+  'admin.moderatorBadge': 'Moderator',
+  'admin.directoryReadOnly':
+    'The member directory is visible to the owner admin only.',
+  'admin.sortRecent': 'Sort: Newest members first',
+  'admin.sortName': 'Sort: Name (A–Z)',
+  'admin.sortActivity': 'Sort: Most activity',
+  'admin.showDetails': 'Show details',
+  'admin.hideDetails': 'Hide details',
+  'admin.detailProvider': 'Sign-in provider',
+  'admin.detailJoined': 'Joined',
+  'admin.detailLastActive': 'Last active',
+  'admin.detailEmail': 'Email',
+  'admin.detailUid': 'User ID',
+  'admin.unknown': 'Unknown',
+  'admin.statPractices': 'Practice sessions',
+  'admin.statMoods': 'Mood check-ins',
+  'admin.statThoughts': 'Thought / CBT entries',
+  'admin.statEpisodes': 'Panic episodes',
+  'admin.statSleep': 'Sleep logs',
+  'admin.statFaith': 'Faith notes',
+  'admin.statReflections': 'Reflections',
+  'admin.contentSearchLabel': 'Search notes',
+  'admin.contentSearchPlaceholder': 'Search title, text, or reference…',
+  'admin.contentStatusLabel': 'Filter by status',
+  'admin.contentAll': 'All statuses',
+  'admin.contentPublished': 'Published',
+  'admin.contentDraft': 'Draft / hidden',
+  'admin.contentShowing': 'Showing {shown} of {total} note(s).',
+  'admin.noContentMatch': 'No notes match these filters',
+  'admin.noContentMatchBody':
+    'Try a different section, status, or search word.',
 } as const;
 
 export type StringKey = keyof typeof en;
@@ -359,13 +521,16 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.chat': 'চ্যাট',
   'nav.more': 'আরও',
   'nav.episodes': 'এপিসোড ট্র্যাকার',
-  'nav.faith': 'বিশ্বাসের কোণ',
+  'nav.checkin': 'দৈনিক চেক-ইন',
+  'nav.routine': 'ওষুধ ও রুটিন',
+  'header.routineShort': 'ওষুধ',
+  'header.hospitalsShort': 'হাসপাতাল',
+  'dash.cardCheckinTitle': 'দৈনিক চেক-ইন',
+  'dash.cardCheckinBody': 'সময় কোথায় গেছে, পাঁচটি ভেতরের কণ্ঠ, আপনার প্যাটার্ন — প্রতি সন্ধ্যায় ২ মিনিট।',
+  'nav.faith': 'বিশ্বাস ও উক্তি',
   'nav.hospitals': 'কাছের হাসপাতাল',
   'nav.settings': 'সেটিংস',
-  'nav.episodesHint': 'যা পেরিয়ে গেছে তার শান্ত রেকর্ড',
-  'nav.faithHint': 'ভাবনার জন্য ঐচ্ছিক জায়গা',
-  'nav.hospitalsHint': 'আপনার কাছের হাসপাতাল খুঁজুন',
-  'nav.settingsHint': 'চেহারা, প্রোফাইল ও নিরাপত্তা',
+  'nav.calmPlan': 'আমার শান্ত পরিকল্পনা',
   'nav.navigation': 'নেভিগেশন',
   'nav.skipToMain': 'মূল বিষয়বস্তুতে যান',
   'nav.collapse': 'নেভিগেশন ছোট করুন',
@@ -373,14 +538,17 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.calmSpace': 'শান্ত জায়গা',
   'title.panic': 'প্যানিক মোড',
   'title.about': 'সম্পর্কে',
-  'nav.reachSomeone': 'কারো কাছে পৌঁছান',
-  'nav.reachRelative': 'আত্মীয় বা বন্ধুর কাছে পৌঁছান',
+  'nav.reachSomeone': 'কারো সঙ্গে যোগাযোগ করুন',
+  'nav.reachRelative': 'আত্মীয় বা বন্ধুর সঙ্গে যোগাযোগ করুন',
   'nav.reachHint': 'কল, WhatsApp, SMS বা ইমেইলে সহায়তা',
-  'app.reachOut': 'সহায়তা চান',
+  'app.reachOut': 'সাহায্য চান',
+  'header.language': 'ভাষা',
+  'header.toNight': 'রাতের থিমে যান',
+  'header.toDay': 'দিনের থিমে যান',
 
-  'auth.tagline': 'ব্যক্তিগত · শান্ত · আপনার',
+  'auth.tagline': 'একান্ত · শান্ত · শুধু আপনার',
   'auth.subtitle':
-    'শান্ত অনুশীলন, প্যানিক বোঝা এবং আত্মবিশ্বাস বাড়ানোর একটি নিরিবিলি জায়গা — একবারে একটি ছোট পদক্ষেপ।',
+    'শান্ত থাকার অনুশীলন, প্যানিক বোঝা আর আত্মবিশ্বাস বাড়ানোর নিরিবিলি জায়গা — একটা করে ছোট ধাপে।',
   'auth.welcomeBack': 'আবার স্বাগতম',
   'auth.createSpace': 'আপনার জায়গা তৈরি করুন',
   'auth.resetTitle': 'পাসওয়ার্ড রিসেট করুন',
@@ -397,17 +565,20 @@ const bn: Partial<Record<StringKey, string>> = {
   'auth.signIn': 'সাইন ইন করুন',
   'auth.createAccount': 'অ্যাকাউন্ট তৈরি করুন',
   'auth.sendReset': 'রিসেট ইমেইল পাঠান',
-  'auth.newHere': 'নতুন এখানে? অ্যাকাউন্ট তৈরি করুন',
+  'auth.newHere': 'এখানে নতুন? অ্যাকাউন্ট খুলুন',
   'auth.forgot': 'পাসওয়ার্ড ভুলে গেছেন?',
-  'auth.backToSignIn': 'সাইন ইনে ফিরে যান',
+  'auth.backToSignIn': 'সাইন-ইনে ফিরুন',
   'auth.guestHelp':
-    'আমার এখনই সাহায্য দরকার — অ্যাকাউন্ট ছাড়াই শান্ত জায়গা খুলুন',
+    'আমার এখনই সাহায্য দরকার — অ্যাকাউন্ট ছাড়াই মন শান্ত করার জায়গায় যান',
   'auth.google': 'Google দিয়ে চালিয়ে যান',
   'auth.reload': 'অ্যাপ আবার লোড করুন',
   'auth.nameRequired': 'অ্যাকাউন্ট তৈরি করতে আপনার নাম লিখুন।',
   'auth.resetSent': 'পাসওয়ার্ড রিসেট ইমেইল পাঠানো হয়েছে। আপনার ইনবক্স দেখুন।',
   'auth.somethingWrong': 'কিছু একটা ভুল হয়েছে।',
   'about.link': 'এই অ্যাপ সম্পর্কে, আমাদের গল্প',
+  'chat.conversation': 'কথোপকথন',
+  'chat.quickPrompts': 'তৈরি বাক্য',
+  'chat.supportPanel': 'সহায়তা ও শুরু করার তৈরি বাক্য',
   'chat.privacyNote':
     'গোপনীয়তা: ক্লাউড AI চ্যাট উত্তর তৈরির জন্য আপনার বার্তা বাইরের AI প্রোভাইডারের কাছে পাঠায় (Keyless AI বা OpenRouter)। Offline CBT Guide সম্পূর্ণ এই ডিভাইসেই থাকে, কিছুই পাঠায় না।',
   'chat.autoRouteSwitching':
@@ -428,38 +599,29 @@ const bn: Partial<Record<StringKey, string>> = {
   'auth.verifyDelete': 'বরং এই অ্যাকাউন্ট মুছে ফেলুন',
 
   'dash.goodMorning': 'শুভ সকাল',
-  'dash.goodAfternoon': 'শুভ অপরাহ্ণ',
+  'dash.goodAfternoon': 'শুভ বিকেল',
   'dash.goodEvening': 'শুভ সন্ধ্যা',
-  'dash.sub':
-    'প্যানিকের ঢেউ, উদ্বেগ বা ভারী কম-শক্তির দিনের জন্য যা যা দরকার, সব এখানেই আছে।',
-  'dash.whatNeed': 'আপনার কী দরকার?',
-  'dash.whatNeedSub':
-    'সব টুল এক জায়গায় — এখন যেটা মানানসই, সোজা সেখানে যান।',
-  'dash.cardCalmTitle': 'শান্ত জায়গা ও খেলা',
-  'dash.cardCalmBody':
-    'শ্বাস-প্রশ্বাস, 5-4-3-2-1 গ্রাউন্ডিং এবং ইন্টারঅ্যাক্টিভ শান্ত খেলা।',
-  'dash.cardNotesTitle': 'নোট: অনুভব, ভাবনা, আচরণ',
-  'dash.cardNotesBody': '30-সেকেন্ডের চেকবক্স ও প্রম্পট অথবা পূর্ণ CBT রেকর্ড।',
+  'dash.cardNotesTitle': 'নোট: অনুভূতি, চিন্তা, আচরণ',
+  'dash.cardNotesBody': '30 সেকেন্ডের ছোট চেকবক্স ও প্রশ্ন, অথবা পুরো CBT রেকর্ড।',
   'dash.cardPracticeTitle': 'অনুশীলন ও সিঙ্ক করা অডিও',
-  'dash.cardPracticeBody':
-    'ট্রান্সক্রিপ্ট ও বলা ধাপের সঙ্গে সিঙ্ক করা গাইডেড অডিও।',
+  'dash.cardPracticeBody': 'গাইডেড অডিও — অডিওর সঙ্গে মিলিয়ে লেখা ও ধাপে ধাপে বলা নির্দেশনা।',
   'dash.cardChatTitle': 'AI সঙ্গীর সঙ্গে কথা বলুন',
-  'dash.cardChatBody': 'ফ্রি কী-ছাড়া AI মডেল + অফলাইন CBT গাইড।',
-  'dash.cardReachTitle': 'আত্মীয় বা বন্ধুর কাছে পৌঁছান',
+  'dash.cardChatBody': 'ফ্রি AI মডেল (API কী লাগে না) + অফলাইন CBT গাইড।',
+  'dash.cardReachTitle': 'কারো সঙ্গে যোগাযোগ করুন',
   'dash.cardReachBody': '1-ট্যাপে কল, WhatsApp, SMS, শেয়ার বা ইমেইল।',
-  'dash.cardFaithTitle': 'উক্তি ও বিশ্বাসের কোণ',
+  'dash.cardFaithTitle': 'উক্তি ও বিশ্বাস',
   'dash.cardFaithBodyOn':
-    'প্রতি ঘণ্টায় অনুপ্রেরণামূলক ও যাচাইকৃত ইসলামিক ভাবনা।',
+    'প্রতি ঘণ্টায় অনুপ্রেরণামূলক নোট, সঙ্গে আপনার বেছে নেওয়া ধর্ম বা ভাবনার পথ।',
   'dash.cardFaithBodyOff':
-    'প্রতি ঘণ্টায় অনুপ্রেরণামূলক নোট, সঙ্গে ঐচ্ছিক বিশ্বাসের ভাবনা যা আপনি চালু করতে পারেন।',
+    'প্রতি ঘণ্টায় অনুপ্রেরণামূলক নোট, সঙ্গে ঐচ্ছিক ধর্মীয় বা ধর্মনিরপেক্ষ ভাবনা যা আপনি নিজে বেছে নিতে পারেন।',
   'dash.cardEpisodesTitle': 'এপিসোড ট্র্যাকার',
-  'dash.cardEpisodesBody': 'ধাঁচ লক্ষ করুন এবং আক্রমণের পর আত্মবিশ্বাস গড়ুন।',
+  'dash.cardEpisodesBody': 'ধরন বুঝুন, প্যানিক অ্যাটাকের পর আত্মবিশ্বাস বাড়ান।',
   'dash.cardHospitalsTitle': 'কাছের হাসপাতাল',
   'dash.cardHospitalsBody': 'আপনার অবস্থানের কাছের জরুরি ক্লিনিক খুঁজুন।',
   'dash.cardLearnTitle': 'শেখার লাইব্রেরি',
-  'dash.cardLearnBody': 'সর্বশেষ প্যানিক/উদ্বেগ গবেষণা ও পরিষ্কার CBT গাইড।',
+  'dash.cardLearnBody': 'প্যানিক/উদ্বেগ নিয়ে নতুন গবেষণা আর সহজ ভাষায় CBT গাইড।',
   'dash.cardSettingsTitle': 'সেটিংস ও নিরাপত্তা পরিকল্পনা',
-  'dash.cardSettingsBody': 'থিম, বিশ্বস্ত যোগাযোগ, API কী এবং ডেটা রপ্তানি।',
+  'dash.cardSettingsBody': 'থিম, বিশ্বস্ত মানুষের নম্বর, API কী ও ডেটা এক্সপোর্ট।',
   'dash.toolbox': 'আমার টুলবক্স',
   'dash.toolboxEdit': 'সম্পাদনা',
   'dash.toolboxDone': 'হয়েছে',
@@ -469,11 +631,17 @@ const bn: Partial<Record<StringKey, string>> = {
   'empty.episodesTitle': 'এখনও কোনো এপিসোড লেখা হয়নি',
   'empty.episodesBody': 'এখানে এখনও কিছু নেই — প্রস্তুত মনে হলে একটি এপিসোড লিখে রাখুন। প্রতিটি রেকর্ড সময়ের সাথে ধরন বুঝতে সাহায্য করে।',
   'empty.episodesCta': 'প্রথম এপিসোড লিখুন',
+  'episodes.panicLogged': 'প্যানিক এপিসোড লেখা আছে',
+  'episodes.notCounted': '{n}টি “প্যানিক নয় / নিশ্চিত নই” হিসেবে চিহ্নিত — প্যানিক হিসেবে গণনা হয় না।',
+  'episodes.fromCheckin': 'দৈনিক চেক-ইন থেকে',
+  'episodes.linkedCheckin': 'দৈনিক চেক-ইনের সঙ্গে যুক্ত',
+  'episodes.todaySummary': 'আজ: ট্র্যাকারে {panic}টি প্যানিক এপিসোড। দৈনিক চেক-ইনেও একই সংখ্যা দেখায় — দুই জায়গায় লিখলে দ্বিগুণ গণনা হয় না।',
+  'episodes.checkinAlready': 'আজকের চেক-ইনের প্যানিক ইতিমধ্যে এখানে লেখা আছে। আরেকটি এন্ট্রি লিখলে তা আলাদা এপিসোড হিসেবে যোগ হবে।',
   'dash.toolboxEmpty': 'যে টুলগুলো সবচেয়ে বেশি ব্যবহার করেন সেগুলো পিন করুন, এক ট্যাপেই পাবেন।',
   'dash.toolboxPin': 'পিন',
   'dash.toolboxUnpin': 'আনপিন',
-  'dash.toolboxUp': 'আগে সরান',
-  'dash.toolboxDown': 'পরে সরান',
+  'dash.toolboxUp': 'উপরে সরান',
+  'dash.toolboxDown': 'নিচে সরান',
   'dash.toolboxAdd': 'টুলবক্সে একটি টুল যোগ করুন',
   'dash.toolboxFull': 'টুলবক্স ভর্তি (৬টি)। নতুন যোগ করতে একটি আনপিন করুন।',
   'dash.hiddenNotes': 'অনুপ্রেরণামূলক নোট লুকানো আছে।',
@@ -484,18 +652,18 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.moodCalm': 'শান্ত',
   'dash.moodOkay': 'ঠিক আছে',
   'dash.moodAnxious': 'উদ্বিগ্ন',
-  'dash.moodTense': 'টানটান',
-  'dash.moodLow': 'মন খারাপ',
+  'dash.moodTense': 'টেনশনে',
+  'dash.moodLow': 'মন ভালো নেই',
   'dash.moodNoted':
     'লিখে রাখা হলো। এখন যা অনুভব করছেন, তা এখানে থাকতে পারে।',
   'dash.moodPrivate':
     'ব্যক্তিগত চেক-ইন, শুধু আপনার অ্যাকাউন্টে সংরক্ষিত। কিছুই শেয়ার করা হয় না।',
   'dash.progress': 'আপনার অগ্রগতি',
-  'dash.progressSub': 'আপনি যে কাজ করছেন তার মৃদু ইঙ্গিত।',
+  'dash.progressSub': 'আপনার চেষ্টার ছোট ছোট চিহ্ন।',
   'dash.metricPractices': 'অনুশীলন',
   'dash.metricNotes': 'নোট',
   'dash.metricLogged': 'লগ করা',
-  'dash.metricStreak': 'দিনের ধারা',
+  'dash.metricStreak': 'টানা দিন',
   'dash.smallStep': 'আজকের জন্য একটি ছোট পদক্ষেপ',
   'dash.doneToday': 'আজ হয়ে গেছে',
   'dash.saving': 'সংরক্ষণ হচ্ছে…',
@@ -503,13 +671,49 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.smallStepNote':
     'উদ্বেগ থাকলেও একটি অর্থপূর্ণ কাজ করাই আত্মবিশ্বাস বাড়ার উপায়।',
 
-  'dash.calmNowBody': 'শ্বাস-প্রশ্বাস, গ্রাউন্ডিং ও শান্ত খেলা — এক ট্যাপ, কিছু ভাবতে হবে না।',
   'dash.progressEmptyTitle': 'আপনার অগ্রগতি এখানেই বাড়বে',
   'dash.progressEmptyBody':
     'আপনার জায়গাটি ব্যবহারের সঙ্গে সঙ্গে অনুশীলন, নোট ও মৃদু ধারাবাহিকতা এখানে দেখা যাবে। পিছিয়ে থাকার কিছু নেই — একটি ছোট, সদয় পদক্ষেপ দিয়ে শুরু করুন।',
   'dash.quoteAuto': 'প্রতি ঘণ্টায় নিজে থেকে হালনাগাদ হয়',
   'dash.quoteIslamic': 'ইসলামিক',
   'dash.quoteFaithLink': 'পূর্ণ বিশ্বাস ও উক্তির জায়গা খুলুন →',
+  'dash.today': 'আজ',
+  'dash.todayMood': 'মেজাজ',
+  'dash.todayCheckin': 'দৈনিক চেক-ইন',
+  'dash.todaySleep': 'ঘুম',
+  'dash.todayPractice': 'অনুশীলন',
+  'dash.done': 'হয়েছে',
+  'dash.notYet': 'এখনও হয়নি',
+  'dash.moodScore': '{score}/10',
+  'dash.sleepValue': '{hours} ঘণ্টা · {quality}',
+  'dash.practiceCount': 'আজ {n}টি',
+  'dash.loadingToday': 'আজকের তথ্য লোড হচ্ছে…',
+  'dash.nextStep': 'একটি মৃদু পরের পদক্ষেপ',
+  'dash.nextMood':
+    'এখন যেই মুখটা মানায় সেটি বেছে নিন — দশ সেকেন্ড, ব্যাখ্যার কিছু নেই।',
+  'dash.nextSleep': 'গত রাতের ঘুম লিখে রাখুন, মোটামুটি হলেই চলবে।',
+  'dash.nextPractice': 'একটি ছোট অনুশীলনই যথেষ্ট। দুই মিনিটই অনেক।',
+  'dash.nextCheckin': 'আজকের চেক-ইনে প্রায় দুই মিনিট লাগে, যখন প্রস্তুত হন।',
+  'dash.nextDoneTitle': 'আজকের সব মৃদু কাজ হয়ে গেছে',
+  'dash.nextDoneBody':
+    'মেজাজ, ঘুম, অনুশীলন ও চেক-ইন — সব লেখা হয়েছে। বিশ্রাম নেওয়া যায়।',
+  'dash.chooseMood': 'মেজাজ বেছে নিন',
+  'dash.logSleep': 'ঘুম লিখুন',
+  'dash.goPractice': 'অনুশীলন খুলুন',
+  'dash.goCheckin': 'দৈনিক চেক-ইন খুলুন',
+  'dash.pattern': 'আপনার গত ৭ দিন',
+  'dash.weekActive': 'সক্রিয় দিন',
+  'dash.weekCheckins': 'চেক-ইন',
+  'dash.weekSleepAvg': 'গড় ঘুম',
+  'dash.ofSeven': '৭ দিনের {n} দিন',
+  'dash.welcomeTitle': 'স্বাগতম — ছোট করে শুরু করুন',
+  'dash.welcomeBody':
+    'এখনও কিছু লেখা হয়নি, আর পিছিয়ে থাকারও কিছু নেই। একটি মেজাজ ট্যাপ বা দুই মিনিটের চেক-ইনই পূর্ণ শুরু।',
+  'dash.welcomeGuestBody':
+    'আপনি অতিথি হিসেবে দেখছেন। আজকের চেক-ইন আপনার মেজাজ ও ধাঁচ শুধু এই ডিভাইসেই রাখে — অ্যাকাউন্ট লাগে না।',
+  'dash.welcomeCta': 'আজকের চেক-ইন করুন',
+  'dash.moodGuest':
+    'মেজাজের মুখ অ্যাকাউন্টে সংরক্ষিত হয়। অতিথি হিসেবে আজকের চেক-ইন আপনার মেজাজ এই ডিভাইসেই রাখে।',
   'theme.legend': 'থিম',
   'theme.day': 'দিন — হালকা ও সতেজ',
   'theme.night': 'রাত — কম আলোর রঙ',
@@ -550,10 +754,10 @@ const bn: Partial<Record<StringKey, string>> = {
   'sleep.noteMore': ' লিখতে থাকুন; বেশি দিনের লেখা থাকলে ধাঁচ বোঝা সহজ হয়।',
 
   'panic.youAreHere': 'আপনি এখানে আছেন',
-  'panic.youAreSafe': 'আপনি নিরাপদ।',
+  'panic.youAreSafe': 'শুধু এই মুহূর্তটা পার করুন।',
   'panic.feelingPass':
-    'এই অনুভূতিটা অস্বস্তিকর, বিপজ্জনক নয়। নিজে থেকেই কেটে যাবে।',
-  'panic.reachSomeone': 'কারো কাছে পৌঁছান',
+    'এই অনুভূতিটা অস্বস্তিকর, তবে প্যানিকের ঢেউ সাধারণত কেটে যায়। লক্ষণ দেখে চিকিৎসা লাগবে কি না, এই অ্যাপ তা বলতে পারে না — বুকে ব্যথা, শ্বাস নিতে কষ্ট, মাথা ঘুরে অজ্ঞান হওয়ার মতো লাগলে, বা নিজেকে নিরাপদ মনে না হলে 999-এ কল করুন বা জরুরি চিকিৎসা নিন।',
+  'panic.reachSomeone': 'কারো সঙ্গে যোগাযোগ করুন',
   'panic.close': 'প্যানিক মোড বন্ধ করুন',
   'worry.tab': 'দুশ্চিন্তার বেলুন',
   'worry.intro':
@@ -562,9 +766,9 @@ const bn: Partial<Record<StringKey, string>> = {
     'এটি শুধু আপনার স্ক্রিনেই থাকে। কিছুই সংরক্ষিত বা পাঠানো হয় না।',
   'worry.inputLabel': 'আপনার দুশ্চিন্তা',
   'worry.placeholder': 'এখানে একটি দুশ্চিন্তা লিখুন…',
-  'worry.presetsLabel': 'দ্রুত বাক্য',
-  'worry.preset1': 'আমার হৃদস্পন্দন দ্রুত হচ্ছে',
-  'worry.preset2': 'আমি নিয়ন্ত্রণ হারাচ্ছি মনে হচ্ছে',
+  'worry.presetsLabel': 'তৈরি বাক্য',
+  'worry.preset1': 'বুক ধড়ফড় করছে',
+  'worry.preset2': 'মনে হচ্ছে আমি নিয়ন্ত্রণ হারিয়ে ফেলছি',
   'worry.preset3': 'যদি কিছু খারাপ হয়ে যায়?',
   'worry.preset4': 'আমি ভাবনা থামাতে পারছি না',
   'worry.float': 'ভেসে যেতে দিন',
@@ -574,6 +778,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'garden.intro':
   'একটি পাথরে ট্যাপ করে শুনুন। সব শব্দ একসঙ্গে মানিয়ে যায় — কোনো স্কোর নেই, ভুল করারও কিছু নেই।',
   'garden.stonesLabel': 'সুরের পাথর',
+  'garden.keyboardHint': 'কীবোর্ড: পাথর বাজাতে 1–7 চাপুন।',
   'garden.stone': 'সুরের পাথর {n}',
   'garden.played': '{n} নম্বর সুর বাজল।',
   'garden.mute': 'শব্দ বন্ধ করুন',
@@ -605,16 +810,16 @@ const bn: Partial<Record<StringKey, string>> = {
   'reset.feetTitle': 'পা মেঝেতে',
   'reset.feetBody': 'দুই পা মেঝেতে সমান করে চাপ দিন। মাটি আপনাকে ধরে রেখেছে, অনুভব করুন। এবার চারপাশে তাকিয়ে দেখতে পাওয়া একটি রঙের নাম বলুন।',
   'reset.doneTitle': 'আপনি পেরেছেন',
-  'reset.doneBody': 'আপনি এখানে, এই মুহূর্তে আছেন। আগেরগুলোর মতো এই ঢেউটাও কেটে যাবে। বসে থাকুন, পারলে একটু পানি খান।',
+  'reset.doneBody': 'আপনি এখানে, এই মুহূর্তে আছেন। এই ঢেউ সাধারণত সময়ের সঙ্গে কমে। বসে থাকুন, পারলে একটু পানি খান। উদ্বেগজনক শারীরিক লক্ষণ থাকলে বা অনিরাপদ বোধ করলে প্রথমে 999-এ কল করুন।',
   'reset.next': 'পরেরটি',
   'reset.back': 'পেছনে',
   'reset.skip': 'এই ধাপ বাদ দিন',
   'reset.exit': 'বেরিয়ে যান',
   'reset.restart': 'আবার করুন',
   'reset.tab': 'এক মিনিটের রিসেট',
-  'games.calmNow': 'আমার এখনই শান্ত হওয়া দরকার',
+  'games.calmNow': 'এখনই মন শান্ত করা দরকার',
   'games.calmNowHint': 'এক ট্যাপে: ধাপে ধাপে ছোট গাইডেড রিসেট।',
-  'panic.tabAll': 'সব শান্ত টুল',
+  'panic.tabAll': 'মন শান্ত করার সব টুল',
   'panic.tabBreathing': 'শ্বাস-প্রশ্বাস',
   'panic.tabGames': 'ইন্টারঅ্যাক্টিভ খেলা',
   'panic.tabGrounding': '5-4-3-2-1 গ্রাউন্ডিং',
@@ -650,17 +855,17 @@ const bn: Partial<Record<StringKey, string>> = {
   'panic.tapCircles':
     'একটি লক্ষ করলেই প্রতিটি বৃত্তে ট্যাপ করুন ({done}/{total})। তাড়া নেই।',
   'panic.wellDone': 'খুব ভালো।',
-  'panic.hereMoment': 'আপনি এখানে, এই মুহূর্তে আছেন। অনুভূতিটা কেটে যাবে।',
+  'panic.hereMoment': 'আপনি এখানে, এই মুহূর্তে আছেন। এই ঢেউ সাধারণত সময়ের সঙ্গে কমে।',
   'panic.doAgain': 'আবার করুন',
   'panic.back': 'পেছনে',
   'panic.next': 'পরেরটি',
   'panic.finish': 'শেষ করুন',
-  'panic.gamesTitle': 'ইন্টারঅ্যাক্টিভ শান্ত খেলা',
-  'panic.copingCard': 'আমার মোকাবিলার কার্ড',
+  'panic.gamesTitle': 'ইন্টারঅ্যাক্টিভ মন শান্ত করার খেলা',
+  'panic.copingCard': 'আমার সামলে ওঠার কার্ড',
   'panic.edit': 'সম্পাদনা',
   'panic.cancel': 'বাতিল',
   'panic.writeCalm': 'শান্ত থাকলে এটি লিখুন, দরকার হলে পড়ুন।',
-  'panic.saveCoping': 'মোকাবিলার কার্ড সংরক্ষণ করুন',
+  'panic.saveCoping': 'সামলে ওঠার কার্ড সেভ করুন',
   'panic.saving': 'সংরক্ষণ হচ্ছে…',
   'panic.letItBe': 'এটিকে থাকতে দিন',
   'panic.letItBeBody':
@@ -669,7 +874,118 @@ const bn: Partial<Record<StringKey, string>> = {
     'কেটে গেলে, কী ঘটেছিল তা লিখে রাখলে প্রমাণ তৈরি হয় যে আপনি এটি পেরিয়ে এসেছেন।',
   'panic.logEpisode': 'এই এপিসোড লগ করুন',
   'panic.guestNote':
-    'অতিথি মোডে শুধু শান্ত করার টুল দেখায় — কিছুই সংরক্ষিত হয় না। এই জায়গা বন্ধ করলে সাইন-ইন স্ক্রিনে ফিরে যাবেন।',
+    'অতিথি মোড: শান্ত করার টুল অ্যাকাউন্ট ছাড়াই কাজ করে। অতিথি হিসেবে যা সংরক্ষণ করবেন তা এই ডিভাইসেই থাকবে।',
+  'panic.reachOutTitle': 'এখনই একজন মানুষের সাহায্য দরকার?',
+  'panic.reachOutBody':
+    'সরাসরি বিপদে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা)। কান পেতে রই 09612-119911 প্রতিদিন বিকেল ৩টা–রাত ৩টা খোলা (২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)। সাহায্য চাইতে অ্যাকাউন্ট লাগবে না — অথবা নিচে বিশ্বস্ত কারো কাছে পৌঁছান।',
+  'panic.call999': '999 নম্বরে কল করুন (জরুরি)',
+  'panic.reachOutBodySignedIn':
+    'সরাসরি বিপদে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা)। কান পেতে রই 09612-119911 প্রতিদিন বিকেল ৩টা–রাত ৩টা খোলা (২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)। অথবা নিচে বিশ্বস্ত কারো কাছে পৌঁছান।',
+  'panic.callKaan':
+    'কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা, ২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)',
+  'error.eyebrow': 'কিছু একটা ভুল হয়েছে',
+  'error.title': 'অ্যাপে অপ্রত্যাশিত একটি সমস্যা হয়েছে',
+  'error.body':
+    'আপনার তথ্য নিরাপদ আছে। অ্যাপটি আবার লোড করতে পারেন, অথবা আগে এখানে কিছুক্ষণ শান্ত জায়গায় থাকতে পারেন।',
+  'error.reload': 'অ্যাপ আবার লোড করুন',
+  'error.calm': 'শান্ত জায়গা খুলুন',
+  'error.calmTitle': 'এখানেই একটি শান্ত মুহূর্ত',
+  'error.calmBody':
+    'কাঁধ নামিয়ে দিন, চোয়ালের টান ছেড়ে দিন। ৪ সেকেন্ড ধরে আলতো করে শ্বাস নিন, তারপর ৬ সেকেন্ডে শ্বাস ছেড়ে দিন। চারপাশে দেখতে পাওয়া ৩টি স্থির জিনিসের নাম বলুন। অনিরাপদ বোধ করলে বা শারীরিক লক্ষণ নিয়ে দুশ্চিন্তা হলে 999 নম্বরে কল করুন।',
+  'error.call999': '999 নম্বরে কল করুন (জরুরি)',
+  'offline.body':
+    'আপনি অফলাইনে আছেন। শান্ত জায়গা, শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গেম ও হেল্পলাইন চলবে। নিরাপত্তা পরিকল্পনা বা চ্যাট প্রথমবার খুলতে সংযোগ লাগতে পারে। অনলাইনে ফিরলে সিঙ্ক আবার চলবে।',
+  'offline.dismiss': 'অফলাইন বার্তা বন্ধ করুন',
+  'footer.navLabel': 'ফুটার',
+  'footer.builtWith': '❤️ দিয়ে বানানো —',
+  'chat.unsavedTitle': 'এই উত্তরটি সংরক্ষণ করা যায়নি',
+  'chat.unsavedBody':
+    'হারিয়ে না যায় বলে এটি এখানেই দেখানো হচ্ছে। সংযোগ দেখে আবার সংরক্ষণের চেষ্টা করুন — বার্তাটি আবার পাঠাতে হবে না।',
+  'chat.retrySave': 'আবার সংরক্ষণের চেষ্টা করুন',
+  'chat.savingReply': 'সংরক্ষণ হচ্ছে…',
+
+  'admin.roleAdmin': 'অ্যাডমিন',
+  'admin.roleModerator': 'মডারেটর',
+  'admin.roleBadgeLabel': 'আপনার ভূমিকা: {role}',
+  'admin.checkingRole': 'আপনার প্রবেশাধিকার যাচাই করা হচ্ছে…',
+  'admin.kickerAdmin': 'মালিকের কনসোল · যাচাই করা সেশন',
+  'admin.kickerModerator': 'মডারেটর কনসোল · যাচাই করা সেশন',
+  'admin.subModerator':
+    'অনুশীলন, শেখা, বিশ্বাস ও অনুপ্রেরণা বিভাগের লাইভ নোটের জন্য মডারেটর ড্যাশবোর্ড। সদস্য ডিরেক্টরি ও কার্যকলাপ মডারেটররা দেখতে পারেন না।',
+  'admin.gateExplain':
+    'অ্যাডমিন মালিকের GitHub অ্যাকাউন্ট অথবা যাচাই করা মালিকের ইমেইল দিয়ে সাইন ইন করেন। মডারেটর অ্যাডমিনের নিয়োগ দেওয়া যাচাই করা ইমেইল দিয়ে সাইন ইন করে /admin খুলবেন।',
+  'admin.unauthorizedExplain':
+    'এই অ্যাকাউন্টটি এখনো অ্যাডমিন বা মডারেটর নয়। অ্যাডমিন আপনাকে মডারেটর হিসেবে নিয়োগ দিয়ে থাকলে ঠিক সেই যাচাই করা ইমেইল দিয়ে সাইন ইন করে আবার /admin খুলুন।',
+  'admin.rulesBanner':
+    'মডারেটর প্রবেশের জন্য Firebase Console-এ নতুন Firestore নিয়ম প্রকাশ করা দরকার। অ্যাডমিনের প্রবেশ এখনো কাজ করবে; নিয়ম প্রকাশ হলেই মডারেটর সাইন ইন কাজ করবে।',
+  'admin.roleCheckFailed':
+    'এখন আপনার প্রবেশাধিকার যাচাই করা যায়নি। সংযোগ দেখে আবার লোড করুন।',
+  'admin.moderatorsTab': 'মডারেটর',
+  'admin.moderatorsTitle': 'মডারেটর',
+  'admin.moderatorsSub':
+    'মডারেটররা মেয়াদ শেষ না হওয়া পর্যন্ত সাইটের নোট পরিচালনা করতে পারেন। তারা সদস্য ডিরেক্টরি দেখতে পারেন না। শুধু অ্যাডমিনই মডারেটর নিয়োগ বা অপসারণ করতে পারেন।',
+  'admin.moderatorsCannotManage':
+    'মডারেটররা মডারেটর পরিচালনা করতে পারেন না। কাউকে যোগ বা অপসারণ করতে হলে অ্যাডমিনকে বলুন।',
+  'admin.addModerator': 'মডারেটর যোগ করুন',
+  'admin.moderatorEmailLabel': 'মডারেটরের ইমেইল',
+  'admin.moderatorEmailPlaceholder': 'name@example.com',
+  'admin.appoint': 'মডারেটর নিয়োগ দিন',
+  'admin.appointing': 'নিয়োগ দেওয়া হচ্ছে…',
+  'admin.appointHint':
+    'তিনি যে ইমেইল দিয়ে সাইন ইন করবেন ঠিক সেই ইমেইলটি ব্যবহার করুন। এটি তার অ্যাকাউন্টে যাচাই করা ইমেইল হতে হবে।',
+  'admin.invalidEmail': 'সঠিক ইমেইল ঠিকানা লিখুন।',
+  'admin.ownerEmailError':
+    'এটি মালিকের ইমেইল — মালিক ইতিমধ্যেই অ্যাডমিন।',
+  'admin.alreadyModerator': '{email} ইতিমধ্যেই মডারেটর।',
+  'admin.appointed':
+    '{email} এখন মডারেটর। তিনি সেই যাচাই করা ইমেইল দিয়ে সাইন ইন করে /admin খুলতে পারবেন।',
+  'admin.appointFailed':
+    'এই মডারেটরকে নিয়োগ দেওয়া যায়নি। আবার চেষ্টা করুন।',
+  'admin.noModerators': 'এখনো কোনো মডারেটর নেই',
+  'admin.noModeratorsBody':
+    'উপরে ইমেইল দিয়ে যোগ করুন, অথবা ব্যবহারকারী ট্যাব থেকে একজন সদস্যকে নিয়োগ দিন।',
+  'admin.appointedOn': 'নিয়োগ: {date}',
+  'admin.removeModerator': 'অপসারণ করুন',
+  'admin.removeModeratorConfirm':
+    '{email}-কে মডারেটর থেকে অপসারণ করবেন? তিনি সঙ্গে সঙ্গে মডারেটর প্রবেশাধিকার হারাবেন।',
+  'admin.confirmRemove': 'অপসারণ নিশ্চিত করুন',
+  'admin.cancel': 'বাতিল',
+  'admin.removed': '{email} আর মডারেটর নন।',
+  'admin.removeFailed':
+    'এই মডারেটরকে অপসারণ করা যায়নি। আবার চেষ্টা করুন।',
+  'admin.moderatorsLoadFailed': 'মডারেটর তালিকা লোড করা যায়নি।',
+  'admin.appointFromDirectory': 'মডারেটর হিসেবে নিয়োগ দিন',
+  'admin.moderatorBadge': 'মডারেটর',
+  'admin.directoryReadOnly':
+    'সদস্য ডিরেক্টরি শুধু মালিক অ্যাডমিন দেখতে পারেন।',
+  'admin.sortRecent': 'সাজান: নতুন সদস্য আগে',
+  'admin.sortName': 'সাজান: নাম (A–Z)',
+  'admin.sortActivity': 'সাজান: সবচেয়ে বেশি কার্যকলাপ',
+  'admin.showDetails': 'বিস্তারিত দেখান',
+  'admin.hideDetails': 'বিস্তারিত লুকান',
+  'admin.detailProvider': 'সাইন-ইন প্রোভাইডার',
+  'admin.detailJoined': 'যোগ দিয়েছেন',
+  'admin.detailLastActive': 'সর্বশেষ সক্রিয়',
+  'admin.detailEmail': 'ইমেইল',
+  'admin.detailUid': 'ব্যবহারকারী আইডি',
+  'admin.unknown': 'অজানা',
+  'admin.statPractices': 'অনুশীলন সেশন',
+  'admin.statMoods': 'মেজাজ চেক-ইন',
+  'admin.statThoughts': 'ভাবনা / CBT এন্ট্রি',
+  'admin.statEpisodes': 'প্যানিক এপিসোড',
+  'admin.statSleep': 'ঘুমের লগ',
+  'admin.statFaith': 'বিশ্বাসের নোট',
+  'admin.statReflections': 'প্রতিফলন',
+  'admin.contentSearchLabel': 'নোট খুঁজুন',
+  'admin.contentSearchPlaceholder': 'শিরোনাম, লেখা বা রেফারেন্স খুঁজুন…',
+  'admin.contentStatusLabel': 'অবস্থা অনুযায়ী ছাঁকুন',
+  'admin.contentAll': 'সব অবস্থা',
+  'admin.contentPublished': 'প্রকাশিত',
+  'admin.contentDraft': 'খসড়া / লুকানো',
+  'admin.contentShowing': '{total}টি নোটের মধ্যে {shown}টি দেখানো হচ্ছে।',
+  'admin.noContentMatch': 'এই ছাঁকনির সঙ্গে কোনো নোট মেলেনি',
+  'admin.noContentMatchBody':
+    'অন্য বিভাগ, অবস্থা বা খোঁজার শব্দ চেষ্টা করুন।',
 };
 
 const STRINGS: Record<Language, Partial<Record<StringKey, string>>> = {
@@ -683,24 +999,21 @@ export function translate(
   vars?: Record<string, string | number>,
 ): string {
   // Untranslated strings fall back to English, never to a raw key.
-  let text = STRINGS[language][key] ?? en[key] ?? key;
-  if (vars) {
-    for (const [name, value] of Object.entries(vars)) {
-      text = text.split(`{${name}}`).join(String(value));
-    }
-  }
-  return text;
+  const text = STRINGS[language][key] ?? en[key] ?? key;
+  return formatMessage(text, vars, language);
 }
 
 interface LanguageValue {
   language: Language;
   setLanguage: (language: Language) => void;
   t: (key: StringKey, vars?: Record<string, string | number>) => string;
+  /** Inline pair for strings outside the core dictionary: tr('Save', 'সংরক্ষণ করুন'). */
+  tr: (en: string, bn: string) => string;
 }
 
 const LanguageContext = createContext<LanguageValue | null>(null);
 
-function readStoredLanguage(): Language {
+export function readStoredLanguage(): Language {
   try {
     return localStorage.getItem(LANGUAGE_STORAGE_KEY) === 'bn' ? 'bn' : 'en';
   } catch {
@@ -722,22 +1035,40 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(readStoredLanguage);
   const languageRef = useRef(language);
   languageRef.current = language;
+  // Bumped on every explicit local pick. The account pull below must
+  // never overwrite a choice the user just made while it was loading.
+  const localChoiceRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.lang = language === 'bn' ? 'bn' : 'en';
+    document.documentElement.dir = directionForLanguage(language);
     document.documentElement.dataset.language = language;
   }, [language]);
+
+  // Cross-tab sync: a language change in another tab applies here
+  // immediately (the other tab already handled account sync, so this
+  // only mirrors the stored choice — canonical 'en' | 'bn').
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== LANGUAGE_STORAGE_KEY) return;
+      localChoiceRef.current += 1;
+      setLanguageState(readStoredLanguage());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   // Pull the account-synced choice when signing in on a new device.
   useEffect(() => {
     if (!uid) return;
     let active = true;
+    const choiceAtStart = localChoiceRef.current;
     void import('../lib/db')
       .then(({ getUserDoc }) =>
         getUserDoc<{ language?: string }>(uid, 'settings', 'language'),
       )
       .then((doc) => {
-        if (!active) return;
+        if (!active || localChoiceRef.current !== choiceAtStart) return;
         if (doc?.language === 'bn' || doc?.language === 'en') {
           storeLanguage(doc.language);
           setLanguageState(doc.language);
@@ -753,6 +1084,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   const setLanguage = useCallback(
     (next: Language) => {
+      localChoiceRef.current += 1;
       storeLanguage(next);
       setLanguageState(next);
       if (uid) {
@@ -776,8 +1108,13 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     [language],
   );
 
+  const tr = useCallback(
+    (enText: string, bnText: string) => (language === 'bn' ? bnText : enText),
+    [language],
+  );
+
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t }}>
+    <LanguageContext.Provider value={{ language, setLanguage, t, tr }}>
       {children}
     </LanguageContext.Provider>
   );
@@ -793,5 +1130,6 @@ export function useLanguage(): LanguageValue {
     language,
     setLanguage: storeLanguage,
     t: (key, vars) => translate(language, key, vars),
+    tr: (enText, bnText) => (language === 'bn' ? bnText : enText),
   };
 }

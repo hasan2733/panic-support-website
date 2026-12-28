@@ -5,8 +5,14 @@
  * no causation claims — just both series side by side.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useCollection } from '../hooks/useCollection';
-import { addItem, updateItem } from '../lib/db';
+import { addItem, replaceUserDoc, updateItem } from '../lib/db';
+import {
+  canonicalMoodByDate,
+  sleepLogId,
+  type MoodLogWithId,
+} from '../lib/canonicalData';
+import { latestSleepByDate } from '../lib/dashboardSummary';
+import { localDateKey } from '../lib/streak';
 import type { MoodLog, SleepLog } from '../types';
 import { Card } from './ui';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
@@ -18,22 +24,25 @@ const QUALITIES: { id: SleepLog['quality']; labelKey: StringKey }[] = [
   { id: 'great', labelKey: 'sleep.great' },
 ];
 
-function localDateKey(date = new Date()): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 export default function SleepLogCard({
   uid,
   moods,
+  sleepLogs,
+  loading,
 }: {
   uid: string | null;
   moods: MoodLog[];
+  /** Lifted to the Dashboard so the today strip and this card agree. */
+  sleepLogs: (SleepLog & {
+    id: string;
+    source?: string;
+    linkedCheckinDate?: string;
+    localDate?: string;
+    updatedAt?: number;
+  })[];
+  loading: boolean;
 }) {
-  const { t } = useLanguage();
-  const { items: sleepLogs, loading } = useCollection<SleepLog>(uid, 'sleepLogs');
+  const { t, language, tr } = useLanguage();
   const [days, setDays] = useState<14 | 30>(14);
   const [hours, setHours] = useState('7');
   const [quality, setQuality] = useState<SleepLog['quality']>('okay');
@@ -42,7 +51,9 @@ export default function SleepLogCard({
   const [saved, setSaved] = useState(false);
 
   const todayKey = localDateKey();
-  const todayEntry = sleepLogs.find((s) => s.date === todayKey);
+  // Duplicate dates (older clients appended): latest entry wins, matching
+  // the Dashboard summary — never the oldest.
+  const todayEntry = latestSleepByDate(sleepLogs).get(todayKey);
 
   // Prefill today's entry so it can be edited the same day.
   useEffect(() => {
@@ -65,15 +76,41 @@ export default function SleepLogCard({
     setSaved(false);
     try {
       if (todayEntry) {
-        await updateItem(uid, 'sleepLogs', todayEntry.id, {
-          hours: parsed,
-          quality,
-        });
+        if (
+          todayEntry.id === sleepLogId(todayKey) ||
+          todayEntry.source === 'checkin'
+        ) {
+          // Editing the check-in-derived doc in the sleep card makes
+          // it a manual record: drop the check-in linkage so
+          // deleting the check-in later cannot delete this sleep
+          // record (P1-2). Replace drops the stale fields.
+          const { id: _id, linkedCheckinDate: _linked, ...rest } = todayEntry;
+          await replaceUserDoc(uid, 'sleepLogs', todayEntry.id, {
+            ...rest,
+            date: todayKey,
+            hours: parsed,
+            quality,
+            source: 'sleep-log',
+            updatedAt: Date.now(),
+            localDate: todayKey,
+          });
+        } else {
+          await updateItem(uid, 'sleepLogs', todayEntry.id, {
+            hours: parsed,
+            quality,
+            // Canonical picking is by updatedAt: without the bump a
+            // stale check-in copy overwrites this edit on next save.
+            updatedAt: Date.now(),
+            localDate: todayKey,
+          });
+        }
       } else {
         await addItem(uid, 'sleepLogs', {
           date: todayKey,
+          localDate: todayKey,
           hours: parsed,
           quality,
+          updatedAt: Date.now(),
         });
       }
       setSaved(true);
@@ -85,17 +122,13 @@ export default function SleepLogCard({
   };
 
   const rows = useMemo(() => {
-    const sleepByDate = new Map(sleepLogs.map((s) => [s.date, s]));
-    const moodByDate = new Map<string, string[]>();
-    moods.forEach((m) => {
-      const key = localDateKey(new Date(m.createdAt));
-      moodByDate.set(key, [...(moodByDate.get(key) ?? []), m.mood]);
-    });
+    const sleepByDate = latestSleepByDate(sleepLogs);
+    const moodByDate = canonicalMoodByDate(moods as MoodLogWithId[]);
     const result: {
       key: string;
       date: Date;
       sleep: SleepLog | null;
-      moodLabels: string[];
+      mood: MoodLog['mood'] | null;
     }[] = [];
     const today = new Date();
     today.setHours(12, 0, 0, 0);
@@ -107,22 +140,30 @@ export default function SleepLogCard({
         key,
         date,
         sleep: sleepByDate.get(key) ?? null,
-        moodLabels: moodByDate.get(key) ?? [],
+        mood: moodByDate.get(key)?.mood ?? null,
       });
     }
     return result;
   }, [sleepLogs, moods, days]);
 
-  const pairedCount = rows.filter(
-    (r) => r.sleep && r.moodLabels.length > 0,
-  ).length;
+  const pairedCount = rows.filter((r) => r.sleep && r.mood).length;
 
   return (
-    <Card className="mb-4 border-glow-400/20 bg-glow-500/5">
-      <h3 className="mb-1 font-display text-lg text-mist-50">{t('sleep.title')}</h3>
+    <Card className="border-glow-400/20 bg-glow-500/5">
+      <h3 className="mb-1 font-display text-lg text-mist-50">
+        {t('sleep.title')}
+      </h3>
       <p className="mb-3 text-xs leading-relaxed text-mist-500">
-{t('sleep.sub')}
+        {t('sleep.sub')}
       </p>
+      {!uid && (
+        <p className="mb-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-xs leading-relaxed text-mist-100">
+          {tr(
+            'Sleep logs save to an account. As a guest, today’s check-in keeps your sleep and mood on this device — no account needed.',
+            'ঘুমের লগ অ্যাকাউন্টে সংরক্ষিত হয়। অতিথি হিসেবে আজকের চেক-ইন আপনার ঘুম ও মেজাজ এই ডিভাইসেই রাখে — অ্যাকাউন্ট লাগে না।',
+          )}
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-xs text-mist-300">
           {t('sleep.hours')}
@@ -133,18 +174,24 @@ export default function SleepLogCard({
             max="24"
             step="0.5"
             value={hours}
+            disabled={!uid}
             onChange={(e) => setHours(e.target.value)}
-            className="mt-1 block w-24 rounded-xl border border-night-700/60 bg-night-900/60 px-3 py-2 text-sm text-mist-50"
+            className="mt-1 block min-h-11 w-24 rounded-xl border border-night-700/60 bg-night-900/60 px-3 py-2 text-sm text-mist-50"
           />
         </label>
         <div>
           <span className="text-xs text-mist-300">{t('sleep.quality')}</span>
-          <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label={t('sleep.quality')}>
+          <div
+            className="mt-1 flex flex-wrap gap-1.5"
+            role="group"
+            aria-label={t('sleep.quality')}
+          >
             {QUALITIES.map((q) => (
               <button
                 key={q.id}
                 type="button"
                 aria-pressed={quality === q.id}
+                disabled={!uid}
                 onClick={() => setQuality(q.id)}
                 className={`min-h-11 rounded-full border px-3.5 text-xs font-medium ${
                   quality === q.id
@@ -161,16 +208,23 @@ export default function SleepLogCard({
           type="button"
           onClick={save}
           disabled={saving || !uid}
-          className="rounded-full border border-glow-400/35 bg-glow-400/15 px-4 py-2 text-sm font-medium text-glow-300 hover:bg-glow-400/25 disabled:opacity-60"
+          className="min-h-11 rounded-full border border-glow-400/35 bg-glow-400/15 px-4 py-2 text-sm font-medium text-glow-300 hover:bg-glow-400/25 disabled:opacity-60"
         >
-          {saving ? t('sleep.saving') : todayEntry ? t('sleep.update') : t('sleep.log')}
+          {saving
+            ? t('sleep.saving')
+            : todayEntry
+              ? t('sleep.update')
+              : t('sleep.log')}
         </button>
       </div>
       {saved && (
         <p className="mt-2 text-xs text-glow-300">{t('sleep.noted')}</p>
       )}
       {error && (
-        <p role="alert" className="mt-2 text-xs leading-relaxed text-rosesoft-300">
+        <p
+          role="alert"
+          className="mt-2 text-xs leading-relaxed text-rosesoft-300"
+        >
           {error}
         </p>
       )}
@@ -205,28 +259,40 @@ export default function SleepLogCard({
         {loading ? (
           <p className="text-sm text-mist-500">{t('sleep.loading')}</p>
         ) : (
-          <div className="max-h-64 overflow-auto rounded-xl border border-night-700/70">
-            <table className="w-full border-collapse text-left text-xs">
+          <div className="max-h-64 overflow-y-auto overflow-x-hidden rounded-xl border border-night-700/70 sm:overflow-auto">
+            <table className="responsive-data-table w-full border-collapse text-left text-xs">
               <caption className="sr-only">
-{t('sleep.caption', { days })}
+                {t('sleep.caption', { days })}
               </caption>
               <thead className="sticky top-0 bg-night-900 text-mist-300">
                 <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">{t('sleep.date')}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{t('sleep.sleep')}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{t('sleep.moodThatDay')}</th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {t('sleep.date')}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {t('sleep.sleep')}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {t('sleep.moodThatDay')}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-night-700/50 text-mist-300">
                 {rows.map((row) => (
                   <tr key={row.key}>
-                    <th scope="row" className="whitespace-nowrap px-3 py-2 font-normal">
-                      {row.date.toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
+                    <th
+                      scope="row"
+                      className="px-3 py-2 font-normal sm:whitespace-nowrap"
+                    >
+                      {row.date.toLocaleDateString(
+                        language === 'bn' ? 'bn-BD' : undefined,
+                        {
+                          month: 'short',
+                          day: 'numeric',
+                        },
+                      )}
                     </th>
-                    <td className="px-3 py-2">
+                    <td data-label={t('sleep.sleep')} className="px-3 py-2">
                       {row.sleep ? (
                         <span className="flex items-center gap-2">
                           <span
@@ -237,15 +303,18 @@ export default function SleepLogCard({
                               maxWidth: '72px',
                             }}
                           />
-                          {row.sleep.hours}h · {row.sleep.quality}
+                          {tr(`${row.sleep.hours}h`, `${row.sleep.hours} ঘণ্টা`)}{' '}
+                          · {t(`sleep.${row.sleep.quality}` as StringKey)}
                         </span>
                       ) : (
                         <span aria-label={t('sleep.noEntry')}>—</span>
                       )}
                     </td>
-                    <td className="px-3 py-2">
-                      {row.moodLabels.length > 0 ? (
-                        row.moodLabels.join(', ')
+                    <td data-label={t('sleep.moodThatDay')} className="px-3 py-2">
+                      {row.mood ? (
+                        t(
+                          `dash.mood${row.mood[0].toUpperCase()}${row.mood.slice(1)}` as StringKey,
+                        )
                       ) : (
                         <span aria-label={t('sleep.noMood')}>—</span>
                       )}
@@ -256,7 +325,7 @@ export default function SleepLogCard({
             </table>
           </div>
         )}
-        <p className="mt-2 text-[11px] leading-relaxed text-mist-500">
+        <p className="mt-2 text-xs leading-relaxed text-mist-500">
           {t('sleep.note')}
           {pairedCount < 14 ? t('sleep.noteMore') : ''}
         </p>

@@ -3,15 +3,28 @@
  * Includes breathing guide, interactive 5-4-3-2-1 grounding, calming games,
  * personal coping card, and direct 1-tap outreach to trusted relatives/friends.
  */
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getUserDoc, setUserDoc } from '../lib/db';
 import type { CopingCard } from '../types';
 import CalmGames from './CalmGames';
+import EmergencyContacts from './EmergencyContacts';
 import TimedGroundingExercise from './TimedGroundingExercise';
+
+// Optional post-exercise rating, lazy so the panic chunk stays
+// within budget; it only loads after an exercise completes.
+const PanicCopingCapture = lazy(() => import('./PanicCopingCapture'));
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
-import { Card, Field, GhostButton, PrimaryButton } from './ui';
+import { Card, CompanionEntryButton, DEFAULT_CARD_STEPS_BN, Field, GhostButton, PrimaryButton } from './ui';
+import {
+  CommunicationCard,
+  NonBreathingPath,
+  RecoveryPlanRunner,
+} from './CalmSetup';
+const AdaptivePanic = lazy(() => import('./AdaptivePanic'));
+import { useCalmSetup } from '../hooks/useCalmSetup';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   IconClose,
   IconGround,
@@ -24,11 +37,18 @@ import {
 const DEFAULT_CARD: CopingCard = {
   title: 'My coping card',
   steps:
-    '1. This is panic, not danger. It will pass on its own.\n2. Slow my breathing: in 4, out 6 — easy and unforced.\n3. Name what I can see, hear and feel around me.\n4. Let the feelings be present without fighting them.\n5. Choose one small, safe next step.',
+    '1. This feels intense. Panic waves usually pass; if I have worrying physical symptoms or feel unsafe, I will call 999 or seek urgent care.\n2. Slow my breathing: in 4, out 6 — easy and unforced.\n3. Name what I can see, hear and feel around me.\n4. Let the feelings be present without fighting them.\n5. Choose one small, safe next step.',
   updatedAt: 0,
 };
 
-const GROUNDING_STEPS: { count: number; sense: string; promptKey: StringKey }[] = [
+// Bangla rendering of the built-in default card above lives in ui.tsx
+// (entry) to keep this precached chunk within budget.
+
+const GROUNDING_STEPS: {
+  count: number;
+  sense: string;
+  promptKey: StringKey;
+}[] = [
   { count: 5, sense: 'see', promptKey: 'panic.promptSee' },
   { count: 4, sense: 'feel', promptKey: 'panic.promptFeel' },
   { count: 3, sense: 'hear', promptKey: 'panic.promptHear' },
@@ -37,22 +57,43 @@ const GROUNDING_STEPS: { count: number; sense: string; promptKey: StringKey }[] 
 ];
 
 const BREATH_PATTERNS = [
-  { id: 'calm', labelKey: 'panic.patternCalm', in: 4, hold: 0, out: 6, rest: 0 },
+  {
+    id: 'calm',
+    labelKey: 'panic.patternCalm',
+    in: 4,
+    hold: 0,
+    out: 6,
+    rest: 0,
+  },
   { id: 'box', labelKey: 'panic.patternBox', in: 4, hold: 4, out: 4, rest: 4 },
-  { id: 'relax', labelKey: 'panic.patternRelax', in: 4, hold: 7, out: 8, rest: 0 },
+  {
+    id: 'relax',
+    labelKey: 'panic.patternRelax',
+    in: 4,
+    hold: 7,
+    out: 8,
+    rest: 0,
+  },
 ] as const;
 
 type Phase = 'in' | 'hold' | 'out' | 'rest';
 const PHASE_ORDER: readonly Phase[] = ['in', 'hold', 'out', 'rest'];
 
-function BreathingGuide() {
+function BreathingGuide({
+  onCalmFinished,
+}: {
+  /** Calm 4-6 pattern stopped after running at least 30 seconds. */
+  onCalmFinished?: () => void;
+} = {}) {
   const { t } = useLanguage();
   const [running, setRunning] = useState(false);
   const [patternId, setPatternId] = useState<'calm' | 'box' | 'relax'>('calm');
   const [phase, setPhase] = useState<Phase>('in');
   const timer = useRef<number | null>(null);
+  const startedAt = useRef<number | null>(null);
 
-  const pattern = BREATH_PATTERNS.find((p) => p.id === patternId) ?? BREATH_PATTERNS[0];
+  const pattern =
+    BREATH_PATTERNS.find((p) => p.id === patternId) ?? BREATH_PATTERNS[0];
 
   const durationOf = (p: Phase): number =>
     p === 'in'
@@ -102,9 +143,15 @@ function BreathingGuide() {
   }, [running, phase, pattern]);
 
   const stop = () => {
+    const ranMs =
+      startedAt.current !== null ? Date.now() - startedAt.current : 0;
+    startedAt.current = null;
     setRunning(false);
     setPhase('in');
     if (timer.current) window.clearTimeout(timer.current);
+    // Only the calm 4-6 pattern maps to the slow-breathing rating;
+    // box / 4-7-8 never prompt (no honest id for them here).
+    if (patternId === 'calm' && ranMs >= 30_000) onCalmFinished?.();
   };
 
   if (!running) {
@@ -132,6 +179,7 @@ function BreathingGuide() {
         <button
           onClick={() => {
             setPhase('in');
+            startedAt.current = Date.now();
             setRunning(true);
           }}
           className="min-h-14 rounded-full border border-glow-400/35 bg-glow-400/15 px-8 text-base font-medium text-glow-300 hover:bg-glow-400/25"
@@ -143,6 +191,7 @@ function BreathingGuide() {
   }
 
   const expanded = phase === 'in' || phase === 'hold';
+
   return (
     <div className="text-center">
       {/* One calm scene: a large, slow orb and a single phase word.
@@ -188,7 +237,11 @@ function BreathingGuide() {
   );
 }
 
-function GroundingWalkthrough() {
+function GroundingWalkthrough({
+  onFinished,
+}: {
+  onFinished?: () => void;
+} = {}) {
   const { t } = useLanguage();
   const [stepIdx, setStepIdx] = useState(0);
   const [tapped, setTapped] = useState<number[]>([]);
@@ -203,14 +256,18 @@ function GroundingWalkthrough() {
 
   const goNext = () => {
     setTapped([]);
-    if (stepIdx === GROUNDING_STEPS.length - 1) setDone(true);
-    else setStepIdx(stepIdx + 1);
+    if (stepIdx === GROUNDING_STEPS.length - 1) {
+      setDone(true);
+      onFinished?.();
+    } else setStepIdx(stepIdx + 1);
   };
 
   if (done) {
     return (
       <div className="py-2 text-center">
-        <p className="mb-1 font-display text-lg text-glow-300">{t('panic.wellDone')}</p>
+        <p className="mb-1 font-display text-lg text-glow-300">
+          {t('panic.wellDone')}
+        </p>
         <p className="mb-3 text-sm leading-relaxed text-mist-500">
           {t('panic.hereMoment')}
         </p>
@@ -278,7 +335,9 @@ function GroundingWalkthrough() {
           </GhostButton>
         )}
         <PrimaryButton onClick={goNext}>
-          {stepIdx === GROUNDING_STEPS.length - 1 ? t('panic.finish') : t('panic.next')}
+          {stepIdx === GROUNDING_STEPS.length - 1
+            ? t('panic.finish')
+            : t('panic.next')}
         </PrimaryButton>
       </div>
     </div>
@@ -287,61 +346,176 @@ function GroundingWalkthrough() {
 
 export default function PanicMode({
   onClose,
+  onQuickExit,
   onLogEpisode,
   onReachSomeone,
+  onCompanion,
   guest = false,
+  allowPersonalCard = false,
 }: {
   onClose: () => void;
+  onQuickExit?: () => void;
   onLogEpisode?: () => void;
   onReachSomeone?: () => void;
+  /**
+   * Navigate to the AI companion (Joya/Joy) screen. Callback only:
+   * PanicMode is precached for offline Calm space, so it must never
+   * import companion code. Absent = entry hidden (feature flag off,
+   * PIN-locked/guest-help renderings, auth still loading).
+   */
+  onCompanion?: () => void;
   /** Signed-out visitors get calming content only — nothing personal, nothing saved. */
   guest?: boolean;
+  /**
+   * Explicit opt-in from the normal signed-in app shell only. Defaults to
+   * false so PIN-lock / verify-email / guest renderings can never load or
+   * show the signed-in user's personal coping card (privacy P0-2), even
+   * though a `user` object exists in those contexts.
+   */
+  allowPersonalCard?: boolean;
 }) {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [card, setCard] = useState<CopingCard>(DEFAULT_CARD);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [cardError, setCardError] = useState('');
+  const [cardError, setCardError] = useState<{ en: string; bn: string } | null>(
+    null,
+  );
   const [cardLoadFailed, setCardLoadFailed] = useState(false);
   const [savingCard, setSavingCard] = useState(false);
-  const [focusTool, setFocusTool] = useState<'all' | 'breathe' | 'games' | 'ground'>('all');
+  // Personal coping card only for an authenticated, non-guest user in
+  // the normal app context. `guest` always wins over the opt-in.
+  const canUsePersonalCard = !guest && allowPersonalCard && Boolean(user);
+  // Local personal data (calm plan / card message / sensory profile,
+  // saved contacts, helped ratings): a true guest (no account)
+  // may use their own guest-scope data, and the normal signed-in
+  // shell may use the account's. A guest rendering while an account
+  // exists — PIN-locked, verify-email, auth still loading, or the
+  // /?panic=1 deep link — must never read the account's data, or
+  // whoever holds the locked phone could read the owner's plan,
+  // card message and contacts without unlocking.
+  const canUseLocalPersonalData = !user || canUsePersonalCard;
+  const [setup, , calmSetupPending] = useCalmSetup(canUseLocalPersonalData);
+  const online = useOnlineStatus();
+  const [focusTool, setFocusTool] = useState<
+    | 'all'
+    | 'for-me'
+    | 'contacts'
+    | 'plan'
+    | 'card'
+    | 'breathe'
+    | 'non-breathe'
+    | 'games'
+    | 'ground'
+  >(
+    canUseLocalPersonalData && setup.preferNonBreathing ? 'non-breathe' : 'all',
+  );
   const [groundingMode, setGroundingMode] = useState<'pace' | 'timed'>('pace');
+  // Encrypted calm setup hydrates async after a reload: once it
+  // lands, honour a saved non-breathing preference for the initial
+  // tab (only the initial choice — never override a tab the user
+  // picked themselves while waiting).
+  const calmPreferenceAppliedRef = useRef(false);
+  useEffect(() => {
+    if (calmSetupPending || calmPreferenceAppliedRef.current) return;
+    calmPreferenceAppliedRef.current = true;
+    if (canUseLocalPersonalData && setup.preferNonBreathing) {
+      setFocusTool((current) => (current === 'all' ? 'non-breathe' : current));
+    }
+  }, [calmSetupPending, canUseLocalPersonalData, setup.preferNonBreathing]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useModalDialog(dialogRef, onClose, closeButtonRef);
 
+  // Optional post-exercise coping rating. Privacy gate: a true
+  // guest (no user) may save to the guest scope; a signed-in user
+  // only in the normal opted-in shell. PIN-lock / verify-email /
+  // guest renderings with a user present hide capture entirely and
+  // never touch the store. Scope is derived here, never from
+  // getActiveDataScope().
+  const copingScope = canUsePersonalCard && user ? user.uid : null;
+  // One prompt per technique id per mount: Save or "Not now" both
+  // settle it, and a repeat completion never re-prompts.
+  const promptedTechniques = useRef<Set<string>>(new Set());
+  const [pendingCapture, setPendingCapture] = useState<
+    'grounding-54321' | 'slow-breathing' | null
+  >(null);
+  const requestCapture = (id: 'grounding-54321' | 'slow-breathing') => {
+    if (!canUseLocalPersonalData) return;
+    if (promptedTechniques.current.has(id)) return;
+    setPendingCapture((current) => current ?? id);
+  };
+  const captureDone = (id: 'grounding-54321' | 'slow-breathing') => {
+    promptedTechniques.current.add(id);
+    setPendingCapture(null);
+  };
+  const renderCapture = (id: 'grounding-54321' | 'slow-breathing') =>
+    canUseLocalPersonalData && pendingCapture === id ? (
+      <Suspense fallback={null}>
+        <PanicCopingCapture
+          scope={copingScope}
+          techniqueId={id}
+          onDone={() => captureDone(id)}
+        />
+      </Suspense>
+    ) : null;
+
   useEffect(() => {
-    if (!user) return;
+    // Never keep a previous context's card in state: reset to the default
+    // whenever personal access is off or the account changes.
+    setCard(DEFAULT_CARD);
+    setEditing(false);
+    setDraft('');
+    setCardError(null);
+    setCardLoadFailed(false);
+    if (!canUsePersonalCard || !user) return;
+    let cancelled = false;
     getUserDoc<CopingCard>(user.uid, 'copingCards', 'default')
       .then((c) => {
-        if (c) setCard(c);
+        if (!cancelled && c) setCard(c);
       })
       .catch(() => {
+        if (cancelled) return;
         setCardLoadFailed(true);
-        setCardError(
-          'Your saved coping card could not be loaded. Editing is paused so it is not overwritten — please reopen this space when your connection is back.',
-        );
+        setCardError({
+          en: 'Your saved coping card could not be loaded. Editing is paused so it is not overwritten — please reopen this space when your connection is back.',
+          bn: 'আপনার সংরক্ষিত সামলে ওঠার কার্ড লোড করা যায়নি। যাতে তা মুছে না যায়, সম্পাদনা বন্ধ রাখা হয়েছে — সংযোগ ফিরে এলে এই জায়গাটি আবার খুলুন।',
+        });
       });
-  }, [user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [canUsePersonalCard, user]);
+
+  // Rendered card is derived, not just state: even if state somehow held a
+  // personal card, a guest / non-opted-in rendering shows only the default.
+  const visibleCard = canUsePersonalCard ? card : DEFAULT_CARD;
+  // Only the built-in default steps are translated; anything the user
+  // saved themselves is shown exactly as written.
+  const visibleSteps =
+    visibleCard.steps === DEFAULT_CARD.steps
+      ? tr(DEFAULT_CARD.steps, DEFAULT_CARD_STEPS_BN)
+      : visibleCard.steps;
 
   const saveCard = async () => {
-    if (!user || savingCard) return;
+    if (!canUsePersonalCard || !user || savingCard) return;
     const next: CopingCard = {
       title: 'My coping card',
       steps: draft.trim() || DEFAULT_CARD.steps,
       updatedAt: Date.now(),
     };
     setSavingCard(true);
-    setCardError('');
+    setCardError(null);
     try {
       await setUserDoc(user.uid, 'copingCards', 'default', next);
       setCard(next);
       setEditing(false);
     } catch {
-      setCardError(
-        'Your coping card could not be saved. Your draft is still here — please check your connection and try again.',
-      );
+      setCardError({
+        en: 'Your coping card could not be saved. Your draft is still here — please check your connection and try again.',
+        bn: 'আপনার সামলে ওঠার কার্ড সংরক্ষণ করা যায়নি। আপনার লেখাটি এখানেই আছে — সংযোগ দেখে আবার চেষ্টা করুন।',
+      });
     } finally {
       setSavingCard(false);
     }
@@ -354,52 +528,150 @@ export default function PanicMode({
       aria-modal="true"
       aria-labelledby="panic-mode-title"
       tabIndex={-1}
-      className="fixed inset-0 z-50 overflow-y-auto bg-night-950/95"
+      className={`fixed inset-0 z-50 overflow-y-auto bg-night-950/95 ${setup.sensory.largeText ? 'sensory-large-text' : ''} ${setup.sensory.highContrast ? 'sensory-high-contrast' : ''} ${setup.sensory.reduceMotion ? 'sensory-reduce-motion' : ''}`}
     >
       <div className="ambient" aria-hidden="true" />
-      <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6">
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400/80">
-              {t('panic.youAreHere')}
-            </p>
-            <h1 id="panic-mode-title" className="font-display text-3xl font-medium text-mist-50">
-              {t('panic.youAreSafe')}
-            </h1>
-            <p className="mt-1.5 max-w-[44ch] text-sm leading-relaxed text-mist-500">
-              {t('panic.feelingPass')}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {onReachSomeone && !guest && (
-              <button
-                type="button"
-                onClick={onReachSomeone}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/15 px-3 text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
+      <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl">
+        {/* Title and close button always share the top row on phones so
+            a long Reach someone label (especially in Bangla) cannot
+            crush the heading into a narrow column and push Call 999 /
+            Kaan Pete Roi below the fold. */}
+        <div className="mb-5">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-4">
+            <div className="min-w-0 flex-1">
+              {!setup.discreet && (
+                <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-300">
+                  {t('panic.youAreHere')}
+                </p>
+              )}
+              <h1
+                id="panic-mode-title"
+                className="font-display text-3xl font-medium text-mist-50"
               >
-                <IconHeart className="h-3.5 w-3.5" />
-                {t('panic.reachSomeone')}
-              </button>
+                {setup.discreet
+                  ? tr('A quiet moment.', 'একটি নিরিবিলি মুহূর্ত।')
+                  : t('panic.youAreSafe')}
+              </h1>
+            </div>
+            {(onReachSomeone || (setup.discreet && onQuickExit)) && (
+              <div className="order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto sm:shrink-0">
+                {onReachSomeone && (
+                  <button
+                    type="button"
+                    onClick={onReachSomeone}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/15 px-3.5 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
+                  >
+                    <IconHeart className="h-3.5 w-3.5" />
+                    {t('panic.reachSomeone')}
+                  </button>
+                )}
+                {setup.discreet && onQuickExit && (
+                  <button
+                    type="button"
+                    onClick={onQuickExit}
+                    className="inline-flex min-h-11 items-center rounded-full border border-night-700/60 px-3 text-xs font-semibold text-mist-300 hover:text-mist-100"
+                  >
+                    {tr('Quick exit', 'দ্রুত বেরিয়ে যান')}
+                  </button>
+                )}
+              </div>
             )}
             <button
               ref={closeButtonRef}
               onClick={onClose}
               aria-label={t('panic.close')}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-night-700/60 text-mist-500 hover:text-mist-100"
+              className="order-2 grid h-11 w-11 shrink-0 place-items-center rounded-full border border-night-700/60 text-mist-500 hover:text-mist-100 sm:order-none"
             >
               <IconClose className="h-4 w-4" />
             </button>
           </div>
+          {!setup.sensory.minimalWords && (
+            <p className="mt-2 max-w-[44ch] text-sm leading-relaxed text-mist-500">
+              {t('panic.feelingPass')}
+            </p>
+          )}
         </div>
+
+        {!online && (
+          <p
+            role="status"
+            className="mb-5 rounded-2xl border border-glow-400/30 bg-night-900/80 px-4 py-3 text-sm leading-relaxed text-mist-300"
+          >
+            {tr(
+              canUseLocalPersonalData
+                ? 'You are offline. Breathing, grounding, games, helplines and contacts saved on this device still work here — no sign-in or AI needed. Syncing waits until you are back online.'
+                : 'You are offline. Breathing, grounding, games and helplines still work here — no sign-in or AI needed. Syncing waits until you are back online.',
+              canUseLocalPersonalData
+                ? 'আপনি অফলাইনে আছেন। শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গেম, হেল্পলাইন ও এই ডিভাইসে সংরক্ষিত যোগাযোগ এখানেই চলবে — সাইন-ইন বা AI লাগবে না। অনলাইনে ফিরলে সিঙ্ক হবে।'
+                : 'আপনি অফলাইনে আছেন। শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গেম ও হেল্পলাইন এখানেই চলবে — সাইন-ইন বা AI লাগবে না। অনলাইনে ফিরলে সিঙ্ক হবে।',
+            )}
+          </p>
+        )}
+
+        {/* One-tap crisis numbers for everyone, guest or signed in —
+            a signed-in user in panic should not have to tap through
+            the Reach modal to find 999. */}
+        <section
+          aria-label={t('panic.reachOutTitle')}
+          className="mb-5 rounded-3xl border border-rosesoft-300/35 bg-rosesoft-300/10 px-4 py-3.5"
+        >
+          <h2 className="font-display text-base font-medium text-mist-50">
+            {t('panic.reachOutTitle')}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-mist-300">
+            {guest ? t('panic.reachOutBody') : t('panic.reachOutBodySignedIn')}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href="tel:999"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/30"
+            >
+              <IconHeart className="h-4 w-4 shrink-0" />
+              {t('panic.call999')}
+            </a>
+            <a
+              href="tel:09612119911"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
+            >
+              <IconHeart className="h-4 w-4 shrink-0" />
+              {t('panic.callKaan')}
+            </a>
+            {onReachSomeone && (
+              <button
+                type="button"
+                onClick={onReachSomeone}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
+              >
+                {t('panic.reachSomeone')}
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* Companion entry: below the 999/Kaan numbers, never above
+            them. Navigates away via callback; no companion code is
+            imported here, so the precached chunk stays light. Hidden
+            in discreet mode, like the other named content. */}
+        {onCompanion && !setup.discreet && (
+          <CompanionEntryButton onClick={onCompanion} />
+        )}
 
         {/* Quick Jump Filter Pills */}
         <div className="mb-5 flex flex-wrap gap-2">
           {(
             [
               { id: 'all', label: t('panic.tabAll') },
+              { id: 'for-me', label: tr('For me now', 'এখন আমার জন্য') },
+              { id: 'plan', label: tr('My plan', 'আমার পরিকল্পনা') },
+              { id: 'card', label: tr('Show my card', 'আমার কার্ড দেখান') },
               { id: 'breathe', label: t('panic.tabBreathing') },
+              {
+                id: 'non-breathe',
+                label: tr('Without breathing', 'শ্বাস ছাড়া'),
+              },
               { id: 'games', label: t('panic.tabGames') },
               { id: 'ground', label: t('panic.tabGrounding') },
+              { id: 'contacts', label: tr('Contacts', 'যোগাযোগ') },
             ] as const
           ).map((tab) => (
             <button
@@ -407,7 +679,7 @@ export default function PanicMode({
               type="button"
               onClick={() => setFocusTool(tab.id)}
               aria-pressed={focusTool === tab.id}
-              className={`min-h-10 rounded-full border px-3.5 text-xs font-semibold ${
+              className={`min-h-11 rounded-full border px-3.5 text-xs font-semibold ${
                 focusTool === tab.id
                   ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                   : 'border-night-700 text-mist-500 hover:text-mist-100'
@@ -419,13 +691,144 @@ export default function PanicMode({
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
+          {focusTool === 'all' && (
+            /* Collapsed entry point only: keep My plan / breathing /
+               grounding and Contacts accessible near the top of All. */
+            <Card className="border-glow-400/25 lg:col-span-2">
+              <h2 className="mb-2 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconSpark className="h-4 w-4 text-glow-300" />
+                {tr('For me now', 'এখন আমার জন্য')}
+              </h2>
+              <p className="mb-3 text-sm leading-relaxed text-mist-300">
+                {tr(
+                  'Not sure where to start? Answer a few taps and get suggestions ranked for this moment.',
+                  'কোথা থেকে শুরু করবেন বুঝতে পারছেন না? কয়েকটি ট্যাপে এই মুহূর্তের জন্য সাজানো পরামর্শ পান।',
+                )}
+              </p>
+              <PrimaryButton onClick={() => setFocusTool('for-me')}>
+                {tr('Choose for me', 'আমার জন্য বেছে দিন')}
+              </PrimaryButton>
+            </Card>
+          )}
+
+          {focusTool === 'all' && (
+            <Card className="lg:col-span-2">
+              <h2 className="mb-2 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconHeart className="h-4 w-4 text-glow-300" />
+                {canUseLocalPersonalData
+                  ? tr('Emergency contacts & helplines', 'জরুরি যোগাযোগ ও হেল্পলাইন')
+                  : tr('Verified helplines', 'যাচাই করা হেল্পলাইন')}
+              </h2>
+              <p className="mb-3 text-sm leading-relaxed text-mist-300">
+                {canUseLocalPersonalData
+                  ? tr(
+                      'In immediate danger, call 999 first. Open your saved contacts and verified helplines.',
+                      'বিপদে প্রথমে 999-এ কল করুন। সংরক্ষিত যোগাযোগ ও যাচাই করা হেল্পলাইন খুলুন।',
+                    )
+                  : tr(
+                      'In immediate danger, call 999 first. Open verified Bangladesh helplines.',
+                      'বিপদে প্রথমে 999-এ কল করুন। বাংলাদেশের যাচাই করা হেল্পলাইন খুলুন।',
+                    )}
+              </p>
+              <button
+                type="button"
+                onClick={() => setFocusTool('contacts')}
+                className="inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-500/15 px-4 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
+              >
+                {canUseLocalPersonalData
+                  ? tr('Open contacts & helplines', 'যোগাযোগ ও হেল্পলাইন খুলুন')
+                  : tr('Open helplines', 'হেল্পলাইন খুলুন')}
+              </button>
+            </Card>
+          )}
+
+          {focusTool === 'contacts' && (
+            <Card className="lg:col-span-2">
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconHeart className="h-4 w-4 text-glow-300" />
+                {canUseLocalPersonalData
+                  ? tr('Emergency contacts & helplines', 'জরুরি যোগাযোগ ও হেল্পলাইন')
+                  : tr('Verified helplines', 'যাচাই করা হেল্পলাইন')}
+              </h2>
+              <EmergencyContacts
+                compact
+                showSafetyRules={false}
+                hidePersonalContacts={!canUseLocalPersonalData}
+              />
+            </Card>
+          )}
+
+          {focusTool === 'for-me' && (
+            <Card className="border-glow-400/25 lg:col-span-2">
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconSpark className="h-4 w-4 text-glow-300" />
+                {tr('For me now', 'এখন আমার জন্য')}
+              </h2>
+              <Suspense fallback={null}>
+                <AdaptivePanic
+                  preferNonBreathing={setup.preferNonBreathing}
+                  canUsePersonalData={canUseLocalPersonalData}
+                  scope={canUsePersonalCard && user ? user.uid : null}
+                  onOpenTool={(tool) => setFocusTool(tool)}
+                  hideMobileTopEmergency
+                  suppressedFeedbackIds={promptedTechniques.current}
+                  onFeedbackGiven={(id) =>
+                    promptedTechniques.current.add(id)
+                  }
+                />
+              </Suspense>
+            </Card>
+          )}
+
+          {(focusTool === 'all' || focusTool === 'plan') && (
+            <Card className="border-glow-400/25">
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconHeart className="h-4 w-4 text-glow-300" />
+                {tr('My calm plan', 'আমার শান্ত পরিকল্পনা')}
+              </h2>
+              <RecoveryPlanRunner
+                setup={setup}
+                onReachSomeone={onReachSomeone}
+              />
+            </Card>
+          )}
+
+          {(focusTool === 'all' || focusTool === 'card') && (
+            <Card>
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconJournal className="h-4 w-4 text-glow-300" />
+                {tr('Show my card', 'আমার কার্ড দেখান')}
+              </h2>
+              <CommunicationCard setup={setup} />
+            </Card>
+          )}
+
+          {(focusTool === 'all' || focusTool === 'non-breathe') && (
+            <Card>
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconGround className="h-4 w-4 text-glow-300" />
+                {tr('Without breathing focus', 'শ্বাসে মন না দিয়ে')}
+              </h2>
+              <NonBreathingPath />
+            </Card>
+          )}
+
           {(focusTool === 'all' || focusTool === 'breathe') && (
             <Card>
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconWave className="h-4 w-4 text-glow-300" />
                 {t('panic.breathingGuide')}
               </h2>
-              <BreathingGuide />
+              <p className="mb-3 text-sm leading-relaxed text-mist-300">
+                {tr(
+                  'Sit or lie somewhere safe; never do this while driving. Stop if you feel pain, dizziness, chest pain, trouble breathing, or faintness — worrying symptoms mean call 999 first or seek urgent care.',
+                  'নিরাপদ জায়গায় বসুন বা শুয়ে পড়ুন; গাড়ি চালানোর সময় কখনো করবেন না। ব্যথা, মাথা ঘোরা, বুকে ব্যথা, শ্বাসকষ্ট বা অজ্ঞান ভাব হলে থামুন — উদ্বেগজনক লক্ষণ থাকলে প্রথমে 999-এ কল করুন বা জরুরি চিকিৎসা নিন।',
+                )}
+              </p>
+              <BreathingGuide
+                onCalmFinished={() => requestCapture('slow-breathing')}
+              />
+              {renderCapture('slow-breathing')}
             </Card>
           )}
 
@@ -435,7 +838,11 @@ export default function PanicMode({
                 <IconGround className="h-4 w-4 text-glow-300" />
                 {t('panic.groundingTitle')}
               </h2>
-              <div className="mb-4 flex gap-2" role="group" aria-label="Grounding style">
+              <div
+                className="mb-4 flex gap-2"
+                role="group"
+                aria-label={tr('Grounding style', 'গ্রাউন্ডিংয়ের ধরন')}
+              >
                 {(
                   [
                     ['pace', t('panic.atYourPace')],
@@ -458,10 +865,16 @@ export default function PanicMode({
                 ))}
               </div>
               {groundingMode === 'pace' ? (
-                <GroundingWalkthrough />
+                <GroundingWalkthrough
+                  onFinished={() => requestCapture('grounding-54321')}
+                />
               ) : (
-                <TimedGroundingExercise onClose={() => setGroundingMode('pace')} />
+                <TimedGroundingExercise
+                  onClose={() => setGroundingMode('pace')}
+                  onFinished={() => requestCapture('grounding-54321')}
+                />
               )}
+              {renderCapture('grounding-54321')}
             </Card>
           )}
 
@@ -471,7 +884,7 @@ export default function PanicMode({
                 <IconSpark className="h-3.5 w-3.5" />
                 {t('panic.gamesTitle')}
               </div>
-              <CalmGames />
+              <CalmGames initialTab="dot" />
             </div>
           )}
 
@@ -483,11 +896,11 @@ export default function PanicMode({
                     <IconJournal className="h-4 w-4 text-glow-300" />
                     {t('panic.copingCard')}
                   </h2>
-                  {!guest && !cardLoadFailed && (
+                  {canUsePersonalCard && !cardLoadFailed && (
                     <button
                       className="text-xs text-glow-300"
                       onClick={() => {
-                        setDraft(card.steps);
+                        setDraft(visibleSteps);
                         setEditing(!editing);
                       }}
                     >
@@ -495,15 +908,15 @@ export default function PanicMode({
                     </button>
                   )}
                 </div>
-                {cardError && (
+                {canUsePersonalCard && cardError && (
                   <p
                     role="alert"
                     className="mb-3 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 px-3.5 py-2.5 text-sm text-rosesoft-300"
                   >
-                    {cardError}
+                    {tr(cardError.en, cardError.bn)}
                   </p>
                 )}
-                {editing ? (
+                {editing && canUsePersonalCard ? (
                   <>
                     <Field label={t('panic.writeCalm')}>
                       <textarea
@@ -518,7 +931,7 @@ export default function PanicMode({
                   </>
                 ) : (
                   <p className="whitespace-pre-line text-sm leading-relaxed text-mist-300">
-                    {card.steps}
+                    {visibleSteps}
                   </p>
                 )}
               </Card>
@@ -536,7 +949,9 @@ export default function PanicMode({
                     <p className="mb-3 text-xs leading-relaxed text-mist-500">
                       {t('panic.logNote')}
                     </p>
-                    <PrimaryButton onClick={onLogEpisode}>{t('panic.logEpisode')}</PrimaryButton>
+                    <PrimaryButton onClick={onLogEpisode}>
+                      {t('panic.logEpisode')}
+                    </PrimaryButton>
                   </div>
                 )}
               </Card>

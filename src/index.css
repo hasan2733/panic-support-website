@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Muted-text contrast: mist-600 in the light themes is darkened just
+   enough to stay >= 4.5:1 on the tinted night-800 surface (small text
+   and placeholders use it). Keep that floor when retuning themes.
+   Same floor for accent/error small text: kickers use glow-300 (not
+   glow-400, which fails on night-800 in light themes) and light-theme
+   rosesoft-300 is darkened to pass on night-800 and its own /10 tint. */
+
 @theme {
   --color-night-950: #f7f8f4;
   --color-night-900: #f0f3ed;
@@ -16,22 +23,111 @@
   --color-mist-50: #1d2b24;
   --color-mist-100: #29382f;
   --color-mist-300: #4f6257;
+  --color-mist-400: #4e6055;
+  --color-on-accent: #ffffff;
   --color-mist-500: #55685a;
-  --color-mist-600: #596d61;
+  --color-mist-600: #576a5f;
   --color-softblue-300: #466d86;
   --color-warm-300: #846337;
-  --color-rosesoft-300: #a34f5d;
+  --color-rosesoft-300: #823f4a;
   --color-primary-500: #6d9f80;
   --color-primary-400: #3f7659;
   --color-primary-600: #3f7659;
   --color-primary-700: #315e49;
   --color-secondary-500: #376b54;
-  --color-accent-500: #527f92;
-  --color-warning-400: #b06a45;
+  --color-accent-500: #4f7a8c;
+  --color-warning-400: #905739;
   --color-muted-foreground: #55685a;
+  /* Scoped WCAG 2.2 AA contrast tokens (PR 1b) — keep base palette intact */
+  --input-border: #768379;
+  --text-softblue: #3d5f75;
+  --text-warm: #735630;
+  --text-accent: #3b5b68;
+  --text-glow: #33644e;
+  --text-rosesoft: #823f4a;
+  /* Semantic chart, Drama Triangle & map tokens (PR 10) */
+  --role-victim: #7fb3d5;
+  --role-persecutor: #e5989b;
+  --role-rescuer: #95c9a4;
+  --role-adult: #f2d492;
+  --role-marker-fill: #ffffff;
+  --role-marker-stroke: #24332d;
+  --chart-bar-ink: #14211b;
+  --chart-time-withdrawal: #8aa8a5;
+  --chart-time-rituals: #c9b458;
+  --chart-time-pastimes: #7fb069;
+  --chart-time-activities: #4f9da6;
+  --chart-time-games: #d08c60;
+  --chart-time-intimacy: #b56576;
+  --chart-ego-cp: #d19294;
+  --chart-ego-np: #88be71;
+  --chart-ego-a: #6db7bf;
+  --chart-ego-fc: #e6b16a;
+  --chart-ego-ac: #ab9ad8;
+  --chart-pattern-bar: #2b736b;
+  --chart-pattern-bar-soft: #7fb3c8;
+  --chart-pattern-track: rgba(127, 179, 200, 0.22);
+  --chart-axis-line: #cbd5e1;
+  --chart-axis-text: var(--color-mist-500);
+  --map-marker-bg: #9f3948;
+  --map-marker-fg: #ffffff;
+  --map-marker-border: #ffffff;
+  --map-marker-ring: rgba(25, 118, 210, 0.55);
+  --map-user-accent: #1976d2;
+  --map-route-fallback: #6b7280;
+  --map-overlay-bg: rgba(255, 255, 255, 0.95);
+  --map-overlay-fg: #1d2b24;
   --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     sans-serif;
   --font-display: "Fraunces", ui-serif, Georgia, serif;
+  /* Design tokens (#192): values match the visuals already shipped, so
+     migrating a component to a token must not change how it looks.
+     --radius-sm/md/lg keep Tailwind's existing scale (rounded-sm/md/lg
+     already render at these sizes); the semantic aliases name the radii
+     cards, panels/inputs and the dock actually use. */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-panel: 1rem;
+  --radius-card: 1.5rem;
+  --radius-dock: 1.7rem;
+  --radius-pill: 9999px;
+  /* Shadow defaults are the day theme; every theme block below overrides
+     --shadow-card/--shadow-float alongside --card-shadow/--dock-shadow. */
+  --shadow-card: 0 8px 28px rgba(36, 56, 43, 0.07);
+  --shadow-float: 0 12px 36px rgba(36, 56, 43, 0.11);
+  /* Semantic spacing aliases on the same scale (p-card = p-5). */
+  --spacing-card: 1.25rem;
+  --spacing-panel: 1rem;
+}
+
+/* Spacing/motion tokens are a runtime API, so they live in a static
+   theme block: plain @theme vars that no utility references yet would
+   be tree-shaken out of the built CSS. */
+@theme static {
+  /* Spacing scale: the 0.25rem steps components already use via
+     Tailwind's padding/gap utilities, named for CSS and var() use. */
+  --space-1: 0.25rem;
+  --space-1-5: 0.375rem;
+  --space-2: 0.5rem;
+  --space-2-5: 0.625rem;
+  --space-3: 0.75rem;
+  --space-3-5: 0.875rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  /* Motion: fast = Tailwind transition default, base = global button
+     colour transition, slow = screen transition. --ease-calm is the
+     Tailwind default curve; --ease-calm-out is the ease-out curve the
+     global button transition already uses. Reduced-motion rules below
+     still override all of these. */
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-slow: 280ms;
+  --ease-calm: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-calm-out: cubic-bezier(0, 0, 0.2, 1);
 }
 
 html,
@@ -63,6 +159,7 @@ html[data-theme="day"] {
   --card-surface: #fbfdfb;
   --card-border: rgba(49, 94, 73, 0.15);
   --card-shadow: 0 8px 28px rgba(36, 56, 43, 0.07);
+  --shadow-card: 0 8px 28px rgba(36, 56, 43, 0.07);
   --ambient-a: rgba(109, 159, 128, 0.13);
   --ambient-b: rgba(70, 109, 134, 0.1);
   --ambient-from: #f8faf6;
@@ -70,6 +167,13 @@ html[data-theme="day"] {
   --glass-bg: rgba(255, 255, 255, 0.82);
   --dock-bg: rgba(255, 255, 255, 0.92);
   --dock-shadow: 0 12px 36px rgba(36, 56, 43, 0.11);
+  --shadow-float: 0 12px 36px rgba(36, 56, 43, 0.11);
+  --input-border: #768379;
+  --text-softblue: #3d5f75;
+  --text-warm: #735630;
+  --text-accent: #3b5b68;
+  --text-glow: #33644e;
+  --text-rosesoft: #823f4a;
 }
 
 html[data-theme="night"] {
@@ -92,18 +196,22 @@ html[data-theme="night"] {
   --color-mist-50: #f2f6f0;
   --color-mist-100: #e1eae1;
   --color-mist-300: #c0d0c3;
+  --color-mist-400: #b1c4b5;
+  --color-on-accent: #14231a;
   --color-mist-500: #a1b4a5;
   --color-mist-600: #8da292;
   --color-primary-500: #6d9f80;
   --color-primary-400: #8bc39e;
-  --color-primary-600: #5b8c6d;
+  --color-primary-600: #659376;
   --color-primary-700: #416e52;
   --color-secondary-500: #b8dcc5;
   --color-muted-foreground: #a1b4a5;
+  --color-warning-400: #c59175;
   --surface-white: #1b2920;
   --card-surface: #1b2920;
   --card-border: rgba(184, 220, 197, 0.15);
   --card-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+  --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.24);
   --ambient-a: rgba(109, 159, 128, 0.13);
   --ambient-b: rgba(120, 170, 200, 0.08);
   --ambient-from: #101713;
@@ -111,6 +219,22 @@ html[data-theme="night"] {
   --glass-bg: rgba(27, 41, 32, 0.88);
   --dock-bg: rgba(27, 41, 32, 0.94);
   --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.28);
+  --input-border: #6e8376;
+  --text-softblue: #a8c8dd;
+  --text-warm: #dcb98a;
+  --text-accent: #7d9fad;
+  --text-glow: #b8dcc5;
+  --text-rosesoft: #e9acb8;
+  --role-victim: #7eb8db;
+  --role-persecutor: #e79ca0;
+  --role-rescuer: #93cda3;
+  --role-adult: #f1d18a;
+  --role-marker-stroke: #101713;
+  --chart-pattern-bar: #66b8ad;
+  --chart-pattern-bar-soft: #8bc4dc;
+  --chart-pattern-track: rgba(139, 196, 220, 0.22);
+  --chart-axis-line: #4a6554;
 }
 
 html[data-theme="read"] {
@@ -130,18 +254,22 @@ html[data-theme="read"] {
   --color-mist-50: #302b20;
   --color-mist-100: #403a2d;
   --color-mist-300: #5e5646;
+  --color-mist-400: #5c5344;
+  --color-on-accent: #ffffff;
   --color-mist-500: #625a4a;
-  --color-mist-600: #655d4d;
+  --color-mist-600: #615a4a;
   --color-primary-500: #71835a;
   --color-primary-400: #526a46;
   --color-primary-600: #526a46;
   --color-primary-700: #3e5638;
   --color-secondary-500: #40543a;
   --color-muted-foreground: #625a4a;
+  --color-warning-400: #804d32;
   --surface-white: #faf7ef;
   --card-surface: #faf7ef;
   --card-border: rgba(82, 106, 70, 0.18);
   --card-shadow: 0 8px 28px rgba(74, 62, 40, 0.08);
+  --shadow-card: 0 8px 28px rgba(74, 62, 40, 0.08);
   --ambient-a: rgba(113, 131, 90, 0.11);
   --ambient-b: rgba(173, 133, 87, 0.09);
   --ambient-from: #f7f2e6;
@@ -149,6 +277,13 @@ html[data-theme="read"] {
   --glass-bg: rgba(250, 247, 239, 0.88);
   --dock-bg: rgba(250, 247, 239, 0.94);
   --dock-shadow: 0 12px 36px rgba(74, 62, 40, 0.12);
+  --shadow-float: 0 12px 36px rgba(74, 62, 40, 0.12);
+  --input-border: #80725e;
+  --text-softblue: #3a596e;
+  --text-warm: #6b502d;
+  --text-accent: #3e616f;
+  --text-glow: #40543a;
+  --text-rosesoft: #723741;
 }
 
 /* Ocean Mist — cool blue-teal, like breathing by the sea. */
@@ -169,23 +304,26 @@ html[data-theme="ocean"] {
   --color-mist-50: #16303a;
   --color-mist-100: #21414d;
   --color-mist-300: #3d5c66;
+  --color-mist-400: #3f5e68;
+  --color-on-accent: #ffffff;
   --color-mist-500: #44626c;
-  --color-mist-600: #49656e;
+  --color-mist-600: #47626b;
   --color-softblue-300: #35617e;
   --color-warm-300: #7d6034;
-  --color-rosesoft-300: #9c4a5a;
+  --color-rosesoft-300: #7d3b48;
   --color-primary-500: #4d9a92;
   --color-primary-400: #257a72;
   --color-primary-600: #257a72;
   --color-primary-700: #1a5751;
   --color-secondary-500: #1e6660;
   --color-accent-500: #3d7ea6;
-  --color-warning-400: #a85f3d;
+  --color-warning-400: #8a4e32;
   --color-muted-foreground: #44626c;
   --surface-white: #fbfefe;
   --card-surface: #f8fcfc;
   --card-border: rgba(30, 102, 96, 0.17);
   --card-shadow: 0 8px 28px rgba(28, 74, 84, 0.08);
+  --shadow-card: 0 8px 28px rgba(28, 74, 84, 0.08);
   --ambient-a: rgba(77, 154, 146, 0.14);
   --ambient-b: rgba(61, 126, 166, 0.11);
   --ambient-from: #f2f8f8;
@@ -193,6 +331,13 @@ html[data-theme="ocean"] {
   --glass-bg: rgba(251, 254, 254, 0.85);
   --dock-bg: rgba(251, 254, 254, 0.94);
   --dock-shadow: 0 12px 36px rgba(28, 74, 84, 0.12);
+  --shadow-float: 0 12px 36px rgba(28, 74, 84, 0.12);
+  --input-border: #627c7f;
+  --text-softblue: #325b76;
+  --text-warm: #6c532d;
+  --text-accent: #306483;
+  --text-glow: #1b5d57;
+  --text-rosesoft: #773844;
 }
 
 /* Forest Sage — soft green shade. */
@@ -213,23 +358,26 @@ html[data-theme="sage"] {
   --color-mist-50: #22331f;
   --color-mist-100: #2e4229;
   --color-mist-300: #4c6047;
+  --color-mist-400: #4e634a;
+  --color-on-accent: #ffffff;
   --color-mist-500: #50644b;
-  --color-mist-600: #54684f;
+  --color-mist-600: #50634b;
   --color-softblue-300: #466d86;
   --color-warm-300: #7d6034;
-  --color-rosesoft-300: #9c4a5a;
+  --color-rosesoft-300: #7d3b48;
   --color-primary-500: #6f9c63;
   --color-primary-400: #4a7a41;
   --color-primary-600: #4a7a41;
   --color-primary-700: #35582e;
   --color-secondary-500: #3c6335;
   --color-accent-500: #5d8a7a;
-  --color-warning-400: #a85f3d;
+  --color-warning-400: #8a4e32;
   --color-muted-foreground: #50644b;
   --surface-white: #fcfef9;
   --card-surface: #f9fcf5;
   --card-border: rgba(60, 99, 53, 0.17);
   --card-shadow: 0 8px 28px rgba(46, 74, 40, 0.08);
+  --shadow-card: 0 8px 28px rgba(46, 74, 40, 0.08);
   --ambient-a: rgba(111, 156, 99, 0.14);
   --ambient-b: rgba(93, 138, 122, 0.1);
   --ambient-from: #f5f9f1;
@@ -237,6 +385,13 @@ html[data-theme="sage"] {
   --glass-bg: rgba(252, 254, 249, 0.85);
   --dock-bg: rgba(252, 254, 249, 0.94);
   --dock-shadow: 0 12px 36px rgba(46, 74, 40, 0.12);
+  --shadow-float: 0 12px 36px rgba(46, 74, 40, 0.12);
+  --input-border: #687e5e;
+  --text-softblue: #3c5c71;
+  --text-warm: #6c532d;
+  --text-accent: #446559;
+  --text-glow: #385d32;
+  --text-rosesoft: #773844;
 }
 
 /* Lavender Dusk — gentle violet evening. */
@@ -257,23 +412,26 @@ html[data-theme="lavender"] {
   --color-mist-50: #2c2740;
   --color-mist-100: #3a3452;
   --color-mist-300: #574f73;
+  --color-mist-400: #574e75;
+  --color-on-accent: #ffffff;
   --color-mist-500: #5a5178;
-  --color-mist-600: #5f5680;
+  --color-mist-600: #5a5179;
   --color-softblue-300: #4a6390;
   --color-warm-300: #7d6034;
-  --color-rosesoft-300: #9c4a6e;
+  --color-rosesoft-300: #7a3956;
   --color-primary-500: #8d7ab8;
   --color-primary-400: #6f5aa3;
   --color-primary-600: #6f5aa3;
   --color-primary-700: #4f3f78;
   --color-secondary-500: #5d4a8a;
   --color-accent-500: #7a6bb0;
-  --color-warning-400: #a85f3d;
+  --color-warning-400: #80482e;
   --color-muted-foreground: #5a5178;
   --surface-white: #fdfbff;
   --card-surface: #fbf9fe;
   --card-border: rgba(93, 74, 138, 0.17);
   --card-shadow: 0 8px 28px rgba(66, 54, 104, 0.08);
+  --shadow-card: 0 8px 28px rgba(66, 54, 104, 0.08);
   --ambient-a: rgba(141, 122, 184, 0.14);
   --ambient-b: rgba(122, 107, 176, 0.1);
   --ambient-from: #f7f4fb;
@@ -281,6 +439,13 @@ html[data-theme="lavender"] {
   --glass-bg: rgba(253, 251, 255, 0.85);
   --dock-bg: rgba(253, 251, 255, 0.94);
   --dock-shadow: 0 12px 36px rgba(66, 54, 104, 0.12);
+  --shadow-float: 0 12px 36px rgba(66, 54, 104, 0.12);
+  --input-border: #786a93;
+  --text-softblue: #425880;
+  --text-warm: #644d2a;
+  --text-accent: #5c5084;
+  --text-glow: #55437e;
+  --text-rosesoft: #6e334d;
 }
 
 /* Rose Dawn — soft warm morning, for those who prefer warmth. */
@@ -301,23 +466,26 @@ html[data-theme="rose"] {
   --color-mist-50: #3a2428;
   --color-mist-100: #4a3034;
   --color-mist-300: #6b4a4e;
+  --color-mist-400: #65484c;
+  --color-on-accent: #ffffff;
   --color-mist-500: #6f4f53;
-  --color-mist-600: #735356;
+  --color-mist-600: #6e4f52;
   --color-softblue-300: #466d86;
   --color-warm-300: #846337;
-  --color-rosesoft-300: #9c4a5a;
+  --color-rosesoft-300: #7d3b48;
   --color-primary-500: #bc7a84;
   --color-primary-400: #a05260;
   --color-primary-600: #a05260;
   --color-primary-700: #773845;
   --color-secondary-500: #8a4250;
   --color-accent-500: #b0707c;
-  --color-warning-400: #a85f3d;
+  --color-warning-400: #80482e;
   --color-muted-foreground: #6f4f53;
   --surface-white: #fffafa;
   --card-surface: #fff9f8;
   --card-border: rgba(138, 66, 80, 0.17);
   --card-shadow: 0 8px 28px rgba(104, 54, 64, 0.08);
+  --shadow-card: 0 8px 28px rgba(104, 54, 64, 0.08);
   --ambient-a: rgba(188, 122, 132, 0.13);
   --ambient-b: rgba(176, 112, 124, 0.09);
   --ambient-from: #fdf6f5;
@@ -325,6 +493,13 @@ html[data-theme="rose"] {
   --glass-bg: rgba(255, 250, 250, 0.85);
   --dock-bg: rgba(255, 250, 250, 0.94);
   --dock-shadow: 0 12px 36px rgba(104, 54, 64, 0.12);
+  --shadow-float: 0 12px 36px rgba(104, 54, 64, 0.12);
+  --input-border: #8e6766;
+  --text-softblue: #3b5c71;
+  --text-warm: #674d2b;
+  --text-accent: #784c54;
+  --text-glow: #793a46;
+  --text-rosesoft: #6f3540;
 }
 
 /* Midnight — deep blue night. */
@@ -345,6 +520,8 @@ html[data-theme="midnight"] {
   --color-mist-50: #eef4fb;
   --color-mist-100: #dbe7f4;
   --color-mist-300: #b4c7dd;
+  --color-mist-400: #aec2d8;
+  --color-on-accent: #0d1a2e;
   --color-mist-500: #a3b9d1;
   --color-mist-600: #93abc6;
   --color-softblue-300: #a8c8dd;
@@ -362,6 +539,7 @@ html[data-theme="midnight"] {
   --card-surface: #15263f;
   --card-border: rgba(169, 205, 236, 0.16);
   --card-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.3);
   --ambient-a: rgba(91, 143, 196, 0.14);
   --ambient-b: rgba(127, 176, 221, 0.08);
   --ambient-from: #0c1424;
@@ -369,6 +547,176 @@ html[data-theme="midnight"] {
   --glass-bg: rgba(20, 35, 58, 0.88);
   --dock-bg: rgba(20, 35, 58, 0.94);
   --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.34);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.34);
+  --input-border: #657e9f;
+  --text-softblue: #a8c8dd;
+  --text-warm: #dcb98a;
+  --text-accent: #7fb0dd;
+  --text-glow: #a9cdec;
+  --text-rosesoft: #e8a9b6;
+  --role-victim: #7eb8db;
+  --role-persecutor: #e79ca0;
+  --role-rescuer: #93cda3;
+  --role-adult: #f1d18a;
+  --role-marker-stroke: #0c1424;
+  --chart-pattern-bar: #70b4d8;
+  --chart-pattern-bar-soft: #96cce8;
+  --chart-pattern-track: rgba(150, 204, 232, 0.22);
+  --chart-axis-line: #3d5c86;
+}
+
+/* Accent colour families (#199): primary-role variables swapped under
+   html[data-accent], independent of theme. Light values apply to the
+   six light themes; night/midnight get lightened variants below.
+   AA (computed): on-accent text on glow-400 >= 5.32:1 light /
+   >= 8.09:1 dark; text-glow on the darkest tinted light surface
+   (lavender/rose night-800) >= 4.58:1, on dark night-800 >= 7.38:1;
+   glow-400 focus outline vs surfaces >= 3.43:1 (non-text floor 3:1).
+   Full ratio table in the PR description. */
+html[data-accent="sage"] {
+  --color-glow-200: #e6f1e8;
+  --color-glow-300: #376b54;
+  --color-glow-400: #3f7659;
+  --color-glow-500: #6d9f80;
+  --color-glow-700: #315e49;
+  --color-on-accent: #ffffff;
+  --color-primary-500: #6d9f80;
+  --color-primary-400: #3f7659;
+  --color-primary-600: #3f7659;
+  --color-primary-700: #315e49;
+  --color-secondary-500: #31604c;
+  --color-accent-500: #4f7a8c;
+  --text-glow: #2e5942;
+  --text-accent: #3b5b68;
+  --card-border: rgba(49, 94, 73, 0.15);
+  --ambient-a: rgba(109, 159, 128, 0.13);
+}
+html[data-accent="ocean"] {
+  --color-glow-200: #e2edf3;
+  --color-glow-300: #3d6076;
+  --color-glow-400: #466d86;
+  --color-glow-500: #6b93a8;
+  --color-glow-700: #33566b;
+  --color-on-accent: #ffffff;
+  --color-primary-500: #6b93a8;
+  --color-primary-400: #466d86;
+  --color-primary-600: #466d86;
+  --color-primary-700: #33566b;
+  --color-secondary-500: #3a5b70;
+  --color-accent-500: #466d86;
+  --text-glow: #38596f;
+  --text-accent: #38596f;
+  --card-border: rgba(51, 86, 107, 0.17);
+  --ambient-a: rgba(107, 147, 168, 0.14);
+}
+html[data-accent="clay"] {
+  --color-glow-200: #f3ead9;
+  --color-glow-300: #73552e;
+  --color-glow-400: #846337;
+  --color-glow-500: #a8875a;
+  --color-glow-700: #5f4626;
+  --color-on-accent: #ffffff;
+  --color-primary-500: #a8875a;
+  --color-primary-400: #846337;
+  --color-primary-600: #846337;
+  --color-primary-700: #5f4626;
+  --color-secondary-500: #6e522c;
+  --color-accent-500: #846337;
+  --text-glow: #6b4e2a;
+  --text-accent: #6b4e2a;
+  --card-border: rgba(95, 70, 38, 0.17);
+  --ambient-a: rgba(168, 135, 90, 0.14);
+}
+html[data-theme="night"][data-accent="sage"],
+html[data-theme="midnight"][data-accent="sage"] {
+  --color-glow-200: #d8eddf;
+  --color-glow-300: #b8dcc5;
+  --color-glow-400: #8bc39e;
+  --color-glow-500: #6d9f80;
+  --color-glow-700: #a9cdb4;
+  --color-on-accent: #14231a;
+  --color-primary-500: #6d9f80;
+  --color-primary-400: #8bc39e;
+  --color-primary-600: #659376;
+  --color-primary-700: #a9cdb4;
+  --color-secondary-500: #b8dcc5;
+  --color-accent-500: #8bc39e;
+  --text-glow: #b8dcc5;
+  --text-accent: #a9cdb4;
+  --card-border: rgba(184, 220, 197, 0.15);
+  --ambient-a: rgba(109, 159, 128, 0.13);
+}
+html[data-theme="night"][data-accent="ocean"],
+html[data-theme="midnight"][data-accent="ocean"] {
+  --color-glow-200: #d9e9f2;
+  --color-glow-300: #b3d2e4;
+  --color-glow-400: #93bcd4;
+  --color-glow-500: #6f9db8;
+  --color-glow-700: #c2dcee;
+  --color-on-accent: #0d1f2a;
+  --color-primary-500: #6f9db8;
+  --color-primary-400: #93bcd4;
+  --color-primary-600: #608ca7;
+  --color-primary-700: #c2dcee;
+  --color-secondary-500: #b3d2e4;
+  --color-accent-500: #93bcd4;
+  --text-glow: #a9c8dc;
+  --text-accent: #a9c8dc;
+  --card-border: rgba(179, 210, 228, 0.16);
+  --ambient-a: rgba(111, 157, 184, 0.13);
+}
+html[data-theme="night"][data-accent="clay"],
+html[data-theme="midnight"][data-accent="clay"] {
+  --color-glow-200: #f5e8d2;
+  --color-glow-300: #e8cb9e;
+  --color-glow-400: #d9b47f;
+  --color-glow-500: #b8935c;
+  --color-glow-700: #f0dcba;
+  --color-on-accent: #2a1e0e;
+  --color-primary-500: #b8935c;
+  --color-primary-400: #d9b47f;
+  --color-primary-600: #a78451;
+  --color-primary-700: #f0dcba;
+  --color-secondary-500: #e8cb9e;
+  --color-accent-500: #d9b47f;
+  --text-glow: #e2c491;
+  --text-accent: #e2c491;
+  --card-border: rgba(232, 203, 158, 0.16);
+  --ambient-a: rgba(184, 147, 92, 0.13);
+}
+
+/* Scoped contrast overrides in the utilities layer so hover/focus variants
+   keep normal higher specificity while base classes resolve to AA tokens. */
+@layer utilities {
+  .text-softblue-300 {
+    color: var(--text-softblue);
+  }
+  .text-warm-300 {
+    color: var(--text-warm);
+  }
+  .text-accent-500 {
+    color: var(--text-accent);
+  }
+  .text-glow-300 {
+    color: var(--text-glow);
+  }
+  .text-glow-300\/70,
+  .text-glow-300\/80 {
+    color: var(--text-glow);
+  }
+  .text-glow-400 {
+    color: var(--text-glow);
+  }
+  .text-rosesoft-300,
+  .text-rosesoft-300\/80 {
+    color: var(--text-rosesoft);
+  }
+  .hover\:text-glow-300:hover {
+    color: var(--text-glow);
+  }
+  .hover\:text-rosesoft-300:hover {
+    color: var(--text-rosesoft);
+  }
 }
 
 .bg-white {
@@ -394,6 +742,18 @@ html[lang="bn"] body,
 html[lang="bn"] .font-display {
   font-family: "Noto Sans Bengali", var(--font-sans);
 }
+html[lang="bn"] .font-display { line-height: 1.35; }
+html[lang="bn"] .companion-root p { line-height: 1.7; }
+
+/* Bangla conjuncts break apart under the Latin eyebrow tracking
+   (tracking-[0.14em..0.2em] uppercase labels): never letter-space
+   Bangla text. Latin words inside BN mode lose tracking too — an
+   acceptable trade for unbroken conjuncts. */
+html[lang="bn"] *,
+html[lang="bn"] *::before,
+html[lang="bn"] *::after {
+  letter-spacing: normal !important;
+}
 
 .ambient {
   position: fixed;
@@ -415,6 +775,42 @@ html[lang="bn"] .font-display {
   padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
 }
 
+/* Mobile keyboard (#338): vars + html[data-keyboard-open] come from
+   useKeyboardViewport. --keyboard-height is the iOS overlay height
+   (~0 on Android, where interactive-widget=resizes-content already
+   shrinks dvh), so subtracting/adding it never double-counts.
+   While typing on a phone the tab bar hides on every screen instead
+   of floating above the keyboard; it returns when the keyboard
+   closes. Desktop (>=1024px, sidebar) is untouched. */
+:root {
+  --keyboard-height: 0px;
+  --visual-viewport-height: 100dvh;
+}
+@media (max-width: 1023px) {
+  html[data-keyboard-open='true'] .mobile-tabbar,
+  html[data-keyboard-open='true'] .reminder-toast {
+    display: none;
+  }
+  /* Chat shell ends above the keyboard; composer + send stay visible
+     and the tab-bar reserve padding is no longer needed. */
+  html[data-keyboard-open='true'] .chat-shell {
+    height: calc(100dvh - var(--keyboard-height));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* Long form pages (journal/check-in/safety/settings): extra bottom
+     room so the focused field and its save action can scroll clear
+     of the overlay keyboard. Removed again on close. */
+  html[data-keyboard-open='true'] body {
+    padding-bottom: var(--keyboard-height);
+  }
+  html[data-keyboard-open='true'] {
+    scroll-padding-bottom: calc(1rem + var(--keyboard-height));
+  }
+  html[data-keyboard-open='true'] .tabbar-pad {
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+}
+
 .glass {
   border: 1px solid var(--card-border);
   background: var(--glass-bg);
@@ -425,7 +821,7 @@ html[lang="bn"] .font-display {
 .glass-dock {
   border: 1px solid var(--card-border);
   background: var(--dock-bg);
-  box-shadow: var(--dock-shadow);
+  box-shadow: var(--shadow-float);
   backdrop-filter: blur(22px) saturate(1.15);
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
 }
@@ -437,7 +833,7 @@ html[lang="bn"] .font-display {
 .card-surface {
   background: var(--card-surface);
   border: 1px solid var(--card-border);
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--shadow-card);
 }
 
 /* Panic Mode breathing orb: soft cool gradient ring, no glow. */
@@ -462,7 +858,7 @@ html[lang="bn"] .font-display {
 
 .audio-player {
   min-height: 2.75rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 @layer base {
@@ -470,10 +866,10 @@ html[lang="bn"] .font-display {
   textarea,
   select {
     width: 100%;
-    border: 1px solid var(--color-night-600);
-    border-radius: 1rem;
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-panel);
     background-color: var(--surface-white);
-    padding: 0.75rem 0.875rem;
+    padding: var(--space-3) var(--space-3-5);
     color: var(--color-mist-100);
   }
 
@@ -495,12 +891,32 @@ html[lang="bn"] .font-display {
     resize: vertical;
   }
 
+  /* Reset the text-field box above: without this, checkboxes/radios inherit
+     0.75rem padding, a 1px border and a 1rem radius, so the native control
+     renders inside an inflated rounded box. */
   input[type="checkbox"],
   input[type="radio"] {
     width: 1.25rem;
     height: 1.25rem;
     flex-shrink: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    cursor: pointer;
     accent-color: var(--color-glow-400);
+  }
+
+  input[type="radio"] {
+    border-radius: 50%;
+  }
+
+  /* The whole label is the tap target, so give checkbox/radio rows the
+     same 44px minimum height as buttons. */
+  label:has(input[type="checkbox"]),
+  label:has(input[type="radio"]) {
+    min-height: 2.75rem;
   }
 
   input[type="range"] {
@@ -514,8 +930,9 @@ details summary {
 }
 
 button {
-  transition: color 200ms ease-out, background-color 200ms ease-out,
-    border-color 200ms ease-out;
+  transition: color var(--motion-base) var(--ease-calm-out),
+    background-color var(--motion-base) var(--ease-calm-out),
+    border-color var(--motion-base) var(--ease-calm-out);
 }
 
 :focus-visible {
@@ -535,6 +952,22 @@ select:focus-visible {
 
 html {
   scroll-behavior: smooth;
+}
+
+/* Impeccable craft floor: themed browser surfaces + stable numerals. */
+::selection {
+  background-color: color-mix(in srgb, var(--color-glow-400) 35%, transparent);
+}
+
+input,
+textarea {
+  caret-color: var(--color-glow-400);
+}
+
+time,
+output,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 ::-webkit-scrollbar {
@@ -643,9 +1076,21 @@ html {
 p, li, dd, h1, h2, h3 { overflow-wrap: break-word; }
 img, video, iframe, svg { max-width: 100%; }
 ::placeholder { color: var(--color-mist-600); opacity: 1; }
+/* Disabled controls (#156): WCAG exempts inactive components, but a
+   panic-moment user still has to read them. Floor the fade at 0.75
+   (utilities ask for 0.4-0.6) so disabled text keeps >= 3:1 effective
+   contrast in every theme/accent; cursor + muted colour still signal
+   the state, not colour alone. Unlayered so it wins over utilities. */
+button:disabled,
+[role='button'][aria-disabled='true'] {
+  opacity: 0.75;
+}
 button, [role='button'] { touch-action: manipulation; }
 /* 44px minimum tap height for primary controls (#148); inline text links
-   are deliberately excluded so paragraph layout does not shift. */
+   are deliberately excluded so paragraph layout does not shift.
+   Switches must keep the 44px on an outer hit-area button with the visible
+   48x28 pill as an inner span (see Switch in components/ui.tsx) — putting
+   h-7 on the button itself is inflated by this rule into a 48x44 circle. */
 button, summary, select { min-height: 2.75rem; }
 button { overflow-wrap: break-word; }
 /* Keep keyboard focus clear of the sticky header / fixed bottom nav (#139). */
@@ -708,5 +1153,505 @@ button, a, input, textarea, select, summary, [tabindex] {
   .worry-balloon {
     animation-name: worry-fade;
     animation-duration: 4s !important;
+  }
+}
+
+/* Screen transitions: 280ms fade with a 6px rise (see lib/viewTransition.ts).
+   The class is only present while one is running, so <main> does not become a
+   stacking context the rest of the time. */
+html.screen-transition { view-transition-name: none; }
+html.screen-transition #main-content { view-transition-name: screen; }
+/* Taps reach the live navigation while the content fades. */
+html.screen-transition::view-transition { pointer-events: none; }
+html.screen-transition::view-transition-group(screen) { animation: none; }
+html.screen-transition::view-transition-old(screen) {
+  animation: screen-out var(--motion-slow) ease both;
+}
+html.screen-transition::view-transition-new(screen) {
+  animation: screen-in var(--motion-slow) ease both;
+}
+@keyframes screen-out {
+  to { opacity: 0; }
+}
+@keyframes screen-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+/* Keep the fading content from being drawn over the fixed bottom bar. */
+@media (max-width: 1023px) {
+  html.screen-transition::view-transition {
+    clip-path: inset(0 0 calc(5.6rem + env(safe-area-inset-bottom)) 0);
+  }
+}
+
+/* Nearby hospitals interactive map (Leaflet). Markers are divIcons so no
+   marker image assets are needed; sizes are fixed px so numbers stay
+   readable at any zoom or screen width. */
+.hospital-map-marker-icon,
+.hospital-map-cluster-icon,
+.hospital-map-user-icon {
+  background: transparent;
+  border: none;
+}
+.hospital-map-marker-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.hospital-map-cluster-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+.hospital-map-marker-icon:focus-visible,
+.hospital-map-cluster-icon:focus-visible {
+  outline: 3px solid #1976d2;
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+.hospital-map-marker {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 3px solid var(--map-marker-border);
+  background: var(--map-marker-bg);
+  color: var(--map-marker-fg);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.hospital-map-marker.is-selected {
+  box-shadow:
+    0 0 0 4px var(--map-marker-ring),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+/* Cluster count badge (issue #431): larger blue disc so a group reads
+   differently from a single numbered hospital marker at a glance. */
+.hospital-map-cluster {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background: #155e8a;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow:
+    0 0 0 5px rgba(21, 94, 138, 0.35),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.hospital-map-cluster.is-selected {
+  box-shadow:
+    0 0 0 4px rgba(25, 118, 210, 0.55),
+    0 0 0 9px rgba(21, 94, 138, 0.35),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.hospital-map-user-dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 3px solid var(--map-marker-border);
+  background: var(--map-user-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.hospital-map-user-dot span {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--map-marker-fg);
+}
+.hospital-map-popup {
+  font-family: var(--font-sans);
+  color: var(--map-overlay-fg);
+  min-width: 180px;
+}
+
+/* Responsive BarRows layout (PR 10): prevents narrow 320-480px cards
+   from crushing the bar next to long labels and counts. Print keeps
+   the compact 3-column grid. */
+.pattern-bar-row {
+  display: grid;
+  grid-template-columns: minmax(88px, 34%) minmax(40px, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.pattern-bar-label {
+  overflow-wrap: anywhere;
+}
+.pattern-bar-track {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--chart-pattern-track, rgba(127, 179, 200, 0.22));
+  overflow: hidden;
+}
+.pattern-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--chart-pattern-bar, #2b736b);
+  border-radius: 5px;
+}
+.pattern-bar-count {
+  white-space: nowrap;
+}
+@media screen and (max-width: 480px) {
+  .pattern-bar-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    margin-bottom: 8px;
+  }
+  .pattern-bar-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .pattern-bar-count {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .pattern-bar-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+.hospital-map-popup strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.hospital-map-popup p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.hospital-map-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.hospital-map-popup-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: #315e49;
+}
+/* Identical-coordinates cluster list: each hospital stays selectable
+   with its own Directions/Call links. */
+.hospital-map-cluster-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.hospital-map-cluster-list li + li {
+  border-top: 1px solid rgba(29, 43, 36, 0.14);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.hospital-map-cluster-choose {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  color: #1d2b24;
+  cursor: pointer;
+}
+.hospital-map-cluster-choose[aria-current='true'] {
+  color: #155e8a;
+  text-decoration: underline;
+}
+@keyframes hospital-route-flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+.hospital-route-line {
+  animation: hospital-route-flow 1.2s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9));
+}
+@media (prefers-reduced-motion: reduce) {
+  .hospital-route-line {
+    animation: none;
+  }
+}
+
+/* Sensory-safe profile (My calm plan): applied in Panic Mode only. */
+.sensory-large-text { font-size: 118%; }
+.sensory-high-contrast .card-surface { border-color: rgba(255, 255, 255, 0.45); }
+.sensory-reduce-motion *, .sensory-reduce-motion *::before, .sensory-reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Responsive stacked cards for data tables on narrow phones (screen only).
+   Keeps semantic <table>/<thead>/<th>/<td> DOM intact for screen readers. */
+@media screen and (max-width: 640px) {
+  .responsive-data-table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    border-collapse: separate;
+  }
+  .responsive-data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  .responsive-data-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .responsive-data-table tbody tr {
+    display: block;
+    width: 100%;
+    margin-bottom: 0.625rem;
+    border: 1px solid var(--card-border);
+    border-radius: 0.75rem;
+    overflow: hidden;
+  }
+  .responsive-data-table tbody tr:last-child {
+    margin-bottom: 0;
+  }
+  .responsive-data-table tbody th[scope="row"],
+  .responsive-data-table tbody td[data-row-header="true"] {
+    display: block;
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    font-weight: 600;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--glass-bg);
+    border-bottom: 1px solid var(--card-border);
+  }
+  .responsive-data-table tbody td:not([data-row-header="true"]) {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.45rem 0.75rem;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border-bottom: 1px solid color-mix(in srgb, var(--card-border) 55%, transparent);
+  }
+  .responsive-data-table tbody td:last-child {
+    border-bottom: 0;
+  }
+  .responsive-data-table tbody td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--color-mist-400);
+    text-align: left;
+    flex: 0 1 48%;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Forced-colors (Windows High Contrast) support (#186).
+   In this mode the browser replaces author colours with the user's system
+   palette and drops backgrounds/shadows, so boundaries and states that
+   were conveyed by tint or shadow alone would vanish. Everything below
+   is scoped to the media query: normal appearance is unchanged.
+   We deliberately do NOT use `forced-color-adjust: none` anywhere —
+   the user's chosen palette always wins; emergency actions stay
+   identifiable by their "999" text/icon plus a heavier border and
+   underline, not by red colour alone. */
+@media (forced-colors: active) {
+  /* Decorative ambient gradients carry no information. */
+  .ambient {
+    display: none;
+  }
+
+  /* Buttons and button-like controls keep a visible boundary. */
+  button,
+  [role="button"],
+  summary {
+    border: 1px solid ButtonText;
+    box-shadow: none;
+  }
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  /* Cards, glass surfaces, dialogs and the tab dock: hairline theme
+     borders and shadows disappear in forced-colors, so restate them
+     with a system colour. */
+  .card-surface,
+  .glass,
+  .glass-dock,
+  dialog,
+  [role="dialog"],
+  details {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  /* Form fields. */
+  input,
+  textarea,
+  select {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    border: 1px solid CanvasText;
+  }
+  input[type="range"],
+  progress,
+  meter {
+    border: 1px solid CanvasText;
+  }
+
+  /* Badges / pills / chips rendered as bordered rounded spans, and
+     highlighted text that was marked by background alone. */
+  span[class*="rounded-full"][class*="border"],
+  span[class*="rounded-2xl"][class*="border"] {
+    border: 1px solid CanvasText;
+  }
+  .mark {
+    background: none;
+    text-decoration: underline;
+  }
+
+  /* Selected / active state must not rely on background tint:
+     outline + underline in system colours. Covers the tab bar
+     (aria-current), in-page tabs (aria-selected), toggle pills and
+     chips (aria-pressed) and radio-style options (aria-checked). */
+  [aria-current="page"],
+  [aria-selected="true"],
+  [aria-pressed="true"],
+  [aria-checked="true"] {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* Switch: track border always; when on, the knob is a solid
+     system-colour disc so on/off reads by shape + position. */
+  [role="switch"] > span {
+    border: 1px solid ButtonText;
+    background: Canvas;
+  }
+  [role="switch"][aria-checked="true"] > span > span {
+    background: CanvasText;
+  }
+
+  /* Emergency / primary actions identifiable without colour:
+     heavier border + underline; the visible 999 text and phone
+     icon remain the primary cue. */
+  a[href^="tel:999"],
+  a[href^="tel:"] {
+    border: 2px solid ButtonText;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-weight: 700;
+  }
+
+  /* Links and keyboard focus in system colours. */
+  a {
+    color: LinkText;
+  }
+  :focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+  ::selection {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  /* Breathing shapes: gradient orbs become outlined circles so the
+     inhale/exhale scale animation still reads as a shape. */
+  .breathing-orb,
+  .breathe-ring,
+  .about-orb {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    box-shadow: none;
+  }
+  .breathing-halo {
+    border: 1px dashed CanvasText;
+    background: none;
+  }
+
+  /* Calm games: floating orbs, ripple blooms and worry balloons
+     keep an outline (and their text) instead of a colour blob. */
+  .float-orb,
+  .ripple-bloom,
+  .worry-balloon {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+
+  /* Hospital map markers: numbered discs keep a boundary; the
+     selected marker gets an outline instead of a coloured ring. */
+  .hospital-map-marker,
+  .hospital-map-cluster,
+  .hospital-map-user-dot {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+  .hospital-map-marker.is-selected,
+  .hospital-map-cluster.is-selected {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+  .hospital-route-line {
+    filter: none;
+  }
+
+  /* Responsive data-table cards (narrow phones). */
+  .responsive-data-table tbody tr,
+  .responsive-data-table tbody th[scope="row"],
+  .responsive-data-table tbody td {
+    border-color: CanvasText;
   }
 }

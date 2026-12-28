@@ -16,6 +16,41 @@ describe('safety plan helpers', () => {
     expect(isSafetyPlanEmpty({ steps: ' ', contacts: '', emergency: '' })).toBe(true);
     expect(isSafetyPlanEmpty(plan)).toBe(false);
   });
+  it('builds Bangla chrome for copy and print when lang is bn', () => {
+    const text = buildSafetyPlanText(plan, 'bn');
+    expect(text).toContain('আমার নিরাপত্তা পরিকল্পনা');
+    expect(text).toContain('আমার সামলানোর ধাপ');
+    expect(text).toContain('বিশ্বস্ত যোগাযোগের নোট');
+    expect(text).toContain('জরুরি নোট');
+    expect(text).toContain('(নেই)');
+    expect(text).toContain('Breathe slowly');
+    const html = buildSafetyPlanPrintHtml(plan, '২৬ ডিসেম্বর', 'bn');
+    expect(html).toContain('<html lang="bn">');
+    expect(html).toContain('আমার নিরাপত্তা পরিকল্পনা');
+    expect(html).toContain('ছাপা হয়েছে');
+    // English default unchanged
+    expect(buildSafetyPlanText(plan)).toContain('My safety plan');
+    expect(buildSafetyPlanPrintHtml(plan, 'x')).toContain('<html lang="en">');
+  });
+
+  it('prepends the built-in 999 + Kaan Pete Roi line to copy and print, EN and BN', () => {
+    const bare = { steps: 'Breathe', contacts: '', emergency: '' };
+    const text = buildSafetyPlanText(bare);
+    expect(text).toContain('call 999 first (free, 24/7)');
+    expect(text).toContain('Kaan Pete Roi: 09612-119911, daily 3pm–3am');
+    expect(text).toContain('not 24/7');
+    // Prepended: crisis line comes before the user's own steps.
+    expect(text.indexOf('999')).toBeLessThan(text.indexOf('Breathe'));
+    const bn = buildSafetyPlanText(bare, 'bn');
+    expect(bn).toContain('প্রথমে 999-এ কল করুন');
+    expect(bn).toContain('কান পেতে রই: 09612-119911');
+    expect(bn).toContain('বিকেল ৩টা–রাত ৩টা');
+    const html = buildSafetyPlanPrintHtml(bare, '12 Dec');
+    expect(html).toContain('call 999 first');
+    expect(html.indexOf('999')).toBeLessThan(html.indexOf('Breathe'));
+    const htmlBn = buildSafetyPlanPrintHtml(bare, '১২ ডিসেম্বর', 'bn');
+    expect(htmlBn).toContain('কান পেতে রই: 09612-119911');
+  });
   it('escapes user text in print HTML', () => {
     const html = buildSafetyPlanPrintHtml(
       { ...plan, steps: '<script>alert("x")</script>' }, '12 Dec <b>');
