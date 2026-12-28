@@ -269,6 +269,23 @@ export default function CalmGames({
   const [tab, setTab] = useState<GameTab>(initialTab);
   const [soundOn, setSoundOn] = useState(true);
   const { playTone, playChord } = useCalmAudio(soundOn);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const GAME_TABS = [
+    'reset', 'ripples', 'breath', 'match', 'grid',
+    'garden', 'worry', 'dot', 'colour', 'countback',
+  ] as const;
+  const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight') next = (index + 1) % GAME_TABS.length;
+    else if (e.key === 'ArrowLeft')
+      next = (index - 1 + GAME_TABS.length) % GAME_TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = GAME_TABS.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    setTab(GAME_TABS[next]);
+    tabRefs.current[next]?.focus();
+  };
 
   // --- 1. Calm Ripples ---
   const nextOrbId = useRef(7);
@@ -394,6 +411,18 @@ export default function CalmGames({
     : holding
       ? tr('Breathe in slowly while holding…', 'ধরে রেখে ধীরে শ্বাস নিন…')
       : tr('Press & hold orb to inhale, release to exhale', 'শ্বাস নিতে গোলকটি চেপে ধরে রাখুন, শ্বাস ছাড়তে ছেড়ে দিন');
+
+  // Screen readers hear the phase change only — never the per-second
+  // countdown, which would announce every second (#148).
+  const breathPhaseAnnouncement = breathAuto
+    ? breathPhase === 'in'
+      ? tr('Breathe in', 'শ্বাস নিন')
+      : breathPhase === 'hold'
+        ? tr('Hold gently', 'আলতো করে ধরে রাখুন')
+        : breathPhase === 'out'
+          ? tr('Breathe out', 'শ্বাস ছাড়ুন')
+          : tr('Rest', 'বিশ্রাম')
+    : breathInstruction;
 
   // --- 3. Nature Pair Match ---
   const [pairCount, setPairCount] = useState<4 | 6>(4);
@@ -561,7 +590,7 @@ export default function CalmGames({
           type="button"
           aria-pressed={soundOn}
           onClick={() => setSoundOn((s) => !s)}
-          className={`min-h-11 rounded-full border px-3 text-xs font-semibold transition-colors ${
+          className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-semibold transition-colors ${
             soundOn
               ? 'border-glow-400 bg-glow-500/20 text-glow-300'
               : 'border-night-700 text-mist-500 hover:text-mist-100'
@@ -599,14 +628,21 @@ export default function CalmGames({
             { id: 'colour', label: tr('Color match', 'রঙ মেলানো') },
             { id: 'countback', label: tr('Count back', 'উল্টো গোনা') },
           ] as const
-        ).map((item) => (
+        ).map((item, index) => (
           <button
             key={item.id}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
+            id={`calm-games-tab-${item.id}`}
             type="button"
             role="tab"
             aria-selected={tab === item.id}
+            aria-controls={`calm-games-panel-${item.id}`}
+            tabIndex={tab === item.id ? 0 : -1}
             onClick={() => setTab(item.id)}
-            className={`min-h-11 rounded-2xl border px-2 text-xs font-semibold leading-tight transition-colors ${
+            onKeyDown={(e) => onTabKeyDown(e, index)}
+            className={`min-h-11 min-w-11 rounded-2xl border px-2 text-xs font-semibold leading-tight transition-colors ${
               tab === item.id
                 ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                 : 'border-night-700 bg-night-950/40 text-mist-500 hover:text-mist-100'
@@ -617,12 +653,25 @@ export default function CalmGames({
         ))}
       </div>
 
-      {tab === 'reset' && <OneMinuteReset />}
-      {tab === 'garden' && <SoundGarden />}
+      {tab === 'reset' && (
+        <div role="tabpanel" id="calm-games-panel-reset" aria-labelledby="calm-games-tab-reset">
+          <OneMinuteReset />
+        </div>
+      )}
+      {tab === 'garden' && (
+        <div role="tabpanel" id="calm-games-panel-garden" aria-labelledby="calm-games-tab-garden">
+          <SoundGarden />
+        </div>
+      )}
 
       {/* GAME 1: Calm Ripples */}
       {tab === 'ripples' && (
-        <div className="space-y-3">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-ripples"
+          aria-labelledby="calm-games-tab-ripples"
+          className="space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-glow-400/25 bg-glow-500/10 px-4 py-2.5">
             <p className="text-sm font-medium text-mist-50" role="status" aria-live="polite">
               {tr(activePhrase.en, activePhrase.bn)}
@@ -708,7 +757,12 @@ export default function CalmGames({
 
       {/* GAME 2: Interactive Breath Orb */}
       {tab === 'breath' && (
-        <div className="space-y-4 text-center">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-breath"
+          aria-labelledby="calm-games-tab-breath"
+          className="space-y-4 text-center"
+        >
           <div className="flex flex-wrap items-center justify-center gap-2">
             {BREATH_MODES.map((m) => (
               <button
@@ -720,7 +774,7 @@ export default function CalmGames({
                   setPhaseSecondsLeft(m.in);
                 }}
                 aria-pressed={breathModeId === m.id}
-                className={`min-h-11 rounded-full border px-3 text-xs font-semibold ${
+                className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-semibold ${
                   breathModeId === m.id
                     ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                     : 'border-night-700 text-mist-500 hover:text-mist-100'
@@ -731,9 +785,19 @@ export default function CalmGames({
             ))}
           </div>
 
-          <p className="font-display text-xl text-mist-50" role="status" aria-live="polite">
+          <p
+            className="font-display text-xl text-mist-50"
+            aria-hidden={breathAuto || undefined}
+            role={breathAuto ? undefined : 'status'}
+            aria-live={breathAuto ? undefined : 'polite'}
+          >
             {breathInstruction}
           </p>
+          {breathAuto && (
+            <p className="sr-only" role="status" aria-live="polite">
+              {breathPhaseAnnouncement}
+            </p>
+          )}
 
           <div className="flex h-56 items-center justify-center">
             <button
@@ -834,7 +898,7 @@ export default function CalmGames({
                   playTone(329.63, 0.8, 0.04, false);
                 }
               }}
-              className="min-h-11 rounded-2xl border border-glow-400/40 bg-glow-500/15 px-4 text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
+              className="min-h-11 min-w-11 rounded-2xl border border-glow-400/40 bg-glow-500/15 px-4 text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
             >
               {breathAuto ? tr('Switch to manual hold', 'নিজে ধরে রাখার ধরনে যান') : tr('Start guided auto-pace', 'গাইডেড অটো-গতি শুরু করুন')}
             </button>
@@ -850,7 +914,12 @@ export default function CalmGames({
 
       {/* GAME 3: Nature Memory Match */}
       {tab === 'match' && (
-        <div className="space-y-3">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-match"
+          aria-labelledby="calm-games-tab-match"
+          className="space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-mist-100" role="status" aria-live="polite">
               {tr(matchFeedback.en, matchFeedback.bn)}{' '}
@@ -861,7 +930,7 @@ export default function CalmGames({
                 type="button"
                 aria-pressed={pairCount === 4}
                 onClick={() => resetMatch(4)}
-                className={`min-h-11 rounded-full border px-3 text-xs font-medium ${
+                className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-medium ${
                   pairCount === 4
                     ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                     : 'border-night-700 text-mist-500'
@@ -873,7 +942,7 @@ export default function CalmGames({
                 type="button"
                 aria-pressed={pairCount === 6}
                 onClick={() => resetMatch(6)}
-                className={`min-h-11 rounded-full border px-3 text-xs font-medium ${
+                className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-medium ${
                   pairCount === 6
                     ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                     : 'border-night-700 text-mist-500'
@@ -884,7 +953,7 @@ export default function CalmGames({
               <button
                 type="button"
                 onClick={() => resetMatch(pairCount)}
-                className="min-h-11 rounded-full border border-night-700 px-3 text-xs font-medium text-glow-300"
+                className="min-h-11 min-w-11 rounded-full border border-night-700 px-3 text-xs font-medium text-glow-300"
               >
                 {tr('Shuffle', 'এলোমেলো করুন')}
               </button>
@@ -934,10 +1003,19 @@ export default function CalmGames({
       )}
 
       {/* GAME 4: Harmonic Zen Grid */}
-      {tab === 'worry' && <WorryBalloon />}
+      {tab === 'worry' && (
+        <div role="tabpanel" id="calm-games-panel-worry" aria-labelledby="calm-games-tab-worry">
+          <WorryBalloon />
+        </div>
+      )}
 
       {tab === 'grid' && (
-        <div className="space-y-3">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-grid"
+          aria-labelledby="calm-games-tab-grid"
+          className="space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-mist-300">
               {tr(
@@ -948,7 +1026,7 @@ export default function CalmGames({
             <button
               type="button"
               onClick={() => setGridActive(Array(16).fill(false))}
-              className="min-h-11 rounded-full border border-night-700 px-3 text-xs font-medium text-glow-300"
+              className="min-h-11 min-w-11 rounded-full border border-night-700 px-3 text-xs font-medium text-glow-300"
             >
               {tr('Clear board', 'বোর্ড পরিষ্কার করুন')}
             </button>
@@ -979,7 +1057,12 @@ export default function CalmGames({
 
       {/* GAME 5: Calm Dot — one large dot, moves only when tapped */}
       {tab === 'dot' && (
-        <div className="space-y-3">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-dot"
+          aria-labelledby="calm-games-tab-dot"
+          className="space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-glow-400/25 bg-glow-500/10 px-4 py-2.5">
             <p
               className="text-sm font-medium text-mist-50"
@@ -1033,7 +1116,12 @@ export default function CalmGames({
 
       {/* GAME 6: Color + Shape Match */}
       {tab === 'colour' && (
-        <div className="space-y-3">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-colour"
+          aria-labelledby="calm-games-tab-colour"
+          className="space-y-3"
+        >
           <div className="rounded-2xl border border-glow-400/25 bg-glow-500/10 px-4 py-2.5">
             <p
               className="text-sm font-medium text-mist-50"
@@ -1100,7 +1188,12 @@ export default function CalmGames({
 
       {/* GAME 7: Count Back by 3 */}
       {tab === 'countback' && (
-        <div className="space-y-3 text-center">
+        <div
+          role="tabpanel"
+          id="calm-games-panel-countback"
+          aria-labelledby="calm-games-tab-countback"
+          className="space-y-3 text-center"
+        >
           <p className="text-sm text-mist-300" role="status" aria-live="polite">
             {countBack.complete
               ? tr(

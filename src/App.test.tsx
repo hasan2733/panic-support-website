@@ -53,6 +53,17 @@ vi.mock("./hooks/useSiteContent", () => ({
 vi.mock("./lib/adminSync", () => ({
   syncOwnDirectorySummary: vi.fn(),
 }));
+const pin = vi.hoisted(() => ({ locked: false }));
+vi.mock("./lib/pinLock", () => ({
+  PIN_LOCK_EVENT: "psw-pin-lock",
+  clearPin: vi.fn(),
+  hasPin: () => pin.locked,
+  isPinIdleExpired: () => false,
+  isUnlockedForSession: () => !pin.locked,
+  lockNow: vi.fn(),
+  markUnlocked: vi.fn(),
+  touchPinActivity: vi.fn(),
+}));
 vi.mock("./lib/db", () => ({
   addItem: vi.fn(),
   getUserDoc: vi.fn().mockResolvedValue(null),
@@ -87,6 +98,7 @@ describe("App", () => {
     __resetActiveDataScopeForTests();
     clearRoutineCache(null);
     clearRoutineCache("user-a");
+    pin.locked = false;
     setAuthState();
   });
 
@@ -467,5 +479,31 @@ describe("App offline-first Calm space access", () => {
     ).not.toBeInTheDocument();
     expect(document.body.style.overflow).toBe("");
     expect(qeBtn).toHaveFocus();
+  });
+});
+
+describe("TG-02 PIN-lock companion gate", () => {
+  it("locked signed-in deep link cannot reach companion or private data", async () => {
+    pin.locked = true;
+    window.history.replaceState({}, "", "/?companion=1");
+    localStorage.setItem("psw_companion_choice:user-a", "joya");
+    setAuthState({
+      loading: false,
+      user: {
+        uid: "user-a",
+        email: "a@example.com",
+        emailVerified: true,
+        providerData: [{ providerId: "password" }],
+        displayName: "PrivateNameXYZ",
+      } as never,
+    });
+    render(<App />);
+    // PIN screen (lazy) or its tel:999 fallback; never companion.
+    expect(
+      await screen.findByRole("link", { name: /999/ }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Joya|Joy|AI companion/i)).toBeNull();
+    expect(document.body.textContent).not.toContain("PrivateNameXYZ");
+    expect(document.querySelectorAll('a[href="tel:999"]').length).toBeGreaterThan(0);
   });
 });

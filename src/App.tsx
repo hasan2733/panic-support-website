@@ -12,7 +12,7 @@ import { AppearanceProvider } from './context/AppearanceContext';
 import { IslamicComfortProvider } from './context/IslamicComfortContext';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import AppHeader from './components/AppHeader';
-import { LogoMark, SkeletonCard } from './components/ui';
+import { CrisisFallback, LogoMark, SkeletonCard } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
 import { useCheckInReminder } from './hooks/useCheckInReminder';
@@ -27,12 +27,12 @@ import {
 import {
   DATA_SCOPE_CHANGED_EVENT,
   getActiveDataScope,
+  purgeCompanionCaches,
   type DataScope,
 } from './lib/dataStores';
 import OfflineNotice from './components/OfflineNotice';
 import { isDataSaverOn, openCrisisPage } from './lib/dataSaver';
 import AppFooter from './components/AppFooter';
-import PinLockScreen from './components/PinLockScreen';
 import ErrorBoundary from './components/ErrorBoundary';
 import { useDocumentTitle } from './hooks/useDocumentTitle';
 import { useKeyboardViewport } from './hooks/useKeyboardViewport';
@@ -58,6 +58,8 @@ import { runScreenTransition, skipScreenTransition } from './lib/viewTransition'
 // Firestore) are split into their own chunks and only downloaded when
 // first opened, so the sign-in/guest first screen ships less JS (#123).
 const Dashboard = lazy(() => import('./components/Dashboard'));
+const VerifyEmailScreen = lazy(() => import('./components/VerifyEmailScreen'));
+const PinLockScreen = lazy(() => import('./components/PinLockScreen'));
 const PanicMode = lazy(() => import('./components/PanicMode'));
 const EpisodeTracker = lazy(() => import('./components/EpisodeTracker'));
 const DailyCheckIn = lazy(() => import('./components/DailyCheckIn'));
@@ -75,7 +77,6 @@ const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
 const SharePacketViewer = lazy(() => import('./components/SharePacketViewer'));
 const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
-const VerifyEmailScreen = lazy(() => import('./components/VerifyEmailScreen'));
 // Slow-connection suggestion (#388) is not first-paint critical, so it
 // stays out of the entry chunk; the preference check itself is tiny.
 const DataSaverSuggestion = lazy(() =>
@@ -83,6 +84,22 @@ const DataSaverSuggestion = lazy(() =>
     default: m.DataSaverSuggestion,
   })),
 );
+// AI companion (Joya/Joy): guest-accessible own lazy screen, entered
+// from Chat, Calm space and Settings, plus the ?companion=1 deep
+// link. Lazy so companion code/assets stay out of the entry chunk
+// and the precache (see src/pwa/precache.ts guard).
+const CompanionHost = lazy(
+  () => import('./features/companion/CompanionHost'),
+);
+
+/**
+ * Single rollback flag for the companion: set to false and every
+ * entry point (Chat card, Calm space button, Settings card) plus
+ * the in-app screen and the ?companion=1 deep link disappear,
+ * because entry components only render their entry when App passes
+ * them the onOpenCompanion callback. Nothing else changes.
+ */
+export const COMPANION_ENABLED = true;
 
 function LoadingFallback() {
   const { tr } = useLanguage();
@@ -116,6 +133,16 @@ function Shell() {
   const [moreView, setMoreView] = useState<MoreView>(null);
   const [navExpanded, setNavExpanded] = useState(true);
   const [panicOpen, setPanicOpen] = useState(false);
+  // Companion is its own full-screen overlay (like Panic Mode), not
+  // a tab/moreView: reachable from Chat/Calm/Settings for guests and
+  // signed-in users alike, and only rendered inside the main shell
+  // below, so the auth/PIN-lock gates above it apply unchanged.
+  const [companionOpen, setCompanionOpen] = useState(false);
+  // Rollback flag off: purge the companion offline pack so cached
+  // URLs cannot reveal a previous companion/language choice.
+  useEffect(() => {
+    if (!COMPANION_ENABLED) void purgeCompanionCaches();
+  }, []);
   const [neutralOpen, setNeutralOpen] = useState(false);
   const [screenAnnouncement, setScreenAnnouncement] = useState('');
   const mainRef = useRef<HTMLElement>(null);
@@ -181,7 +208,12 @@ function Shell() {
   }, [guestPanicOpen]);
 
   useEffect(() => {
-    const onLockNow = () => setPinLocked(hasPin());
+    const onLockNow = () => {
+      setPinLocked(hasPin());
+      // Companion must be unreachable while PIN-locked, and must not
+      // silently reappear on unlock either.
+      setCompanionOpen(false);
+    };
     window.addEventListener(PIN_LOCK_EVENT, onLockNow);
     return () => window.removeEventListener(PIN_LOCK_EVENT, onLockNow);
   }, []);
@@ -430,6 +462,31 @@ function Shell() {
     mainRef.current?.focus({ preventScroll: true });
   }, [screenId, tab, moreView, signedInScreen, panicOpen, guestPanicOpen, showEmergencyAlert, t]);
 
+  // The companion entry inside Calm space is offered only from the
+  // normal guest/signed-in shell: never while auth is loading, on
+  // the sign-in/verify screens, or while PIN-locked, where this
+  // guest rendering must not reach account-scoped screens.
+  const openCompanion =
+    COMPANION_ENABLED && signedInScreen
+      ? () => setCompanionOpen(true)
+      : undefined;
+  const companionScreen = (onClose?: () => void, overlay = true) => (
+    <ErrorBoundary>
+      <Suspense
+        fallback={<CrisisFallback />}
+      >
+        <CompanionHost onClose={onClose} overlay={overlay} />
+      </Suspense>
+    </ErrorBoundary>
+  );
+  const openCompanionFrom = (close: () => void) =>
+    openCompanion
+      ? () => {
+          close();
+          openCompanion();
+        }
+      : undefined;
+
   const guestPanicOverlay = guestPanicOpen ? (
     <ErrorBoundary>
       <Suspense
@@ -439,7 +496,12 @@ function Shell() {
           </div>
         }
       >
-        <PanicMode guest allowPersonalCard={false} onClose={() => setGuestPanicOpen(false)} />
+        <PanicMode
+          guest
+          allowPersonalCard={false}
+          onClose={() => setGuestPanicOpen(false)}
+          onCompanion={openCompanionFrom(() => setGuestPanicOpen(false))}
+        />
       </Suspense>
     </ErrorBoundary>
   ) : null;
@@ -505,6 +567,20 @@ function Shell() {
     );
   }
 
+  // Companion deep link: guest-first, no account needed. The one
+  // gate it does not bypass is the PIN lock: a locked signed-in
+  // session falls through to the PIN screen below instead, so the
+  // companion (and its stored choice) stays unreachable while locked.
+  if (
+    COMPANION_ENABLED &&
+    !(user && pinLocked) &&
+    new URLSearchParams(window.location.search).get('companion') === '1'
+  ) {
+    // No OfflineNotice here: the companion's own sticky crisis bar
+    // is the single visible tel:999 on this screen, offline too.
+    return <>{companionScreen(undefined, false)}</>;
+  }
+
   if (adminRoute) {
     return (
       <>
@@ -555,7 +631,7 @@ function Shell() {
         <AppHeader variant="public" />
         <OfflineNotice />
         <ErrorBoundary>
-          <Suspense fallback={<LoadingFallback />}>
+          <Suspense fallback={<CrisisFallback />}>
             <VerifyEmailScreen onGuestHelp={openGuestPanic} />
           </Suspense>
         </ErrorBoundary>
@@ -570,7 +646,7 @@ function Shell() {
       <>
         <AppHeader variant="public" />
         <OfflineNotice />
-        <PinLockScreen
+        <ErrorBoundary><Suspense fallback={<CrisisFallback />}><PinLockScreen
           onUnlock={() => {
             markUnlocked();
             setPinLocked(false);
@@ -583,7 +659,7 @@ function Shell() {
             setPinLocked(false);
             void logOut();
           }}
-        />
+        /></Suspense></ErrorBoundary>
         <AppFooter />
         {guestPanicOverlay}
       </>
@@ -642,7 +718,12 @@ function Shell() {
       case 'faith':
         return <FaithCorner onSignIn={() => setAuthOpen(true)} />;
       case 'settings':
-        return <Settings onSignIn={() => setAuthOpen(true)} />;
+        return (
+          <Settings
+            onSignIn={() => setAuthOpen(true)}
+            onOpenCompanion={openCompanion}
+          />
+        );
       case 'emergency-map':
         return <EmergencyMap />;
       case 'calm-plan':
@@ -693,6 +774,7 @@ function Shell() {
             onSettings={() => goMore('settings')}
             onPanic={openPanic}
             onEmergency={() => setShowEmergencyAlert(true)}
+            onOpenCompanion={openCompanion}
           />
         );
       case 'more':
@@ -751,7 +833,7 @@ function Shell() {
         onEmergency={() => setShowEmergencyAlert(true)}
       />
 
-      <OfflineNotice />
+      {!companionOpen && <OfflineNotice />}
       <Suspense fallback={null}>
         <DataSaverSuggestion />
       </Suspense>
@@ -900,11 +982,20 @@ function Shell() {
               setPanicOpen(false);
               setShowEmergencyAlert(true);
             }}
+            onCompanion={openCompanionFrom(() => setPanicOpen(false))}
           />
         </Suspense>
         </ErrorBoundary>
       )}
       {!panicOpen && guestPanicOverlay}
+
+      {/* Companion screen: full-screen overlay inside the gated
+          shell (guests included, PIN-locked excluded by the gates
+          above). The panel takes no props, so App supplies the
+          back chrome; its own 999/Kaan bar stays inside the panel. */}
+      {COMPANION_ENABLED &&
+        companionOpen &&
+        companionScreen(() => setCompanionOpen(false))}
     </div>
   );
 }

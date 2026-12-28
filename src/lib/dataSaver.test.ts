@@ -90,6 +90,8 @@ describe('standalone crisis page (#388)', () => {
   it('requests nothing external: no media, AI, maps or fonts', () => {
     // The only subresource is the same-origin bootstrap script.
     expect(html).toContain('<script src="/crisis.js"></script>');
+    // SW validates this marker before caching/serving (#542).
+    expect(html).toContain('data-standalone-crisis="1"');
     expect(html).not.toMatch(/https?:\/\//);
     expect(html).not.toMatch(/<img|<audio|<video|<iframe|<link/i);
     expect(js).not.toMatch(/fetch\(|XMLHttpRequest|https?:\/\//);

@@ -326,7 +326,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
             href="https://github.com/hasan2733/panic-support-website/issues/177"
             target="_blank"
             rel="noreferrer"
-            className="text-glow-300 mt-3 inline-block font-medium underline underline-offset-4"
+            className="text-glow-300 mt-1 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
           >
             {tr('GitHub discussion #177 →', 'GitHub আলোচনা #177 →')}
           </a>

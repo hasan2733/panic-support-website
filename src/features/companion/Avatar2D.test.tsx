@@ -1,0 +1,190 @@
+import { render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import Avatar2D, {
+  amplitudeViseme,
+  estimateSpeechMs,
+  gazeSequence,
+  mouthLayerForShape,
+  preferredPortraitWidth,
+  visemeAtProgress,
+  visemeSequence,
+  type Avatar2DProps,
+} from './Avatar2D';
+
+const baseProps: Avatar2DProps = {
+  companion: 'joya',
+  language: 'en',
+  expression: 'smile',
+  state: 'idle',
+  mouthRef: { current: 0 },
+  reducedMotion: false,
+  lowData: false,
+  ariaLabel: 'Joya, AI companion portrait',
+};
+
+const imgs = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll('img'));
+const srcs = (container: HTMLElement) =>
+  imgs(container).map((img) => img.getAttribute('src') ?? '');
+
+function mockConnection(value: unknown) {
+  Object.defineProperty(navigator, 'connection', {
+    value,
+    configurable: true,
+  });
+}
+
+afterEach(() => {
+  mockConnection(undefined);
+});
+
+describe('viseme-lite mapping', () => {
+  it('maps English rounded / spread / closed / open shapes', () => {
+    const shapes = (text: string) => visemeSequence(text).map((s) => s.shape);
+    expect(shapes('you')).toContain('oo');
+    expect(shapes('me')).toContain('ee');
+    expect(shapes('mama')).toEqual(['closed', 'open', 'closed', 'open']);
+    expect(shapes('breathe slowly.')).toContain('closed'); // pause
+  });
+
+  it('maps Bengali script and Roman Bangla', () => {
+    const bn = visemeSequence('তুমি ভালো আছো').map((s) => s.shape);
+    expect(bn).toContain('oo'); // ু / ও
+    expect(bn).toContain('closed'); // ম
+    expect(bn).toContain('ee'); // ি
+    const roman = visemeSequence('tumi valo acho').map((s) => s.shape);
+    expect(roman).toContain('oo'); // u / o
+    expect(roman).toContain('closed'); // m
+    expect(roman).toContain('ee'); // i
+  });
+
+  it('progress picks shapes in order and closes at the end', () => {
+    const seq = visemeSequence('mama');
+    expect(visemeAtProgress(seq, 0)).toBe('closed');
+    expect(visemeAtProgress(seq, 0.4)).toBe('open');
+    expect(visemeAtProgress(seq, 1)).toBe('closed');
+    expect(
+      estimateSpeechMs('hello there, breathe slowly with me', 'en'),
+    ).toBeGreaterThan(600);
+    expect(amplitudeViseme(0)).toBe('closed');
+    expect(amplitudeViseme(0.9)).toBe('open');
+    expect(mouthLayerForShape('open')).toBe('speaking');
+    expect(mouthLayerForShape('oo')).toBe('oo');
+  });
+});
+
+describe('Avatar2D perf architecture', () => {
+  it('first paint mounts only the neutral, fetchPriority high, 480w-capped srcset at DPR 1', () => {
+    const { container } = render(<Avatar2D {...baseProps} />);
+    expect(imgs(container)).toHaveLength(1);
+    const [base] = imgs(container);
+    expect(base.getAttribute('src')).toBe('/companion/joya-neutral.webp');
+    expect(base.getAttribute('srcset')).toContain(
+      'joya-neutral-480w.webp 480w',
+    );
+    expect(base.getAttribute('srcset')).toContain('joya-neutral.webp 720w');
+    expect(base.getAttribute('sizes')).toBe('240px'); // DPR 1 → 480w policy
+    expect(base.getAttribute('fetchpriority')).toBe('high');
+    expect(preferredPortraitWidth()).toBe(480);
+  });
+
+  it('speaking mounts at most 3 layers, mouth is one src-swapped img, chosen character only', () => {
+    const { container } = render(
+      <Avatar2D
+        {...baseProps}
+        state="speaking"
+        spokenText="You are safe, breathe with me."
+        mouthRef={{ current: 0.8 }}
+      />,
+    );
+    expect(imgs(container).length).toBeLessThanOrEqual(3);
+    expect(srcs(container).some((s) => s.includes('joya-speaking-480w'))).toBe(
+      true,
+    );
+    // Viseme shapes are never mounted as extra imgs.
+    expect(srcs(container).some((s) => /-(oo|ee|closed)/.test(s))).toBe(false);
+    expect(srcs(container).some((s) => s.includes('/joy-'))).toBe(false);
+  });
+
+  it('guide mode speaking uses concerned-speaking, never a smiling viseme', () => {
+    const { container } = render(
+      <Avatar2D
+        {...baseProps}
+        companion="joy"
+        state="speaking"
+        guideMode
+        spokenText="Call 999 now."
+        mouthRef={{ current: 0.8 }}
+      />,
+    );
+    expect(imgs(container).length).toBeLessThanOrEqual(3);
+    expect(srcs(container)).toContain(
+      '/companion/joy-concerned-speaking-480w.webp',
+    );
+    expect(srcs(container)).toContain('/companion/joy-concerned-480w.webp');
+    expect(srcs(container).some((s) => s.includes('joya'))).toBe(false);
+  });
+
+  it('low-data and Save-Data render exactly one 480w still', () => {
+    const low = render(<Avatar2D {...baseProps} lowData state="speaking" />);
+    expect(imgs(low.container)).toHaveLength(1);
+    expect(srcs(low.container)).toEqual(['/companion/joya-neutral-480w.webp']);
+    low.unmount();
+
+    mockConnection({ saveData: true, effectiveType: '4g' });
+    const save = render(
+      <Avatar2D {...baseProps} guideMode expression="concerned" />,
+    );
+    expect(imgs(save.container)).toHaveLength(1);
+    expect(srcs(save.container)).toEqual([
+      '/companion/joya-concerned-480w.webp',
+    ]);
+  });
+
+  it('reduced motion is fully still: steady frame, no breathing/will-change', () => {
+    const { container } = render(
+      <Avatar2D
+        {...baseProps}
+        reducedMotion
+        state="speaking"
+        guideMode
+        mouthRef={{ current: 0.8 }}
+      />,
+    );
+    const mouth = imgs(container).find((img) =>
+      (img.getAttribute('src') ?? '').includes('concerned-speaking'),
+    );
+    expect(mouth?.style.opacity).toBe('0.95');
+    expect(container.innerHTML).not.toContain('will-change');
+    expect(container.innerHTML).not.toContain('companion-breathe 4.6s');
+  });
+
+  it('dark theme dims the portrait wrapper with brightness(0.84), no extra img', () => {
+    const { container } = render(<Avatar2D {...baseProps} darkTheme />);
+    expect(imgs(container)).toHaveLength(1);
+    const filtered = container.querySelector('[style*="brightness"]');
+    expect(filtered?.getAttribute('style')).toContain('brightness(0.84)');
+    expect(filtered?.getAttribute('style')).toContain('saturate(0.92)');
+  });
+});
+
+describe('gaze / listening presence', () => {
+  it('listening sequence holds eye contact with glances and a nod', () => {
+    const seq = gazeSequence('listening');
+    expect(seq[0].pose).toBe('center');
+    expect(seq.map((g) => g.pose)).toContain('nod');
+    expect(seq.map((g) => g.pose)).toContain('left');
+    expect(seq.map((g) => g.pose)).toContain('right');
+    const centreMs = seq
+      .filter((g) => g.pose === 'center')
+      .reduce((a, g) => a + g.ms, 0);
+    const total = seq.reduce((a, g) => a + g.ms, 0);
+    expect(centreMs / total).toBeGreaterThan(0.5);
+  });
+  it('renders a gaze layer; reduced motion stays centred', () => {
+    const { container } = render(
+      <Avatar2D {...baseProps} listening reducedMotion />,
+    );
+    expect(container.querySelector('[data-gaze="center"]')).not.toBeNull();
+  });
+});

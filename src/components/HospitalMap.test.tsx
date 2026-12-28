@@ -155,6 +155,14 @@ const hospitalMarkers = () =>
     (m) => m.options.icon?.className !== 'hospital-map-user-icon',
   );
 
+// Leaflet loads via dynamic import and markers are built in an effect after
+// `ready` flips, so the "My location" button can appear a tick before any
+// marker exists (this raced on main CI). Always wait for the markers.
+const waitForHospitalMarkers = async (count: number) => {
+  await waitFor(() => expect(hospitalMarkers()).toHaveLength(count));
+  return hospitalMarkers();
+};
+
 beforeEach(() => {
   window.localStorage.clear();
   state.zoom = 15;
@@ -169,8 +177,7 @@ describe('HospitalMap marker clustering (#431)', () => {
     renderMap(NEAR);
     await screen.findByRole('button', { name: 'My location' });
 
-    const markers = hospitalMarkers();
-    expect(markers).toHaveLength(2);
+    const markers = await waitForHospitalMarkers(2);
     const [cluster, single] = markers;
     expect(cluster.options.icon?.className).toBe('hospital-map-cluster-icon');
     expect(cluster.options.icon?.html).toContain('>2<');
@@ -196,7 +203,8 @@ describe('HospitalMap marker clustering (#431)', () => {
     await screen.findByRole('button', { name: 'My location' });
     state.fitBounds.mockClear();
 
-    act(() => hospitalMarkers()[0].handlers.click());
+    const [cluster] = await waitForHospitalMarkers(2);
+    act(() => cluster.handlers.click());
     expect(state.fitBounds).toHaveBeenCalledWith(
       [
         [23.81, 90.4125],
@@ -214,19 +222,20 @@ describe('HospitalMap marker clustering (#431)', () => {
         '0',
       ),
     );
-    expect(hospitalMarkers().map((m) => m.options.title)).toEqual([
-      '1. Alpha Hospital',
-      '2. Beta Hospital',
-      '3. Far Hospital',
-    ]);
+    await waitFor(() =>
+      expect(hospitalMarkers().map((m) => m.options.title)).toEqual([
+        '1. Alpha Hospital',
+        '2. Beta Hospital',
+        '3. Far Hospital',
+      ]),
+    );
   });
 
   it('lists identical-coordinate hospitals with select + directions', async () => {
     const onSelect = renderMap(IDENTICAL);
     await screen.findByRole('button', { name: 'My location' });
 
-    const markers = hospitalMarkers();
-    expect(markers).toHaveLength(1);
+    const markers = await waitForHospitalMarkers(1);
     expect(markers[0].options.title).toBe(
       '2 hospitals at the same location. Activate to list them.',
     );
@@ -254,7 +263,8 @@ describe('HospitalMap marker clustering (#431)', () => {
     renderMap(NEAR);
     await screen.findByRole('button', { name: 'আমার লোকেশন' });
 
-    expect(hospitalMarkers()[0].options.title).toBe(
+    const markers = await waitForHospitalMarkers(2);
+    expect(markers[0].options.title).toBe(
       'এখানে 2টি হাসপাতাল গ্রুপ করা। জুম করতে সক্রিয় করুন।',
     );
     expect(

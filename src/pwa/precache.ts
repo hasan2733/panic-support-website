@@ -5,7 +5,11 @@
  * offline even if never opened online), their static imports, CSS, and the
  * public shell. AIChat/EmergencyMap/audio are deliberately excluded
  * from the precache: audio is runtime-cached only after the user plays
- * it (see the fetch handler), never downloaded up front.
+ * it (see the fetch handler), never downloaded up front. The AI
+ * companion (Joya/Joy) is excluded the same way: its lazy chunk and
+ * /companion/ assets (avatar images, voice clips, script corpus) load
+ * only when the user opens it, so the offline shell never pays for
+ * them and Calm space stays instant.
  */
 export interface BundleEntryLike {
   type: string;
@@ -77,8 +81,22 @@ export function selectPrecacheAssets(
       (e.facadeModuleId ?? '').replace(/\\/g, '/'),
     ) ||
     /(^|\/)(AdaptivePanic|PanicCopingCapture)-[^/]+\.js$/.test(e.fileName);
+  // Companion guard: never seed or traverse into the lazy companion
+  // chunk, even if a future static import from the entry/PanicMode
+  // would otherwise pull it (and its avatar/voice weight) into the
+  // offline shell. Entry points navigate via callback props only.
+  const isCompanion = (e: BundleEntryLike) =>
+    (e.facadeModuleId ?? '').replace(/\\/g, '/').includes('/src/features/companion/') ||
+    (e.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').includes('/src/features/companion/'),
+    ) ||
+    /(^|\/)[Cc]ompanion[^/]*\.(js|css)$/.test(e.fileName) ||
+    /(^|\/)companion\//.test(e.fileName);
   const seeds = entries.filter(
-    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e) || isPanicChild(e)),
+    (e) =>
+      e.type === 'chunk' &&
+      !isCompanion(e) &&
+      (e.isEntry || isPanic(e) || isPanicChild(e)),
   );
   if (!seeds.some(isPanic)) {
     throw new Error('PWA precache: PanicMode chunk not found in bundle');
@@ -87,7 +105,7 @@ export function selectPrecacheAssets(
   const queue = [...seeds];
   while (queue.length) {
     const entry = queue.pop()!;
-    if (picked.has(entry.fileName)) continue;
+    if (picked.has(entry.fileName) || isCompanion(entry)) continue;
     picked.add(entry.fileName);
     for (const dep of entry.imports ?? []) {
       const depEntry = bundle[dep];
@@ -107,6 +125,7 @@ export function selectPrecacheAssets(
   }
   for (const e of entries) {
     if (e.type !== 'asset' || !e.fileName.endsWith('.css')) continue;
+    if (isCompanion(e)) continue;
     if (importedCss.size === 0 || importedCss.has(e.fileName)) {
       picked.add(e.fileName);
     }
@@ -123,11 +142,24 @@ export function precacheVersion(assets: string[]): string {
   return (hash >>> 0).toString(16);
 }
 
+// Bump when the generated worker's behaviour changes in a way that must
+// drop previously stored shell caches even if the precache list (and so
+// precacheVersion) is unchanged — e.g. a cache entry poisoned with the
+// SPA shell under /crisis.html (#542). Activate deletes every other
+// psw-shell-* cache, so a new version guarantees a clean shell cache.
+export const SERVICE_WORKER_CACHE_VERSION = 'crisis-standalone-v2';
+
+// Served by the worker itself if /crisis.html cannot be obtained as the
+// standalone page (poisoned cache + shell-from-network, or offline with
+// no valid copy): emergency numbers must never depend on the SPA booting.
+const CRISIS_FALLBACK_HTML = `<!doctype html><html lang="en" data-standalone-crisis="fallback"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Crisis help — text only · Panic Support</title><style>body{margin:0;background:#101713;color:#eef4ee;font:18px/1.55 system-ui,sans-serif}main{max-width:42rem;margin:0 auto;padding:1rem}a{color:#b7dcb0}.call999{display:block;text-align:center;background:#b91c1c;color:#fff;text-decoration:none;font-size:1.5rem;font-weight:800;padding:1rem;border-radius:1rem;margin:1rem 0}</style></head><body><main><h1>Crisis help — text only</h1><a class="call999" href="tel:999">Call 999 first</a><p><strong>In immediate danger, call 999 first</strong> (free, 24 hours, every day).</p><p><strong>Kaan Pete Roi</strong> — <a href="tel:09612119911">09612-119911</a> · Daily 3pm–3am (not 24 hours) · Your operator may charge its normal call rate</p><p>Breathe in slowly counting 1–2–3–4, then out counting 1–2–3–4–5–6. Repeat.</p><h2 lang="bn">সংকটে সাহায্য — শুধু লেখা</h2><p lang="bn"><strong>সরাসরি বিপদে প্রথমে <a href="tel:999">999</a>-এ কল করুন</strong> (ফ্রি, প্রতিদিন ২৪ ঘণ্টা)।</p><p lang="bn"><strong>কান পেতে রই</strong> — <a href="tel:09612119911">09612-119911</a> · প্রতিদিন বিকেল ৩টা–রাত ৩টা (২৪ ঘণ্টা নয়) · অপারেটরের স্বাভাবিক কল চার্জ প্রযোজ্য হতে পারে</p><p lang="bn">ধীরে শ্বাস নিন ১–২–৩–৪ গুনে, তারপর শ্বাস ছাড়ুন ১–২–৩–৪–৫–৬ গুনে। আবার করুন।</p><p><a href="/">Exit to full app / পুরো অ্যাপে ফিরুন</a></p></main></body></html>`;
+
 export function precacheCacheName(assets: string[]): string {
-  // r2: resilient per-asset install (#516) starts from a clean shell
-  // cache instead of reusing a cache written by the old atomic addAll
-  // install; the old psw-shell-* cache is dropped on activate.
-  return `psw-shell-r2-${precacheVersion(assets)}`;
+  // r2 (#516 resilient per-asset install) + crisis-standalone version
+  // (#542): either change alone must start from a clean shell cache
+  // instead of reusing one written by the old atomic/validating-less
+  // install; old psw-shell-* caches are dropped on activate.
+  return `psw-shell-r2-${SERVICE_WORKER_CACHE_VERSION}-${precacheVersion(assets)}`;
 }
 
 export function buildServiceWorkerSource(assets: string[]): string {
@@ -152,7 +184,53 @@ export function buildServiceWorkerSource(assets: string[]): string {
     // the first-visit shell download for every user. Own cache so a
     // shell update never evicts them (activate deletes psw-shell-*).
     "const FONT_CACHE = 'psw-fonts-v1';",
+    // Companion offline pack: populated ONLY by the explicit
+    // in-panel download (chosen companion+language). The fetch
+    // handler below serves from it cache-first and never adds to
+    // it, so merely opening the companion caches nothing. Purged
+    // on delete-all/logout/rollback (dataStores.clearLocalData).
+    "const COMPANION_CACHE = 'psw-companion-v1';",
     "const NAVIGATION_TIMEOUT_MS = 3500;",
+    "const CRISIS_PATH = '/crisis.html';",
+    `const CRISIS_FALLBACK_HTML = ${JSON.stringify(CRISIS_FALLBACK_HTML)};`,
+    '',
+    '  // A crisis response is only the standalone page if it carries the',
+    '  // standalone marker (or, for copies cached before the marker',
+    '  // existed, the distinctive 999 + Kaan Pete Roi tel links). The SPA',
+    '  // shell served by the hosting rewrite has none of these, so a',
+    '  // shell stored under /crisis.html is detected as poisoned (#542).',
+    '  async function isStandaloneCrisis(response) {',
+    '    if (!response || !response.ok) return false;',
+    '    try {',
+    '      const text = await response.clone().text();',
+    "      return text.includes('href=\"tel:999\"') &&",
+    "        (text.includes('data-standalone-crisis') ||",
+    "          text.includes('href=\"tel:09612119911\"'));",
+    '    } catch { return false; }',
+    '  }',
+    '  function crisisFallback() {',
+    '    return new Response(CRISIS_FALLBACK_HTML, {',
+    '      status: 200,',
+    "      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },",
+    '    });',
+    '  }',
+    '  // Fetch the standalone page bypassing HTTP cache; if hosting/CDN',
+    '  // still answers with the SPA shell, retry once cache-busted, and',
+    '  // only ever cache a validated standalone copy. Any failure yields',
+    '  // the numbers fallback, never the shell.',
+    '  async function fetchStandaloneCrisis(cache) {',
+    "    for (const path of [CRISIS_PATH, CRISIS_PATH + '?psw-standalone=1']) {",
+    '      try {',
+    "        const response = await fetch(path, { cache: 'reload', credentials: 'same-origin' });",
+    '        if (await isStandaloneCrisis(response)) {',
+    '          const copy = response.clone();',
+    '          await cache.put(CRISIS_PATH, copy).catch(() => {});',
+    '          return response;',
+    '        }',
+    '      } catch { /* try the cache-busted path, then the fallback */ }',
+    '    }',
+    '    return crisisFallback();',
+    '  }',
     '',
     'const precacheSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));',
     '',
@@ -160,7 +238,7 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '// (even the favicon) must not atomically kill the whole offline shell',
     '// the way cache.addAll did. Same-origin paths only: PRECACHE is built',
     '// from same-origin shell/bundle assets, never cross-origin URLs.',
-    'async function precacheOne(cache, url) {',
+    'async function precacheOne(cache, url, allowInvalidCrisis) {',
     '  let lastError;',
     '  for (let attempt = 0; attempt <= PRECACHE_RETRY_DELAYS_MS.length; attempt++) {',
     '    try {',
@@ -168,9 +246,32 @@ export function buildServiceWorkerSource(assets: string[]): string {
     "      if (!response.ok || response.type !== 'basic') {",
     "        throw new Error('Precache failed for ' + url + ': ' + response.status);",
     '      }',
+    '      // Never store an SPA shell under a crisis path (#542), at',
+    '      // install or during background self-repair.',
+    "      if (url === CRISIS_PATH && !(await isStandaloneCrisis(response))) {",
+    '        if (allowInvalidCrisis) return;',
+    "        const invalid = new Error('Standalone crisis page not served for ' + url);",
+    "        invalid.name = 'StandaloneCrisisInvalid';",
+    '        throw invalid;',
+    '      }',
+    "      if (url === '/crisis.js') {",
+    '        let scriptOk = false;',
+    '        try {',
+    '          const text = await response.clone().text();',
+    "          scriptOk = text.includes('psw_data_saver') &&",
+    "            !text.trimStart().startsWith('<');",
+    '        } catch { scriptOk = false; }',
+    '        if (!scriptOk) {',
+    '          if (allowInvalidCrisis) return;',
+    "          const invalid = new Error('Standalone crisis script not served for ' + url);",
+    "          invalid.name = 'StandaloneCrisisInvalid';",
+    '          throw invalid;',
+    '        }',
+    '      }',
     '      await cache.put(url, response);',
     '      return;',
     '    } catch (error) {',
+    "      if (error && error.name === 'StandaloneCrisisInvalid') throw error;",
     '      lastError = error;',
     '      if (attempt < PRECACHE_RETRY_DELAYS_MS.length) {',
     '        await precacheSleep(PRECACHE_RETRY_DELAYS_MS[attempt]);',
@@ -257,8 +358,13 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  // (SKIP_WAITING below), or until every tab/window has closed.',
     '  event.waitUntil((async () => {',
     '    const cache = await caches.open(CACHE_NAME);',
+    '    // Crisis assets are validated before caching (#542): an SPA-shell',
+    '    // body under /crisis.html or /crisis.js is never stored, but does',
+    '    // not fail install (fetch handler bypasses/falls back on first',
+    '    // hit); a network/HTTP failure after retries is still critical',
+    '    // and fails install loudly (#516).',
     '    const criticalResults = await Promise.allSettled(',
-    '      CRITICAL_PRECACHE.map((url) => precacheOne(cache, url)));',
+    '      CRITICAL_PRECACHE.map((url) => precacheOne(cache, url, true)));',
     '    const failedCritical = CRITICAL_PRECACHE.filter(',
     "      (url, i) => criticalResults[i].status === 'rejected');",
     '    if (failedCritical.length > 0) {',
@@ -291,7 +397,9 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  event.waitUntil(',
     '    caches.keys()',
     '      .then((keys) => Promise.all(',
-    '        keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)',
+    '        keys.filter((k) =>',
+    '          (k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME) ||',
+    "          (k.startsWith('psw-companion-') && k !== COMPANION_CACHE))",
     '          .map((k) => caches.delete(k))))',
     '      .then(() => self.clients.claim()),',
     '  );',
@@ -309,6 +417,48 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  // fonts cached are the same-origin report fonts below.',
     '  if (url.origin !== self.location.origin) return;',
     "  if (url.pathname === '/sw.js') return;",
+    '',
+    '  // Companion offline pack (opt-in download only): serve',
+    '  // /companion/* cache-first from COMPANION_CACHE so the pack',
+    '  // actually works offline; network otherwise, WITHOUT caching',
+    '  // (opening the companion must not silently store the choice).',
+    '  // Before the range bail-out: media range requests still get',
+    '  // the cached full response offline.',
+    "  if (/^\\/companion\\//.test(url.pathname)) {",
+    '    event.respondWith(',
+    '      caches.open(COMPANION_CACHE).then(async (cache) => {',
+    '        let cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
+    '        if (cached && !(await cached.clone().blob()).size) {',
+    '          await cache.delete(request, { ignoreSearch: true });',
+    '          cached = undefined;',
+    '        }',
+    '        if (cached) {',
+    '          // corpus.json is the one non-immutable pack file:',
+    '          // stale-while-revalidate online, replace only on 200',
+    '          // basic, and only if the pack still exists (a purge',
+    '          // must never be resurrected by a late revalidate).',
+    "          if (url.pathname === '/companion/corpus.json') {",
+    '            event.waitUntil(fetch(request).then(async (response) => {',
+    "              if (response.status !== 200 || response.type !== 'basic') return;",
+    '              const names = await caches.keys();',
+    '              if (!names.includes(COMPANION_CACHE)) return;',
+    '              const still = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
+    '              if (still) await cache.put(request, response.clone());',
+    '            }).catch(() => {}));',
+    '          }',
+    '          return cached;',
+    '        }',
+    '        try {',
+    '          return await fetch(request);',
+    '        } catch {',
+    "          return new Response('Companion file is not available offline yet.',",
+    "            { status: 503, headers: { 'Content-Type': 'text/plain' } });",
+    '        }',
+    '      }),',
+    '    );',
+    '    return;',
+    '  }',
+    '',
     "  if (request.headers.has('range')) return;",
     '',
     "  if (request.mode === 'navigate') {",
@@ -316,25 +466,23 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '    // compete for bandwidth with the crisis page itself.',
     "    if (url.pathname !== '/crisis.html') scheduleSelfRepair(event);",
     '    // Data-saver crisis page (#388): precached standalone page.',
-    '    // Cache-first so it opens instantly offline/on 2G; refresh its',
-    '    // own cache entry in the background. Never let it overwrite',
-    "    // the '/' shell entry below.",
-    "    if (url.pathname === '/crisis.html') {",
+    '    // Serve the cached copy only if it really is the standalone',
+    '    // page; a poisoned entry (SPA shell stored under this path,',
+    '    // #542) is evicted and bypassed, and if the network also',
+    '    // answers with the shell the worker serves its own emergency-',
+    '    // numbers fallback. First hit must never render the SPA.',
+    "    if (url.pathname === CRISIS_PATH || url.pathname === '/crisis') {",
     '      event.respondWith(',
     '        caches.open(CACHE_NAME).then(async (cache) => {',
-    "          const cached = await cache.match('/crisis.html', { ignoreSearch: true, ignoreVary: true });",
-    '          const network = fetch(request).then((response) => {',
-    "            if (response.ok && response.type === 'basic') {",
-    '              const copy = response.clone();',
-    "              event.waitUntil(cache.put('/crisis.html', copy));",
-    '            }',
-    '            return response;',
-    '          });',
-    '          if (cached) {',
-    '            event.waitUntil(network.catch(() => {}));',
+    '          const cached = await cache.match(CRISIS_PATH, { ignoreSearch: true, ignoreVary: true });',
+    '          if (cached && (await isStandaloneCrisis(cached))) {',
+    '            // Refresh in the background; only a validated standalone',
+    '            // copy may replace the cached one.',
+    '            event.waitUntil(fetchStandaloneCrisis(cache).then(() => {}, () => {}));',
     '            return cached;',
     '          }',
-    '          return network;',
+    '          if (cached) await cache.delete(CRISIS_PATH);',
+    '          return fetchStandaloneCrisis(cache);',
     '        }),',
     '      );',
     '      return;',
@@ -416,6 +564,45 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '          } catch {',
     "            return new Response('', { status: 503, statusText: 'Font not available offline yet' });",
     '          }',
+    '        }),',
+    '      );',
+    '      return;',
+    '    }',
+    '',
+    '  // Crisis script: same poisoning guard as the page — an SPA shell',
+    '  // stored under /crisis.js would break the EN/BN toggle on first',
+    '  // hit. Serve only a validated script; otherwise fetch bypassing',
+    '  // HTTP cache, and fall back to a language-only bootstrap offline.',
+    "    if (url.pathname === '/crisis.js') {",
+    '      const isCrisisScript = async (response) => {',
+    '        if (!response || !response.ok) return false;',
+    '        try {',
+    '          const text = await response.clone().text();',
+    "          return text.includes('psw_data_saver') && !text.trimStart().startsWith('<');",
+    '        } catch { return false; }',
+    '      };',
+    '      const fetchCrisisScript = async (cache) => {',
+    '        try {',
+    "          const response = await fetch('/crisis.js', { cache: 'reload', credentials: 'same-origin' });",
+    '          if (await isCrisisScript(response)) {',
+    '            await cache.put(request, response.clone()).catch(() => {});',
+    '            return response;',
+    '          }',
+    '        } catch { /* offline fallback below */ }',
+    '        return new Response(',
+    `          ${JSON.stringify("try{document.documentElement.dataset.lang=localStorage.getItem('psw_language')==='bn'?'bn':'en'}catch(e){}")},`,
+    "          { status: 200, headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } },",
+    '        );',
+    '      };',
+    '      event.respondWith(',
+    '        caches.open(CACHE_NAME).then(async (cache) => {',
+    '          const cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
+    '          if (cached && (await isCrisisScript(cached))) {',
+    '            event.waitUntil(fetchCrisisScript(cache).then(() => {}, () => {}));',
+    '            return cached;',
+    '          }',
+    '          if (cached) await cache.delete(request);',
+    '          return fetchCrisisScript(cache);',
     '        }),',
     '      );',
     '      return;',

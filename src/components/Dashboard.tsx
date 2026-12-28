@@ -153,6 +153,23 @@ export default function Dashboard({
 
   // Minute tick: quote rotation and local-midnight rollover of "today".
   const [now, setNow] = useState(() => Date.now());
+  // Reduced motion: the timed quote must not auto-rotate (#148). Freeze
+  // the quote clock at mount; the manual Next button still works.
+  const [reducedMotion, setReducedMotion] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+  const [quoteFrozenAt] = useState(() => Date.now());
+  const quoteNow = reducedMotion ? quoteFrozenAt : now;
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(id);
@@ -206,7 +223,7 @@ export default function Dashboard({
       },
     );
     return () => controller.abort();
-  }, [islamicOptedIn, quoteMode, quoteOffset, now]);
+  }, [islamicOptedIn, quoteMode, quoteOffset, quoteNow]);
 
   // Rotation by LOCAL date: changes at local midnight, not 06:00 Dhaka.
   const smallStepItem =
@@ -241,7 +258,7 @@ export default function Dashboard({
       ...base,
     ];
   }, [adminMotivational, faithChoice, motivation.prefs.tone]);
-  const timedMotivation = pickTimedItem(motivationPool, quoteOffset, now);
+  const timedMotivation = pickTimedItem(motivationPool, quoteOffset, quoteNow);
   const windowLabel =
     hour < 12
       ? tr('Morning reflection', 'সকালের ভাবনা')
@@ -872,7 +889,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => void motivation.update({ hidden: false })}
-              className="min-h-11 rounded-full border border-glow-400/35 bg-glow-500/15 px-4 text-xs font-semibold text-glow-300"
+              className="min-h-11 min-w-11 rounded-full border border-glow-400/35 bg-glow-500/15 px-4 text-xs font-semibold text-glow-300"
             >
               {t('dash.showEncouragement')}
             </button>
@@ -881,14 +898,14 @@ export default function Dashboard({
           <Card className="border-glow-400/25 bg-glow-500/10">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-glow-300">
-                {windowLabel} · {t('dash.quoteAuto')}
+                {windowLabel} · {reducedMotion ? tr('auto-updates paused (reduced motion)', 'স্বয়ংক্রিয় আপডেট বন্ধ আছে (কম গতি)') : t('dash.quoteAuto')}
               </p>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setQuoteMode('motivational')}
                   aria-pressed={quoteMode === 'motivational'}
-                  className={`min-h-11 rounded-full border px-3.5 text-xs font-medium ${
+                  className={`min-h-11 min-w-11 rounded-full border px-3.5 text-xs font-medium ${
                     quoteMode === 'motivational'
                       ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                       : 'border-night-700 text-mist-300 hover:text-mist-50'
@@ -901,7 +918,7 @@ export default function Dashboard({
                     type="button"
                     onClick={() => setQuoteMode('islamic')}
                     aria-pressed={quoteMode === 'islamic'}
-                    className={`min-h-11 rounded-full border px-3.5 text-xs font-medium ${
+                    className={`min-h-11 min-w-11 rounded-full border px-3.5 text-xs font-medium ${
                       quoteMode === 'islamic'
                         ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                         : 'border-night-700 text-mist-300 hover:text-mist-50'
