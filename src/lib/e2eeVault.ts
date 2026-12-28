@@ -12,17 +12,6 @@
  *   account switch and delete-all clear it. Nothing is persisted.
  */
 import type { DocumentData } from 'firebase/firestore';
-
-// Firestore is lazy-loaded so importing this module (via lib/db
-// or hooks) never pulls Firebase into unit tests that mock it
-// partially, and legacy/guest surfaces pay nothing.
-async function fs() {
-  const [firestore, local] = await Promise.all([
-    import('firebase/firestore'),
-    import('./firestore'),
-  ]);
-  return { ...firestore, db: local.db };
-}
 import {
   E2EE_PILOT_COLLECTION,
   E2eeLockedError,
@@ -37,6 +26,18 @@ import {
   type E2eeMetadata,
   type E2eeSession,
 } from './e2ee';
+
+// Firestore is lazy-loaded so importing this module (via lib/db
+// or hooks) never pulls Firebase into unit tests that mock it
+// partially, and legacy/guest surfaces pay nothing.
+async function fs() {
+  const [firestore, local] = await Promise.all([
+    import('firebase/firestore'),
+    import('./firestore'),
+  ]);
+  return { ...firestore, db: local.db };
+}
+
 
 export type E2eeStatus =
   | { kind: 'legacy' }

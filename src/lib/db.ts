@@ -325,7 +325,7 @@ export async function wipeUserData(
       updatedAt: Date.now(),
     });
   }
-  await import('./e2eeVault').then((v) => v.forgetE2eeStatus(uid)).catch(() => {});
+  await import('./e2eeVault').then((v) => v.forgetE2eeStatus(uid)).catch(() => undefined);
   await clearLocalData(uid, { reason: 'wipe' });
 }
 

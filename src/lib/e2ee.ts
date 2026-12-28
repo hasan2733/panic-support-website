@@ -9,12 +9,12 @@
  * document id, key id and version. Pure crypto/shapes here;
  * memory-only session + Firestore wiring in e2eeVault.ts.
  */
+import { E2EE_COPY } from './e2eeCopy';
 export const E2EE_PILOT_COLLECTION = 'dailyCheckins';
 export const PBKDF2_MIN_ITERATIONS = 600_000;
 const PBKDF2_MAX_ITERATIONS = 5_000_000;
 export const PASSPHRASE_MIN_LENGTH = 12;
 
-import { E2EE_COPY } from './e2eeCopy';
 export { E2EE_COPY };
 
 export class E2eeLockedError extends Error {

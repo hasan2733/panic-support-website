@@ -21,6 +21,7 @@ import { Card, Field, GhostButton, PrimaryButton } from './ui';
 export default function E2eeSettings({ uid }: { uid: string | null }) {
   const { tr } = useLanguage();
   const [status, setStatus] = useState<E2eeStatus | null>(null);
+  const [checked, setChecked] = useState(false);
   const [passphrase, setPassphrase] = useState('');
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
   const [prepared, setPrepared] = useState<CreatedVault | null>(null);
@@ -45,15 +46,16 @@ export default function E2eeSettings({ uid }: { uid: string | null }) {
   }, [uid]);
 
   useEffect(() => {
+    if (!checked) return;
     void refresh();
     let unsubscribe: (() => void) | undefined;
     void vault()
       .then((v) => {
         unsubscribe = v.subscribeE2ee(() => void refresh());
       })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => unsubscribe?.();
-  }, [refresh]);
+  }, [refresh, checked]);
 
   if (!uid) return null;
 
@@ -121,7 +123,12 @@ export default function E2eeSettings({ uid }: { uid: string | null }) {
         {tr(E2EE_COPY.enableWarning.en, E2EE_COPY.enableWarning.bn)}
       </p>
 
-      {status === null && (
+      {!checked && (
+        <GhostButton disabled={busy} onClick={() => setChecked(true)}>
+          {tr('Check status / set up encrypted sync', 'অবস্থা দেখুন / এনক্রিপ্ট করা সিঙ্ক সেট আপ করুন')}
+        </GhostButton>
+      )}
+      {checked && status === null && (
         <p className="text-sm text-mist-400">{tr('Checking…', 'যাচাই হচ্ছে…')}</p>
       )}
 
