@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Settings → Privacy card for opt-in E2EE cloud sync, Phase 1
  * pilot: daily check-ins only (#331). Off by default; legacy
