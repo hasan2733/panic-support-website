@@ -13,7 +13,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { db } from '../lib/firestore';
 import type { WithId } from '../types';
-import { decodePilotDocs } from '../lib/e2eeVault';
 
 export function useCollection<T extends { createdAt?: number }>(
   uid: string | null,
@@ -72,7 +71,18 @@ export function useCollection<T extends { createdAt?: number }>(
         // unlocked; locked ciphertext is counted, never shown
         // as content or treated as deleted. Plaintext and
         // other collections pass through unchanged.
-        void decodePilotDocs(uid, collectionName, docs as unknown as Record<string, unknown>[])
+        if (
+          collectionName !== 'dailyCheckins' ||
+          !docs.some((d) => 'e2ee' in d)
+        ) {
+          setItems(limitToLast ? docs.reverse() : docs);
+          setLoading(false);
+          return;
+        }
+        void import('../lib/e2eeVault')
+          .then((vault) =>
+            vault.decodePilotDocs(uid, collectionName, docs as unknown as Record<string, unknown>[]),
+          )
           .then(({ items, lockedCount }) => {
             if (cancelled) return;
             const decoded = items as unknown as WithId<T>[];

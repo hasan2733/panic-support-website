@@ -34,7 +34,18 @@ import {
   type DataTombstones,
   type ImportRow,
 } from './dataStores';
-import { forgetE2eeStatus, transformPilotWrite } from './e2eeVault';
+// E2EE pilot transform is lazy-loaded only for dailyCheckins
+// writes so legacy accounts and the entry bundle pay nothing.
+async function transformPilotWrite(
+  uid: string,
+  col: string,
+  id: string,
+  data: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (col !== 'dailyCheckins') return data;
+  const vault = await import('./e2eeVault');
+  return vault.transformPilotWrite(uid, col, id, data);
+}
 
 /**
  * Every collection used by the app (for export + delete-all). The
@@ -314,7 +325,7 @@ export async function wipeUserData(
       updatedAt: Date.now(),
     });
   }
-  forgetE2eeStatus(uid);
+  await import('./e2eeVault').then((v) => v.forgetE2eeStatus(uid)).catch(() => {});
   await clearLocalData(uid, { reason: 'wipe' });
 }
 

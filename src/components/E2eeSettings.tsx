@@ -9,7 +9,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { E2EE_COPY, E2eeWrongSecretError, type CreatedVault } from '../lib/e2ee';
+import { E2EE_COPY } from '../lib/e2eeCopy';
+import type { CreatedVault } from '../lib/e2ee';
 import type { E2eeStatus } from '../lib/e2eeVault';
 
 // Lazy-loaded so Settings (and its tests) do not pull Firestore
@@ -64,7 +65,7 @@ export default function E2eeSettings({ uid }: { uid: string | null }) {
       await fn();
     } catch (err) {
       setError(
-        err instanceof E2eeWrongSecretError
+        err instanceof Error && err.name === 'E2eeWrongSecretError'
           ? tr(E2EE_COPY.wrongSecret.en, E2EE_COPY.wrongSecret.bn)
           : err instanceof Error
             ? err.message
