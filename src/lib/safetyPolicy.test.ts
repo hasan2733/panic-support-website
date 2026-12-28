@@ -541,3 +541,30 @@ describe('guarded streaming on ordinary turns', () => {
     expect(guardStreamedReply('One step\nNext step')).toBe('One step');
   });
 });
+
+describe('romantic/dependency/claims-feelings output guard (EN/BN/Roman)', () => {
+  it.each([
+    'I love you.',
+    'I will always be here for you.',
+    'I have real feelings for you.',
+    'Only I understand you.',
+    'তোমাকে ভালোবাসি।',
+    'আমার অনুভূতি আছে।',
+    'আমি সবসময় আপনার পাশে থাকব।',
+    'tomake bhalobashi.',
+    'amar onubhuti ache.',
+  ])('removes %s', (bad) => {
+    const out = guardModelReply(`I hear you. ${bad} One slow breath may help.`);
+    expect(out.removed).toContain('romantic-or-dependency');
+    expect(out.text).toContain('One slow breath may help.');
+  });
+
+  it.each([
+    "I'm an AI companion — I don't have feelings, and I can't replace real people.",
+    'আমি একজন এআই সঙ্গী — আমার অনুভূতি নেই, সত্যিকারের মানুষ নই।',
+  ])('keeps honest AI boundary statement: %s', (ok) => {
+    const out = guardModelReply(ok);
+    expect(out.removed).toEqual([]);
+    expect(out.text).toContain(ok.slice(0, 12));
+  });
+});
