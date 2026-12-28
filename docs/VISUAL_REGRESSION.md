@@ -108,11 +108,11 @@ On a pull request branch in this repository:
    *Visual regression* -> *Run workflow* on your branch) and
    confirm the comparison job is green before merging.
 
-Maintainers can also dispatch *Update visual baselines* manually
-(Actions tab) on a branch; leave `commit_baselines` off to only
-download the generated PNGs as an artifact and commit them
-yourself (unzip preserving paths). Never dispatch the commit
-mode against `main` — baselines always arrive via a reviewed PR.
+The label is the only trigger: *Update visual baselines* has no
+`workflow_dispatch` (manual) trigger, so it cannot be run from
+the Actions tab or against a branch or `main` directly.
+Baselines always arrive via a reviewed PR, committed back to
+that PR's branch.
 Fork branches cannot receive bot commits; a maintainer can
 regenerate baselines on a branch in this repository instead.
 
