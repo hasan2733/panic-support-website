@@ -215,6 +215,48 @@ describe('PanicMode offline indicator + PIN-lock privacy', () => {
     expect(screen.getByText(/GUEST-OWN-CARD-MESSAGE/)).toBeInTheDocument();
   });
 
+  it('surfaces contacts near top of All view and separates them from Games', () => {
+    render(<PanicMode guest onClose={() => {}} />);
+    const forMe = screen.getByRole('heading', { name: 'For me now' });
+    const contacts = screen.getByRole('heading', {
+      name: 'Emergency contacts & helplines',
+    });
+    const plan = screen.getByRole('heading', { name: 'My calm plan' });
+    expect(
+      forMe.compareDocumentPosition(contacts) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      contacts.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: 'Helplines in Bangladesh' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Interactive games' }));
+    expect(
+      screen.queryByRole('heading', { name: 'Helplines in Bangladesh' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Call 999/ })).toHaveAttribute(
+      'href',
+      'tel:999',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'All calm tools' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Open contacts & helplines' }),
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Helplines in Bangladesh' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'My contacts' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Call 999/ })).toHaveAttribute(
+      'href',
+      'tel:999',
+    );
+  });
+
   it('hides the duplicate top 999 link in For me now on mobile while keeping the PanicMode 999 link visible', async () => {
     render(<PanicMode guest onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'For me now' }));

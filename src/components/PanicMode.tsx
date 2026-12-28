@@ -394,6 +394,7 @@ export default function PanicMode({
   const [focusTool, setFocusTool] = useState<
     | 'all'
     | 'for-me'
+    | 'contacts'
     | 'plan'
     | 'card'
     | 'breathe'
@@ -638,6 +639,7 @@ export default function PanicMode({
               },
               { id: 'games', label: t('panic.tabGames') },
               { id: 'ground', label: t('panic.tabGrounding') },
+              { id: 'contacts', label: tr('Contacts', 'যোগাযোগ') },
             ] as const
           ).map((tab) => (
             <button
@@ -658,8 +660,8 @@ export default function PanicMode({
 
         <div className="grid gap-4 lg:grid-cols-2">
           {focusTool === 'all' && (
-            /* Collapsed entry point only: the full questionnaire must
-               not bury My plan / breathing / grounding in All view. */
+            /* Collapsed entry point only: keep My plan / breathing /
+               grounding and Contacts accessible near the top of All. */
             <Card className="border-glow-400/25 lg:col-span-2">
               <h2 className="mb-2 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconSpark className="h-4 w-4 text-glow-300" />
@@ -674,6 +676,53 @@ export default function PanicMode({
               <PrimaryButton onClick={() => setFocusTool('for-me')}>
                 {tr('Choose for me', 'আমার জন্য বেছে দিন')}
               </PrimaryButton>
+            </Card>
+          )}
+
+          {focusTool === 'all' && (
+            <Card className="lg:col-span-2">
+              <h2 className="mb-2 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconHeart className="h-4 w-4 text-glow-300" />
+                {canUseLocalPersonalData
+                  ? tr('Emergency contacts & helplines', 'জরুরি যোগাযোগ ও হেল্পলাইন')
+                  : tr('Verified helplines', 'যাচাই করা হেল্পলাইন')}
+              </h2>
+              <p className="mb-3 text-sm leading-relaxed text-mist-300">
+                {canUseLocalPersonalData
+                  ? tr(
+                      'In immediate danger, call 999 first. Open your saved contacts and verified helplines.',
+                      'বিপদে প্রথমে 999-এ কল করুন। সংরক্ষিত যোগাযোগ ও যাচাই করা হেল্পলাইন খুলুন।',
+                    )
+                  : tr(
+                      'In immediate danger, call 999 first. Open verified Bangladesh helplines.',
+                      'বিপদে প্রথমে 999-এ কল করুন। বাংলাদেশের যাচাই করা হেল্পলাইন খুলুন।',
+                    )}
+              </p>
+              <button
+                type="button"
+                onClick={() => setFocusTool('contacts')}
+                className="inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-500/15 px-4 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
+              >
+                {canUseLocalPersonalData
+                  ? tr('Open contacts & helplines', 'যোগাযোগ ও হেল্পলাইন খুলুন')
+                  : tr('Open helplines', 'হেল্পলাইন খুলুন')}
+              </button>
+            </Card>
+          )}
+
+          {focusTool === 'contacts' && (
+            <Card className="lg:col-span-2">
+              <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
+                <IconHeart className="h-4 w-4 text-glow-300" />
+                {canUseLocalPersonalData
+                  ? tr('Emergency contacts & helplines', 'জরুরি যোগাযোগ ও হেল্পলাইন')
+                  : tr('Verified helplines', 'যাচাই করা হেল্পলাইন')}
+              </h2>
+              <EmergencyContacts
+                compact
+                showSafetyRules={false}
+                hidePersonalContacts={!canUseLocalPersonalData}
+              />
             </Card>
           )}
 
@@ -803,11 +852,6 @@ export default function PanicMode({
                 <IconSpark className="h-3.5 w-3.5" />
                 {t('panic.gamesTitle')}
               </div>
-              <EmergencyContacts
-                compact
-                showSafetyRules={false}
-                hidePersonalContacts={!canUseLocalPersonalData}
-              />
               <CalmGames initialTab="dot" />
             </div>
           )}

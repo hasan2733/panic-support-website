@@ -281,6 +281,42 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         {language === 'bn' ? FAITH_INTRO_BN : FAITH_INTRO}
       </p>
 
+      <SectionTitle
+        sub={tr(
+          'Islam, Hinduism, Christianity, or secular/agnostic reflection — equal options, nothing pre-selected, changeable or clearable at any time here or in Settings.',
+          'ইসলাম, হিন্দুধর্ম, খ্রিস্টধর্ম, বা ধর্মনিরপেক্ষ/অজ্ঞেয়বাদী ভাবনা — সমান বিকল্প, কিছুই আগে থেকে বেছে দেওয়া নয়, এখানে বা সেটিংসে যেকোনো সময় বদলানো বা মোছা যায়।',
+        )}
+      >
+        {tr('Faith & reflection choice', 'ধর্ম ও ভাবনার পছন্দ')}
+      </SectionTitle>
+      <Card className="mb-8">
+        <FaithChooser />
+      </Card>
+
+      {faithChoice === null && (
+        <Card className="mb-8">
+          <p className="text-sm leading-relaxed text-mist-300">
+            {tr(
+              'No faith or reflection path is shown, because you have not chosen one — and you never have to. The motivational notes below are for anyone, and the reflection notes at the bottom are yours either way.',
+              'কোনো ধর্ম বা ভাবনার পথ দেখানো হচ্ছে না, কারণ আপনি কোনোটিই বাছেননি — বাছতেই হবে এমনও নয়। নিচের অনুপ্রেরণামূলক নোট সবার জন্য, আর শেষের ভাবনার নোট যেভাবেই হোক আপনারই।',
+            )}
+          </p>
+        </Card>
+      )}
+
+      {faithChoice !== null && faithChoice !== 'islam' && (
+        <FaithPathSection choice={faithChoice} />
+      )}
+
+      {adminFaithNotes.length > 0 && faithChoice !== 'islam' && (
+        <div className="mb-8">
+          <AdminNoteCards
+            items={adminFaithNotes}
+            badgeLabel={tr('Faith update', 'বিশ্বাস হালনাগাদ')}
+          />
+        </div>
+      )}
+
       {/* Auto-updating Timed Spotlights (Motivational + Verified Qur'an side by side) */}
       <div className={`mb-8 grid gap-4 ${islamicOptedIn ? 'lg:grid-cols-2' : ''}`}>
         <Card className="flex flex-col border-glow-400/25 bg-glow-500/10">
@@ -418,42 +454,6 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         notes={MOTIVATIONAL_WEB_NOTES}
         ariaLabel={tr('motivational speaker notes', 'অনুপ্রেরণাদায়ী বক্তাদের নোট')}
       />
-
-      <SectionTitle
-        sub={tr(
-          'Islam, Hinduism, Christianity, or secular/agnostic reflection — equal options, nothing pre-selected, changeable or clearable at any time here or in Settings.',
-          'ইসলাম, হিন্দুধর্ম, খ্রিস্টধর্ম, বা ধর্মনিরপেক্ষ/অজ্ঞেয়বাদী ভাবনা — সমান বিকল্প, কিছুই আগে থেকে বেছে দেওয়া নয়, এখানে বা সেটিংসে যেকোনো সময় বদলানো বা মোছা যায়।',
-        )}
-      >
-        {tr('Faith & reflection choice', 'ধর্ম ও ভাবনার পছন্দ')}
-      </SectionTitle>
-      <Card className="mb-8">
-        <FaithChooser />
-      </Card>
-
-      {faithChoice === null && (
-        <Card className="mb-8">
-          <p className="text-sm leading-relaxed text-mist-300">
-            {tr(
-              'No faith or reflection path is shown, because you have not chosen one — and you never have to. The motivational notes above are for anyone, and the reflection notes below are yours either way.',
-              'কোনো ধর্ম বা ভাবনার পথ দেখানো হচ্ছে না, কারণ আপনি কোনোটিই বাছেননি — বাছতেই হবে এমনও নয়। ওপরের অনুপ্রেরণামূলক নোট সবার জন্য, আর নিচের ভাবনার নোট যেভাবেই হোক আপনারই।',
-            )}
-          </p>
-        </Card>
-      )}
-
-      {faithChoice !== null && faithChoice !== 'islam' && (
-        <FaithPathSection choice={faithChoice} />
-      )}
-
-      {adminFaithNotes.length > 0 && faithChoice !== 'islam' && (
-        <div className="mb-8">
-          <AdminNoteCards
-            items={adminFaithNotes}
-            badgeLabel={tr('Faith update', 'বিশ্বাস হালনাগাদ')}
-          />
-        </div>
-      )}
 
       {islamicOptedIn && (
         <>
