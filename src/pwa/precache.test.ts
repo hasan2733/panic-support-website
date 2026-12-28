@@ -48,6 +48,7 @@ describe('PWA precache selection', () => {
     expect(assets).toContain('/assets/index-eee.css');
     expect(assets).toContain('/manifest.webmanifest');
     expect(assets).toContain('/icon-192.png');
+    expect(assets).toContain('/theme-boot.js');
     expect(assets.join(' ')).not.toMatch(/AIChat|mp3/);
     // No duplicate/full-size logo or install-only icons in the shell.
     expect(assets).not.toContain('/logo.png');
@@ -257,5 +258,79 @@ describe('offline-first gaps: css, audio runtime cache, navigation', () => {
     // intercepted, so no user/API data can land in a cache.
     expect(dispatchFetch('https://example.test/api/user/journal').responded).toBeUndefined();
     expect(dispatchFetch('https://firestore.googleapis.com/v1/x').responded).toBeUndefined();
+  });
+});
+
+describe('CSP-safe theme-boot.js bootstrap', () => {
+  const bootSrc = readFileSync(resolve('public/theme-boot.js'), 'utf8');
+
+  function runBoot(opts: {
+    storage?: Record<string, string>;
+    throwStorage?: boolean;
+    prefersDark?: boolean;
+  }) {
+    const dataset: Record<string, string> = {};
+    const root = { dataset, lang: 'en' };
+    let metaContent = '#101713';
+    const meta = { setAttribute: (k: string, v: string) => { if (k === 'content') metaContent = v; } };
+    const doc = {
+      documentElement: root,
+      querySelector: (sel: string) => (sel === 'meta[name="theme-color"]' ? meta : null),
+    };
+    const ls = {
+      getItem: (key: string) => {
+        if (opts.throwStorage) throw new Error('blocked');
+        return opts.storage?.[key] ?? null;
+      },
+    };
+    const win = {
+      matchMedia: () => ({ matches: Boolean(opts.prefersDark) }),
+    };
+    new Function('document', 'localStorage', 'window', bootSrc)(doc, ls, win);
+    return { theme: dataset.theme, fontSize: dataset.fontSize, lang: root.lang, metaContent };
+  }
+
+  it('applies saved theme, fontSize, theme-color, and Bangla lang before paint', () => {
+    expect(
+      runBoot({
+        storage: {
+          psw_appearance: JSON.stringify({ theme: 'midnight', fontSize: 'larger' }),
+          psw_language: 'bn',
+        },
+      }),
+    ).toEqual({
+      theme: 'midnight',
+      fontSize: 'larger',
+      lang: 'bn',
+      metaContent: '#0c1424',
+    });
+  });
+
+  it('falls back to OS color scheme and ignores invalid/blocked storage without throwing', () => {
+    expect(runBoot({ prefersDark: true })).toEqual({
+      theme: 'night',
+      fontSize: 'normal',
+      lang: 'en',
+      metaContent: '#101713',
+    });
+    expect(
+      runBoot({ storage: { psw_appearance: '{bad-json' }, prefersDark: false }),
+    ).toEqual({
+      theme: 'day',
+      fontSize: 'normal',
+      lang: 'en',
+      metaContent: '#f7f8f4',
+    });
+    expect(runBoot({ throwStorage: true, prefersDark: false })).toEqual({
+      theme: 'day',
+      fontSize: 'normal',
+      lang: 'en',
+      metaContent: '#f7f8f4',
+    });
+  });
+
+  it('is referenced as an external script in index.html (no unsafe-inline needed)', () => {
+    const html = readFileSync(resolve('index.html'), 'utf8');
+    expect(html).toContain('<script src="/theme-boot.js"></script>');
   });
 });

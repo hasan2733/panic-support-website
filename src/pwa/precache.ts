@@ -28,6 +28,7 @@ export const PUBLIC_SHELL = [
   '/manifest.webmanifest',
   '/favicon.png',
   '/icon-192.png',
+  '/theme-boot.js',
 ] as const;
 
 export function selectPrecacheAssets(
