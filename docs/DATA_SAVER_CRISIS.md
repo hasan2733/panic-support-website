@@ -55,8 +55,9 @@ the script), evicts and bypasses a poisoned entry with an
 HTTP-cache-reloading fetch plus one cache-busted retry, and serves
 its own emergency-numbers fallback if the standalone page cannot
 be obtained — a crisis URL never renders the SPA. Install
-precaches the crisis page separately from `addAll` for the same
-reason, the shell cache version was bumped so pre-fix caches are
+precaches per asset with bounded retry (#516) and validates the
+crisis page/script bodies before storing them for the same reason
+(an SPA-shell body is never stored; a network failure is critical), the shell cache version was bumped so pre-fix caches are
 dropped on activate, and hosting sends `no-store` for
 `/crisis.html`/`/crisis.js`.
 
