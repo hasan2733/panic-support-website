@@ -371,7 +371,7 @@ export async function decodeMixedDocs<T extends Record<string, unknown>>(
     }
     try {
       const fields = await decryptDocument(session, collection, String(docData.id ?? ''), docData);
-      items.push({ ...fields, id: docData.id } as T);
+      items.push({ ...fields, id: docData.id } as unknown as T);
     } catch {
       lockedCount += 1;
     }
