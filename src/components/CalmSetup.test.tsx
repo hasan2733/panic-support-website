@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { AuthProvider } from '../context/AuthContext';
 import CalmSetupScreen, { CommunicationCard, NonBreathingPath, RecoveryPlanRunner } from './CalmSetup';
-import { DEFAULT_CALM_SETUP, readCalmSetup } from '../lib/calmSetup';
+import {
+  DEFAULT_CALM_SETUP,
+  clearCalmSetupCache,
+  readCalmSetup,
+} from '../lib/calmSetup';
 
 vi.mock('../context/AuthContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../context/AuthContext')>();
@@ -20,7 +24,13 @@ const wrap = (node: React.ReactNode) =>
     </AuthProvider>,
   );
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // Encrypted writes persist async: drop the cache (bumping the
+  // write generation) so a previous test's in-flight encrypt
+  // cannot resurrect its setup after the clear above.
+  clearCalmSetupCache(null);
+});
 
 describe('CalmSetupScreen', () => {
   it('builds and persists a plan, sensory profile and discreet mode', () => {
@@ -29,7 +39,7 @@ describe('CalmSetupScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show my card' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Larger text' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Discreet mode' }));
-    const saved = readCalmSetup(null);
+    const saved = readCalmSetup(null).setup;
     expect(saved.plan).toEqual(['orient', 'card']);
     expect(saved.sensory.largeText).toBe(true);
     expect(saved.discreet).toBe(true);
@@ -178,10 +188,11 @@ describe('CommunicationCard read aloud', () => {
 });
 
 describe('card storage disclosure', () => {
-  it('tells the user the card words are stored unencrypted on this device', () => {
+  it('tells the user the card words are encrypted on this device only', () => {
     wrap(<CalmSetupScreen onQuickExit={vi.fn()} />);
-    expect(screen.getByText(/not encrypted yet/)).toBeInTheDocument();
+    expect(screen.getByText(/encrypted \(AES-GCM\)/)).toBeInTheDocument();
     expect(screen.getByText(/only on this device/)).toBeInTheDocument();
+    expect(screen.queryByText(/not encrypted yet/)).toBeNull();
   });
 });
 

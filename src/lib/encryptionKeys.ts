@@ -56,6 +56,12 @@ export const ENCRYPTION_KEY_FAMILIES: readonly EncryptionKeyFamily[] = [
     storagePrefixes: ['psw_coping_feedback_'],
   },
   {
+    keyId: 'calm-setup-aes-gcm',
+    // Guest keeps the base key, accounts `<base>_<uid>`; the bare
+    // prefix covers both.
+    storagePrefixes: ['psw_calm_setup'],
+  },
+  {
     keyId: 'guest-safety-plan-aes-gcm',
     storagePrefixes: ['psw_guest_safety_plan'],
   },

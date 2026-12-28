@@ -70,7 +70,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`card-surface rounded-3xl p-5 ${className}`}
+      className={`card-surface rounded-card p-card ${className}`}
     >
       {children}
     </div>
@@ -110,7 +110,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`min-h-12 rounded-full bg-glow-400 disabled:opacity-45 disabled:cursor-not-allowed text-on-accent font-semibold px-5 py-3 w-full hover:bg-glow-300 active:scale-[0.99] transition-transform ${className}`}
+      className={`min-h-12 rounded-pill bg-glow-400 disabled:opacity-45 disabled:cursor-not-allowed text-on-accent font-semibold px-5 py-3 w-full hover:bg-glow-300 active:scale-[0.99] transition-transform duration-150 ease-calm ${className}`}
     >
       {children}
     </button>
@@ -134,7 +134,7 @@ export function GhostButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`min-h-11 rounded-full border px-4 py-2.5 text-sm font-medium w-full active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 ${
+      className={`min-h-11 rounded-pill border px-4 py-2.5 text-sm font-medium w-full active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 ${
         danger
           ? 'border-rosesoft-300/30 text-rosesoft-300 hover:bg-rosesoft-300/10'
           : 'border-night-700/70 text-mist-300 hover:bg-night-850 hover:text-mist-100'
@@ -226,7 +226,7 @@ export function Chip({
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`inline-flex min-h-11 items-center justify-center rounded-full px-4 py-2 text-sm font-medium border whitespace-nowrap ${
+      className={`inline-flex min-h-11 items-center justify-center rounded-pill px-4 py-2 text-sm font-medium border whitespace-nowrap ${
         active
           ? 'bg-glow-400/15 border-glow-400/40 text-glow-300'
           : 'bg-night-900/40 border-night-700/70 text-mist-500 hover:text-mist-300 hover:border-night-600'
@@ -301,7 +301,7 @@ export function LoadErrorNotice({ message }: { message?: string }) {
   const { tr } = useLanguage();
   if (!message) return null;
   return (
-    <div role="alert" className="mb-5 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 p-4 text-sm leading-relaxed text-mist-100">
+    <div role="alert" className="mb-5 rounded-panel border border-rosesoft-300/30 bg-rosesoft-300/10 p-panel text-sm leading-relaxed text-mist-100">
       <p className="font-medium">{tr('Some of your saved data could not be loaded.', 'আপনার সংরক্ষিত কিছু তথ্য লোড করা যায়নি।')}</p>
       <p className="mt-1 text-mist-300">{tr('This does not mean it is gone. Check your connection and refresh when you are ready.', 'এর মানে এই নয় যে তথ্য হারিয়ে গেছে। সংযোগ দেখে, প্রস্তুত হলে পেজটি আবার লোড করুন।')}</p>
     </div>
@@ -321,7 +321,7 @@ export function EmptyState({
 }) {
   return (
     <div role="status" aria-live="polite" className="text-center py-10 px-4">
-      <div className="mx-auto mb-4 w-12 h-12 rounded-2xl bg-glow-500/10 border border-glow-400/20 text-glow-300 flex items-center justify-center text-xl">
+      <div className="mx-auto mb-4 w-12 h-12 rounded-panel bg-glow-500/10 border border-glow-400/20 text-glow-300 flex items-center justify-center text-xl">
         {icon}
       </div>
       <h3 className="font-display text-lg text-mist-50 mb-1.5">{title}</h3>
@@ -369,7 +369,7 @@ export function CrisisTextBanner({
     <div
       role="alert"
       data-testid="crisis-text-banner"
-      className="mb-3 rounded-2xl border border-glow-400/40 bg-glow-500/10 px-3.5 py-2.5 text-sm leading-relaxed text-mist-100"
+      className="mb-3 rounded-panel border border-glow-400/40 bg-glow-500/10 px-3.5 py-2.5 text-sm leading-relaxed text-mist-100"
     >
       {physical && <p className="mb-2">{MEDICAL_SAFETY_BLOCK[lang]}</p>}
       {crisis && <p>{CRISIS_TEXT_BANNER[lang]}</p>}
@@ -408,7 +408,7 @@ export function fmtDateTime(ts: number): string {
 
 export function SkeletonCard({ lines = 3 }: { lines?: number }) {
   return (
-    <div aria-hidden="true" className="card-surface rounded-3xl p-5 space-y-3">
+    <div aria-hidden="true" className="card-surface rounded-card p-card space-y-3">
       <div className="h-4 bg-night-700/80 rounded-full w-2/3 animate-pulse" />
       {Array.from({ length: lines }).map((_, i) => (
         <div key={i} className="h-3 bg-night-700/60 rounded-full animate-pulse" />
@@ -453,7 +453,7 @@ export function confirmDialog(message: string, confirmLabel = 'Delete'): Promise
     box.setAttribute('role', 'alertdialog');
     box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-label', message);
-    box.className = 'card-surface w-full max-w-sm rounded-3xl p-5';
+    box.className = 'card-surface w-full max-w-sm rounded-card p-5';
     const text = document.createElement('p');
     text.className = 'text-sm leading-relaxed text-mist-100';
     text.textContent = message;
@@ -462,12 +462,12 @@ export function confirmDialog(message: string, confirmLabel = 'Delete'): Promise
     const cancel = document.createElement('button');
     cancel.type = 'button';
     cancel.textContent = tr('Cancel', 'বাতিল');
-    cancel.className = 'flex-1 min-h-11 rounded-2xl border border-night-700/70 px-4 text-sm font-medium text-mist-100';
+    cancel.className = 'flex-1 min-h-11 rounded-panel border border-night-700/70 px-4 text-sm font-medium text-mist-100';
     const confirm = document.createElement('button');
     confirm.type = 'button';
     confirm.textContent =
       confirmLabel === 'Delete' ? tr('Delete', 'মুছে ফেলুন') : confirmLabel;
-    confirm.className = 'flex-1 min-h-11 rounded-2xl border border-rosesoft-300/40 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300';
+    confirm.className = 'flex-1 min-h-11 rounded-panel border border-rosesoft-300/40 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300';
     const done = (value: boolean) => {
       document.removeEventListener('keydown', onKey, true);
       document.body.style.overflow = previousOverflow;

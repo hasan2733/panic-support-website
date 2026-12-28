@@ -14,5 +14,9 @@
   "precache": {
     "limitBytes": 500000,
     "reason": "Downloaded on the first visit so that the site works offline. Measured 441 kB after shipping icon-192.png instead of the duplicated 512px logo/icon and dropping install-only icons (maskable/apple-touch/icon-512) from the shell."
+  },
+  "crisisRoute": {
+    "limitBytes": 50000,
+    "reason": "Data-saver crisis route (#388) must stay under 50KB transferred for 2G: public/crisis.html + public/crisis.js are the entire critical path (no images, audio, AI or maps). Measured about 17kB raw / 6kB gzip with all verified helplines in EN+BN; the limit is the issue budget, not a growth allowance."
   }
 }

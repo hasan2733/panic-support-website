@@ -42,6 +42,9 @@ export function checkBundle({ sizes, entry, precache }, budgets) {
     panicMode: lazy.filter((file) => file.startsWith('assets/PanicMode-')),
     largestLazyChunk: bySize(lazy).slice(0, 1),
     precache: bySize(precache),
+    // Data-saver crisis route (#388): the standalone text-first page
+    // plus its script are the whole transferred critical path.
+    crisisRoute: ['crisis.html', 'crisis.js'].filter((f) => f in sizes),
   };
 
   const report = [];

@@ -13,6 +13,7 @@ const budgets = {
   panicMode: budget(100),
   largestLazyChunk: budget(500),
   precache: budget(1200),
+  crisisRoute: budget(50000),
 };
 const build = {
   entry: 'assets/index-a.js',
@@ -23,6 +24,8 @@ const build = {
     'assets/PanicMode-b.js': 100,
     'assets/AIChat-c.js': 500,
     'assets/index-d.css': 900,
+    'crisis.html': 6000,
+    'crisis.js': 800,
   },
 };
 const failures = ({ report }) =>
@@ -56,6 +59,7 @@ describe('bundle size check', () => {
     ['panicMode', 'assets/PanicMode-b.js', 101],
     ['largestLazyChunk', 'assets/AIChat-c.js', 501],
     ['precache', 'index.html', 101],
+    ['crisisRoute', 'crisis.html', 50001],
   ])(
     'fails when %s grows past its limit and names the file',
     (name, file, size) => {

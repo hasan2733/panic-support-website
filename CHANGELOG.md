@@ -8,6 +8,14 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-28: Data-saver crisis mode (#388): a standalone text-first
+  crisis page (`/crisis.html`, ~17kB raw for HTML+JS, CI budget
+  <50KB) with 999 first, verified helplines, breathing + grounding
+  as pure text, EN/BN toggle and a clear exit — no images, audio, AI
+  or maps. Opt-in in Settings (panic/help buttons then open it),
+  suggested once on slow connections, preference remembered on the
+  device for guests and signed-in users, precached for offline use.
+
 - 2026-12-28: Free server-sent emergency email path (#122, not yet
   deployed): a dependency-free Cloudflare Worker
   (`worker/emergency-email/`) verifies the Firebase ID token, resolves

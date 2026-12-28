@@ -1,20 +1,35 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import {
   CARD_MESSAGE_BN,
   CARD_MESSAGE_EN,
   DEFAULT_CALM_SETUP,
+  calmSetupStorageKey,
   cardVoiceLang,
+  clearCalmSetupCache,
+  flushCalmSetupWrites,
   hasBengaliScript,
   movePlanStep,
   readCalmSetup,
+  readCalmSetupAsync,
   sanitizeCalmSetup,
   sanitizePlan,
   saveCalmSetup,
   togglePlanStep,
 } from './calmSetup';
-import { clearLocalData, exportLocalData } from './dataStores';
+import {
+  clearLocalData,
+  exportLocalData,
+  importLocalData,
+} from './dataStores';
 
-beforeEach(() => localStorage.clear());
+beforeAll(() => installFakeIndexedDb());
+beforeEach(() => {
+  localStorage.clear();
+  clearCalmSetupCache(null);
+  clearCalmSetupCache('uid-1');
+  clearCalmSetupCache('uid-2');
+});
 
 describe('sanitizePlan', () => {
   it('keeps known steps once, in order, capped at five', () => {
@@ -49,46 +64,127 @@ describe('sanitizeCalmSetup', () => {
   });
 });
 
-describe('storage', () => {
-  it('round-trips and scopes per account', () => {
-    const setup = { ...structuredClone(DEFAULT_CALM_SETUP), discreet: true };
-    saveCalmSetup(setup, 'uid-1');
-    expect(readCalmSetup('uid-1').discreet).toBe(true);
-    expect(readCalmSetup('uid-2').discreet).toBe(false);
-    expect(readCalmSetup(null).discreet).toBe(false);
+describe('storage (AES-GCM encrypted, issue #381)', () => {
+  it('stores an encrypted envelope, never the card text, scoped per account', async () => {
+    const setup = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      plan: ['orient', 'card'] as const,
+      cardMessage: 'আমার নিজের গোপন কথা',
+      discreet: true,
+    };
+    saveCalmSetup({ ...setup, plan: [...setup.plan] }, 'uid-1');
+    await flushCalmSetupWrites('uid-1');
+    const raw = localStorage.getItem(calmSetupStorageKey('uid-1'));
+    expect(raw).toBeTruthy();
+    expect(raw).not.toContain('গোপন');
+    expect(raw).not.toContain('cardMessage');
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(localStorage.getItem(calmSetupStorageKey('uid-2'))).toBeNull();
+    expect(localStorage.getItem(calmSetupStorageKey(null))).toBeNull();
+    // Simulate a reload: drop the memory cache, decrypt from storage.
+    clearCalmSetupCache('uid-1');
+    expect(readCalmSetup('uid-1').pending).toBe(true);
+    const restored = await readCalmSetupAsync('uid-1');
+    expect(restored.cardMessage).toBe('আমার নিজের গোপন কথা');
+    expect(restored.plan).toEqual(['orient', 'card']);
+    expect(restored.discreet).toBe(true);
+    expect(readCalmSetup('uid-2').setup.cardMessage).toBe('');
+    expect(readCalmSetup(null).setup.cardMessage).toBe('');
   });
+
+  it('migrates legacy plaintext on read and re-saves encrypted', async () => {
+    const legacy = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      plan: ['grounding', 'card'],
+      cardMessage: 'please stay near me quietly',
+    };
+    localStorage.setItem(calmSetupStorageKey(null), JSON.stringify(legacy));
+    // Served immediately (Panic Mode never waits on migration)…
+    const first = readCalmSetup(null);
+    expect(first.pending).toBe(false);
+    expect(first.setup.cardMessage).toBe('please stay near me quietly');
+    await flushCalmSetupWrites(null);
+    // …then the stored copy is ciphertext only.
+    const raw = localStorage.getItem(calmSetupStorageKey(null));
+    expect(raw).not.toContain('stay near me');
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    clearCalmSetupCache(null);
+    await expect(readCalmSetupAsync(null)).resolves.toMatchObject({
+      cardMessage: 'please stay near me quietly',
+      plan: ['grounding', 'card'],
+    });
+  });
+
   it('survives corrupted storage', () => {
     localStorage.setItem('psw_calm_setup', '{broken');
-    expect(readCalmSetup(null)).toEqual(DEFAULT_CALM_SETUP);
+    expect(readCalmSetup(null).setup).toEqual(DEFAULT_CALM_SETUP);
   });
-  // Storage decision (see calmSetup.ts header): not yet encrypted,
-  // so the disclosed contract must hold — account-scoped, included
-  // in export, removed on logout/wipe.
-  it('keeps the card message in its own scope only', () => {
+
+  it('export decrypts and import re-encrypts (round-trip restorable)', async () => {
     const setup = {
       ...structuredClone(DEFAULT_CALM_SETUP),
-      cardMessage: 'আমার নিজের কথা',
-    };
-    saveCalmSetup(setup, 'uid-1');
-    expect(readCalmSetup('uid-1').cardMessage).toBe('আমার নিজের কথা');
-    expect(readCalmSetup('uid-2').cardMessage).toBe('');
-    expect(readCalmSetup(null).cardMessage).toBe('');
-  });
-  it('is included in export and removed on logout and wipe', async () => {
-    const setup = {
-      ...structuredClone(DEFAULT_CALM_SETUP),
+      plan: ['orient', 'contact'] as const,
       cardMessage: 'please stay near me',
+      preferNonBreathing: true,
     };
-    saveCalmSetup(setup, 'uid-1');
+    saveCalmSetup({ ...setup, plan: [...setup.plan] }, 'uid-1');
+    await flushCalmSetupWrites('uid-1');
     const exported = await exportLocalData('uid-1');
+    // Backup carries the readable setup, never ciphertext.
     expect(exported.calmSetup).toMatchObject({
       cardMessage: 'please stay near me',
+      plan: ['orient', 'contact'],
+      preferNonBreathing: true,
     });
+    expect(JSON.stringify(exported.calmSetup)).not.toContain('"iv"');
+
+    localStorage.clear();
+    clearCalmSetupCache('uid-1');
+    await importLocalData('uid-1', { calmSetup: exported.calmSetup });
+    const raw = localStorage.getItem(calmSetupStorageKey('uid-1'));
+    expect(raw).not.toContain('stay near me');
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    clearCalmSetupCache('uid-1');
+    await expect(readCalmSetupAsync('uid-1')).resolves.toMatchObject({
+      cardMessage: 'please stay near me',
+      plan: ['orient', 'contact'],
+    });
+  });
+
+  it('imports an old plaintext backup value and stores it encrypted', async () => {
+    await importLocalData(null, {
+      calmSetup: {
+        ...structuredClone(DEFAULT_CALM_SETUP),
+        cardMessage: 'old backup words',
+      },
+    });
+    const raw = localStorage.getItem(calmSetupStorageKey(null));
+    expect(raw).not.toContain('old backup');
+    clearCalmSetupCache(null);
+    await expect(readCalmSetupAsync(null)).resolves.toMatchObject({
+      cardMessage: 'old backup words',
+    });
+  });
+
+  it('is removed on logout and wipe, other scopes untouched', async () => {
+    const setup = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      cardMessage: 'please stay near me',
+    };
+    saveCalmSetup(setup, 'uid-1');
+    saveCalmSetup(setup, 'uid-2');
+    await flushCalmSetupWrites('uid-1');
+    await flushCalmSetupWrites('uid-2');
     await clearLocalData('uid-1', { reason: 'logout' });
-    expect(readCalmSetup('uid-1').cardMessage).toBe('');
+    expect(localStorage.getItem(calmSetupStorageKey('uid-1'))).toBeNull();
+    expect(readCalmSetup('uid-1').setup.cardMessage).toBe('');
+    expect(localStorage.getItem(calmSetupStorageKey('uid-2'))).toBeTruthy();
+
     saveCalmSetup(setup, null);
+    await flushCalmSetupWrites(null);
     await clearLocalData(null, { reason: 'wipe' });
-    expect(readCalmSetup(null).cardMessage).toBe('');
+    expect(localStorage.getItem(calmSetupStorageKey(null))).toBeNull();
+    expect(readCalmSetup(null).setup.cardMessage).toBe('');
   });
 });
 

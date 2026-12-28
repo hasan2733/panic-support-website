@@ -146,6 +146,7 @@ export type LocalStoreKind =
   | 'encrypted-journal-draft'
   | 'encrypted-coping-feedback'
   | 'encrypted-guest-safety-plan'
+  | 'encrypted-calm-setup'
   | 'pending-sync'
   | 'json'
   | 'string'
@@ -414,8 +415,12 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // My calm plan + communication card (lib/calmSetup.ts): AES-GCM
+    // encrypted envelope under the historical scoped key (guest
+    // base / `<base>_<uid>`); pre-encryption plain JSON migrates on
+    // read. Export decrypts, import re-encrypts (issue #381).
     id: 'calmSetup',
-    kind: 'json',
+    kind: 'encrypted-calm-setup',
     key: guestBase('psw_calm_setup'),
     exportable: true,
     clearOnWipe: true,
@@ -613,6 +618,18 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Data-saver crisis mode preference (lib/dataSaver.ts, #388):
+    // device state, not user data. Kept across wipe/logout so a
+    // weak-connection device keeps its light crisis path; never
+    // exported or synced.
+    id: 'dataSaver',
+    kind: 'device-only',
+    key: () => 'psw_data_saver',
+    exportable: false,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',
@@ -722,6 +739,7 @@ export async function clearMemoryCaches(
       m.clearEmergencyContactsCache(scope),
     ),
     import('./journalDraft').then((m) => m.clearJournalDraftCache(scope)),
+    import('./calmSetup').then((m) => m.clearCalmSetupCache(scope)),
     // Coping feedback is retained on logout (clearOnLogout: false);
     // clearing its cache then would bump the write generation and
     // could drop an in-flight encrypted write. Wipe only.
@@ -880,6 +898,7 @@ export async function clearLocalData(
     window.dispatchEvent(new Event('psw-routine-changed'));
     window.dispatchEvent(new Event('psw-faith-choice-changed'));
     window.dispatchEvent(new Event('psw-coping-feedback-changed'));
+    window.dispatchEvent(new Event('psw-calm-setup-changed'));
   } catch {
     /* non-DOM */
   }
@@ -896,6 +915,7 @@ export const LOCAL_ONLY_STORE_IDS = [
   'dramaReflections',
   'dramaRecent',
   'journalDraft',
+  'calmSetup',
   'learningProgress',
   'toolbox',
   'islamicComfortOptIn',
@@ -1766,6 +1786,38 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       }
       return;
     }
+    case 'encrypted-calm-setup': {
+      if (!isPlainObject(value)) bad();
+      const v = value as Record<string, unknown>;
+      if (
+        v.plan !== undefined &&
+        (!Array.isArray(v.plan) ||
+          v.plan.length > 5 ||
+          v.plan.some((step) => typeof step !== 'string'))
+      ) {
+        bad();
+      }
+      if (v.cardMessage !== undefined && typeof v.cardMessage !== 'string') {
+        bad();
+      }
+      for (const field of ['preferNonBreathing', 'discreet'] as const) {
+        if (v[field] !== undefined && typeof v[field] !== 'boolean') bad();
+      }
+      if (v.sensory !== undefined) {
+        if (!isPlainObject(v.sensory)) bad();
+        for (const field of [
+          'reduceMotion',
+          'largeText',
+          'highContrast',
+          'minimalWords',
+          'noSound',
+        ] as const) {
+          const flag = (v.sensory as Record<string, unknown>)[field];
+          if (flag !== undefined && typeof flag !== 'boolean') bad();
+        }
+      }
+      return;
+    }
     case 'json': {
       if (store.id === 'toolbox' || store.id === 'dramaRecent') {
         if (
@@ -2111,6 +2163,17 @@ export async function exportLocalDataWithReport(
           }
           break;
         }
+        case 'encrypted-calm-setup': {
+          const { readCalmSetupAsync, isCalmSetupEmpty, decryptCalmSetup } =
+            await import('./calmSetup');
+          const setup = await readCalmSetupAsync(scope);
+          if (!isCalmSetupEmpty(setup)) out[store.id] = setup;
+          else if (
+            !(await isReadable(readRaw(store.key(scope)), decryptCalmSetup))
+          )
+            failedStores.push(store.id);
+          break;
+        }
         case 'active-slot': {
           // Model lives in the active slot while this scope is active,
           // otherwise in its per-scope stash.
@@ -2447,6 +2510,18 @@ export async function importLocalData(
           await flushGuestSafetyPlanWrites();
           applied.push(id);
         }
+        break;
+      }
+      case 'encrypted-calm-setup': {
+        if (!isRecord(value))
+          fail('The calm plan setup in the backup is malformed.');
+        // Written back through the encrypted store, never raw JSON,
+        // so an imported card message is never plaintext at rest.
+        const { saveCalmSetup, flushCalmSetupWrites } =
+          await import('./calmSetup');
+        saveCalmSetup(value as never, scope);
+        await flushCalmSetupWrites(scope);
+        applied.push(id);
         break;
       }
       case 'json': {

@@ -49,6 +49,9 @@ describe('PWA precache selection', () => {
     expect(assets).toContain('/manifest.webmanifest');
     expect(assets).toContain('/icon-192.png');
     expect(assets).toContain('/theme-boot.js');
+    // Data-saver crisis page (#388) is precached for offline/2G use.
+    expect(assets).toContain('/crisis.html');
+    expect(assets).toContain('/crisis.js');
     expect(assets.join(' ')).not.toMatch(/AIChat|mp3/);
     // No duplicate/full-size logo or install-only icons in the shell.
     expect(assets).not.toContain('/logo.png');
@@ -81,6 +84,11 @@ describe('PWA precache selection', () => {
     expect(sw).toContain('url.origin !== self.location.origin');
     // Offline Calm space: the PanicMode chunk is in the precache list.
     expect(sw).toContain('/assets/PanicMode-bbb.js');
+    // Data-saver crisis page (#388): precached, cache-first on
+    // navigation, and never overwrites the '/' shell entry.
+    expect(sw).toContain('/crisis.html');
+    expect(sw).toContain("url.pathname === '/crisis.html'");
+    expect(sw).toContain("cache.put('/crisis.html', copy)");
     // Update flow (P0-2): skipWaiting exists exactly once, behind the
     // SKIP_WAITING message — never bare in install, which would delete
     // old caches under open pages.

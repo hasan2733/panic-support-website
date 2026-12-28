@@ -221,7 +221,7 @@ export default function TabBar({
             ref={morePanelRef}
             id={morePanelId}
             aria-label={tr('More navigation', 'আরও নেভিগেশন')}
-            className={`absolute inset-x-3 card-surface rounded-3xl p-2 ${compact ? 'bottom-[calc(4.1rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))]'}`}
+            className={`absolute inset-x-3 card-surface rounded-card p-2 ${compact ? 'bottom-[calc(4.1rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))]'}`}
             onClick={(event) => event.stopPropagation()}
           >
             {MORE_ITEMS.map((item, index) => {
@@ -266,7 +266,7 @@ export default function TabBar({
 
       <aside
         aria-label={tr('Main navigation', 'প্রধান নেভিগেশন')}
-        className={`fixed start-4 top-4 bottom-4 z-40 hidden flex-col card-surface rounded-[1.7rem] p-2 transition-[width] lg:flex ${
+        className={`fixed start-4 top-4 bottom-4 z-40 hidden flex-col card-surface rounded-dock p-2 transition-[width] duration-150 ease-calm lg:flex ${
           navExpanded ? 'w-60 xl:w-64' : 'w-[4.5rem]'
         }`}
       >
@@ -334,7 +334,7 @@ export default function TabBar({
         className={`mobile-tabbar fixed inset-x-3 z-40 lg:hidden ${compact ? 'bottom-2 [@media(max-height:600px)]:hidden' : 'bottom-3'}`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className={`mx-auto max-w-5xl card-surface rounded-[1.7rem] px-1.5 ${compact ? 'py-0' : 'py-1.5'}`}>
+        <div className={`mx-auto max-w-5xl card-surface rounded-dock px-1.5 ${compact ? 'py-0' : 'py-1.5'}`}>
           <div className="grid grid-cols-6">
             {TABS.map((item) => {
               const active = item.id === 'more'

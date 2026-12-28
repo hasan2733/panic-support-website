@@ -8,29 +8,19 @@
  * device. Nothing here is medical advice: the plan is the user's own
  * order of existing calm tools, and every step can be skipped.
  *
- * Storage decision (PR #379 review): the custom card message is
- * sensitive free text, but this store is deliberately NOT yet
- * AES-GCM encrypted like journalDraft/safetyPlan. Those stores are
- * async-hydrating (sync read returns empty + `pending`, consumers
- * subscribe and re-render), and dataStores gives them dedicated
- * export/import kinds that decrypt on export and re-encrypt on
- * import. Calm setup's consumers (useCalmSetup, PanicMode) read
- * synchronously with no pending/subscribe path, and dataStores
- * registers this store as plain `json` for export/import. Encrypting
- * in place from this file alone would therefore (a) show an empty
- * plan/card in Panic Mode after a reload until decryption lands,
- * with a stale-default save able to overwrite the real card
- * message, and (b) export ciphertext as if it were the backup JSON,
- * which cannot restore on another device. Until a follow-up can
- * touch dataStores (new `encrypted-calm-setup` kind) and
- * useCalmSetup (pending + subscribe, mirroring ThoughtJournal),
- * the honest interim is: account-scoped key, registered for
- * export/wipe/logout in dataStores, capped length, and a plain
- * EN/BN disclosure in the setup UI that the words are stored
- * unencrypted on this device. No obfuscation is applied — encoding
- * would look like protection it does not provide.
+ * Storage: AES-GCM encrypted at rest via encryptedObjectStore
+ * (issue #381), under the same account-scoped key as before
+ * (`psw_calm_setup` guest / `psw_calm_setup_<uid>`), so legacy
+ * plaintext values migrate in place on first read. Reads are
+ * sync-with-`pending` while decryption lands; consumers subscribe
+ * (useCalmSetup) and must not save over a pending read, or a
+ * stale default could overwrite the real card message. dataStores
+ * registers the `encrypted-calm-setup` kind so export decrypts
+ * (restorable backup JSON, never ciphertext) and import
+ * re-encrypts; wipe/logout clear it like before.
  */
 import { getActiveDataScope, scopedKey, type DataScope } from './dataStores';
+import { createEncryptedObjectStore } from './encryptedObjectStore';
 
 export const CALM_SETUP_STORAGE_KEY = 'psw_calm_setup';
 export const calmSetupStorageKey = (scope: DataScope = getActiveDataScope()) =>
@@ -129,32 +119,55 @@ export function sanitizeCalmSetup(value: unknown): CalmSetup {
   };
 }
 
+const store = createEncryptedObjectStore<CalmSetup>({
+  keyId: 'calm-setup-aes-gcm',
+  storageKey: calmSetupStorageKey,
+  storageKeyPrefix: CALM_SETUP_STORAGE_KEY,
+  parse: sanitizeCalmSetup,
+  empty: () => structuredClone(DEFAULT_CALM_SETUP),
+  changedEvent: 'psw-calm-setup-changed',
+});
+
+export const isCalmSetupEmpty = (setup: CalmSetup): boolean =>
+  setup.plan.length === 0 &&
+  setup.cardMessage === '' &&
+  !setup.preferNonBreathing &&
+  !setup.discreet &&
+  !Object.values(setup.sensory).some(Boolean);
+
+/**
+ * Sync read; `pending` while an encrypted setup is decrypting
+ * (legacy plaintext is served immediately and migrated in place).
+ * Callers must not save while pending.
+ */
 export function readCalmSetup(
   scope: DataScope = getActiveDataScope(),
-): CalmSetup {
-  try {
-    const raw = localStorage.getItem(calmSetupStorageKey(scope));
-    return raw
-      ? sanitizeCalmSetup(JSON.parse(raw))
-      : structuredClone(DEFAULT_CALM_SETUP);
-  } catch {
-    return structuredClone(DEFAULT_CALM_SETUP);
-  }
+): { setup: CalmSetup; pending: boolean } {
+  const { value, pending } = store.read(scope);
+  return { setup: value, pending };
 }
+
+/** Async read that waits for decryption/migration (export/import). */
+export const readCalmSetupAsync = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<CalmSetup> => store.readAsync(scope);
 
 export function saveCalmSetup(
   setup: CalmSetup,
   scope: DataScope = getActiveDataScope(),
 ): void {
-  try {
-    localStorage.setItem(
-      calmSetupStorageKey(scope),
-      JSON.stringify(sanitizeCalmSetup(setup)),
-    );
-  } catch {
-    /* storage unavailable: the choice lasts until the page is closed */
-  }
+  store.write(setup, scope);
 }
+
+export const flushCalmSetupWrites = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<void> => store.flush(scope);
+export const decryptCalmSetup = (raw: string): Promise<CalmSetup> =>
+  store.decryptRaw(raw);
+export const clearCalmSetupCache = (scope: DataScope): void =>
+  store.clearCache(scope);
+export const subscribeCalmSetup = (onChange: () => void): (() => void) =>
+  store.subscribe(onChange);
 
 /** Toggles a step in the plan; adding stops at {@link PLAN_MAX_STEPS}. */
 export function togglePlanStep(

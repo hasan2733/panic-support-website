@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#101713">
+<meta name="description" content="Text-first crisis page: call 999 first in immediate danger (free, 24/7). Helplines, breathing and grounding as plain text for slow connections.">
+<title>Crisis help — text only · Panic Support</title>
+<script src="/crisis.js"></script>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#101713;color:#eef4ee;font:18px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif}
+main{max-width:42rem;margin:0 auto;padding:1rem 1rem 3rem}
+a{color:#b7dcb0}
+.top{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:space-between;align-items:center;margin-bottom:1rem}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:.5rem 1rem;border:1px solid #4a5d4f;border-radius:999px;background:#1a241c;color:#eef4ee;text-decoration:none;font:inherit;font-weight:600;cursor:pointer}
+.btn[aria-pressed="true"]{background:#b7dcb0;color:#101713;border-color:#b7dcb0}
+h1{font-size:1.6rem;line-height:1.25;margin:.5rem 0}
+h2{font-size:1.25rem;margin:2rem 0 .5rem}
+.call999{display:block;text-align:center;background:#b91c1c;color:#fff;text-decoration:none;font-size:1.5rem;font-weight:800;padding:1rem;border-radius:1rem;margin:1rem 0}
+.call999 small{display:block;font-size:1rem;font-weight:600}
+.card{border:1px solid #33453a;border-radius:1rem;padding:1rem;margin:.75rem 0;background:#151f17}
+.card p{margin:.35rem 0}
+.num{font-size:1.35rem;font-weight:800;white-space:nowrap}
+.meta{color:#c3d2c4;font-size:.95rem}
+ol,ul{padding-left:1.4rem}
+li{margin:.45rem 0}
+.exit{display:block;text-align:center;margin-top:2rem}
+.off{display:block;margin:1rem auto 0;background:none;border:none;color:#c3d2c4;text-decoration:underline;font:inherit;min-height:48px;cursor:pointer}
+html[data-lang="en"] [data-lang="bn"],html[data-lang="bn"] [data-lang="en"]{display:none}
+@media (forced-colors:active){.call999,.btn,.card{border:2px solid ButtonText}}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+<a class="btn" href="/"><span data-lang="en">← Exit to full app</span><span data-lang="bn">← পুরো অ্যাপে ফিরুন</span></a>
+<div role="group" aria-label="Language / ভাষা">
+<button class="btn" type="button" id="lang-en" aria-pressed="true">English</button>
+<button class="btn" type="button" id="lang-bn" aria-pressed="false">বাংলা</button>
+</div>
+</div>
+
+<div data-lang="en">
+<h1>Crisis help — text only</h1>
+<p>This light page loads no images, audio, AI or maps, so it works on a slow connection and offline after the first visit. It is a support tool, not medical advice or treatment.</p>
+<a class="call999" href="tel:999">Call 999 first<small>National Emergency Service — police, fire, ambulance · 24 hours, every day · Free (toll-free)</small></a>
+<p><strong>In immediate danger, call 999 first.</strong> If life is in danger, you might act on urges to harm yourself, or someone else is at risk, call 999 or go to the nearest hospital emergency department. Do not wait for a helpline to open.</p>
+<p>Chest pain, trouble breathing, fainting, or symptoms that feel different from your usual panic mean: call 999 or seek urgent care. This page cannot tell whether symptoms need medical care.</p>
+
+<h2>Helplines (Bangladesh)</h2>
+<div class="card"><p><strong>Kaan Pete Roi</strong> — <a class="num" href="tel:09612119911">09612-119911</a></p>
+<p>Emotional support and suicide-prevention helpline. Trained volunteers listen in confidence.</p>
+<p class="meta">Daily 3pm–3am (not 24 hours) · Your operator may charge its normal call rate</p></div>
+<div class="card"><p><strong>Moner Bondhu</strong> — <a class="num" href="tel:+8801776632344">01776632344</a></p>
+<p>Mental-health counselling service (online and in person, Dhaka).</p>
+<p class="meta">24/7 hotline, per their website · Counselling may be paid — ask the cost first; normal call charges may apply</p></div>
+<div class="card"><p><strong>Shastho Batayon</strong> — <a class="num" href="tel:16263">16263</a></p>
+<p>Government health line: talk to a doctor, including mental-health advice and hospital information.</p>
+<p class="meta">24 hours, every day · Recent reports say free; an older government listing showed a per-minute charge — check before a long call</p></div>
+<div class="card"><p><strong>Violence against women &amp; children</strong> — <a class="num" href="tel:109">109</a></p>
+<p>For women and children facing violence, and for family or neighbours reporting it.</p>
+<p class="meta">24 hours, every day · Free (toll-free)</p></div>
+<div class="card"><p><strong>Child Helpline</strong> — <a class="num" href="tel:1098">1098</a></p>
+<p>For children in danger or distress, and for anyone worried about a child.</p>
+<p class="meta">24 hours, every day · Free (toll-free)</p></div>
+<div class="card"><p><strong>National Institute of Mental Health, Dhaka</strong> — <a class="num" href="tel:+8801340337733">01340-337733</a></p>
+<p>Government mental-health hospital contact (Sher-e-Bangla Nagar, Dhaka). This is a hospital contact, not a crisis helpline.</p>
+<p class="meta">Hours not stated on their website · Normal call charges may apply</p></div>
+<p class="meta">Numbers checked 2026-12-26. Hours and charges can change; if a line is closed or unanswered, call 999 or a trusted person instead of waiting.</p>
+
+<h2>Slow breathing (text)</h2>
+<ol>
+<li>Sit down somewhere safe. If driving, pull over safely first.</li>
+<li>Breathe in slowly, counting 1–2–3–4.</li>
+<li>Breathe out slowly, counting 1–2–3–4–5–6. Let your shoulders drop.</li>
+<li>Repeat for a few minutes. If counting feels hard, just make each out-breath longer than the in-breath.</li>
+</ol>
+
+<h2>Grounding 5–4–3–2–1 (text)</h2>
+<ol>
+<li>Name <strong>5</strong> things you can see.</li>
+<li>Name <strong>4</strong> things you can feel — the chair, your feet on the floor, cloth on your skin.</li>
+<li>Name <strong>3</strong> things you can hear.</li>
+<li>Name <strong>2</strong> things you can smell.</li>
+<li>Name <strong>1</strong> thing you can taste, or take a slow sip of water if you have some nearby.</li>
+</ol>
+<p>Move away from anything you could use to harm yourself, and tell a trusted person nearby if you can. Do not stay alone with it.</p>
+</div>
+
+<div data-lang="bn">
+<h1>সংকটে সাহায্য — শুধু লেখা</h1>
+<p>এই হালকা পেজে কোনো ছবি, অডিও, AI বা মানচিত্র লোড হয় না, তাই ধীর সংযোগেও চলে এবং একবার খোলার পর অফলাইনেও কাজ করে। এটি একটি সহায়ক টুল, চিকিৎসা পরামর্শ বা চিকিৎসা নয়।</p>
+<a class="call999" href="tel:999">প্রথমে 999-এ কল করুন<small>জাতীয় জরুরি সেবা — পুলিশ, ফায়ার সার্ভিস, অ্যাম্বুলেন্স · প্রতিদিন ২৪ ঘণ্টা · ফ্রি (টোল-ফ্রি)</small></a>
+<p><strong>সরাসরি বিপদে প্রথমে 999-এ কল করুন।</strong> জীবন ঝুঁকিতে থাকলে, নিজের ক্ষতি করার তাগিদে কাজ করে ফেলতে পারেন মনে হলে, বা অন্য কেউ ঝুঁকিতে থাকলে 999-এ কল করুন বা কাছের হাসপাতালের জরুরি বিভাগে যান। কোনো হেল্পলাইন খোলার অপেক্ষা করবেন না।</p>
+<p>বুকে ব্যথা, শ্বাস নিতে কষ্ট, অজ্ঞান হয়ে যাওয়া, বা স্বাভাবিক প্যানিকের চেয়ে আলাদা লক্ষণ হলে 999-এ কল করুন বা জরুরি চিকিৎসা নিন। লক্ষণ দেখে চিকিৎসা লাগবে কি না এই পেজ বলতে পারে না।</p>
+
+<h2>হেল্পলাইন (বাংলাদেশ)</h2>
+<div class="card"><p><strong>কান পেতে রই</strong> — <a class="num" href="tel:09612119911">09612-119911</a></p>
+<p>মানসিক সাপোর্ট ও আত্মহত্যা প্রতিরোধের হেল্পলাইন। প্রশিক্ষিত স্বেচ্ছাসেবীরা গোপনীয়ভাবে শোনেন।</p>
+<p class="meta">প্রতিদিন বিকেল ৩টা–রাত ৩টা (২৪ ঘণ্টা নয়) · আপনার অপারেটর স্বাভাবিক কল রেট নিতে পারে</p></div>
+<div class="card"><p><strong>মনের বন্ধু</strong> — <a class="num" href="tel:+8801776632344">01776632344</a></p>
+<p>মানসিক স্বাস্থ্য কাউন্সেলিং সেবা (অনলাইন ও সরাসরি, ঢাকা)।</p>
+<p class="meta">তাদের ওয়েবসাইট অনুযায়ী ২৪/৭ হটলাইন · কাউন্সেলিংয়ে টাকা লাগতে পারে — আগে খরচ জেনে নিন; স্বাভাবিক কল চার্জ প্রযোজ্য হতে পারে</p></div>
+<div class="card"><p><strong>স্বাস্থ্য বাতায়ন</strong> — <a class="num" href="tel:16263">16263</a></p>
+<p>সরকারি স্বাস্থ্য লাইন: ডাক্তারের সঙ্গে কথা বলুন — মানসিক স্বাস্থ্যের পরামর্শ ও হাসপাতালের তথ্যসহ।</p>
+<p class="meta">প্রতিদিন ২৪ ঘণ্টা · সাম্প্রতিক খবরে ফ্রি বলা হয়েছে; পুরোনো সরকারি তালিকায় মিনিটপ্রতি চার্জ ছিল — লম্বা কলের আগে জেনে নিন</p></div>
+<div class="card"><p><strong>নারী ও শিশু নির্যাতন প্রতিরোধ</strong> — <a class="num" href="tel:109">109</a></p>
+<p>নির্যাতনের শিকার নারী ও শিশুদের জন্য, এবং পরিবার বা প্রতিবেশীর জানানোর জন্য।</p>
+<p class="meta">প্রতিদিন ২৪ ঘণ্টা · ফ্রি (টোল-ফ্রি)</p></div>
+<div class="card"><p><strong>চাইল্ড হেল্পলাইন</strong> — <a class="num" href="tel:1098">1098</a></p>
+<p>বিপদে বা কষ্টে থাকা শিশুদের জন্য, এবং কোনো শিশুকে নিয়ে দুশ্চিন্তায় থাকা যে কারো জন্য।</p>
+<p class="meta">প্রতিদিন ২৪ ঘণ্টা · ফ্রি (টোল-ফ্রি)</p></div>
+<div class="card"><p><strong>জাতীয় মানসিক স্বাস্থ্য ইনস্টিটিউট, ঢাকা</strong> — <a class="num" href="tel:+8801340337733">01340-337733</a></p>
+<p>সরকারি মানসিক স্বাস্থ্য হাসপাতালের যোগাযোগ (শেরে বাংলা নগর, ঢাকা)। এটি হাসপাতালের নম্বর, সংকটকালীন হেল্পলাইন নয়।</p>
+<p class="meta">তাদের ওয়েবসাইটে সময় উল্লেখ নেই · স্বাভাবিক কল চার্জ প্রযোজ্য হতে পারে</p></div>
+<p class="meta">নম্বরগুলো 2026-12-26 তারিখে যাচাই করা। সময় ও চার্জ বদলাতে পারে; কোনো লাইন বন্ধ থাকলে বা না ধরলে অপেক্ষা না করে 999 বা বিশ্বস্ত কাউকে কল করুন।</p>
+
+<h2>ধীরে শ্বাস নিন (লেখা)</h2>
+<ol>
+<li>নিরাপদ জায়গায় বসুন। গাড়ি চালালে আগে নিরাপদে থামুন।</li>
+<li>ধীরে শ্বাস নিন, গুনুন ১–২–৩–৪।</li>
+<li>ধীরে শ্বাস ছাড়ুন, গুনুন ১–২–৩–৪–৫–৬। কাঁধ ঢিলা করে দিন।</li>
+<li>কয়েক মিনিট এভাবে করুন। গোনা কঠিন লাগলে শুধু শ্বাস ছাড়াটা শ্বাস নেওয়ার চেয়ে লম্বা করুন।</li>
+</ol>
+
+<h2>গ্রাউন্ডিং ৫–৪–৩–২–১ (লেখা)</h2>
+<ol>
+<li>দেখতে পাচ্ছেন এমন <strong>৫</strong>টি জিনিসের নাম বলুন।</li>
+<li>অনুভব করতে পারছেন এমন <strong>৪</strong>টি জিনিসের নাম বলুন — চেয়ার, মেঝেতে পা, গায়ে কাপড়ের স্পর্শ।</li>
+<li>শুনতে পাচ্ছেন এমন <strong>৩</strong>টি শব্দের নাম বলুন।</li>
+<li>গন্ধ পাচ্ছেন এমন <strong>২</strong>টি জিনিসের নাম বলুন।</li>
+<li>স্বাদ পাচ্ছেন এমন <strong>১</strong>টি জিনিসের নাম বলুন, অথবা কাছে পানি থাকলে ধীরে এক চুমুক খান।</li>
+</ol>
+<p>নিজের ক্ষতি করতে ব্যবহার হতে পারে এমন জিনিস থেকে দূরে যান, আর পারলে কাছের বিশ্বস্ত কাউকে জানান। একা একা সামলাতে যাবেন না।</p>
+</div>
+
+<a class="btn exit" href="/"><span data-lang="en">Exit to full app</span><span data-lang="bn">পুরো অ্যাপে ফিরুন</span></a>
+<button class="off" type="button" id="turn-off"><span data-lang="en">Turn off data-saver mode</span><span data-lang="bn">ডেটা-সেভার মোড বন্ধ করুন</span></button>
+</main>
+</body>
+</html>

@@ -10,8 +10,10 @@ vi.mock('../context/AuthContext', () => ({
   }),
 }));
 
+const state = vi.hoisted(() => ({ items: [] as unknown[] }));
+
 vi.mock('../hooks/useCollection', () => ({
-  useCollection: () => ({ items: [], loading: false, error: '' }),
+  useCollection: () => ({ items: state.items, loading: false, error: '' }),
 }));
 
 vi.mock('../lib/db', () => ({
@@ -23,6 +25,7 @@ vi.mock('../lib/db', () => ({
 describe('ThoughtJournal quick check-in & CBT validation', () => {
   beforeEach(() => {
     window.localStorage.removeItem('psw_journal_draft');
+    state.items = [];
     vi.mocked(addItem).mockReset();
     vi.mocked(addItem).mockResolvedValue({} as never);
   });
@@ -52,6 +55,30 @@ describe('ThoughtJournal quick check-in & CBT validation', () => {
         behaviors: ['Used slow 4–6 breathing'],
       }),
     );
+  });
+
+  it('wraps long unbroken text in journal entries (#191)', () => {
+    const long = 'x'.repeat(200);
+    const url = `https://example.com/${'y'.repeat(180)}`;
+    state.items = [
+      {
+        id: 'r1',
+        createdAt: Date.now(),
+        entryMode: 'cbt',
+        situation: long,
+        automaticThought: url,
+        balancedResponse: `${long}z`,
+        nextAction: `${url}w`,
+      },
+    ];
+    const { container } = render(<ThoughtJournal />);
+    const wrapped = [...container.querySelectorAll('p.wrap-anywhere')];
+    for (const text of [long, url, `${long}z`, `${url}w`]) {
+      expect(
+        wrapped.some((el) => el.textContent?.includes(text)),
+        text.slice(0, 30),
+      ).toBe(true);
+    }
   });
 
   it('shows validation in Full CBT mode when required fields are blank', async () => {

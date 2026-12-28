@@ -30,6 +30,7 @@ import {
   type DataScope,
 } from './lib/dataStores';
 import OfflineNotice from './components/OfflineNotice';
+import { isDataSaverOn, openCrisisPage } from './lib/dataSaver';
 import AppFooter from './components/AppFooter';
 import PinLockScreen from './components/PinLockScreen';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -75,6 +76,13 @@ const AboutPage = lazy(() => import('./components/AboutPage'));
 const SharePacketViewer = lazy(() => import('./components/SharePacketViewer'));
 const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
 const VerifyEmailScreen = lazy(() => import('./components/VerifyEmailScreen'));
+// Slow-connection suggestion (#388) is not first-paint critical, so it
+// stays out of the entry chunk; the preference check itself is tiny.
+const DataSaverSuggestion = lazy(() =>
+  import('./components/DataSaver').then((m) => ({
+    default: m.DataSaverSuggestion,
+  })),
+);
 
 function LoadingFallback() {
   const { tr } = useLanguage();
@@ -113,6 +121,17 @@ function Shell() {
   const mainRef = useRef<HTMLElement>(null);
   const prevScreenRef = useRef<string | null>(null);
   const [guestPanicOpen, setGuestPanicOpen] = useState(() => wantsPanicDeepLink() || readPanicIntent());
+  // Data-saver crisis mode (#388): when opted in, panic entry points
+  // open the standalone text-first page instead of the overlay.
+  const openGuestPanic = () => {
+    if (isDataSaverOn()) openCrisisPage();
+    else setGuestPanicOpen(true);
+  };
+  useEffect(() => {
+    if (guestPanicOpen && isDataSaverOn()) openCrisisPage();
+    // Only the initial deep-link/intent opening is redirected.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Guest mode: the full shell without an account (Panic Mode,
   // breathing/grounding, games, helplines, hospitals, learning, chat,
   // local contacts, basic settings). Account-only screens show a
@@ -435,7 +454,7 @@ function Shell() {
         <div className="mx-auto max-w-3xl px-4 lg:max-w-5xl">
           <button
             type="button"
-            onClick={() => setGuestPanicOpen(true)}
+            onClick={openGuestPanic}
             className="inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-400/10 px-4 text-sm font-semibold text-glow-300"
           >
             {tr('I need calm space now', 'আমার এখন শান্ত জায়গা দরকার')}
@@ -515,7 +534,7 @@ function Shell() {
         <OfflineNotice />
         <AuthScreen
           startupError={authError}
-          onGuestHelp={() => setGuestPanicOpen(true)}
+          onGuestHelp={openGuestPanic}
           onContinueAsGuest={() => {
             writeGuestMode(true);
             setGuestMode(true);
@@ -537,7 +556,7 @@ function Shell() {
         <OfflineNotice />
         <ErrorBoundary>
           <Suspense fallback={<LoadingFallback />}>
-            <VerifyEmailScreen onGuestHelp={() => setGuestPanicOpen(true)} />
+            <VerifyEmailScreen onGuestHelp={openGuestPanic} />
           </Suspense>
         </ErrorBoundary>
         <AppFooter />
@@ -556,7 +575,7 @@ function Shell() {
             markUnlocked();
             setPinLocked(false);
           }}
-          onGuestHelp={() => setGuestPanicOpen(true)}
+          onGuestHelp={openGuestPanic}
           onForgotPin={() => {
             // Recovery needs the account password: remove the device PIN
             // and sign out, so no private data is exposed.
@@ -595,7 +614,10 @@ function Shell() {
     }
   };
 
-  const openPanic = () => setPanicOpen(true);
+  const openPanic = () => {
+    if (isDataSaverOn()) openCrisisPage();
+    else setPanicOpen(true);
+  };
 
   const renderMore = () => {
     switch (moreView) {
@@ -730,6 +752,9 @@ function Shell() {
       />
 
       <OfflineNotice />
+      <Suspense fallback={null}>
+        <DataSaverSuggestion />
+      </Suspense>
       {/* Polite screen-change announcement (EN/BN via t()); focus itself
           moves to <main> in the effect above. */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">

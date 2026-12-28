@@ -2471,7 +2471,7 @@ export default function AIChat({
                     className="flex justify-end"
                     data-testid="pending-user-message"
                   >
-                    <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] whitespace-pre-wrap rounded-3xl rounded-br-lg bg-glow-400/90 px-4 py-3 text-base leading-[1.6] text-on-accent opacity-80">
+                    <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] whitespace-pre-wrap wrap-anywhere rounded-3xl rounded-br-lg bg-glow-400/90 px-4 py-3 text-base leading-[1.6] text-on-accent opacity-80">
                       {pendingUserText}
                     </div>
                   </div>
@@ -2544,7 +2544,7 @@ export default function AIChat({
                           className="flex justify-end"
                           data-testid="unsaved-user-message"
                         >
-                          <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-glow-400/30 bg-glow-500/15 px-4 py-3 text-base leading-[1.6] text-mist-50">
+                          <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] whitespace-pre-wrap wrap-anywhere rounded-3xl rounded-br-lg border border-glow-400/30 bg-glow-500/15 px-4 py-3 text-base leading-[1.6] text-mist-50">
                             {unsavedReply.userText}
                           </div>
                         </div>

@@ -353,8 +353,15 @@ export default function CalmSetupScreen({
   sidebarExpanded?: boolean;
 }) {
   const { tr } = useLanguage();
-  const [setup, update] = useCalmSetup();
+  const [setup, update, pending] = useCalmSetup();
   const [draftCard, setDraftCard] = useState(setup.cardMessage);
+  const draftDirtyRef = useRef(false);
+  // Hydration (encrypted store decrypting after reload) lands after
+  // first render: mirror the stored card into the editor unless the
+  // user has already started typing over it.
+  useEffect(() => {
+    if (!draftDirtyRef.current) setDraftCard(setup.cardMessage);
+  }, [setup.cardMessage]);
   const [saved, setSaved] = useState(false);
   const savedTimer = useRef<number | null>(null);
 
@@ -364,6 +371,7 @@ export default function CalmSetupScreen({
     savedTimer.current = window.setTimeout(() => setSaved(false), 2000);
   };
   const change = (next: CalmSetup) => {
+    if (pending) return;
     update(next);
     flashSaved();
   };
@@ -460,17 +468,25 @@ export default function CalmSetupScreen({
                   rows={3}
                   maxLength={500}
                   value={draftCard}
-                  onChange={(e) => setDraftCard(e.target.value)}
+                  onChange={(e) => {
+                    draftDirtyRef.current = true;
+                    setDraftCard(e.target.value);
+                  }}
                   placeholder={tr('Leave empty to use the card above.', 'খালি রাখলে উপরের কার্ডটি ব্যবহার হবে।')}
                 />
               </Field>
-              <PrimaryButton onClick={() => change({ ...setup, cardMessage: draftCard.trim() })}>
+              <PrimaryButton
+                onClick={() => {
+                  draftDirtyRef.current = false;
+                  change({ ...setup, cardMessage: draftCard.trim() });
+                }}
+              >
                 {tr('Save my words', 'আমার কথা সংরক্ষণ করুন')}
               </PrimaryButton>
               <p className="mt-3 text-sm leading-relaxed text-mist-500">
                 {tr(
-                  'Your words are stored only on this device, under your account (or guest) space — they are not sent anywhere. They are not encrypted yet, so anyone who can open this browser on this device could read them. They are included if you export your data, and removed when you delete your data or sign out. Please do not write passwords or anything you must keep secret.',
-                  'আপনার কথা শুধু এই ডিভাইসেই, আপনার অ্যাকাউন্ট (বা অতিথি) জায়গায় সংরক্ষিত থাকে — কোথাও পাঠানো হয় না। এগুলো এখনো এনক্রিপ্ট করা নয়, তাই এই ডিভাইসে এই ব্রাউজার খুলতে পারলে যে কেউ পড়তে পারবে। তথ্য রপ্তানি করলে এগুলোও যাবে, আর তথ্য মুছলে বা সাইন আউট করলে মুছে যাবে। অনুগ্রহ করে পাসওয়ার্ড বা গোপন রাখতেই হবে এমন কিছু লিখবেন না।',
+                  'Your words are stored only on this device, under your account (or guest) space, encrypted (AES-GCM) — they are not sent anywhere, and the stored copy cannot be read as plain text. Anyone who can open this app on this device could still open it and read them here, though. They are included if you export your data (the export file itself is readable, so keep it somewhere safe), and removed when you delete your data or sign out. Please do not write passwords or anything you must keep secret.',
+                  'আপনার কথা শুধু এই ডিভাইসেই, আপনার অ্যাকাউন্ট (বা অতিথি) জায়গায় এনক্রিপ্ট (AES-GCM) করে সংরক্ষিত থাকে — কোথাও পাঠানো হয় না, আর সংরক্ষিত কপিটি সাধারণ লেখা হিসেবে পড়া যায় না। তবে এই ডিভাইসে এই অ্যাপ খুলতে পারলে যে কেউ এখানে খুলে পড়তে পারবে। তথ্য রপ্তানি করলে এগুলোও যাবে (রপ্তানি ফাইলটি নিজে পড়া যায়, তাই নিরাপদ জায়গায় রাখুন), আর তথ্য মুছলে বা সাইন আউট করলে মুছে যাবে। অনুগ্রহ করে পাসওয়ার্ড বা গোপন রাখতেই হবে এমন কিছু লিখবেন না।',
                 )}
               </p>
             </div>

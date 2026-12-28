@@ -65,6 +65,7 @@ import {
 import { IconCheck } from './icons';
 import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
+import { DataSaverSettings } from './DataSaver';
 import PinLockSettings from './PinLockSettings';
 import EmergencyContacts from './EmergencyContacts';
 const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
@@ -1661,6 +1662,9 @@ export default function Settings({
 
           {/* Language (#78): English / Bangla core UI */}
           <LanguageSettings />
+
+          {/* Data-saver crisis mode (#388): text-first crisis page */}
+          <DataSaverSettings />
 
           <SettingsSectionHeading
             id="settings-comfort"

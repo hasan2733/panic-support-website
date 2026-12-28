@@ -389,7 +389,7 @@ export default function PanicMode({
   // whoever holds the locked phone could read the owner's plan,
   // card message and contacts without unlocking.
   const canUseLocalPersonalData = !user || canUsePersonalCard;
-  const [setup] = useCalmSetup(canUseLocalPersonalData);
+  const [setup, , calmSetupPending] = useCalmSetup(canUseLocalPersonalData);
   const online = useOnlineStatus();
   const [focusTool, setFocusTool] = useState<
     | 'all'
@@ -405,6 +405,18 @@ export default function PanicMode({
     canUseLocalPersonalData && setup.preferNonBreathing ? 'non-breathe' : 'all',
   );
   const [groundingMode, setGroundingMode] = useState<'pace' | 'timed'>('pace');
+  // Encrypted calm setup hydrates async after a reload: once it
+  // lands, honour a saved non-breathing preference for the initial
+  // tab (only the initial choice — never override a tab the user
+  // picked themselves while waiting).
+  const calmPreferenceAppliedRef = useRef(false);
+  useEffect(() => {
+    if (calmSetupPending || calmPreferenceAppliedRef.current) return;
+    calmPreferenceAppliedRef.current = true;
+    if (canUseLocalPersonalData && setup.preferNonBreathing) {
+      setFocusTool((current) => (current === 'all' ? 'non-breathe' : current));
+    }
+  }, [calmSetupPending, canUseLocalPersonalData, setup.preferNonBreathing]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useModalDialog(dialogRef, onClose, closeButtonRef);

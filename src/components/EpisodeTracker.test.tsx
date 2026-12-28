@@ -179,6 +179,22 @@ describe('EpisodeTracker canonical counting', () => {
     expect(data.checkinPanic.whatHelped).toBe('cold water');
   });
 
+  it('wraps long unbroken context and afterwards text (#191)', () => {
+    const long = 'x'.repeat(200);
+    const url = `https://example.com/${'y'.repeat(180)}`;
+    state.collections = {
+      episodes: [ep({ context: long, afterwards: url })],
+    };
+    const { container } = render(<EpisodeTracker />);
+    const wrapped = [...container.querySelectorAll('p.wrap-anywhere')];
+    for (const text of [long, url]) {
+      expect(
+        wrapped.some((el) => el.textContent?.includes(text)),
+        text.slice(0, 30),
+      ).toBe(true);
+    }
+  });
+
   it('new episode strings have Bangla translations', () => {
     for (const key of [
       'episodes.panicLogged',

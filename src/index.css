@@ -48,6 +48,54 @@
   --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     sans-serif;
   --font-display: "Fraunces", ui-serif, Georgia, serif;
+  /* Design tokens (#192): values match the visuals already shipped, so
+     migrating a component to a token must not change how it looks.
+     --radius-sm/md/lg keep Tailwind's existing scale (rounded-sm/md/lg
+     already render at these sizes); the semantic aliases name the radii
+     cards, panels/inputs and the dock actually use. */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-panel: 1rem;
+  --radius-card: 1.5rem;
+  --radius-dock: 1.7rem;
+  --radius-pill: 9999px;
+  /* Shadow defaults are the day theme; every theme block below overrides
+     --shadow-card/--shadow-float alongside --card-shadow/--dock-shadow. */
+  --shadow-card: 0 8px 28px rgba(36, 56, 43, 0.07);
+  --shadow-float: 0 12px 36px rgba(36, 56, 43, 0.11);
+  /* Semantic spacing aliases on the same scale (p-card = p-5). */
+  --spacing-card: 1.25rem;
+  --spacing-panel: 1rem;
+}
+
+/* Spacing/motion tokens are a runtime API, so they live in a static
+   theme block: plain @theme vars that no utility references yet would
+   be tree-shaken out of the built CSS. */
+@theme static {
+  /* Spacing scale: the 0.25rem steps components already use via
+     Tailwind's padding/gap utilities, named for CSS and var() use. */
+  --space-1: 0.25rem;
+  --space-1-5: 0.375rem;
+  --space-2: 0.5rem;
+  --space-2-5: 0.625rem;
+  --space-3: 0.75rem;
+  --space-3-5: 0.875rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  /* Motion: fast = Tailwind transition default, base = global button
+     colour transition, slow = screen transition. --ease-calm is the
+     Tailwind default curve; --ease-calm-out is the ease-out curve the
+     global button transition already uses. Reduced-motion rules below
+     still override all of these. */
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-slow: 280ms;
+  --ease-calm: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-calm-out: cubic-bezier(0, 0, 0.2, 1);
 }
 
 html,
@@ -79,6 +127,7 @@ html[data-theme="day"] {
   --card-surface: #fbfdfb;
   --card-border: rgba(49, 94, 73, 0.15);
   --card-shadow: 0 8px 28px rgba(36, 56, 43, 0.07);
+  --shadow-card: 0 8px 28px rgba(36, 56, 43, 0.07);
   --ambient-a: rgba(109, 159, 128, 0.13);
   --ambient-b: rgba(70, 109, 134, 0.1);
   --ambient-from: #f8faf6;
@@ -86,6 +135,7 @@ html[data-theme="day"] {
   --glass-bg: rgba(255, 255, 255, 0.82);
   --dock-bg: rgba(255, 255, 255, 0.92);
   --dock-shadow: 0 12px 36px rgba(36, 56, 43, 0.11);
+  --shadow-float: 0 12px 36px rgba(36, 56, 43, 0.11);
   --input-border: #7e8b81;
   --text-softblue: #456b83;
   --text-warm: #785a32;
@@ -128,6 +178,7 @@ html[data-theme="night"] {
   --card-surface: #1b2920;
   --card-border: rgba(184, 220, 197, 0.15);
   --card-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+  --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.24);
   --ambient-a: rgba(109, 159, 128, 0.13);
   --ambient-b: rgba(120, 170, 200, 0.08);
   --ambient-from: #101713;
@@ -135,6 +186,7 @@ html[data-theme="night"] {
   --glass-bg: rgba(27, 41, 32, 0.88);
   --dock-bg: rgba(27, 41, 32, 0.94);
   --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.28);
   --input-border: #607769;
   --text-softblue: #a8c8dd;
   --text-warm: #dcb98a;
@@ -174,6 +226,7 @@ html[data-theme="read"] {
   --card-surface: #faf7ef;
   --card-border: rgba(82, 106, 70, 0.18);
   --card-shadow: 0 8px 28px rgba(74, 62, 40, 0.08);
+  --shadow-card: 0 8px 28px rgba(74, 62, 40, 0.08);
   --ambient-a: rgba(113, 131, 90, 0.11);
   --ambient-b: rgba(173, 133, 87, 0.09);
   --ambient-from: #f7f2e6;
@@ -181,6 +234,7 @@ html[data-theme="read"] {
   --glass-bg: rgba(250, 247, 239, 0.88);
   --dock-bg: rgba(250, 247, 239, 0.94);
   --dock-shadow: 0 12px 36px rgba(74, 62, 40, 0.12);
+  --shadow-float: 0 12px 36px rgba(74, 62, 40, 0.12);
   --input-border: #8e7f69;
   --text-softblue: #3e6076;
   --text-warm: #6b502d;
@@ -226,6 +280,7 @@ html[data-theme="ocean"] {
   --card-surface: #f8fcfc;
   --card-border: rgba(30, 102, 96, 0.17);
   --card-shadow: 0 8px 28px rgba(28, 74, 84, 0.08);
+  --shadow-card: 0 8px 28px rgba(28, 74, 84, 0.08);
   --ambient-a: rgba(77, 154, 146, 0.14);
   --ambient-b: rgba(61, 126, 166, 0.11);
   --ambient-from: #f2f8f8;
@@ -233,6 +288,7 @@ html[data-theme="ocean"] {
   --glass-bg: rgba(251, 254, 254, 0.85);
   --dock-bg: rgba(251, 254, 254, 0.94);
   --dock-shadow: 0 12px 36px rgba(28, 74, 84, 0.12);
+  --shadow-float: 0 12px 36px rgba(28, 74, 84, 0.12);
   --input-border: #6e8b8f;
   --text-softblue: #35617e;
   --text-warm: #6c532d;
@@ -278,6 +334,7 @@ html[data-theme="sage"] {
   --card-surface: #f9fcf5;
   --card-border: rgba(60, 99, 53, 0.17);
   --card-shadow: 0 8px 28px rgba(46, 74, 40, 0.08);
+  --shadow-card: 0 8px 28px rgba(46, 74, 40, 0.08);
   --ambient-a: rgba(111, 156, 99, 0.14);
   --ambient-b: rgba(93, 138, 122, 0.1);
   --ambient-from: #f5f9f1;
@@ -285,6 +342,7 @@ html[data-theme="sage"] {
   --glass-bg: rgba(252, 254, 249, 0.85);
   --dock-bg: rgba(252, 254, 249, 0.94);
   --dock-shadow: 0 12px 36px rgba(46, 74, 40, 0.12);
+  --shadow-float: 0 12px 36px rgba(46, 74, 40, 0.12);
   --input-border: #748c68;
   --text-softblue: #40637a;
   --text-warm: #6c532d;
@@ -330,6 +388,7 @@ html[data-theme="lavender"] {
   --card-surface: #fbf9fe;
   --card-border: rgba(93, 74, 138, 0.17);
   --card-shadow: 0 8px 28px rgba(66, 54, 104, 0.08);
+  --shadow-card: 0 8px 28px rgba(66, 54, 104, 0.08);
   --ambient-a: rgba(141, 122, 184, 0.14);
   --ambient-b: rgba(122, 107, 176, 0.1);
   --ambient-from: #f7f4fb;
@@ -337,6 +396,7 @@ html[data-theme="lavender"] {
   --glass-bg: rgba(253, 251, 255, 0.85);
   --dock-bg: rgba(253, 251, 255, 0.94);
   --dock-shadow: 0 12px 36px rgba(66, 54, 104, 0.12);
+  --shadow-float: 0 12px 36px rgba(66, 54, 104, 0.12);
   --input-border: #8b7bab;
   --text-softblue: #425880;
   --text-warm: #644d2a;
@@ -382,6 +442,7 @@ html[data-theme="rose"] {
   --card-surface: #fff9f8;
   --card-border: rgba(138, 66, 80, 0.17);
   --card-shadow: 0 8px 28px rgba(104, 54, 64, 0.08);
+  --shadow-card: 0 8px 28px rgba(104, 54, 64, 0.08);
   --ambient-a: rgba(188, 122, 132, 0.13);
   --ambient-b: rgba(176, 112, 124, 0.09);
   --ambient-from: #fdf6f5;
@@ -389,6 +450,7 @@ html[data-theme="rose"] {
   --glass-bg: rgba(255, 250, 250, 0.85);
   --dock-bg: rgba(255, 250, 250, 0.94);
   --dock-shadow: 0 12px 36px rgba(104, 54, 64, 0.12);
+  --shadow-float: 0 12px 36px rgba(104, 54, 64, 0.12);
   --input-border: #a77978;
   --text-softblue: #3b5c71;
   --text-warm: #674d2b;
@@ -434,6 +496,7 @@ html[data-theme="midnight"] {
   --card-surface: #15263f;
   --card-border: rgba(169, 205, 236, 0.16);
   --card-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.3);
   --ambient-a: rgba(91, 143, 196, 0.14);
   --ambient-b: rgba(127, 176, 221, 0.08);
   --ambient-from: #0c1424;
@@ -441,6 +504,7 @@ html[data-theme="midnight"] {
   --glass-bg: rgba(20, 35, 58, 0.88);
   --dock-bg: rgba(20, 35, 58, 0.94);
   --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.34);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.34);
   --input-border: #587397;
   --text-softblue: #a8c8dd;
   --text-warm: #dcb98a;
@@ -703,7 +767,7 @@ html[lang="bn"] *::after {
 .glass-dock {
   border: 1px solid var(--card-border);
   background: var(--dock-bg);
-  box-shadow: var(--dock-shadow);
+  box-shadow: var(--shadow-float);
   backdrop-filter: blur(22px) saturate(1.15);
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
 }
@@ -715,7 +779,7 @@ html[lang="bn"] *::after {
 .card-surface {
   background: var(--card-surface);
   border: 1px solid var(--card-border);
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--shadow-card);
 }
 
 /* Panic Mode breathing orb: soft cool gradient ring, no glow. */
@@ -740,7 +804,7 @@ html[lang="bn"] *::after {
 
 .audio-player {
   min-height: 2.75rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 @layer base {
@@ -749,9 +813,9 @@ html[lang="bn"] *::after {
   select {
     width: 100%;
     border: 1px solid var(--input-border);
-    border-radius: 1rem;
+    border-radius: var(--radius-panel);
     background-color: var(--surface-white);
-    padding: 0.75rem 0.875rem;
+    padding: var(--space-3) var(--space-3-5);
     color: var(--color-mist-100);
   }
 
@@ -784,7 +848,7 @@ html[lang="bn"] *::after {
     padding: 0;
     margin: 0;
     border: 0;
-    border-radius: 0.375rem;
+    border-radius: var(--radius-md);
     background: transparent;
     cursor: pointer;
     accent-color: var(--color-glow-400);
@@ -812,8 +876,9 @@ details summary {
 }
 
 button {
-  transition: color 200ms ease-out, background-color 200ms ease-out,
-    border-color 200ms ease-out;
+  transition: color var(--motion-base) var(--ease-calm-out),
+    background-color var(--motion-base) var(--ease-calm-out),
+    border-color var(--motion-base) var(--ease-calm-out);
 }
 
 :focus-visible {
@@ -1037,10 +1102,10 @@ html.screen-transition #main-content { view-transition-name: screen; }
 html.screen-transition::view-transition { pointer-events: none; }
 html.screen-transition::view-transition-group(screen) { animation: none; }
 html.screen-transition::view-transition-old(screen) {
-  animation: screen-out 280ms ease both;
+  animation: screen-out var(--motion-slow) ease both;
 }
 html.screen-transition::view-transition-new(screen) {
-  animation: screen-in 280ms ease both;
+  animation: screen-in var(--motion-slow) ease both;
 }
 @keyframes screen-out {
   to { opacity: 0; }
