@@ -39,10 +39,10 @@ data, so the suite seeds everything before the app loads:
   providers, maps and analytics are aborted and websockets are
   closed. The build also uses fake `VITE_FIREBASE_*` values, so
   the real project is never touched and fork PRs are safe.
-- Timer-driven UI (breathing phase/count via timeout chains,
-  minute ticks, delayed banners) is frozen at its initial state
-  (`setInterval`/`setTimeout` are no-ops in the seeded page;
-  promise-based data still settles), every webfont
+- Interval-driven UI (minute ticks, countdowns) is frozen at
+  its initial state (`setInterval` is a no-op in the seeded
+  page; `setTimeout` stays real because freezing it stalls
+  Playwright's in-page screenshot/font waits), every webfont
   family/weight is loaded explicitly before capture, and the
   suite waits for network idle — `document.fonts.ready` alone
   can resolve before the font CSS arrives.
