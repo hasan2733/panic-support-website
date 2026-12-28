@@ -151,3 +151,5 @@ Panic captures pin the dialog scroll position to the top after fonts settle, for
 <!-- follow-up after panic-pinned baselines -->
 
 <!-- follow-up after font-face-poll baselines -->
+
+<!-- follow-up after font-weight baselines -->
