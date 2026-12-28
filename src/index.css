@@ -740,6 +740,8 @@ html[lang="bn"] body,
 html[lang="bn"] .font-display {
   font-family: "Noto Sans Bengali", var(--font-sans);
 }
+html[lang="bn"] .font-display { line-height: 1.35; }
+html[lang="bn"] .companion-root p { line-height: 1.7; }
 
 /* Bangla conjuncts break apart under the Latin eyebrow tracking
    (tracking-[0.14em..0.2em] uppercase labels): never letter-space
