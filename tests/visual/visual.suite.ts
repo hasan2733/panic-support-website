@@ -199,6 +199,7 @@ async function settle(page: Page) {
     )
     const active = document.activeElement as HTMLElement | null
     active?.blur()
+    window.scrollTo(0, 0)
   })
   await page.mouse.move(0, 0)
 }
@@ -245,7 +246,8 @@ async function gotoScreen(
   })
   await page.addStyleTag({
     content:
-      '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}',
+      '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}' +
+      'html{scrollbar-width:none!important}::-webkit-scrollbar{display:none!important}',
   })
   await expect(page.locator('#root')).not.toBeEmpty()
 

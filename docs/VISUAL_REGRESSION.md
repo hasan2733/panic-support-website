@@ -45,6 +45,9 @@ data, so the suite seeds everything before the app loads:
   family/weight is loaded explicitly before capture, and the
   suite waits for network idle — `document.fonts.ready` alone
   can resolve before the font CSS arrives.
+- Scrollbars are hidden and the page is scrolled to the top
+  before capture (thumb size/position and focus-scroll offsets
+  vary with async content height).
 - Service workers are blocked, animations/transitions disabled,
   `prefers-reduced-motion` and colour scheme emulated to match
   the seeded theme, caret hidden, device scale factor 1.
