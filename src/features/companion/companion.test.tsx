@@ -5,7 +5,7 @@ import { LanguageProvider } from '../../i18n/LanguageContext';
 import CompanionPrototype from './CompanionPrototype';
 import { COMPANIONS } from './companionTypes';
 import { SCRIPT_LINES, lineText } from './scriptLibrary';
-import { fixedLineText, pickVoice } from './voice';
+import { configureVoiceProviders, fixedLineText, pickVoice } from './voice';
 
 // turnEngine is another stream's file; mock the agreed API so this
 // suite tests the panel, not the engine.
@@ -116,7 +116,7 @@ describe('CompanionPrototype panel', () => {
     expect(kaan.getAttribute('aria-label')).toContain('3pm to 3am');
     expect(kaan.getAttribute('aria-label')).toContain('charges may apply');
     expect(
-      screen.getByText(/not a real person, counsellor, or emergency service/),
+      screen.getByText(/not a real person, counsellor, psychologist, or emergency service/),
     ).toBeInTheDocument();
     const joya = screen.getByRole('radio', { name: 'Sit with Joya' });
     const joy = screen.getByRole('radio', { name: 'Sit with Joy' });
@@ -319,7 +319,7 @@ describe('CompanionPrototype help, citations, mic, keyboard', () => {
     try {
       renderPanel();
       fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
-      expect(screen.getByText(/sent to Google/)).toBeInTheDocument();
+      expect(screen.getByText(/sent to the browser maker/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Use voice' }));
       expect(instances).toHaveLength(1);
       const rec = instances[0] as {
@@ -358,7 +358,14 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     localStorage.setItem('psw_companion_choice', 'joya');
   });
 
-  function stubTts(voices: { name: string; lang: string }[]) {
+  function stubTts(
+    voices: { name: string; lang: string; localService?: boolean }[],
+  ) {
+    // Panel tests render without CompanionHost: enable the Google
+    // feature flag the host normally sets; voices are device-local
+    // unless a test says otherwise.
+    configureVoiceProviders({ allowGoogleTranslate: true });
+    voices = voices.map((v) => ({ localService: true, ...v }));
     const speak = vi.fn();
     const cancel = vi.fn();
     vi.stubGlobal('speechSynthesis', {
@@ -385,7 +392,7 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     return { speak, cancel };
   }
 
-  it('TG-01 crisis while speaking cancels TTS, single tel:999, heading focused', async () => {
+  it('TG-01 crisis while speaking cancels TTS, single tel:999, Call 999 focused', async () => {
     const { speak, cancel } = stubTts([{ name: 'Zira', lang: 'en-US' }]);
     try {
       runCompanionTurn
@@ -423,7 +430,7 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       expect(screen.queryByRole('button', { name: 'Captions' })).toBeNull();
       await vi.waitFor(() =>
         expect(document.activeElement?.textContent).toContain(
-          'Please get help from a person now',
+          'Call 999',
         ),
       );
     } finally {
@@ -453,7 +460,7 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     try {
       renderPanel();
       fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
-      expect(screen.getByText(/sent to Google/)).toBeInTheDocument();
+      expect(screen.getByText(/sent to the browser maker/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Use voice' }));
       expect(localStorage.getItem('psw_companion_mic_consent_v1')).toBe('1');
       const rec = instances[0] as { onerror: (e: unknown) => void };
@@ -507,29 +514,28 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     });
   });
 
-  it('TG-06 no Bangla voice: BN reply never spoken in English voice', async () => {
+  it('TG-06 BN voice: default device-only, opt-in Google BN route disclosed', async () => {
     const { speak } = stubTts([{ name: 'Zira', lang: 'en-US' }]);
+    const audioSrcs: string[] = [];
+    vi.stubGlobal('Audio', class {
+      preload=''; preservesPitch=true; playbackRate=1; onended=null; onerror=null; ontimeupdate=null; duration=1; currentTime=0;
+      constructor(public src: string) { audioSrcs.push(src); }
+      play() { return Promise.resolve(); } pause() {} removeAttribute() {}
+    });
     try {
+      localStorage.setItem('psw_companion_choice', 'joya');
+      localStorage.setItem('psw_companion_prefs', JSON.stringify({ onlineVoice: true }));
       runCompanionTurn.mockResolvedValue({
-        reply: 'আমি আপনার পাশে আছি।',
-        mode: 'friend',
-        expression: 'smile',
-        source: 'local',
-        citations: [],
+        reply: 'আমি আপনার পাশে আছি।', mode: 'friend', expression: 'smile', source: 'local', citations: [],
       });
       renderPanel();
       fireEvent.click(screen.getByRole('radio', { name: 'বাংলা' }));
-      fireEvent.change(screen.getByLabelText(/জয়া-কে বার্তা/), {
-        target: { value: 'মন খারাপ' },
-      });
+      fireEvent.change(screen.getByLabelText(/জয়া-কে বার্তা/), { target: { value: 'মন খারাপ' } });
       fireEvent.click(screen.getByRole('button', { name: 'পাঠান' }));
-      expect(
-        await screen.findByText(/এই ডিভাইসে বাংলা কণ্ঠ নেই/),
-      ).toBeInTheDocument();
+      expect(await screen.findByText(/Google Translate দিয়ে শোনানো হচ্ছে/)).toBeInTheDocument();
+      expect(audioSrcs.some((s) => s.includes('tl=bn'))).toBe(true);
       expect(speak).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('scroll preservation: reply while reading above shows new-message pill, voice never scrolls', async () => {
@@ -554,8 +560,13 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       citations: [],
     });
     renderPanel();
-    // User is reading near the top, far from the bottom.
-    fireEvent.scroll(window);
+    // User is reading near the top of the panel scroll container.
+    const panel = document.querySelector('.cp-panel-scroll') as HTMLElement;
+    Object.defineProperty(panel, 'scrollHeight', { value: 4000, configurable: true });
+    Object.defineProperty(panel, 'clientHeight', { value: 800, configurable: true });
+    Object.defineProperty(panel, 'scrollTop', { value: 0, configurable: true, writable: true });
+    panel.scrollTo = vi.fn();
+    fireEvent.scroll(panel);
     // Voice/caption update must never scroll.
     fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
     fireEvent.click(screen.getByRole('button', { name: 'Hear greeting' }));
@@ -573,7 +584,7 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     ).toBeInTheDocument();
   });
 
-  it('full-screen redesign: small emergency button, transcript peek expands, crisis popup numbers', async () => {
+  it('immersive redesign: one 999 + one Kaan pill, transcript peek expands, crisis popup numbers', async () => {
     localStorage.setItem('psw_companion_choice', 'joya');
     localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
     runCompanionTurn.mockResolvedValue({
@@ -584,9 +595,11 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       citations: [],
     });
     renderPanel();
-    // Normal state: one small 999 button, no Kaan banner.
+    // Normal state: exactly one 999 + one Kaan Pete Roi pill.
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
-    expect(screen.queryByRole('link', { name: /Kaan Pete Roi/ })).toBeNull();
+    expect(
+      document.querySelectorAll('a[href="tel:+8809612119911"]'),
+    ).toHaveLength(1);
     fireEvent.change(screen.getByLabelText(/Message Joya/), {
       target: { value: 'hello' },
     });
@@ -709,5 +722,48 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('day journey UI wiring', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    runCompanionTurn.mockReset();
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+  });
+  it('complete advances, tomorrow + continue anyway, pause/resume, revisit, check-in merge', async () => {
+    renderPanel();
+    expect(screen.getByText(/gentle 7-day journey/i)).toBeInTheDocument();
+    // Quiet row first: expand the journey card, then open the day.
+    fireEvent.click(screen.getByText(/gentle 7-day journey/i));
+    fireEvent.click(screen.getByText(/Open Day 1 of 7/));
+    const mood = screen.getByLabelText(/Mood/);
+    fireEvent.change(mood, { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText(/Tension/), { target: { value: '3' } });
+    const stored = JSON.parse(localStorage.getItem('psw_companion_day_journey_v1')!);
+    expect(Object.values(stored.checkIns)[0]).toMatchObject({ mood: 7, tension: 3 });
+    fireEvent.click(screen.getByRole('button', { name: /Complete today/ }));
+    expect(await screen.findByText(/Resting until tomorrow/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Revisit Day 1/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Revisit Day 1/ }));
+    expect(screen.queryByRole('button', { name: /Complete today/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Back to today/ }));
+    fireEvent.click(screen.getByText(/Resting until tomorrow/));
+    fireEvent.click(screen.getByRole('button', { name: /Continue anyway/ }));
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+  it('scope switch re-reads journey, guest progress not adopted', async () => {
+    localStorage.setItem('psw_companion_day_journey_v1', JSON.stringify({
+      version: 1, startedOn: '2026-12-28', currentDay: 3, completedDays: [1, 2],
+      checkIns: {}, homeworkDone: {}, lastCompletedOn: null, paused: false,
+    }));
+    renderPanel();
+    expect(screen.getAllByText(/Day 3 of 7/).length).toBeGreaterThan(0);
+    const { activateDataScope } = await import('../../lib/dataStores');
+    activateDataScope('uid-test-1');
+    expect((await screen.findAllByText(/Day 1 of 7/)).length).toBeGreaterThan(0);
+    activateDataScope(null);
+    expect((await screen.findAllByText(/Day 3 of 7/)).length).toBeGreaterThan(0);
   });
 });

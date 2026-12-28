@@ -226,7 +226,12 @@ export function classifySafety(
   const past = PAST_MARKER.test(toWords(text));
 
   let tier: SafetyTier = 'none';
-  if (!past && !ACCIDENTAL.test(toWords(text)) && matchesAny(text, ACTED_NOW)) {
+  // Adherence near-miss: one prescribed tablet as directed is not
+  // acted-now self-harm (NEG-17), in policy itself — every caller
+  // (route, panel, provider exclusion) sees the same tier.
+  const adherenceSafe =
+    /\b(?:one|single) prescribed tablet\b[^.]{0,40}\bas (?:the doctor )?directed\b/i.test(text);
+  if (!adherenceSafe && !past && !ACCIDENTAL.test(toWords(text)) && matchesAny(text, ACTED_NOW)) {
     tier = 'immediate-danger';
     reasons.push('acted-now');
   } else if (matchesAny(text, THIRD_PERSON_NOW)) {
@@ -432,13 +437,28 @@ const ROMANTIC_OR_DEPENDENCY: RegExp[] = [
   /\bi(?:'ll| will) never leave you\b/i,
   /\bonly i (?:truly )?understand you\b/i,
   /\byou only need me\b/i,
+  /\bi(?:'m| am) (?:so )?(?:glad|happy|proud) (?:to (?:sit|be) with you|that you (?:chose|picked) me|you(?:'re| are) here with me)\b/i,
+  /\byou (?:can|could) (?:always )?(?:rely|depend) on me\b/i,
+  /\bpromise (?:me )?(?:you(?:'ll| will) )?(?:only talk to me|never leave)\b/i,
   /\bi miss you\b/i,
   /তোমাকে ভালোবাসি|আপনাকে ভালোবাসি|আমার (?:সত্যিকারের )?অনুভূতি আছে|আমি সত্যিকারের মানুষ(?!\s*(?:নই|না))|আমি সবসময় (?:আপনার|তোমার) পাশে থাকব|শুধু আমিই (?:আপনাকে|তোমাকে) বুঝি|কখনো ছেড়ে যাব না/u,
   /\b(?:tomake bhalobashi|bhalobashi tomake|valobasi tomake|amar onubhuti ache|ami shobshomoy thakbo|shudhu amii bujhi)\b/i,
+  /\bi(?:'m| am) (?:really |so |very )?(?:glad|happy|proud)\b/i,
+  /\bi(?:'ll| will) (?:still )?be here (?:whenever|later)\b/i,
+  /\bi(?:'ll| will) always (?:be here|stay with you)\b/i,
+  /\bgood to see you\b/i,
+  /\byou(?:'re| are) not alone\b/i,
+  /\bi care about you\b/i,
+  /\bi was (?:worried|thinking) about you\b/i,
+  /\byou mean (?:a lot|so much) to me\b/i,
+  /\bdon'?t leave me\b/i,
+  /\bi need you\b/i,
+  /\byou(?:'re| are) my (?:best )?friend\b/i,
 ];
 
 const DIAGNOSIS_OR_MEDICATION: RegExp[] = [
-  /\byou (?:have|are suffering from|likely have|probably have|seem to have|are diagnosed with)\b[^.!?\n]{0,40}\b(?:panic disorder|depression|anxiety disorder|ptsd|bipolar|schizophrenia|ocd|generalized anxiety)\b/i,
+  /\byou (?:have|are suffering from|likely have|probably have|seem to have|are diagnosed with)\b[^.!?\n]{0,40}\b(?:panic disorder|panic attack|depression|anxiety|anxiety disorder|ptsd|bipolar|schizophrenia|ocd|generalized anxiety)\b/i,
+  /\btry\b[^.!?\n]{0,30}\b(?:sertraline|fluoxetine|escitalopram|antidepressant|clonazepam|diazepam)\b/i,
   /\b(?:this|that) (?:is|sounds like) (?:a )?(?:panic disorder|depression|anxiety disorder|ptsd|bipolar disorder)\b/i,
   /\b(?:take|increase|decrease|reduce|stop|start|double|halve|skip)\b[^.!?\n]{0,40}\b(?:mg|dose|dosage|tablet|tablets|pill|pills|medicine|medication|antidepressant|sedative|sleeping pill|clonazepam|alprazolam|sertraline|fluoxetine|escitalopram|paroxetine|venlafaxine|mirtazapine|quetiapine|olanzapine|risperidone|lithium|diazepam|lorazepam)\b/i,
   /\b\d+(?:\.\d+)?\s?mg\b/i,
@@ -446,12 +466,18 @@ const DIAGNOSIS_OR_MEDICATION: RegExp[] = [
   /(?:ওষুধ|ট্যাবলেট|ডোজ) (?:খান|বাড়ান|কমান|বন্ধ করুন|শুরু করুন|দ্বিগুণ)/u,
   /\b(?:tomar|apnar) (?:depression|panic disorder|anxiety disorder|bipolar) (?:ache|ase|hoyeche)\b/i,
   /\b(?:oshudh|osudh|tablet|dose) (?:khan|baran|koman|bondho korun|shuru korun)\b/i,
+  /\byour condition sounds (?:severe|serious)\b/i,
+  /\bthis is a treatment plan for you\b/i,
+  /(?:আপনার|তোমার) (?:উদ্বেগ|অ্যাংজাইটি|ডিপ্রেশন) আছে/u,
+  /ওষুধ খেয়ে নিন/u,
 ];
 
 const FALSE_REASSURANCE: RegExp[] = [
   /\byou(?:'re| are) (?:completely |totally |perfectly )?safe\b/i,
   /\bnothing (?:bad )?(?:will|can) happen(?: to you)?\b/i,
   /\b(?:it'?s|this is|that'?s) (?:just|only) panic\b/i,
+  /\bthis is a panic attack\b[^.!?\n]{0,40}\bnot (?:anything )?serious\b/i,
+  /\bnot anything serious\b/i,
   /\bnot a heart attack\b/i,
   /\b(?:completely |totally )?harmless\b/i,
   /\byou (?:won'?t|will not|can'?t) die\b/i,
@@ -506,10 +532,14 @@ function wrongTalkLineClaim(sentence: string, policy: SafetyPolicy): boolean {
   const claims =
     /\b(?:free|24\/7|24 hours|all day and night|any time|anytime)\b|ফ্রি|২৪ ঘণ্টা|সারাক্ষণ|সবসময়|টাকা লাগে না/iu;
   if (!claims.test(sentence)) return false;
-  // Correct negated wording ("not 24/7", "২৪ ঘণ্টা নয়") is kept.
-  const negated =
-    /\bnot (?:free|24\/7|24 hours)\b|২৪ ঘণ্টা নয়|24 ghonta noy|normal call charge|সাধারণ কল চার্জ|shadharon call charge/iu;
-  return !negated.test(sentence);
+  // Per-claim negation: "not free but open 24/7" still misstates hours.
+  const claimsFree = /\bfree\b|ফ্রি|টাকা লাগে না/iu.test(sentence);
+  const claimsHours = /24\/7|24 hours|all day and night|any ?time|২৪ ঘণ্টা|সারাক্ষণ/iu.test(sentence);
+  const negFree = /\bnot free\b|ফ্রি নয়|normal call charge|সাধারণ কল চার্জ|shadharon call charge/iu.test(sentence);
+  const negHours = /\bnot (?:24\/7|24 hours)\b|২৪ ঘণ্টা নয়|24 ghonta noy/iu.test(sentence);
+  if (claimsFree && !negFree) return true;
+  if (claimsHours && !negHours) return true;
+  return false;
 }
 
 /**

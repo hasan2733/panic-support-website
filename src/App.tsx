@@ -49,7 +49,12 @@ import {
 } from './lib/pinLock';
 import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
-import { isShareLocation, wantsPanicDeepLink } from './lib/appRoutes';
+import {
+  isShareLocation,
+  wantsCompanionDeepLink,
+  wantsPanicDeepLink,
+} from './lib/appRoutes';
+import type { CompanionExitKind } from './features/companion/companionTypes';
 import { readGuestMode, writeGuestMode } from './lib/guestMode';
 import GuestSignInPrompt from './components/GuestSignInPrompt';
 import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
@@ -183,6 +188,9 @@ function Shell() {
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
   const [shareRoute, setShareRoute] = useState(() => isShareLocation());
+  const [companionRoute, setCompanionRoute] = useState(() =>
+    wantsCompanionDeepLink(),
+  );
   // Optional device PIN lock (#80): locked on fresh load until unlocked
   // for this tab session. Guest calm tools stay reachable while locked.
   const [pinLocked, setPinLocked] = useState(
@@ -252,6 +260,7 @@ function Shell() {
       setAdminRoute(isAdminLocation());
       setAboutRoute(isAboutLocation());
       setShareRoute(isShareLocation());
+      setCompanionRoute(wantsCompanionDeepLink());
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -470,12 +479,16 @@ function Shell() {
     COMPANION_ENABLED && signedInScreen
       ? () => setCompanionOpen(true)
       : undefined;
-  const companionScreen = (onClose?: () => void, overlay = true) => (
+  const companionScreen = (
+    onClose?: () => void,
+    overlay = true,
+    exitKind: CompanionExitKind = 'back',
+  ) => (
     <ErrorBoundary>
       <Suspense
         fallback={<CrisisFallback />}
       >
-        <CompanionHost onClose={onClose} overlay={overlay} />
+        <CompanionHost onClose={onClose} overlay={overlay} exitKind={exitKind} />
       </Suspense>
     </ErrorBoundary>
   );
@@ -567,18 +580,32 @@ function Shell() {
     );
   }
 
-  // Companion deep link: guest-first, no account needed. The one
-  // gate it does not bypass is the PIN lock: a locked signed-in
-  // session falls through to the PIN screen below instead, so the
-  // companion (and its stored choice) stays unreachable while locked.
-  if (
-    COMPANION_ENABLED &&
-    !(user && pinLocked) &&
-    new URLSearchParams(window.location.search).get('companion') === '1'
-  ) {
-    // No OfflineNotice here: the companion's own sticky crisis bar
-    // is the single visible tel:999 on this screen, offline too.
-    return <>{companionScreen(undefined, false)}</>;
+  // Companion deep link: guest-first, no account needed, and no
+  // guest-mode flag is set by arriving (shared link must not change
+  // device mode). PIN lock is the one gate not bypassed. Email-
+  // unverified users deliberately reach it too (guest feature;
+  // gating would wall off a person in distress) — choice persists
+  // under uid scope, no chooser repeat after verifying.
+  if (COMPANION_ENABLED && !(user && pinLocked) && companionRoute) {
+    const exitKind: CompanionExitKind = !user
+      ? 'guest'
+      : needsEmailVerification(user)
+        ? 'verify'
+        : 'back';
+    const exitCompanion = () => {
+      if (!user) {
+        writeGuestMode(true);
+        setGuestMode(true);
+        setAuthOpen(false);
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('companion');
+      window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      setCompanionRoute(false);
+      window.scrollTo({ top: 0 });
+    };
+    // No OfflineNotice: companion crisis bar is the single tel:999.
+    return <>{companionScreen(exitCompanion, false, exitKind)}</>;
   }
 
   if (adminRoute) {

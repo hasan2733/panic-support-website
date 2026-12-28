@@ -73,6 +73,20 @@ export default class ErrorBoundary extends Component<Props, State> {
           <p className="text-sm text-mist-300 leading-relaxed">
             {t('error.body')}
           </p>
+          {/* Escape hatch: home link strips ?companion=1 so a
+              chunk/render failure cannot loop; 999 always visible. */}
+          <a
+            href="tel:999"
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
+          >
+            {t('error.call999')}
+          </a>
+          <a
+            href="/"
+            className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-night-700/60 bg-night-900/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850/60"
+          >
+            {tr('Go to home', 'হোমে যান')}
+          </a>
           <button
             type="button"
             onClick={this.handleReload}
@@ -106,12 +120,6 @@ export default class ErrorBoundary extends Component<Props, State> {
               <p className="mt-2 text-sm leading-relaxed text-mist-300">
                 {t('error.calmBody')}
               </p>
-              <a
-                href="tel:999"
-                className="mt-3 inline-flex min-h-11 items-center rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
-              >
-                {t('error.call999')}
-              </a>
             </section>
           )}
           {dev && (

@@ -23,6 +23,8 @@ export interface CompanionPrefs {
   captionsOn: boolean;
   reducedMotion: boolean;
   lowData: boolean;
+  /** Opt-in: reply text may go to Google Translate TTS. Default off. */
+  onlineVoice: boolean;
 }
 
 export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
@@ -30,6 +32,7 @@ export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
   captionsOn: true,
   reducedMotion: false,
   lowData: false,
+  onlineVoice: false,
 };
 
 export const companionChoiceStorageKey = (
@@ -84,6 +87,7 @@ export function readCompanionPrefs(
       captionsOn: parsed.captionsOn !== false,
       reducedMotion: parsed.reducedMotion === true,
       lowData: parsed.lowData === true,
+      onlineVoice: parsed.onlineVoice === true,
     };
   } catch {
     return { ...DEFAULT_COMPANION_PREFS };

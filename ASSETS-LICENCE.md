@@ -36,8 +36,8 @@ rights yourself.
 
 ## Companion fixed-line voice audio
 
-- **Files:** `public/companion/` fixed-line MP3s (252 lines: Joya/Joy ×
-  English/Bangla). `[PLACEHOLDER: confirm final paths/count]`
+- **Files:** `public/companion/` fixed-line MP3s (264 files counted
+  2026-12-29: Joya/Joy × English/Bangla). `[PLACEHOLDER: confirm final paths]`
 - **What they are:** synthetic speech, not recordings of any real
   person. Voices: Microsoft neural voices Aria and Andrew (English),
   Nabanita and Pradeep (Bangla, bn-BD). The app labels these voices as
@@ -77,7 +77,7 @@ terms URLs/dates relied on are kept by the maintainer.
 - [ ] Voice option chosen and recorded by Abid (V2 grey acceptance or V1 regeneration).
 - [ ] File lists/paths confirmed against the committed tree.
 - [ ] Portrait AI marking/metadata check done.
-- [ ] README licence section links to this file.
+- [x] README licence section links to this file (2026-12-29, wording approval still pending).
 - [ ] Re-check Muse terms and Azure Product Terms on any
       commercialisation.
 

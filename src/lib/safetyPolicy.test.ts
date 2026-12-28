@@ -531,7 +531,7 @@ describe('guarded streaming on ordinary turns', () => {
     const out = guardStreamedReply(
       'I am glad you wrote. Call 01712345678 for help. You are safe, it is just panic. Take one small step.',
     );
-    expect(out).toContain('I am glad you wrote.');
+    expect(out).not.toContain('I am glad you wrote.'); // honesty guard removes glad-claims
     expect(out).toContain('Take one small step.');
     expect(out).not.toContain('01712345678');
     expect(out).not.toMatch(/just panic/i);

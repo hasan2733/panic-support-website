@@ -335,6 +335,10 @@ export const LOCAL_STORES: readonly LocalStore[] = [
       ['companionPrefs', 'json', 'psw_companion_prefs'],
       ['companionMicConsent', 'string', 'psw_companion_mic_consent_v1'],
       ['companionBetaAck', 'string', 'psw_companion_beta_ack'],
+      // Day-wise journey progress (companion/dayJourney.ts): dates,
+      // completion, homework ticks and optional check-in ratings only,
+      // device-local per scope, never synced/exported.
+      ['companionDayJourney', 'json', 'psw_companion_day_journey_v1'],
     ] as const
   ).map(([id, kind, key]) => ({
     id,
@@ -962,6 +966,7 @@ export const LOCAL_ONLY_STORE_IDS = [
   'companionPrefs',
   'companionMicConsent',
   'companionBetaAck',
+  'companionDayJourney',
   'checkinReminder',
   'chatProvider',
   'keylessModel',

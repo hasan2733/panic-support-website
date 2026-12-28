@@ -651,6 +651,7 @@ export function citationsFor(hits: RagHit[]): RagCitation[] {
   for (const { chunk } of hits) {
     if (out.length >= 2) break;
     if (chunk.safety_level === 'crisis-fixed-only') continue;
+    if (chunk.bn_status === 'machine-draft-needs-native-review') continue;
     const key = chunk.pair_id ?? chunk.id;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -731,9 +732,9 @@ export function prewarmCorpus(opts: { lowData?: boolean } = {}): void {
   if (prewarmStarted || corpusChunks) return;
   if (opts.lowData) return; // in-app low-data pref wins
   const conn = (
-    globalThis as { navigator?: { connection?: { saveData?: boolean } } }
+    globalThis as { navigator?: { connection?: { saveData?: boolean; effectiveType?: string } } }
   ).navigator?.connection;
-  if (conn?.saveData) return;
+  if (conn?.saveData || /^(slow-)?[23]g$/.test(conn?.effectiveType ?? '')) return;
   prewarmStarted = true;
   fetchCorpusText()
     .then((text) =>

@@ -486,7 +486,7 @@ describe("TG-02 PIN-lock companion gate", () => {
   it("locked signed-in deep link cannot reach companion or private data", async () => {
     pin.locked = true;
     window.history.replaceState({}, "", "/?companion=1");
-    localStorage.setItem("psw_companion_choice:user-a", "joya");
+    localStorage.setItem("psw_companion_choice_user-a", "joya");
     setAuthState({
       loading: false,
       user: {

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-const NEVER_PRECACHED = /AIChat|EmergencyMap|\.(mp3|m4a|aac|ogg|opus|wav)(\.b64)?$|(^|\/)audio\//;
+const NEVER_PRECACHED = /AIChat|EmergencyMap|companion|corpus\.json|\.(mp3|m4a|aac|ogg|opus|wav|webp|glb|vrm)(\.b64)?$|(^|\/)(audio|companion)\//i;
 
 const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 
@@ -45,6 +45,15 @@ export function checkBundle({ sizes, entry, precache }, budgets) {
     // Data-saver crisis route (#388): the standalone text-first page
     // plus its script are the whole transferred critical path.
     crisisRoute: ['crisis.html', 'crisis.js'].filter((f) => f in sizes),
+    // Companion lazy chunk(s): only downloaded on explicit open.
+    companionChunk: lazy.filter((file) => /assets\/[^/]*[Cc]ompanion[^/]*\.js$/.test(file)),
+    // Companion JS+CSS gzip only (portraits excluded). True
+    // incremental first paint incl. portraits measured 2026-12-29:
+    // chooser 110.5-129.4 kB, panel+ambient 116.6-123.4 kB at 480w,
+    // 139.4-141.8 kB at 720w. No weak-3G / TTFA claim anywhere.
+    companionJsCss: Object.keys(sizes).filter((file) =>
+      /assets\/[^/]*[Cc]ompanion[^/]*\.(js|css)$/.test(file),
+    ),
   };
 
   const report = [];

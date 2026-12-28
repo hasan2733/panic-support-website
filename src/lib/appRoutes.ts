@@ -28,6 +28,21 @@ export function isShareLocation(
   }
 }
 
+/**
+ * Shared companion link (/?companion=1): guest-first entry, no
+ * account/guest flag needed. No who/lang params: a shared link must
+ * never choose a companion or language for the user.
+ */
+export function wantsCompanionDeepLink(
+  loc: Pick<Location, 'search'> = window.location,
+): boolean {
+  try {
+    return new URLSearchParams(loc.search).get('companion') === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** True when the URL is handled by one of the app's top-level routes. */
 export function isKnownAppRoute(url: URL): boolean {
   const loc = { pathname: url.pathname, hash: url.hash, search: url.search };
@@ -35,5 +50,6 @@ export function isKnownAppRoute(url: URL): boolean {
     return true;
   }
   if (wantsPanicDeepLink(loc)) return true;
+  if (wantsCompanionDeepLink(loc)) return true;
   return url.pathname === '/' && url.hash === '' && url.search === '';
 }
