@@ -34,18 +34,6 @@ import {
   type DataTombstones,
   type ImportRow,
 } from './dataStores';
-// E2EE pilot transform is lazy-loaded only for dailyCheckins
-// writes so legacy accounts and the entry bundle pay nothing.
-async function transformPilotWrite(
-  uid: string,
-  col: string,
-  id: string,
-  data: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  if (col !== 'dailyCheckins') return data;
-  const vault = await import('./e2eeVault');
-  return vault.transformPilotWrite(uid, col, id, data);
-}
 
 /**
  * Every collection used by the app (for export + delete-all). The
@@ -71,17 +59,7 @@ export async function addItem(uid: string, col: string, data: object) {
     col === 'chatMessages' ? CHAT_WRITE_RULE : WRITE_RULE,
   );
   checkRateLimit('write_global', GLOBAL_WRITE_RULE);
-  const payload = { ...data, createdAt: Date.now() } as Record<string, unknown>;
-  if (col === 'dailyCheckins') {
-    // E2EE pilot docs need a client-known id before encryption
-    // (AAD binds the id); check-ins are date-keyed.
-    const id = typeof payload.date === 'string' ? payload.date : '';
-    if (!id) throw new Error('Daily check-ins need a date id.');
-    const stored = await transformPilotWrite(uid, col, id, payload);
-    await setDoc(doc(db, 'users', uid, col, id), stored as DocumentData);
-    return doc(db, 'users', uid, col, id);
-  }
-  return addDoc(userCol(uid, col), payload);
+  return addDoc(userCol(uid, col), { ...data, createdAt: Date.now() });
 }
 
 /** Update fields of an existing document. */
@@ -91,14 +69,6 @@ export async function updateItem(
   id: string,
   data: object,
 ) {
-  if (col === 'dailyCheckins') {
-    const stored = await transformPilotWrite(uid, col, id, data as Record<string, unknown>);
-    if (stored !== data) {
-      // Replace with a fresh envelope; a partial merge would
-      // leave plaintext beside ciphertext.
-      return setDoc(doc(db, 'users', uid, col, id), stored as DocumentData);
-    }
-  }
   return updateDoc(doc(db, 'users', uid, col, id), data as DocumentData);
 }
 
@@ -114,11 +84,8 @@ export async function setUserDoc(
   id: string,
   data: object,
 ) {
-  const stored = await transformPilotWrite(uid, col, id, data as Record<string, unknown>);
-  // Encrypted pilot docs replace exactly (no stale plaintext
-  // field beside the envelope); legacy/other docs keep merge.
-  return setDoc(doc(db, 'users', uid, col, id), stored as DocumentData, {
-    merge: stored === data,
+  return setDoc(doc(db, 'users', uid, col, id), data as DocumentData, {
+    merge: true,
   });
 }
 
@@ -129,8 +96,7 @@ export async function replaceUserDoc(
   id: string,
   data: object,
 ) {
-  const stored = await transformPilotWrite(uid, col, id, data as Record<string, unknown>);
-  return setDoc(doc(db, 'users', uid, col, id), stored as DocumentData);
+  return setDoc(doc(db, 'users', uid, col, id), data as DocumentData);
 }
 
 /** Read a single document with a fixed id (null when it does not exist). */
@@ -325,7 +291,6 @@ export async function wipeUserData(
       updatedAt: Date.now(),
     });
   }
-  await import('./e2eeVault').then((v) => v.forgetE2eeStatus(uid)).catch(() => undefined);
   await clearLocalData(uid, { reason: 'wipe' });
 }
 
