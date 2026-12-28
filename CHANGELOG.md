@@ -8,6 +8,23 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-28: Companion real-device keyboard + mic QA (#558): a
+  repeatable device matrix (`docs/COMPANION_DEVICE_QA.md`) plus fixes
+  found in it — the composer, crisis popup and new-message pill anchor
+  to `--keyboard-height` so iOS Safari's overlay keyboard cannot cover
+  the single 999, entering crisis while typing dismisses the keyboard
+  first, hold-to-talk is scroll-proof, and mic end/error/start-failure
+  paths clear timers and stale recognition state with calm EN/BN
+  notices. Headless regressions cover keyboard, IME, rotate, crisis and
+  mic lifecycle.
+
+- 2026-12-28: Privacy-safe beta feedback aggregate (#560):
+  `scripts/beta-feedback-summary.mjs` reads a strict allowlist and
+  prints counts/medians only, excludes responses older than 90 days,
+  suppresses slices with n<5 (including complementary suppression), and
+  flags the P0 safety lane separately. No chat/journal/audio/avatar/
+  faith values are ever read; no dependency, network or key.
+
 - 2026-12-28: Data-saver crisis mode (#388): a standalone text-first
   crisis page (`/crisis.html`, ~17kB raw for HTML+JS, CI budget
   <50KB) with 999 first, verified helplines, breathing + grounding

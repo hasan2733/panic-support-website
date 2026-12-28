@@ -1,0 +1,199 @@
+# Companion real-device keyboard + mic QA matrix (#558)
+
+Headless tests cannot prove Gboard Bangla IME behaviour, the iOS
+Safari overlay keyboard, or Web Speech recognition quality. This
+matrix is the repeatable check list for the Joya/Joy companion. Run it
+on real phones before a companion release, record pass/fail per
+device/browser, and link the evidence in the pull request.
+
+Scope: the companion only (`?companion=1` and the in-app overlay).
+Guest mode must keep working with no account and no network for the
+calming steps.
+
+## Safety invariants (fail the whole run if any breaks)
+
+- Exactly **one visible `tel:999`** in every companion state, including
+  the chooser, chat, keyboard-open, crisis popup, mic listening and
+  offline states. Check with:
+  `document.querySelectorAll('a[href="tel:999"]').length === 1`.
+- 999 is first, free, 24 hours. Kaan Pete Roi `09612-119911` follows it
+  and keeps the honest hours (daily 3pm–3am, **not** 24/7, call charges
+  may apply).
+- No diagnosis, treatment or medication claims; AI and synthetic-voice
+  disclosure stays visible.
+- Bangla copy uses the polite আপনি register; EN/BN stay at parity.
+- Free only: no paid API, no provider key, no Blaze/vector DB.
+- Companion choice, language, faith and avatar stay device-local. Chat,
+  journal and audio never leave the device beyond the existing turn
+  request; no personal data enters prompts for this QA.
+
+## Automated coverage before touching a phone
+
+```bash
+npm test
+npm run lint
+npm run check:i18n
+npm run build
+npm run check:bundle
+```
+
+The device-reproducible regressions live in:
+
+| Area | Test |
+| --- | --- |
+| Composer stays above the overlay keyboard (`--keyboard-height`) | `src/features/companion/companion.deviceQa.test.tsx` |
+| Crisis while typing dismisses the keyboard, one 999, popup above keyboard | same file |
+| Mic press does not scroll-cancel; failed start is explained, no crash | same file |
+| Missing microphone (`audio-capture`) notice + listening stops | same file |
+| Rotation re-baselines the keyboard viewport | `src/hooks/useKeyboardViewport.test.ts` |
+| IME-composing Enter never sends | `src/features/companion/companion.test.tsx` |
+| Mic consent → review before send → crisis alternatives | same file |
+
+## Devices and browsers
+
+One row per device/browser combination. Use the phone's own keyboard,
+not a Bluetooth or developer-simulated one.
+
+| ID | Device class | Browser | Keyboard | Language | Owner |
+| --- | --- | --- | --- | --- | --- |
+| D1 | Android phone, current Chrome | Chrome stable | Gboard | English | |
+| D2 | Android phone, current Chrome | Chrome stable | Gboard Bangla (IME) | বাংলা | |
+| D3 | Android phone, current Chrome | Chrome stable | Gboard voice typing | both | |
+| D4 | iPhone, current iOS | Safari | iOS keyboard | English | |
+| D5 | iPhone, current iOS | Safari | iOS Bangla keyboard | বাংলা | |
+| D6 | iPhone, current iOS | Safari (home-screen PWA) | iOS keyboard | both | |
+| D7 | Android phone | Firefox | system keyboard | both | |
+| D8 | Any phone | Chrome/Safari | hardware/Bluetooth keyboard | both | |
+
+Test at **360px** and **390px** CSS width in both EN and BN. If the
+build under test changed the companion UI, attach one 360px and one
+390px screenshot per language (four total).
+
+## Test cases
+
+Record `PASS`, `FAIL`, or `BLOCKED` plus a one-line note. A failure
+must include the device/browser, the exact step, and a screenshot.
+
+### Keyboard
+
+| ID | Steps | Expected |
+| --- | --- | --- |
+| K1 | Open companion, choose a companion, focus the composer | Keyboard opens; composer, Send and the single 999 stay visible above the keyboard |
+| K2 | Type with Gboard Bangla, including a conjunct, then press the keyboard Send/Enter action | Text is not sent mid-composition; the composed word is complete before send |
+| K3 | Type EN, press Enter; type BN, press the IME send key | Message sends exactly once; no partial text; no duplicate bubble |
+| K4 | Tap the textarea, scroll the page while the keyboard is open | Keyboard stays open, composer remains anchored above it, no jump to the top |
+| K5 | Start typing, then rotate portrait ↔ landscape | Layout reflows, composer and 999 stay reachable, no overlap or cut-off |
+| K6 | Start typing, then tap the mic button | Keyboard closes, listening state is visible, microphone starts only after consent/review rules |
+| K7 | Keep the keyboard open and dismiss it with the system back/done key | Tab bar/hero recover; composer stays at the bottom; `html[data-keyboard-open]` becomes `false` |
+| K8 | Input a very long message (over the cap) | Counter appears, text never auto-sends whole, Send stays usable |
+
+### Microphone (Web Speech)
+
+| ID | Steps | Expected |
+| --- | --- | --- |
+| M1 | First mic tap | Consent card explains Chrome sends voice to Google, no recording stored, typing always works |
+| M2 | Accept consent, hold to talk, release | Press starts; release/5s silence/30s cap stops; no scroll-cancel during hold |
+| M3 | Speak calmly in EN then in BN | Transcript appears for review; **nothing is sent** until the editable review Send is tapped |
+| M4 | Deny browser permission, then try again | Calm "microphone is off" notice, typing offered, no consent nag loop, 999 still one tap |
+| M5 | Remove/disable the microphone and tap mic | "No microphone was found" notice, listening stops, typing and 999 still work |
+| M6 | Say a crisis phrase (EN, BN, Roman Bangla) while listening | Mic stops, crisis popup opens immediately, exactly one 999, nothing sent to the AI |
+| M7 | Say a physical-symptom phrase (chest pain, can't breathe) | Medical popup with hospital advice, no diagnosis, one 999 |
+| M8 | Block network, then use mic | Honest connection notice, typing works, 999 works |
+| M9 | Use a browser without SpeechRecognition (e.g. iOS Safari without support) | "Voice input is not available" copy; typing path unchanged |
+
+### Crisis, offline and guest checks
+
+| ID | Steps | Expected |
+| --- | --- | --- |
+| C1 | While typing a normal message, enter crisis manually (script line) | Keyboard closes, crisis popup opens, single 999 reachable, composer does not cover it |
+| C2 | In crisis, rotate and open/close mic | Popup stays above the keyboard, one 999, Stop works |
+| C3 | Go offline, reload the companion (guest) | Calming steps, captions, fixed audio already downloaded and 999 work; AI copy is honest |
+| C4 | Fresh guest, no storage | Nothing pre-selected; chooser works without an account; no 999 duplication |
+| C5 | EN → BN toggle | BN আপনি copy, one 999, Kaan hours unchanged, no clipped labels at 360px |
+
+## Evidence rules
+
+1. One screenshot per tested row showing the **whole phone screen**,
+   including the companion header with the red 999 pill **and** the
+   composer. Blur/omit any personal text before attaching.
+2. Paste the result of
+   `document.querySelectorAll('a[href="tel:999"]').length` (must be `1`)
+   in the row note.
+3. Name files `D<id>-K<case>-<en|bn>-<360|390>.png`, for example
+   `D2-K2-bn-360.png`, and attach them to the pull request (do not
+   commit personal screenshots to the repository).
+4. Keep the run date, app commit/PR, and phone OS/browser versions.
+
+## Headless evidence captured for this change
+
+Chromium with a mobile viewport (touch + 1x DPR), guest companion
+`?companion=1`, muted prefs, captured 2026-12-28. Each run asserted:
+
+- `document.querySelectorAll('a[href="tel:999"]').length === 1`;
+- the 999 pill is inside the visible viewport;
+- the composer and its textarea/Send are inside the visible viewport;
+- the page has no horizontal overflow at 360px or 390px;
+- the composer style uses `bottom: var(--keyboard-height, 0px)`;
+- with `--keyboard-height: 320px` set, the composer moves exactly 320px
+  up while the single 999 stays visible;
+- after sending a crisis phrase, the crisis popup and composer both sit
+  above the simulated keyboard, the in-popup `tel:999` is the only one,
+  and the composer is still visible.
+
+| Width | Language | Screenshot |
+| --- | --- | --- |
+| 360 | EN | ![Companion 360 EN](qa/companion/2026-12-28/companion-360-en.jpg) |
+| 360 | BN | ![Companion 360 BN](qa/companion/2026-12-28/companion-360-bn.jpg) |
+| 390 | EN | ![Companion 390 EN](qa/companion/2026-12-28/companion-390-en.jpg) |
+| 390 | BN | ![Companion 390 BN](qa/companion/2026-12-28/companion-390-bn.jpg) |
+| 390 | EN, simulated 320px overlay keyboard | ![Companion composer lifted above 320px keyboard](qa/companion/2026-12-28/companion-390-en-keyboard-lift.jpg) |
+| 390 | EN, crisis after typing, simulated 320px keyboard | ![Crisis popup and composer above a 320px keyboard, one Call 999](qa/companion/2026-12-28/crisis-390-en-keyboard.jpg) |
+| 390 | BN, crisis after typing, simulated 320px keyboard | ![ক্রাইসিস পপআপ ও কম্পোজার কীবোর্ডের উপরে, একটি ৯৯৯](qa/companion/2026-12-28/crisis-390-bn-keyboard.jpg) |
+
+The keyboard-band images are annotations, not app UI: a labelled 320px
+band marks where an iOS overlay keyboard would sit. The crisis captures
+send a crisis phrase from the composer, then show the popup and composer
+above that band with exactly one `tel:999` (the in-popup Call 999; the
+header pill is hidden in crisis so there is never a second link). These
+are headless captures; they do not replace the real-device rows below.
+
+## Result log
+
+| Date | Build | Tester | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-28 | #558 branch | Automated (jsdom + Chromium mobile viewport) | AUTO* | AUTO* | BLOCKED | AUTO* | AUTO* | BLOCKED | BLOCKED | BLOCKED | *AUTO = automated checks only: layout, IME guard, mic lifecycle, crisis-while-typing, 360/390 EN/BN screenshots. A phone row, keyboard feel and voice quality need a real device. |
+
+`AUTO` never counts as a real-device pass. A maintainer with the phone
+replaces the row after a manual run.
+
+Replace the automated row with one row per real-device run. A row
+stays `BLOCKED` until a person with that device runs it; do not mark a
+row pass from a desktop browser with mobile emulation.
+
+## Known real-device behaviours and current handling
+
+- **iOS overlay keyboard**: Safari does not resize the layout viewport.
+  `useKeyboardViewport` publishes `--keyboard-height`; the composer,
+  crisis popup and new-message pill now anchor to it, so the single
+  999 stays above the keyboard.
+- **Android resizes the layout**: `interactive-widget=resizes-content`
+  makes `--keyboard-height` ~0; the same CSS rule is a no-op, so it
+  never double-counts.
+- **Gboard Bangla IME**: Enter during composition is ignored
+  (`isComposing` / keyCode 229). The composer `enterKeyHint="send"`
+  still sends a completed message once.
+- **Hold-to-talk**: the mic button uses `touch-action: none`, so a
+  small finger movement does not turn the hold into a scroll and cancel
+  recording. `pointercancel` still stops the mic safely.
+- **Speech engine lifecycle**: `onend`/`onerror` clear the silence and
+  30s timers and reset the recognition reference; stopping an already
+  ended engine cannot throw. A failed `start()` shows a calm notice
+  rather than leaving a stuck mic button.
+- **Crisis while typing**: entering crisis blurs the composer first, so
+  the popup and its single 999 are not hidden behind the keyboard.
+
+## Copy changes needing native review
+
+This matrix work added only device-state error copy (mic start failure,
+missing microphone) in EN and BN. Flag it in the pull request for a
+native Bangla review; no crisis or helpline copy changed.

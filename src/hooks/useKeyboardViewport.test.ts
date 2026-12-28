@@ -81,6 +81,29 @@ describe('installKeyboardViewport', () => {
     vi.useRealTimers();
   });
 
+  it('re-baselines after rotation so a closed keyboard never stays sticky', () => {
+    const height = { value: 800 };
+    mockViewport(height);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    const cleanup = installKeyboardViewport();
+    input.focus();
+    // Android: both viewports shrink while the keyboard is open.
+    Object.defineProperty(window, 'innerHeight', { value: 460, configurable: true });
+    height.value = 460;
+    window.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.dataset.keyboardOpen).toBe('true');
+    // Rotate to landscape with the keyboard closed again.
+    Object.defineProperty(window, 'innerWidth', { value: 844, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 390, configurable: true });
+    height.value = 390;
+    window.dispatchEvent(new Event('orientationchange'));
+    window.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.dataset.keyboardOpen).toBe('false');
+    expect(document.documentElement.style.getPropertyValue('--visual-viewport-height')).toBe('390px');
+    cleanup();
+  });
+
   it('detects Android layout-viewport shrink without overlay height', () => {
     const height = { value: 800 };
     mockViewport(height);
