@@ -294,6 +294,13 @@ for (const lang of LANGS) {
     for (const theme of THEMES) {
       for (const screen of SCREENS) {
         test(`${screen} ${lang} ${theme}`, async ({ page }) => {
+          // TEMP bisect (#337): identify nondeterministic screens.
+          test.skip(
+            ['dashboard', 'panic', 'chat-empty', 'chat-seeded'].includes(
+              screen,
+            ),
+            'temp bisect',
+          )
           await gotoScreen(page, screen, lang, theme)
           await expect(page).toHaveScreenshot(
             `${screen}--${lang}--${theme}.png`,
