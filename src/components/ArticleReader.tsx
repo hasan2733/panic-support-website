@@ -506,7 +506,7 @@ export default function ArticleReader({
 
       {/* Reading progress */}
       <Card className="mb-6">
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h2 className="font-semibold text-mist-100">
             {tr('Reading progress', 'পড়ার অগ্রগতি')}
           </h2>
@@ -727,24 +727,30 @@ export default function ArticleReader({
                 type="button"
                 aria-current={i === safeChapterIndex ? 'true' : undefined}
                 onClick={() => goToChapter(i)}
-                className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1 text-left text-[15px] font-medium text-mist-100 underline decoration-glow-400/0 decoration-2 underline-offset-4 hover:bg-night-850 hover:text-glow-300 hover:decoration-glow-400/60"
+                className="flex min-h-12 w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl px-2 py-2 text-left text-[15px] font-medium text-mist-100 underline decoration-glow-400/0 decoration-2 underline-offset-4 hover:bg-night-850 hover:text-glow-300 hover:decoration-glow-400/60"
               >
-                <span className="min-w-6 font-semibold text-glow-300">{i + 1}.</span>
+                <span className="min-w-6 shrink-0 font-semibold text-glow-300">{i + 1}.</span>
                 <span className="sr-only">
                   {tr(`Chapter ${i + 1}: `, `অধ্যায় ${i + 1}: `)}
                 </span>
-                <span className={readerLang === 'bn' ? 'font-bengali' : ''}>
+                <span
+                  className={`min-w-0 flex-1 basis-[9rem] break-words ${readerLang === 'bn' ? 'font-bengali' : ''}`}
+                >
                   {readerLang === 'bn' ? section.titleBn : section.titleEn}
                 </span>
-                {i === safeChapterIndex && (
-                  <span className="ml-auto shrink-0 rounded-full bg-glow-500/20 px-2.5 py-0.5 text-xs font-semibold text-glow-300 ring-1 ring-glow-400/50">
-                    {tr('Now reading', 'এখন পড়ছেন')}
-                  </span>
-                )}
-                {readIds.has(section.id) && (
-                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-glow-300">
-                    <IconCheck className="h-4 w-4" />
-                    {tr('Read', 'পড়া হয়েছে')}
+                {(i === safeChapterIndex || readIds.has(section.id)) && (
+                  <span className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
+                    {i === safeChapterIndex && (
+                      <span className="rounded-full bg-glow-500/20 px-2.5 py-0.5 text-xs font-semibold text-glow-300 ring-1 ring-glow-400/50">
+                        {tr('Now reading', 'এখন পড়ছেন')}
+                      </span>
+                    )}
+                    {readIds.has(section.id) && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-glow-300">
+                        <IconCheck className="h-4 w-4" />
+                        {tr('Read', 'পড়া হয়েছে')}
+                      </span>
+                    )}
                   </span>
                 )}
               </button>
@@ -860,23 +866,30 @@ export default function ArticleReader({
             </button>
             <nav
               aria-label={tr('Chapter navigation', 'অধ্যায় নেভিগেশন')}
-              className="mt-5 flex items-center justify-between gap-3"
+              className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
             >
-              <GhostButton
-                disabled={safeChapterIndex === 0}
-                onClick={() => goToChapter(safeChapterIndex - 1)}
+              <span
+                className="order-first text-center text-sm font-semibold text-mist-300 sm:order-none sm:shrink-0 sm:whitespace-nowrap"
+                aria-live="polite"
               >
-                {tr('← Previous chapter', '← আগের অধ্যায়')}
-              </GhostButton>
-              <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-mist-300" aria-live="polite">
                 {safeChapterIndex + 1} / {doc.sections.length}
               </span>
-              <PrimaryButton
-                disabled={safeChapterIndex >= doc.sections.length - 1}
-                onClick={() => goToChapter(safeChapterIndex + 1)}
-              >
-                {tr('Next chapter →', 'পরের অধ্যায় →')}
-              </PrimaryButton>
+              <div className="grid grid-cols-2 items-stretch gap-2 sm:contents">
+                <GhostButton
+                  disabled={safeChapterIndex === 0}
+                  onClick={() => goToChapter(safeChapterIndex - 1)}
+                  className="flex min-h-12 items-center justify-center px-3 py-2 text-center text-[13px] leading-snug sm:order-first sm:w-auto sm:px-4 sm:text-sm"
+                >
+                  {tr('← Previous chapter', '← আগের অধ্যায়')}
+                </GhostButton>
+                <PrimaryButton
+                  disabled={safeChapterIndex >= doc.sections.length - 1}
+                  onClick={() => goToChapter(safeChapterIndex + 1)}
+                  className="flex min-h-12 items-center justify-center px-3 py-2 text-center text-[13px] leading-snug sm:order-last sm:w-auto sm:px-5 sm:text-sm"
+                >
+                  {tr('Next chapter →', 'পরের অধ্যায় →')}
+                </PrimaryButton>
+              </div>
             </nav>
           </section>
         );

@@ -32,10 +32,12 @@ export default function LearningDiagram({
 
   const box = (node: DiagramNode, i: number, extra = '') => (
     <span
-      className={`flex min-h-14 flex-col items-center justify-center rounded-2xl border border-night-600/60 bg-night-850/70 px-2 py-2 text-center ${extra}`}
+      className={`flex min-h-14 min-w-0 flex-col items-center justify-center rounded-2xl border border-night-600/60 bg-night-850/70 px-3 py-2.5 text-center ${extra}`}
     >
       <span className="text-base font-bold leading-tight text-glow-300">{i + 1}</span>
-      <span className={`text-[13px] font-medium leading-snug ${bnClass}`}>{label(node)}</span>
+      <span className={`wrap-anywhere text-[13px] font-medium leading-snug ${bnClass}`}>
+        {label(node)}
+      </span>
     </span>
   );
 
@@ -65,7 +67,7 @@ export default function LearningDiagram({
             key={`${node.en}-${i}`}
             className={i === 0 ? 'col-span-2 flex justify-center' : 'flex justify-center'}
           >
-            {box(node, i, 'w-36 max-w-full')}
+            {box(node, i, 'w-full max-w-[10.5rem] sm:w-36')}
           </li>
         ))}
       </ol>
@@ -81,25 +83,37 @@ export default function LearningDiagram({
           </span>
         </span>
         {arrow('↓')}
-        <ol className="flex flex-wrap items-stretch justify-center gap-2">
+        <ol className="flex w-full flex-col items-stretch justify-center gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-stretch">
           {branches.map((node, i) => (
-            <li key={`${node.en}-${i}`} className="flex items-center gap-2">
-              {box(node, i + 1, 'w-32 max-w-full sm:w-36')}
-              {i < branches.length - 1 && arrow('·')}
+            <li key={`${node.en}-${i}`} className="flex flex-col items-center gap-1.5 sm:flex-row sm:gap-2">
+              {box(node, i + 1, 'w-full sm:w-36')}
+              {i < branches.length - 1 && (
+                <span aria-hidden="true" className="hidden shrink-0 text-mist-500 sm:inline">
+                  ·
+                </span>
+              )}
             </li>
           ))}
         </ol>
       </div>
     );
   } else {
-    // flow + cycle: boxes left-to-right wrapping; cycle adds a return cue.
+    // flow + cycle: stacked readable boxes on phones, horizontal wrapping on sm+.
     body = (
       <div>
-        <ol className="flex flex-wrap items-stretch justify-center gap-2">
+        <ol className="flex flex-col items-stretch justify-center gap-1.5 sm:flex-row sm:flex-wrap sm:items-stretch sm:gap-2">
           {diagram.nodes.map((node, i) => (
-            <li key={`${node.en}-${i}`} className="flex items-center gap-2">
-              {box(node, i, 'w-28 max-w-full sm:w-32')}
-              {i < diagram.nodes.length - 1 && arrow('→')}
+            <li
+              key={`${node.en}-${i}`}
+              className="flex flex-col items-center gap-1.5 sm:flex-row sm:gap-2"
+            >
+              {box(node, i, 'w-full sm:w-36')}
+              {i < diagram.nodes.length - 1 && (
+                <span aria-hidden="true" className="shrink-0 text-mist-500">
+                  <span className="sm:hidden">↓</span>
+                  <span className="hidden sm:inline">→</span>
+                </span>
+              )}
             </li>
           ))}
         </ol>
