@@ -159,7 +159,7 @@ async function passphraseKek(
     base,
     { name: 'AES-GCM', length: 256 },
     false,
-    ['wrapKey', 'unwrapKey'],
+    ['encrypt', 'decrypt'],
   );
 }
 async function recoveryKek(code: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
@@ -169,30 +169,32 @@ async function recoveryKek(code: string, salt: Uint8Array<ArrayBuffer>): Promise
     base,
     { name: 'AES-GCM', length: 256 },
     false,
-    ['wrapKey', 'unwrapKey'],
+    ['encrypt', 'decrypt'],
   );
 }
-async function wrapAdk(kek: CryptoKey, adk: CryptoKey, aad: Uint8Array<ArrayBuffer>) {
+// HKDF keys are not extractable in WebCrypto, so the raw ADK
+// bytes are wrapped by AES-256-GCM encryption under the KEK
+// (same AAD binding and authentication as a wrapKey slot).
+async function wrapAdk(kek: CryptoKey, adkRaw: Uint8Array<ArrayBuffer>, aad: Uint8Array<ArrayBuffer>) {
   const iv = randomBytes(12);
-  const wrapped = await subtle().wrapKey('raw', adk, kek, { name: 'AES-GCM', iv, additionalData: aad });
+  const wrapped = await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: aad }, kek, adkRaw);
   return { iv: bytesToBase64Url(iv), wrappedKey: bytesToBase64Url(new Uint8Array(wrapped)) };
 }
 async function unwrapAdk(kek: CryptoKey, slot: E2eeWrapSlot, aad: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  let adkRaw: ArrayBuffer;
   try {
-    return await subtle().unwrapKey(
-      'raw',
-      base64UrlToBytes(slot.wrappedKey),
-      kek,
+    adkRaw = await subtle().decrypt(
       { name: 'AES-GCM', iv: base64UrlToBytes(slot.iv), additionalData: aad },
-      { name: 'HKDF' },
-      false,
-      ['deriveKey'],
+      kek,
+      base64UrlToBytes(slot.wrappedKey),
     );
   } catch {
     // GCM authentication failure is the wrong-secret check;
     // nothing is overwritten or "repaired".
     throw new E2eeWrongSecretError();
   }
+  if (adkRaw.byteLength !== 32) throw new E2eeWrongSecretError();
+  return subtle().importKey('raw', adkRaw, { name: 'HKDF' }, false, ['deriveKey']);
 }
 
 export interface CreatedVault {
@@ -211,19 +213,18 @@ export async function createVault(uid: string, passphrase: string): Promise<Crea
   if (problem) throw new Error(problem);
   const kid = bytesToBase64Url(randomBytes(16));
   const adkRaw = randomBytes(32);
-  const adkExtractable = await subtle().importKey('raw', adkRaw, { name: 'HKDF' }, true, ['deriveKey']);
   const recoveryCode = generateRecoveryCode();
   const passSalt = randomBytes(32);
   const recSalt = randomBytes(32);
   const now = Date.now();
   const passWrap = await wrapAdk(
     await passphraseKek(passphrase, passSalt, PBKDF2_MIN_ITERATIONS),
-    adkExtractable,
+    adkRaw,
     wrapAad(uid, kid, 'passphrase', 'PBKDF2-HMAC-SHA-256'),
   );
   const recWrap = await wrapAdk(
     await recoveryKek(recoveryCode, recSalt),
-    adkExtractable,
+    adkRaw,
     wrapAad(uid, kid, 'recovery', 'HKDF-SHA-256'),
   );
   const metadata: E2eeMetadata = {
