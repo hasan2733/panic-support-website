@@ -857,7 +857,7 @@ export function EmergencyMap() {
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-2 px-2 pt-3 text-xs text-mist-500">
             <span className="inline-flex items-center gap-2">
-              <span className="h-3 w-3 rounded-full bg-blue-600" />
+              <span className="h-3 w-3 rounded-full bg-[var(--map-user-accent)]" />
               {tr('Your location', 'আপনার লোকেশন')}
               {location.accuracy
                 ? tr(` (approx. within ${Math.round(location.accuracy)} m)`, ` (প্রায় ${Math.round(location.accuracy)} মি.-এর মধ্যে)`)
@@ -865,7 +865,7 @@ export function EmergencyMap() {
             </span>
             {hospitals.length > 0 && (
               <span className="inline-flex items-center gap-2">
-                <span className="grid h-5 w-5 place-items-center rounded-full border-2 border-white bg-[#9f3948] text-[10px] font-bold text-white shadow">
+                <span className="grid h-5 w-5 place-items-center rounded-full border-2 border-[var(--map-marker-border)] bg-[var(--map-marker-bg)] text-[10px] font-bold text-[var(--map-marker-fg)] shadow">
                   1
                 </span>
                 {tr('Hospital, numbered as in the list', 'হাসপাতাল, তালিকার মতোই নম্বর দেওয়া')}

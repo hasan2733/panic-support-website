@@ -16,8 +16,10 @@ import {
 } from './episodePatterns';
 import type { Lang } from './types';
 
-const BAR = '#2f7f76';
-const BAR_SOFT = '#7fb3c8';
+const BAR = 'var(--chart-pattern-bar, #2b736b)';
+const BAR_SOFT = 'var(--chart-pattern-bar-soft, #7fb3c8)';
+const AXIS_LINE = 'var(--chart-axis-line, #cbd5e1)';
+const AXIS_TEXT = 'var(--chart-axis-text, #475569)';
 
 function BarRows({
   title,
@@ -33,39 +35,15 @@ function BarRows({
         {title}
       </p>
       {rows.map((r) => (
-        <div
-          key={r.label}
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(88px, 34%) 1fr auto',
-            gap: 8,
-            alignItems: 'center',
-            fontSize: 12,
-            marginBottom: 4,
-          }}
-        >
-          <span style={{ overflowWrap: 'anywhere' }}>{r.label}</span>
-          <span
-            aria-hidden="true"
-            style={{
-              display: 'block',
-              height: 10,
-              borderRadius: 5,
-              background: 'rgba(127,179,200,0.18)',
-              overflow: 'hidden',
-            }}
-          >
+        <div key={r.label} className="pattern-bar-row">
+          <span className="pattern-bar-label">{r.label}</span>
+          <span aria-hidden="true" className="pattern-bar-track">
             <span
-              style={{
-                display: 'block',
-                height: '100%',
-                width: `${(r.count / max) * 100}%`,
-                background: BAR,
-                borderRadius: 5,
-              }}
+              className="pattern-bar-fill"
+              style={{ width: `${(r.count / max) * 100}%` }}
             />
           </span>
-          <span>
+          <span className="pattern-bar-count">
             {r.count}/{r.denominator}
             {r.note ? ` · ${r.note}` : ''}
           </span>
@@ -140,21 +118,21 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
           x2={w - pad}
           y1={h - pad}
           y2={h - pad}
-          stroke="#cbd5e1"
+          stroke={AXIS_LINE}
         />
-        <text x={pad} y={h - 6} fontSize="10" fill="#64748b">
+        <text x={pad} y={h - 6} fontSize="10" fill={AXIS_TEXT}>
           {p.frequency[0].start}
         </text>
         <text
           x={w - pad}
           y={h - 6}
           fontSize="10"
-          fill="#64748b"
+          fill={AXIS_TEXT}
           textAnchor="end"
         >
           {p.frequency[p.frequency.length - 1].end}
         </text>
-        <text x={4} y={pad - 8} fontSize="10" fill="#64748b">
+        <text x={4} y={pad - 8} fontSize="10" fill={AXIS_TEXT}>
           {max}
         </text>
       </svg>

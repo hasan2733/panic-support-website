@@ -190,7 +190,7 @@ export function EgogramChart({
                 <div className="h-6 flex-1 rounded-md bg-night-800/60">
                   {typeof v === 'number' && (
                     <div
-                      className="flex h-full items-center justify-end rounded-md pr-2 text-[11px] font-bold text-[#22302a]"
+                      className="flex h-full items-center justify-end rounded-md pr-2 text-[11px] font-bold text-[var(--chart-bar-ink)]"
                       style={{ width: `${Math.max(8, (v / 4) * 100)}%`, background: s.color }}
                     >
                       {v.toFixed(1)}
