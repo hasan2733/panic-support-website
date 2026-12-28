@@ -123,9 +123,7 @@ async function seedGuest(page: Page, lang: Lang, theme: Theme) {
       // Freeze interval-driven UI (breathing phase/count, minute
       // ticks) at its initial state; setTimeout stays real so
       // loading states can settle.
-      window.setInterval = () => 0 as unknown as ReturnType<
-        typeof setInterval
-      >
+      window.setInterval = (() => 0) as typeof window.setInterval
       // Deterministic Math.random (mulberry32, fixed seed).
       let state = 0x337337
       Math.random = () => {
