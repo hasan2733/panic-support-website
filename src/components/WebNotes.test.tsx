@@ -4,6 +4,10 @@ import WebNotes from './WebNotes';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import type { WebNote } from '../data/webNotes';
 
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: null }),
+}));
+
 const notes: WebNote[] = Array.from({ length: 6 }, (_, i) => ({
   id: `note-${i + 1}`,
   speaker: `Speaker ${i + 1}`,
