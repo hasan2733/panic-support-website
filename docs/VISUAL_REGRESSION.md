@@ -31,6 +31,7 @@ data, so the suite seeds everything before the app loads:
   fallback, which the compare run's capture retries would
   otherwise outgrow.
 - Bangla article summaries are seeded in the summary cache
+  (keyed by `source:id`, e.g. `MED:39000001`)
   (otherwise BN Learn races the sequential AI-summary chain),
   the data-saver suggestion is seeded dismissed, and
   `navigator.onLine`/`connection` are pinned so environment
