@@ -11,18 +11,18 @@
  * - The unwrapped ADK lives in memory only (decision D3). Lock,
  *   account switch and delete-all clear it. Nothing is persisted.
  */
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  setDoc,
-  writeBatch,
-  type DocumentData,
-} from 'firebase/firestore';
-import { db } from './firestore';
+import type { DocumentData } from 'firebase/firestore';
+
+// Firestore is lazy-loaded so importing this module (via lib/db
+// or hooks) never pulls Firebase into unit tests that mock it
+// partially, and legacy/guest surfaces pay nothing.
+async function fs() {
+  const [firestore, local] = await Promise.all([
+    import('firebase/firestore'),
+    import('./firestore'),
+  ]);
+  return { ...firestore, db: local.db };
+}
 import {
   E2EE_PILOT_COLLECTION,
   E2eeLockedError,
@@ -82,7 +82,10 @@ export function forgetE2eeStatus(uid: string) {
   notify();
 }
 
-const metadataRef = (uid: string) => doc(db, 'users', uid, 'settings', 'e2ee');
+async function metadataRef(uid: string) {
+  const { doc, db } = await fs();
+  return doc(db, 'users', uid, 'settings', 'e2ee');
+}
 
 /**
  * Load (once per session, then cached) whether this account has
@@ -94,7 +97,8 @@ export async function loadE2eeStatus(
 ): Promise<E2eeStatus> {
   const cached = statusCache.get(uid);
   if (cached && !opts.force) return cached;
-  const snap = await getDoc(metadataRef(uid));
+  const { getDoc } = await fs();
+  const snap = await getDoc(await metadataRef(uid));
   if (!snap.exists()) {
     const legacy: E2eeStatus = { kind: 'legacy' };
     // Do not downgrade an unlocked session on a stale read.
@@ -148,7 +152,8 @@ export async function confirmEnableE2ee(
     updatedAt: Date.now(),
   };
   // Replace, never merge, so stale fields cannot survive.
-  await setDoc(metadataRef(uid), metadata as unknown as DocumentData);
+  const { setDoc } = await fs();
+  await setDoc(await metadataRef(uid), metadata as unknown as DocumentData);
   statusCache.set(uid, { kind: 'unlocked', metadata, session: created.session });
   notify();
   return migrateDailyCheckins(uid);
@@ -160,6 +165,7 @@ export async function migrateDailyCheckins(
 ): Promise<{ migrated: number; remaining: number }> {
   const status = await loadE2eeStatus(uid);
   if (status.kind !== 'unlocked') throw new E2eeLockedError();
+  const { collection, doc, getDocs, query, setDoc, writeBatch, db } = await fs();
   const snap = await getDocs(
     query(collection(db, 'users', uid, E2EE_PILOT_COLLECTION)),
   );
@@ -198,7 +204,7 @@ export async function migrateDailyCheckins(
       },
     },
   };
-  await setDoc(metadataRef(uid), metadata as unknown as DocumentData);
+  await setDoc(await metadataRef(uid), metadata as unknown as DocumentData);
   statusCache.set(uid, { kind: 'unlocked', metadata, session: status.session });
   notify();
   return { migrated, remaining };
@@ -235,6 +241,8 @@ export function lockE2ee(uid: string) {
  * both, locked or unlocked.
  */
 export async function destructiveResetE2ee(uid: string): Promise<void> {
+  const { collection, doc, getDocs, query, setDoc, writeBatch, db } = await fs();
+  const { collection, deleteDoc, getDocs, query, writeBatch, db } = await fs();
   const snap = await getDocs(
     query(collection(db, 'users', uid, E2EE_PILOT_COLLECTION)),
   );
@@ -243,7 +251,7 @@ export async function destructiveResetE2ee(uid: string): Promise<void> {
     snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
     await batch.commit();
   }
-  await deleteDoc(metadataRef(uid));
+  await deleteDoc(await metadataRef(uid));
   forgetE2eeStatus(uid);
 }
 
