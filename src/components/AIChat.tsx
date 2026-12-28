@@ -892,6 +892,16 @@ export default function AIChat({
 
   const canSend = provider === 'keyless' || hasKey;
 
+  // The 8000-character limit rejects only Keyless cloud sends (see
+  // sendWithOverride), so the composer counter and over-limit warning
+  // show only there: own-key and the on-device Offline CBT Guide have
+  // no such limit and must not be told they do. The warning appears
+  // before Send is tapped; the draft is never cleared or truncated.
+  const keylessLimitApplies =
+    provider === 'keyless' && activeKeyless.backend !== 'local';
+  const overKeylessLimit =
+    keylessLimitApplies && input.trim().length > 8000;
+
   const chooseProvider = (next: ChatProvider) => {
     setProvider(next);
     setChatProvider(next);
@@ -2865,8 +2875,13 @@ export default function AIChat({
                 aria-describedby="chat-composer-hint"
                 className="!w-auto min-h-11 min-w-20 flex-1 resize-none overflow-y-auto !rounded-2xl !px-3 !py-2.5 max-h-32 text-base leading-snug"
               />
-              {input.length > 6000 && (
-                <span className="shrink-0 self-center text-[13px] text-mist-500">
+              {keylessLimitApplies && input.length > 6000 && (
+                <span
+                  data-testid="keyless-char-count"
+                  className={`shrink-0 self-center text-[13px] ${
+                    overKeylessLimit ? 'text-rosesoft-300' : 'text-mist-500'
+                  }`}
+                >
                   {input.length}/8000
                 </span>
               )}
@@ -2932,6 +2947,18 @@ export default function AIChat({
                 )}
               </button>
             </div>
+            {overKeylessLimit && (
+              <p
+                data-testid="keyless-limit-warning"
+                aria-live="polite"
+                className="mx-auto w-full max-w-[56rem] px-1 pt-1.5 text-[12px] leading-snug text-rosesoft-300"
+              >
+                {tr(
+                  'This message is over the 8,000-character limit for free Keyless AI, so it cannot be sent as it is. Shorten it, use the Offline CBT Guide, or switch to your own API key. Your draft stays here.',
+                  'এই বার্তাটি ফ্রি Keyless AI-এর ৮,০০০ অক্ষরের সীমার বেশি, তাই এভাবে পাঠানো যাবে না। ছোট করুন, Offline CBT Guide ব্যবহার করুন, অথবা নিজের API কীতে যান। আপনার লেখাটি এখানেই থাকবে।',
+                )}
+              </p>
+            )}
             <span role="status" className="sr-only">
               {listening
                 ? tr('Listening… tap mic to stop', 'শুনছি… থামাতে মাইকে চাপ দিন')
