@@ -19,6 +19,12 @@
  * linked page itself says).
  */
 
+/**
+ * Date the curated source links/summaries were last reviewed (#128).
+ * Shown to readers as-is; update only after an actual re-check.
+ */
+export const WEB_NOTES_SOURCES_CHECKED = '2026-12-14';
+
 export interface WebNote {
   id: string;
   /** Person the note is summarised from. */
