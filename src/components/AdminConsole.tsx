@@ -1348,7 +1348,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                     {mayDeleteUserSummary &&
                       (confirmDeleteUid === entry.uid ? (
                         <div
-                          role="alertdialog"
+                          role="group"
                           aria-label={`Remove entry for ${entry.displayName}?`}
                           className="flex shrink-0 flex-wrap items-center gap-1.5"
                         >
@@ -1776,7 +1776,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                       </button>
                       {confirmDeleteNoteId === item.id ? (
                         <span
-                          role="alertdialog"
+                          role="group"
                           aria-label={`Delete note ${item.title}?`}
                           className="flex flex-wrap items-center gap-2"
                         >
@@ -1862,28 +1862,35 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                                 {mayEditSiteContent && diff.length > 0 && (
                                   <div className="mt-2 flex flex-wrap gap-2">
                                     {confirmRollbackKey === rollbackKey ? (
-                                      <>
+                                      <div
+                                        role="group"
+                                        aria-label={tr(
+                                          `Restore version ${ver.version}?`,
+                                          `সংস্করণ ${ver.version} ফিরিয়ে আনবেন?`,
+                                        )}
+                                        className="flex flex-wrap gap-2"
+                                      >
                                         <button
                                           type="button"
                                           disabled={historyBusyId === item.id}
                                           onClick={() => void handleRollbackVersion(item, ver)}
-                                          className="rounded-lg bg-glow-500/25 px-2.5 py-1 text-[11px] font-semibold text-glow-300"
+                                          className="min-h-11 rounded-lg bg-glow-500/25 px-3 text-xs font-semibold text-glow-300"
                                         >
                                           {tr('Confirm restore', 'ফিরিয়ে আনা নিশ্চিত করুন')}
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => setConfirmRollbackKey(null)}
-                                          className="rounded-lg px-2 py-1 text-[11px] text-mist-400"
+                                          className="min-h-11 rounded-lg px-3 text-xs text-mist-400"
                                         >
                                           {t('admin.cancel')}
                                         </button>
-                                      </>
+                                      </div>
                                     ) : (
                                       <button
                                         type="button"
                                         onClick={() => setConfirmRollbackKey(rollbackKey)}
-                                        className="rounded-lg border border-glow-400/35 px-2.5 py-1 text-[11px] font-semibold text-glow-300 hover:bg-glow-500/15"
+                                        className="min-h-11 rounded-lg border border-glow-400/35 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/15"
                                       >
                                         {tr(
                                           `Restore v${ver.version}`,
@@ -2047,7 +2054,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                       </div>
                       {confirmRemoveEmail === mod.email ? (
                         <div
-                          role="alertdialog"
+                          role="group"
                           aria-label={t('admin.removeModeratorConfirm', {
                             email: mod.email,
                           })}

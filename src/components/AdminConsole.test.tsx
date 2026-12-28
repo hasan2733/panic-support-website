@@ -590,11 +590,13 @@ describe('AdminConsole UI & security gate', () => {
     ).toBeInTheDocument();
     expect(screen.getAllByText('new@example.com').length).toBeGreaterThan(0);
 
-    // Remove with an accessible confirm dialog.
+    // Remove with an accessible inline confirmation group.
     fireEvent.click(
       screen.getByRole('button', { name: 'Remove mod@example.com' }),
     );
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: /mod@example\.com/i }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm remove' }));
     await waitFor(() =>
       expect(removeModerator).toHaveBeenCalledWith(

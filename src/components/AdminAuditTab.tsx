@@ -124,7 +124,7 @@ export function AdminAuditTab({
               <p className="mt-2 text-sm font-semibold text-mist-100">
                 {entry.targetLabel || entry.targetId}
               </p>
-              <p className="mt-0.5 text-[11px] text-mist-500">
+              <p className="mt-0.5 break-words text-[11px] text-mist-500">
                 {tr('Actor hash:', 'অ্যাক্টর হ্যাশ:')}{' '}
                 <code className="font-mono text-mist-300">
                   {entry.actorEmailHash.slice(0, 12)}
@@ -134,28 +134,28 @@ export function AdminAuditTab({
               </p>
 
               {entry.diffSummary.length > 0 && (
-                <div className="mt-3 overflow-x-auto rounded-xl border border-night-700/70 bg-night-950/50 p-2.5">
-                  <table className="w-full min-w-[360px] text-left text-xs">
+                <div className="mt-3 rounded-xl border border-night-700/70 bg-night-950/50 p-2.5 sm:overflow-x-auto">
+                  <table className="responsive-data-table w-full text-left text-xs sm:min-w-[360px]">
                     <thead>
                       <tr className="border-b border-night-700/70 text-mist-500">
-                        <th className="py-1 pr-2 font-medium">{tr('Field', 'ফিল্ড')}</th>
-                        <th className="py-1 pr-2 font-medium">{tr('Before', 'আগে')}</th>
-                        <th className="py-1 font-medium">{tr('After', 'পরে')}</th>
+                        <th scope="col" className="py-1 pr-2 font-medium">{tr('Field', 'ফিল্ড')}</th>
+                        <th scope="col" className="py-1 pr-2 font-medium">{tr('Before', 'আগে')}</th>
+                        <th scope="col" className="py-1 font-medium">{tr('After', 'পরে')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {entry.diffSummary.map((d, i) => (
                         <tr
                           key={`${entry.id}-${d.field}-${i}`}
-                          className="border-b border-night-800/60 last:border-0"
+                          className="sm:border-b sm:border-night-800/60 sm:last:border-0"
                         >
-                          <td className="py-1.5 pr-2 font-medium text-mist-300">
+                          <td data-row-header="true" className="py-1.5 pr-2 font-medium text-mist-300">
                             {AUDIT_FIELD_LABELS[d.field]?.[language] ?? d.field}
                           </td>
-                          <td className="py-1.5 pr-2 text-mist-500">
+                          <td data-label={tr('Before', 'আগে')} className="py-1.5 pr-2 text-mist-500">
                             {d.before || '—'}
                           </td>
-                          <td className="py-1.5 text-glow-300">
+                          <td data-label={tr('After', 'পরে')} className="py-1.5 text-glow-300">
                             {d.after || '—'}
                           </td>
                         </tr>
