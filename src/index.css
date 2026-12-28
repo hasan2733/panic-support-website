@@ -464,10 +464,21 @@ html[data-theme="midnight"] {
   .text-glow-300 {
     color: var(--text-glow);
   }
+  .text-glow-300\/70,
+  .text-glow-300\/80 {
+    color: var(--text-glow);
+  }
   .text-glow-400 {
     color: var(--text-glow);
   }
-  .text-rosesoft-300 {
+  .text-rosesoft-300,
+  .text-rosesoft-300\/80 {
+    color: var(--text-rosesoft);
+  }
+  .hover\:text-glow-300:hover {
+    color: var(--text-glow);
+  }
+  .hover\:text-rosesoft-300:hover {
     color: var(--text-rosesoft);
   }
 }
