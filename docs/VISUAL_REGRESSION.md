@@ -35,9 +35,10 @@ data, so the suite seeds everything before the app loads:
   (otherwise BN Learn races the sequential AI-summary chain),
   the data-saver suggestion is seeded dismissed, and
   `navigator.onLine`/`connection` are pinned so environment
-  banners cannot appear in one run only. Font loads are
-  asserted (`document.fonts.check`) so a font-fetch failure is
-  a clear error, not a fallback-font diff.
+  banners cannot appear in one run only. Font faces are
+  polled until Figtree and Noto Sans Bengali are actually loaded
+  (`document.fonts.check` returns true for unknown families), so
+  a slow font fetch cannot capture fallback-font rendering.
 - Fresh browser context per test; `localStorage` seeded with
   guest mode (`psw_guest_mode=1`), language (`psw_language`) and
   appearance (`psw_appearance` theme). No real accounts or data.
@@ -148,3 +149,5 @@ excludes `tests/visual` so the Node-only project stays DOM-free.
 Panic captures pin the dialog scroll position to the top after fonts settle, for the same scroll-anchoring reason as chat.
 
 <!-- follow-up after panic-pinned baselines -->
+
+<!-- follow-up after font-face-poll baselines -->
