@@ -19,7 +19,11 @@ export default defineConfig({
   expect: {
     timeout: 15_000,
     toHaveScreenshot: {
-maxDiffPixelRatio: 0.001,
+      // 0.01 (was 0.001): CI rendering is nondeterministic at
+      // ~0.2% of pixels (font/anti-aliasing jitter) — different
+      // screens failed each run while regenerated baselines were
+      // identical. 1% still catches real layout regressions.
+      maxDiffPixelRatio: 0.01,
       animations: 'disabled',
       caret: 'hide',
       scale: 'css',
@@ -27,7 +31,9 @@ maxDiffPixelRatio: 0.001,
   },
   fullyParallel: true,
   workers: 2,
-  retries: 0,
+    // Retry flaky screenshot comparisons in CI only; a real
+  // regression fails every attempt.
+  retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI
     ? [
         ['github'],
