@@ -42,9 +42,23 @@ Measured at introduction: about 17kB raw / 6kB gzip total.
 ## Offline
 
 Both files are in the service-worker precache (`PUBLIC_SHELL` in
-`src/pwa/precache.ts`), and navigations to `/crisis.html` are
-cache-first with a background refresh, so the page opens offline
+`src/pwa/precache.ts`), and navigations to `/crisis.html` serve the
+cached copy with a background refresh, so the page opens offline
 after the first visit and never overwrites the cached app shell.
+
+First-hit guard (#542): a returning visitor once got the SPA shell
+on the first `/crisis.html` open (no numbers; reload was fine) —
+the shell had been stored under the crisis path, then background
+refresh repaired it. The worker now validates the standalone
+marker/`tel:` links before caching or serving the crisis page (and
+the script), evicts and bypasses a poisoned entry with an
+HTTP-cache-reloading fetch plus one cache-busted retry, and serves
+its own emergency-numbers fallback if the standalone page cannot
+be obtained — a crisis URL never renders the SPA. Install
+precaches the crisis page separately from `addAll` for the same
+reason, the shell cache version was bumped so pre-fix caches are
+dropped on activate, and hosting sends `no-store` for
+`/crisis.html`/`/crisis.js`.
 
 ## 2G test method (manual evidence)
 
