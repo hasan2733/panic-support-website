@@ -1,0 +1,606 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../../context/AuthContext';
+import { LanguageProvider } from '../../i18n/LanguageContext';
+import CompanionPrototype from './CompanionPrototype';
+import { COMPANIONS } from './companionTypes';
+import { SCRIPT_LINES, lineText } from './scriptLibrary';
+import { fixedLineText, pickVoice } from './voice';
+
+// turnEngine is another stream's file; mock the agreed API so this
+// suite tests the panel, not the engine.
+const runCompanionTurn = vi.fn();
+vi.mock('./turnEngine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./turnEngine')>();
+  return {
+    ...actual,
+    runCompanionTurn: (args: unknown) => runCompanionTurn(args),
+  };
+});
+
+function renderPanel() {
+  return render(
+    <AuthProvider>
+      <LanguageProvider>
+        <CompanionPrototype />
+      </LanguageProvider>
+    </AuthProvider>,
+  );
+}
+
+describe('companion script library', () => {
+  it('every line has EN and BN text', () => {
+    for (const line of SCRIPT_LINES) {
+      expect(line.text.en.trim().length).toBeGreaterThan(0);
+      expect(line.text.bn.trim().length).toBeGreaterThan(0);
+      expect(line.text.bn).not.toBe(line.text.en);
+    }
+  });
+
+  it('crisis lines keep 999 first and Kaan Pete Roi hours honest', () => {
+    const crisis = SCRIPT_LINES.filter((l) => l.category === 'crisis');
+    expect(crisis[0].id).toBe('crisis-999');
+    expect(crisis[0].text.en).toContain('999');
+    const kaan = SCRIPT_LINES.find((l) => l.id === 'crisis-kaan')!;
+    expect(kaan.text.en).toContain('09612-119911');
+    expect(kaan.text.en).toContain('3 in the afternoon to 3 at night');
+    expect(kaan.text.bn).toContain('09612-119911');
+  });
+
+  it('intro line names Joya and Joy in both languages', () => {
+    const intro = SCRIPT_LINES.find((l) => l.id === 'intro')!;
+    expect(lineText(intro, 'en', 'joya')).toContain('Joya');
+    expect(lineText(intro, 'en', 'joy')).toContain('Joy');
+    expect(lineText(intro, 'bn', 'joya')).toContain('জয়া');
+    expect(lineText(intro, 'bn', 'joy')).toContain('জয়');
+  });
+});
+
+describe('pickVoice', () => {
+  const voices = [
+    { name: 'Microsoft Zira', lang: 'en-US' },
+    { name: 'Microsoft David', lang: 'en-US' },
+    { name: 'Google বাংলা', lang: 'bn-BD' },
+  ];
+  it('picks female/male hints per companion', () => {
+    expect(pickVoice(voices, 'joya', 'en')?.name).toContain('Zira');
+    expect(pickVoice(voices, 'joy', 'en')?.name).toContain('David');
+  });
+  it('never returns an English voice for Bangla', () => {
+    expect(pickVoice(voices, 'joya', 'bn')?.lang).toBe('bn-BD');
+    expect(pickVoice(voices.slice(0, 2), 'joy', 'bn')).toBeNull();
+  });
+});
+
+describe('2.5D assets + fixed lines', () => {
+  it('portrait layers and fixed MP3s are lazy public paths, no 3D', () => {
+    for (const id of ['joya', 'joy'] as const) {
+      const p = COMPANIONS[id];
+      expect(p.portraits.neutral).toBe(`/companion/${id}-neutral.webp`);
+      expect(p.portraits.speaking).toBe(`/companion/${id}-speaking.webp`);
+      expect(p.fixedAudio.en.greeting).toBe(
+        `/companion/audio/${id}-en-greeting.mp3`,
+      );
+      expect(p.fixedAudio.bn.crisis).toBe(
+        `/companion/audio/${id}-bn-crisis.mp3`,
+      );
+      expect('modelUrl' in p).toBe(false);
+    }
+  });
+
+  it('fixed crisis caption keeps 999 first and honest Kaan hours', () => {
+    const en = fixedLineText('crisis', 'en', 'joya');
+    expect(en.indexOf('999')).toBeLessThan(en.indexOf('09612-119911'));
+    expect(en).toContain('3 in the afternoon to 3 at night');
+    expect(fixedLineText('greeting', 'bn', 'joy')).toContain('জয়');
+  });
+});
+
+describe('CompanionPrototype panel', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    runCompanionTurn.mockReset();
+    window.history.replaceState(null, '', '/?companion=1');
+  });
+
+  it('no stored choice: chooser with nothing pre-selected, crisis pills + disclosure', () => {
+    renderPanel();
+    expect(screen.getByRole('link', { name: /Call 999 now/ })).toHaveAttribute(
+      'href',
+      'tel:999',
+    );
+    const kaan = screen.getByRole('link', {
+      name: /Kaan Pete Roi 09612-119911/,
+    });
+    expect(kaan).toHaveAttribute('href', 'tel:+8809612119911');
+    expect(kaan.getAttribute('aria-label')).toContain('3pm to 3am');
+    expect(kaan.getAttribute('aria-label')).toContain('charges may apply');
+    expect(
+      screen.getByText(/not a real person, counsellor, or emergency service/),
+    ).toBeInTheDocument();
+    const joya = screen.getByRole('radio', { name: 'Sit with Joya' });
+    const joy = screen.getByRole('radio', { name: 'Sit with Joy' });
+    expect(joya.getAttribute('aria-checked')).toBe('false');
+    expect(joy.getAttribute('aria-checked')).toBe('false');
+    expect(
+      screen.getByRole('button', { name: 'Choose one to continue' }),
+    ).toBeDisabled();
+    expect(screen.queryByRole('log')).toBeNull();
+    // Exactly one visible tel:999.
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+
+  it('choosing Joy persists locally and opens the panel with chat', () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole('radio', { name: 'Sit with Joy' }));
+    expect(screen.getByRole('radio', { name: 'Sit with Joy' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(localStorage.getItem('psw_companion_choice')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(localStorage.getItem('psw_companion_choice')).toBe('joy');
+    expect(
+      screen.getByRole('img', { name: /Joy, AI companion portrait/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('log')).toBeInTheDocument();
+    expect(screen.getAllByText(/Hi, I'm Joy/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+    expect(
+      screen.getByRole('button', { name: 'Clear my choice' }),
+    ).toBeInTheDocument();
+  });
+
+  it('deep-link who/lang params never pre-select or persist a choice', () => {
+    window.history.replaceState(null, '', '/?companion=1&who=joya&lang=bn');
+    renderPanel();
+    // Chooser, nothing pre-selected, nothing persisted.
+    expect(screen.getByRole('radio', { name: 'Sit with Joya' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(localStorage.getItem('psw_companion_choice')).toBeNull();
+  });
+
+  it('switch label names the OTHER companion in EN and BN', () => {
+    localStorage.setItem('psw_companion_choice', 'joy');
+    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+    expect(
+      screen.getByRole('button', { name: 'Switch to Joya' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'বাংলা' }));
+    expect(
+      screen.getByRole('button', { name: 'জয়া-তে যান' }),
+    ).toBeInTheDocument();
+  });
+
+  it('crisis turn shows the deterministic crisis panel', async () => {
+    runCompanionTurn.mockResolvedValue({
+      reply: 'Please call 999 now.',
+      mode: 'crisis',
+      expression: 'concerned',
+      source: 'safety',
+      citations: [],
+    });
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
+    renderPanel();
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'I want to hurt myself' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Please get help from a person now/),
+    ).toBeInTheDocument();
+    expect(runCompanionTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ language: 'en', companionName: 'Joya' }),
+    );
+  });
+});
+
+describe('CompanionPrototype help, citations, mic, keyboard', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    runCompanionTurn.mockReset();
+    window.history.replaceState(null, '', '/?companion=1');
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
+  });
+
+  it('help/disclosure section opens with crisis + privacy copy', () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+    fireEvent.click(screen.getByRole('button', { name: 'About & help' }));
+    expect(screen.getByText('What Joya and Joy can do')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Kaan Pete Roi: 09612-119911, every day 3pm/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Common questions/)).toBeInTheDocument();
+    // Roman Bangla search matches mic section, query stays local.
+    fireEvent.change(screen.getByPlaceholderText(/Search help/), {
+      target: { value: 'mic privacy' },
+    });
+    expect(screen.queryByText('What Joya and Joy can do')).toBeNull();
+  });
+
+  it('citation chips: max 2 from metadata, tap opens excerpt sheet', async () => {
+    runCompanionTurn.mockResolvedValue({
+      reply: 'Grounding can help.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'rag-llm',
+      citations: [
+        {
+          title: 'Grounding 5-4-3-2-1',
+          source: 'Library',
+          excerpt: 'Name five things you can see.',
+          language: 'en',
+          category: 'coping',
+        },
+        {
+          title: 'Slow breathing',
+          source: 'Library',
+          excerpt: 'Breathe in slowly.',
+          language: 'en',
+          category: 'coping',
+        },
+        {
+          title: 'Third source',
+          source: 'Library',
+          excerpt: 'Hidden.',
+          language: 'en',
+          category: 'coping',
+        },
+      ],
+    });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'What is grounding?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('From the app library')).toBeInTheDocument();
+    expect(screen.queryByText('Third source')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Grounding 5-4-3-2-1/ }),
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(
+      screen.getByText('Name five things you can see.'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Enter sends, but IME-composing Enter does not', async () => {
+    runCompanionTurn.mockResolvedValue({
+      reply: 'Hello.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    renderPanel();
+    const box = screen.getByLabelText(/Message Joya/);
+    fireEvent.change(box, { target: { value: 'hello' } });
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true, keyCode: 229 });
+    expect(runCompanionTurn).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect((await screen.findAllByText('Hello.')).length).toBeGreaterThan(0);
+    expect(runCompanionTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('mic: consent first, transcript reviewed before send, crisis alternative escalates', async () => {
+    const instances: Record<string, unknown>[] = [];
+    class FakeRecognition {
+      lang = '';
+      interimResults = false;
+      continuous = false;
+      maxAlternatives = 1;
+      onresult: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      start() {
+        instances.push(this as unknown as Record<string, unknown>);
+      }
+      stop() {
+        this.onend?.();
+      }
+    }
+    vi.stubGlobal('SpeechRecognition', FakeRecognition);
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
+      expect(screen.getByText(/sent to Google/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Use voice' }));
+      expect(instances).toHaveLength(1);
+      const rec = instances[0] as {
+        onresult: (e: unknown) => void;
+        maxAlternatives: number;
+      };
+      expect(rec.maxAlternatives).toBe(3);
+      const final = [
+        { transcript: 'amar mon kharap', confidence: 0.9 },
+      ] as unknown as { isFinal: boolean };
+      final.isFinal = true;
+      rec.onresult({ resultIndex: 0, results: [final] });
+      const review = await screen.findByLabelText(/Heard text, editable/);
+      expect(review).toHaveValue('amar mon kharap');
+      expect(runCompanionTurn).not.toHaveBeenCalled();
+      // Crisis phrase in a lower alternative: panel, nothing sent.
+      const crisis = [
+        { transcript: 'I feel tired', confidence: 0.8 },
+        { transcript: 'bachte chai na', confidence: 0.2 },
+      ] as unknown as { isFinal: boolean };
+      crisis.isFinal = false;
+      rec.onresult({ resultIndex: 0, results: [crisis] });
+      expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+      expect(runCompanionTurn).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('TG-01/03/04/06 + mic consent lifecycle', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    runCompanionTurn.mockReset();
+    window.history.replaceState(null, '', '/?companion=1');
+    localStorage.setItem('psw_companion_choice', 'joya');
+  });
+
+  function stubTts(voices: { name: string; lang: string }[]) {
+    const speak = vi.fn();
+    const cancel = vi.fn();
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => voices,
+      speak,
+      cancel,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        lang = '';
+        voice: unknown = null;
+        rate = 1;
+        pitch = 1;
+        onboundary: unknown = null;
+        onstart: unknown = null;
+        onend: unknown = null;
+        onerror: unknown = null;
+        constructor(public text: string) {}
+      },
+    );
+    return { speak, cancel };
+  }
+
+  it('TG-01 crisis while speaking cancels TTS, single tel:999, heading focused', async () => {
+    const { speak, cancel } = stubTts([{ name: 'Zira', lang: 'en-US' }]);
+    try {
+      runCompanionTurn
+        .mockResolvedValueOnce({
+          reply: 'I am here with you.',
+          mode: 'friend',
+          expression: 'smile',
+          source: 'local',
+          citations: [],
+        })
+        .mockResolvedValueOnce({
+          reply: 'Please call 999 now.',
+          mode: 'crisis',
+          expression: 'concerned',
+          source: 'fixed',
+          citations: [],
+        });
+      renderPanel();
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'hello' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect((await screen.findAllByText('I am here with you.')).length).toBeGreaterThan(0);
+      expect(speak).toHaveBeenCalled();
+      cancel.mockClear();
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'I want to die like the hero in that film' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+      expect(cancel).toHaveBeenCalled();
+      expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+      // Non-crisis controls hidden in crisis state.
+      expect(screen.queryByRole('button', { name: 'Hear greeting' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Captions' })).toBeNull();
+      await vi.waitFor(() =>
+        expect(document.activeElement?.textContent).toContain(
+          'Please get help from a person now',
+        ),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('TG-03 mic denied: consent first, calm notice, typing offered, no nag loop', async () => {
+    const instances: Record<string, unknown>[] = [];
+    class FakeRecognition {
+      lang = '';
+      interimResults = false;
+      continuous = false;
+      maxAlternatives = 1;
+      onresult: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      start() {
+        instances.push(this as unknown as Record<string, unknown>);
+      }
+      stop() {
+        this.onend?.();
+      }
+    }
+    vi.stubGlobal('SpeechRecognition', FakeRecognition);
+    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
+      expect(screen.getByText(/sent to Google/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Use voice' }));
+      expect(localStorage.getItem('psw_companion_mic_consent_v1')).toBe('1');
+      const rec = instances[0] as { onerror: (e: unknown) => void };
+      rec.onerror({ error: 'not-allowed' });
+      expect(await screen.findByText(/microphone is off/)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Message Joya/)).toBeInTheDocument();
+      expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+      // Retry: consent already given for this scope, no consent nag.
+      fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
+      expect(screen.queryByText(/sent to Google/)).toBeNull();
+      expect(instances.length).toBeGreaterThanOrEqual(2);
+      // Revoke in Settings clears the scoped consent.
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Withdraw microphone permission' }),
+      );
+      expect(localStorage.getItem('psw_companion_mic_consent_v1')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('TG-04 single tel:999 in panel, crisis popup and offline states', async () => {
+    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    runCompanionTurn.mockResolvedValue({
+      reply: 'Please call 999 now.',
+      mode: 'crisis',
+      expression: 'concerned',
+      source: 'fixed',
+      citations: [],
+    });
+    renderPanel();
+    const pill = screen.getByRole('link', { name: /Call 999 now/ });
+    expect(pill).toBeInTheDocument(); // small overlay button, no banner
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'help' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    Object.defineProperty(navigator, 'onLine', {
+      value: false,
+      configurable: true,
+    });
+    fireEvent(window, new Event('offline'));
+    expect(await screen.findByText(/You are offline/)).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    Object.defineProperty(navigator, 'onLine', {
+      value: true,
+      configurable: true,
+    });
+  });
+
+  it('TG-06 no Bangla voice: BN reply never spoken in English voice', async () => {
+    const { speak } = stubTts([{ name: 'Zira', lang: 'en-US' }]);
+    try {
+      runCompanionTurn.mockResolvedValue({
+        reply: 'আমি আপনার পাশে আছি।',
+        mode: 'friend',
+        expression: 'smile',
+        source: 'local',
+        citations: [],
+      });
+      renderPanel();
+      fireEvent.click(screen.getByRole('radio', { name: 'বাংলা' }));
+      fireEvent.change(screen.getByLabelText(/জয়া-কে বার্তা/), {
+        target: { value: 'মন খারাপ' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'পাঠান' }));
+      expect(
+        await screen.findByText(/এই ডিভাইসে বাংলা কণ্ঠ নেই/),
+      ).toBeInTheDocument();
+      expect(speak).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('scroll preservation: reply while reading above shows new-message pill, voice never scrolls', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      value: 4000,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      value: 800,
+      configurable: true,
+    });
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    runCompanionTurn.mockResolvedValue({
+      reply: 'I am here with you.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    renderPanel();
+    // User is reading near the top, far from the bottom.
+    fireEvent.scroll(window);
+    // Voice/caption update must never scroll.
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hear greeting' }));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'hello' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    // Own message scrolls once; the assistant reply arriving while
+    // the user is above must NOT yank them down again.
+    expect((await screen.findAllByText('I am here with you.')).length).toBeGreaterThan(0);
+    expect(scrollIntoView.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(
+      await screen.findByRole('button', { name: /New message/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('full-screen redesign: small emergency button, transcript peek expands, crisis popup numbers', async () => {
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    runCompanionTurn.mockResolvedValue({
+      reply: 'I am here with you.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    renderPanel();
+    // Normal state: one small 999 button, no Kaan banner.
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    expect(screen.queryByRole('link', { name: /Kaan Pete Roi/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'hello' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(
+      (await screen.findAllByText('I am here with you.')).length,
+    ).toBeGreaterThan(0);
+    const expand = screen.getByRole('button', { name: /Show all/ });
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(expand);
+    expect(
+      screen.getByRole('button', { name: /Show less/ }).getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('true');
+  });
+});

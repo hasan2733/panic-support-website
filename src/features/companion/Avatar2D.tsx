@@ -1,0 +1,807 @@
+/* eslint-disable react-refresh/only-export-components -- viseme/asset helpers are co-located with Avatar2D by design (single-file scope) and unit-tested directly. */
+/**
+ * Avatar2D — 2.5D layered portrait for Joya / Joy (original characters).
+ *
+ * Perf architecture (low-end Android budget): at most THREE portrait
+ * layers are ever mounted —
+ *   1. base neutral,
+ *   2. expression layer (blink ⇄ concerned, src-swapped),
+ *   3. mouth layer (speaking / oo / ee / closed / concerned-speaking,
+ *      src-swapped on the one img, never 8 mounted imgs).
+ * Decoded memory: 3 × 720×900 ≈ 7.8 MB, 3 × 480×600 ≈ 3.5 MB
+ * (8 mounted 720w layers would be ≈20.7 MB — tab-discard risk).
+ * First paint mounts only the neutral (fetchPriority high; chunk +
+ * neutral ≤ ~90 KB). Expression/mouth layers idle-prefetch after
+ * first paint, chosen character only, never precached; concerned
+ * loads only on guide/concerned entry, concerned-speaking only on
+ * guide entry. Viseme shapes (oo/ee/closed) idle-prefetch into the
+ * HTTP cache on fast/unknown connections only; on slow connections
+ * (2g/3g/Save-Data) speech uses the single speaking frame driven by
+ * amplitude, so no shape fetch ever competes with the audio stream.
+ *
+ * Width policy: 480w when DPR ≤ 1.5, Save-Data, or slow connection;
+ * 720w only when DPR ≥ 2 on a fast (4g/unknown) connection. Enforced
+ * via a capped `sizes` on srcset layers and direct src on the mouth
+ * layer. Each file ships as 480w-q80 + 720w-q75 under
+ * public/companion/.
+ *
+ * Viseme-lite: while speaking, the mouth shape is picked phoneme-ish
+ * from `spokenText` (English, Bengali script, Roman Bangla) on a
+ * weighted timeline, gated by live amplitude in `mouthRef`
+ * (near-silent moments close the mouth). Without `spokenText`:
+ * amplitude-only shapes. Shape swaps crossfade in ~100 ms (opacity
+ * dip + rAF smoothing, DOM writes only, no React re-render/frame).
+ * This is viseme-lite, not true lip-sync.
+ *
+ * Guide mode (`guideMode`, or concerned expression while speaking)
+ * uses concerned-speaking — never a smiling mouth in panic/crisis.
+ *
+ * Still / paused modes:
+ * - lowData prop OR Save-Data / 2g: exactly one 480w still
+ *   (concerned still in guide/concerned, else neutral).
+ * - reducedMotion: fully still — no breathing/blink/crossfade/mouth
+ *   cycling; one steady frame while talking.
+ * - Hidden tab or off-screen (IntersectionObserver +
+ *   visibilitychange): breathing, blink and mouth rAF all pause.
+ *
+ * Night themes: pass `darkTheme` (or set the CSS var
+ * `--companion-portrait-filter` on an ancestor, or `portraitFilter`)
+ * to dim the portrait — one filter on the wrapper, all layers
+ * together, no extra layer or brightness pop. Spec value:
+ * brightness(.84) saturate(.92) contrast(1.02); never below .82.
+ *
+ * Coordinator wiring (CompanionPrototype): pass `spokenText` = the
+ * exact text being spoken (same string as the caption, fixed lines
+ * and TTS alike), `guideMode` = true for panic-guide + crisis
+ * (panic-guide sets expression 'smile', so this prop is what selects
+ * concerned-speaking there), `darkTheme` for night/midnight themes,
+ * and optionally `speechStartedAt` = performance.now() from the
+ * voice onStart callback + `speechDurationMs` when known. All are
+ * optional; omitting them keeps amplitude-only behaviour.
+ *
+ * Base load failure → initials/gradient fallback; an overlay failure
+ * hides that layer and the base remains.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  COMPANIONS,
+  type AvatarExpression,
+  type AvatarState,
+  type CompanionId,
+  type CompanionLang,
+} from './companionTypes';
+
+/** Mouth shapes; 'open' is the existing speaking layer. */
+export type MouthShape = 'open' | 'oo' | 'ee' | 'closed';
+
+export type AvatarLayer =
+  | 'neutral'
+  | 'speaking'
+  | 'blink'
+  | 'concerned'
+  | 'oo'
+  | 'ee'
+  | 'closed'
+  | 'concerned-speaking';
+
+export interface Avatar2DProps {
+  companion: CompanionId;
+  language: CompanionLang;
+  expression: AvatarExpression;
+  state: AvatarState;
+  /** Mouth amplitude 0..1, updated by voice.ts callbacks (ref, no re-render). */
+  mouthRef: React.RefObject<number>;
+  reducedMotion: boolean;
+  lowData: boolean;
+  ariaLabel: string;
+  /** Exact text currently being spoken; enables viseme selection. */
+  spokenText?: string;
+  /** Panic-guide / crisis: concerned-speaking, concerned idle still. */
+  guideMode?: boolean;
+  /** Night/midnight theme: dim portrait per night spec. */
+  darkTheme?: boolean;
+  /** Explicit portrait filter; overrides darkTheme / CSS var. */
+  portraitFilter?: string;
+  /** performance.now() when audio/TTS actually started (voice onStart). */
+  speechStartedAt?: number;
+  /** Known/estimated utterance length; estimated from text if omitted. */
+  speechDurationMs?: number;
+  /** User is talking (mic live): attentive gaze + gentle nod cycle. */
+  listening?: boolean;
+  /** Hero: contain shows the whole body, cover crops to fill. */
+  fit?: 'cover' | 'contain';
+  /** Companion is thinking: gaze drifts down/side, then back. */
+  thinking?: boolean;
+}
+
+/** Gaze poses: subtle head/eye-region shift (2.5D, not eye tracking). */
+export type GazePose = 'center' | 'left' | 'right' | 'down' | 'nod';
+export const GAZE_TRANSFORMS: Record<GazePose, string> = {
+  center: 'translate(0%, 0%) rotate(0deg)',
+  left: 'translate(-0.55%, 0.1%) rotate(-0.5deg)',
+  right: 'translate(0.55%, 0.1%) rotate(0.5deg)',
+  down: 'translate(0%, 0.45%) rotate(0.25deg)',
+  nod: 'translate(0%, 0.7%) rotate(0.4deg)',
+};
+/** Listening: mostly eye contact, brief glances + nod. Thinking: down. */
+export const gazeSequence = (
+  mode: 'listening' | 'thinking' | 'idle',
+): { pose: GazePose; ms: number }[] =>
+  mode === 'listening'
+    ? [
+        { pose: 'center', ms: 2600 },
+        { pose: 'left', ms: 1100 },
+        { pose: 'center', ms: 2200 },
+        { pose: 'nod', ms: 900 },
+        { pose: 'center', ms: 2600 },
+        { pose: 'right', ms: 1100 },
+        { pose: 'center', ms: 2400 },
+        { pose: 'down', ms: 900 },
+      ]
+    : mode === 'thinking'
+      ? [
+          { pose: 'down', ms: 1800 },
+          { pose: 'left', ms: 1200 },
+          { pose: 'center', ms: 1600 },
+          { pose: 'right', ms: 1200 },
+        ]
+      : [
+          { pose: 'center', ms: 4200 },
+          { pose: 'left', ms: 1300 },
+          { pose: 'center', ms: 3800 },
+          { pose: 'right', ms: 1300 },
+          { pose: 'center', ms: 4200 },
+          { pose: 'down', ms: 1100 },
+        ];
+
+export const COMPANION_DARK_PORTRAIT_FILTER =
+  'brightness(.84) saturate(.92) contrast(1.02)';
+
+/** Panel is max-w-md (448px); stage is viewport minus padding below that. */
+export const AVATAR_SIZES = '(max-width: 448px) calc(100vw - 24px), 448px';
+/** Capped sizes so srcset can never pick 720w on the 480w policy. */
+const AVATAR_SIZES_480 = '240px';
+
+export const companionLayerSrc = (
+  companion: CompanionId,
+  layer: AvatarLayer,
+  width: 480 | 720,
+): string =>
+  width === 480
+    ? `/companion/${companion}-${layer}-480w.webp`
+    : `/companion/${companion}-${layer}.webp`;
+
+const layerSrcSet = (companion: CompanionId, layer: AvatarLayer): string =>
+  `${companionLayerSrc(companion, layer, 480)} 480w, ${companionLayerSrc(companion, layer, 720)} 720w`;
+
+export const mouthLayerForShape = (shape: MouthShape): AvatarLayer =>
+  shape === 'open' ? 'speaking' : shape;
+
+/* ------------------------------------------------------------------ */
+/* Viseme-lite mapping (EN / BN script / Roman Bangla)                 */
+/* ------------------------------------------------------------------ */
+
+export interface VisemeSegment {
+  shape: MouthShape;
+  /** Relative duration weight (1 ≈ one short syllable beat). */
+  weight: number;
+}
+
+const LATIN_DIGRAPHS: Record<string, [MouthShape, number]> = {
+  oo: ['oo', 1.1],
+  ou: ['oo', 1.1],
+  ew: ['oo', 1.1],
+  ue: ['oo', 1.1],
+  oi: ['oo', 1.1],
+  ee: ['ee', 1.1],
+  ea: ['ee', 1.1],
+  ie: ['ee', 1.1],
+  ey: ['ee', 1.1],
+  ei: ['ee', 1.1],
+  ay: ['ee', 1.1],
+  ai: ['open', 1.1],
+  aa: ['open', 1.1],
+  sh: ['ee', 0.6],
+  ch: ['ee', 0.6],
+  jh: ['ee', 0.6],
+  ph: ['ee', 0.6],
+  bh: ['closed', 0.6],
+  kh: ['open', 0.6],
+  gh: ['open', 0.6],
+  th: ['open', 0.6],
+  dh: ['open', 0.6],
+};
+
+function latinShape(ch: string): [MouthShape, number] {
+  if ('mbp'.includes(ch)) return ['closed', 0.7];
+  if ('ouw'.includes(ch)) return ['oo', 1];
+  if ('iey'.includes(ch)) return ['ee', 1];
+  if (ch === 'a') return ['open', 1];
+  if ('fvszjc'.includes(ch)) return ['ee', 0.55];
+  return ['open', 0.55]; // k g t d n l r h q x …
+}
+
+function bengaliShape(ch: string): [MouthShape, number] | null {
+  const code = ch.codePointAt(0) ?? 0;
+  if (code < 0x0980 || code > 0x09fe) return null;
+  if ('মবপ'.includes(ch)) return ['closed', 0.7];
+  if ('উঊওঔুূোৌ'.includes(ch)) return ['oo', 1];
+  if ('ইঈএঐিীেৈ'.includes(ch)) return ['ee', 1];
+  if ('অআা'.includes(ch)) return ['open', 1];
+  if ('ফভশষসজচছঝয'.includes(ch)) return ['ee', 0.55];
+  if (ch === '্') return ['closed', 0.3]; // virama: cluster closure
+  if ('ংঃঁ'.includes(ch)) return ['closed', 0.45];
+  if (ch === '।') return ['closed', 1.6]; // danda: sentence pause
+  return ['open', 0.55];
+}
+
+/**
+ * Weighted mouth-shape timeline for a spoken line. Consecutive equal
+ * shapes merge, so no shape flickers for a single letter. Pauses
+ * (spaces, punctuation) close the mouth.
+ */
+export function visemeSequence(text: string): VisemeSegment[] {
+  const chars = Array.from(text.toLowerCase());
+  const segments: VisemeSegment[] = [];
+  const push = (shape: MouthShape, weight: number) => {
+    const last = segments[segments.length - 1];
+    if (last && last.shape === shape) last.weight += weight;
+    else segments.push({ shape, weight });
+  };
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    const pair = ch + (chars[i + 1] ?? '');
+    const digraph = LATIN_DIGRAPHS[pair];
+    if (digraph && /^[a-z]{2}$/.test(pair)) {
+      push(digraph[0], digraph[1]);
+      i += 1;
+      continue;
+    }
+    if (/[a-z]/.test(ch)) {
+      const [shape, weight] = latinShape(ch);
+      push(shape, weight);
+      continue;
+    }
+    const bn = bengaliShape(ch);
+    if (bn) {
+      push(bn[0], bn[1]);
+      continue;
+    }
+    if (/\s/.test(ch)) push('closed', 0.35);
+    else if (',;:'.includes(ch)) push('closed', 0.8);
+    else if ('.!?…'.includes(ch)) push('closed', 1.6);
+    // Digits / quotes / dashes: no shape of their own.
+  }
+  return segments;
+}
+
+/** Shape at a 0..1 progress point through the weighted timeline. */
+export function visemeAtProgress(
+  sequence: VisemeSegment[],
+  progress: number,
+): MouthShape {
+  if (sequence.length === 0 || progress >= 1) return 'closed';
+  const total = sequence.reduce((sum, s) => sum + s.weight, 0);
+  let target = Math.max(0, progress) * total;
+  for (const segment of sequence) {
+    if (target < segment.weight) return segment.shape;
+    target -= segment.weight;
+  }
+  return 'closed';
+}
+
+/** Rough spoken length when the coordinator does not know it. */
+export function estimateSpeechMs(
+  text: string,
+  language: CompanionLang,
+): number {
+  const units = visemeSequence(text).reduce((sum, s) => sum + s.weight, 0);
+  // ~68 ms per weight EN/Roman, ~85 ms BN script (slower syllables).
+  return Math.max(600, units * (language === 'bn' ? 85 : 68));
+}
+
+/** Amplitude-only fallback shape (no spoken text available). */
+export function amplitudeViseme(amplitude: number): MouthShape {
+  if (amplitude < 0.12) return 'closed';
+  if (amplitude < 0.45) return 'ee';
+  return 'open';
+}
+
+/* ------------------------------------------------------------------ */
+/* Connection / width policy                                           */
+/* ------------------------------------------------------------------ */
+
+interface ConnectionLike {
+  saveData?: boolean;
+  effectiveType?: string;
+  addEventListener?: (type: string, listener: () => void) => void;
+  removeEventListener?: (type: string, listener: () => void) => void;
+}
+
+const connection = (): ConnectionLike | undefined =>
+  typeof navigator !== 'undefined'
+    ? (navigator as Navigator & { connection?: ConnectionLike }).connection
+    : undefined;
+
+/** Save-Data or 2g: single still, nothing else loads. */
+const stillConnection = (): boolean => {
+  const conn = connection();
+  return Boolean(
+    conn &&
+    (conn.saveData ||
+      conn.effectiveType === 'slow-2g' ||
+      conn.effectiveType === '2g'),
+  );
+};
+
+/** Slow enough that viseme shape fetches must not compete with audio. */
+const slowConnection = (): boolean => {
+  const conn = connection();
+  return Boolean(
+    conn &&
+    (conn.saveData ||
+      conn.effectiveType === 'slow-2g' ||
+      conn.effectiveType === '2g' ||
+      conn.effectiveType === '3g'),
+  );
+};
+
+/** 720w only for DPR ≥ 2 on a fast/unknown connection; else 480w. */
+export function preferredPortraitWidth(): 480 | 720 {
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  if (dpr < 2 || slowConnection()) return 480;
+  return 720;
+}
+
+function useConnectionTick(): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const conn = connection();
+    if (!conn?.addEventListener) return;
+    const onChange = () => setTick((t) => t + 1);
+    conn.addEventListener('change', onChange);
+    return () => conn.removeEventListener?.('change', onChange);
+  }, []);
+  return tick;
+}
+
+/** Pause animation when the tab is hidden or the panel off-screen. */
+function useAnimationActive(
+  ref: React.RefObject<HTMLDivElement | null>,
+): boolean {
+  const [visible, setVisible] = useState(
+    () => typeof document === 'undefined' || !document.hidden,
+  );
+  const [inView, setInView] = useState(true);
+  useEffect(() => {
+    const onVisibility = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => setInView(entries.some((e) => e.isIntersecting)),
+      { threshold: 0.05 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return visible && inView;
+}
+
+/* ------------------------------------------------------------------ */
+/* Component — max 3 mounted portrait layers                           */
+/* ------------------------------------------------------------------ */
+
+export default function Avatar2D({
+  companion,
+  language,
+  expression,
+  state,
+  mouthRef,
+  reducedMotion,
+  lowData,
+  ariaLabel,
+  spokenText,
+  guideMode = false,
+  darkTheme = false,
+  portraitFilter,
+  speechStartedAt,
+  speechDurationMs,
+  listening = false,
+  fit = 'cover',
+  thinking = false,
+}: Avatar2DProps) {
+  const profile = COMPANIONS[companion];
+  const connectionTick = useConnectionTick();
+  // Recomputed on connection change; DPR is read fresh each render.
+  void connectionTick;
+  const still = lowData || stillConnection();
+  const width = still ? 480 : preferredPortraitWidth();
+  const sizes = width === 480 ? AVATAR_SIZES_480 : AVATAR_SIZES;
+  const speaking = state === 'speaking';
+  const concerned = expression === 'concerned' || guideMode;
+  const guideSpeaking = speaking && concerned;
+  const visemeAllowed = !slowConnection();
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const animationActive = useAnimationActive(containerRef);
+  const animate = animationActive && !reducedMotion && !still;
+
+  const [blinking, setBlinking] = useState(false);
+  const [gaze, setGaze] = useState<GazePose>('center');
+  const [failed, setFailed] = useState(false);
+  const [expressionFailed, setExpressionFailed] = useState(false);
+  const [mouthFailed, setMouthFailed] = useState(false);
+  const [extrasReady, setExtrasReady] = useState(false);
+  const mouthEl = useRef<HTMLImageElement | null>(null);
+  const mouthShape = useRef<AvatarLayer>('speaking');
+  const failedShapes = useRef(new Set<AvatarLayer>());
+
+  const sequence = useMemo(
+    () => (spokenText ? visemeSequence(spokenText) : []),
+    [spokenText],
+  );
+
+  // Reset fallbacks / prefetch latch when the companion changes, so
+  // only the newly chosen character's layers ever load.
+  useEffect(() => {
+    setFailed(false);
+    setExpressionFailed(false);
+    setMouthFailed(false);
+    setExtrasReady(false);
+    failedShapes.current = new Set();
+    mouthShape.current = 'speaking';
+  }, [companion]);
+
+  // Idle-prefetch after first paint: mount expression + mouth layers
+  // (blink + speaking) and, on fast connections, warm oo/ee/closed
+  // into the HTTP cache (unmounted, evictable). Speaking/guide entry
+  // mounts the needed layer immediately instead (see render).
+  useEffect(() => {
+    if (still || extrasReady) return;
+    let idleId = 0;
+    let timer = 0;
+    let cancelled = false;
+    const ready = () => {
+      if (cancelled) return;
+      if (document.hidden) {
+        timer = window.setTimeout(ready, 1000);
+        return;
+      }
+      setExtrasReady(true);
+      if (!reducedMotion && visemeAllowed) {
+        (['oo', 'ee', 'closed'] as AvatarLayer[]).forEach((layer, i) => {
+          window.setTimeout(() => {
+            if (cancelled) return;
+            const img = new Image();
+            img.src = companionLayerSrc(companion, layer, width);
+            // Warm cache/decode; reference dropped so the bitmap is
+            // evictable — mounted layer count stays at 3.
+            img.decode?.().catch(() => undefined);
+          }, i * 350);
+        });
+      }
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(ready, { timeout: 1500 });
+    } else {
+      timer = window.setTimeout(ready, 600);
+    }
+    return () => {
+      cancelled = true;
+      if (idleId) window.cancelIdleCallback?.(idleId);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [still, extrasReady, companion, reducedMotion, visemeAllowed, width]);
+
+  // A failed blink must not block the concerned layer later (or v.v.).
+  useEffect(() => setExpressionFailed(false), [concerned]);
+
+  // Blink loop (never while speaking, concerned/guide, still, reduced,
+  // hidden or off-screen).
+  useEffect(() => {
+    if (!animate || speaking || concerned) return;
+    let alive = true;
+    let timer = 0;
+    const loop = () => {
+      timer = window.setTimeout(
+        () => {
+          if (!alive) return;
+          setBlinking(true);
+          window.setTimeout(() => alive && setBlinking(false), 150);
+          loop();
+        },
+        listening ? 2100 + Math.random() * 1600 : 2600 + Math.random() * 2200,
+      );
+    };
+    loop();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [animate, speaking, concerned, listening]);
+
+  // Gaze: eye-contact first, brief glances away, nod while listening.
+  // Speaking holds centre (talking to the user); concerned/guide holds
+  // centre too — no wandering eyes in crisis. Reduced motion / still /
+  // hidden: centre, no cycle.
+  useEffect(() => {
+    if (!animate || speaking || concerned) {
+      setGaze('center');
+      return;
+    }
+    const seq = gazeSequence(
+      listening ? 'listening' : thinking ? 'thinking' : 'idle',
+    );
+    let alive = true;
+    let timer = 0;
+    let i = 0;
+    const step = () => {
+      if (!alive) return;
+      setGaze(seq[i % seq.length].pose);
+      timer = window.setTimeout(step, seq[i % seq.length].ms);
+      i += 1;
+    };
+    step();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [animate, speaking, concerned, listening, thinking]);
+
+  // Mouth: one src-swapped layer. rAF picks the shape, swaps src on
+  // change (old frame stays until the new one loads), and smooths
+  // opacity with a ~100 ms crossfade dip. DOM writes only.
+  useEffect(() => {
+    const el = mouthEl.current;
+    if (!el) return;
+    if (!speaking || still) {
+      el.style.opacity = '0';
+      return;
+    }
+    // Reduced motion: render style holds one steady frame; no rAF.
+    if (reducedMotion) return;
+    if (!animationActive) return; // paused; resumes in sync via startedAt
+    const startedAt = speechStartedAt ?? performance.now();
+    const duration =
+      speechDurationMs ??
+      (spokenText ? estimateSpeechMs(spokenText, language) : 0);
+    let raf = 0;
+    let last = performance.now();
+    let opacity = Number.parseFloat(el.style.opacity || '0') || 0;
+    let fadeStart = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(50, Math.max(1, now - last));
+      last = now;
+      const amplitude = Math.min(1, Math.max(0, mouthRef.current ?? 0));
+      let layer: AvatarLayer;
+      let target: number;
+      if (guideSpeaking) {
+        layer = 'concerned-speaking';
+        target = Math.max(0.85, amplitude);
+      } else if (!visemeAllowed) {
+        layer = 'speaking'; // slow connection: single amplitude frame
+        target = Math.min(1, 0.25 + amplitude);
+      } else {
+        const shape: MouthShape =
+          amplitude < 0.08
+            ? 'closed'
+            : sequence.length > 0 && duration > 0
+              ? visemeAtProgress(sequence, (now - startedAt) / duration)
+              : amplitudeViseme(amplitude);
+        layer = mouthLayerForShape(shape);
+        target = shape === 'closed' ? 1 : Math.min(1, 0.7 + 0.45 * amplitude);
+      }
+      if (failedShapes.current.has(layer)) layer = 'speaking';
+      if (layer !== mouthShape.current) {
+        mouthShape.current = layer;
+        el.src = companionLayerSrc(companion, layer, width);
+        fadeStart = now;
+      }
+      const fade =
+        fadeStart > 0 ? 0.55 + 0.45 * Math.min(1, (now - fadeStart) / 100) : 1;
+      const alpha = 1 - Math.exp(-dt / 40); // ≈90% crossfade in ~90 ms
+      opacity += (target * fade - opacity) * alpha;
+      el.style.opacity = String(opacity);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [
+    speaking,
+    still,
+    reducedMotion,
+    animationActive,
+    guideSpeaking,
+    visemeAllowed,
+    sequence,
+    spokenText,
+    speechStartedAt,
+    speechDurationMs,
+    language,
+    mouthRef,
+    companion,
+    width,
+  ]);
+
+  const filter =
+    portraitFilter ??
+    (darkTheme
+      ? COMPANION_DARK_PORTRAIT_FILTER
+      : 'var(--companion-portrait-filter, none)');
+
+  if (failed) {
+    const initial = profile.name[language].charAt(0);
+    return (
+      <div
+        ref={containerRef}
+        role="img"
+        aria-label={ariaLabel}
+        className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_50%_30%,#2a6a5a_0%,#17453c_55%,#0e2b26_100%)]"
+        style={{ contain: 'paint', filter }}
+      >
+        <span className="flex flex-col items-center gap-3 px-6 text-center">
+          <span
+            aria-hidden
+            className="font-display flex h-24 w-24 items-center justify-center rounded-full bg-[#e8b04b]/20 text-5xl text-[#f4efe4] ring-1 ring-[#e8b04b]/50"
+          >
+            {initial}
+          </span>
+          <span className="max-w-[34ch] text-sm leading-relaxed text-[#d8e6dc]">
+            {language === 'bn'
+              ? `${profile.name.bn}-এর ছবিটি লোড হয়নি। লেখা, কণ্ঠ আর কল বাটনগুলো এখনও কাজ করছে — চালিয়ে যেতে ছবিটি লাগবে না।`
+              : `${profile.name.en}'s picture could not load. The words, voice and call buttons still work — you do not need the picture to continue.`}
+          </span>
+        </span>
+      </div>
+    );
+  }
+
+  const layerClass = `pointer-events-none absolute inset-0 h-full w-full select-none ${
+    fit === 'contain'
+      ? 'object-contain object-[50%_0%]'
+      : 'object-cover object-[50%_12%]'
+  }`;
+  const fadeClass = animate ? 'transition-opacity duration-100 ease-out' : '';
+
+  // Layer mounting (max 3): base always; expression on idle-prefetch
+  // or concerned/guide entry; mouth on idle-prefetch, speaking, or
+  // guide entry (preloads concerned-speaking before speech starts).
+  const expressionLayer: AvatarLayer = concerned ? 'concerned' : 'blink';
+  const showExpression =
+    !still && !expressionFailed && (extrasReady || concerned);
+  const showMouth =
+    !still && !mouthFailed && (extrasReady || speaking || guideMode);
+  const mouthInitialLayer: AvatarLayer = concerned
+    ? 'concerned-speaking'
+    : 'speaking';
+  // Reduced motion: one steady mouth frame while speaking.
+  const steadyMouthOpacity =
+    reducedMotion && speaking && !still ? (guideSpeaking ? 0.95 : 0.92) : 0;
+
+  return (
+    <div
+      ref={containerRef}
+      role="img"
+      aria-label={ariaLabel}
+      className="relative h-full w-full overflow-hidden"
+      style={{ contain: 'paint' }}
+    >
+      <div
+        aria-hidden
+        data-gaze={gaze}
+        className="absolute -inset-[1.5%] origin-[50%_38%]"
+        style={{
+          transform: animate ? GAZE_TRANSFORMS[gaze] : undefined,
+          transition: animate
+            ? 'transform 850ms cubic-bezier(.22,1,.36,1)'
+            : undefined,
+          willChange: animate ? 'transform' : undefined,
+        }}
+      >
+      <div
+        aria-hidden
+        className="absolute inset-0 origin-[50%_78%]"
+        style={{
+          filter,
+          ...(animate
+            ? {
+                animation: 'companion-breathe 4.6s ease-in-out infinite',
+                willChange: 'transform',
+              }
+            : undefined),
+        }}
+      >
+        {still ? (
+          // Save-Data / low-data: exactly one 480w still, nothing else.
+          <img
+            src={companionLayerSrc(
+              companion,
+              concerned ? 'concerned' : 'neutral',
+              480,
+            )}
+            alt=""
+            draggable={false}
+            width={480}
+            height={600}
+            fetchPriority="high"
+            decoding="async"
+            onError={() => setFailed(true)}
+            className={layerClass}
+          />
+        ) : (
+          <>
+            {/* 1 — base neutral (first paint, fetchPriority high) */}
+            <img
+              src={profile.portraits.neutral}
+              srcSet={layerSrcSet(companion, 'neutral')}
+              sizes={sizes}
+              alt=""
+              draggable={false}
+              width={720}
+              height={900}
+              fetchPriority="high"
+              decoding="async"
+              onError={() => setFailed(true)}
+              className={layerClass}
+            />
+            {/* 2 — expression: blink ⇄ concerned (src-swap) */}
+            {showExpression && (
+              <img
+                src={companionLayerSrc(companion, expressionLayer, width)}
+                srcSet={layerSrcSet(companion, expressionLayer)}
+                sizes={sizes}
+                alt=""
+                draggable={false}
+                width={720}
+                height={900}
+                loading="lazy"
+                fetchPriority="low"
+                decoding="async"
+                onError={() => setExpressionFailed(true)}
+                className={`${layerClass} ${fadeClass}`}
+                style={{
+                  opacity: concerned || (blinking && !speaking) ? 1 : 0,
+                }}
+              />
+            )}
+            {/* 3 — mouth: speaking/oo/ee/closed/concerned-speaking */}
+            {showMouth && (
+              <img
+                ref={mouthEl}
+                src={companionLayerSrc(companion, mouthInitialLayer, width)}
+                alt=""
+                draggable={false}
+                width={720}
+                height={900}
+                loading="lazy"
+                fetchPriority="low"
+                decoding="async"
+                onError={() => {
+                  // A failed shape never retries; speaking frame stays.
+                  failedShapes.current.add(mouthShape.current);
+                  if (mouthShape.current === 'speaking') setMouthFailed(true);
+                  else if (mouthEl.current) {
+                    mouthShape.current = 'speaking';
+                    mouthEl.current.src = companionLayerSrc(
+                      companion,
+                      'speaking',
+                      width,
+                    );
+                  }
+                }}
+                className={layerClass}
+                style={{ opacity: steadyMouthOpacity }}
+              />
+            )}
+          </>
+        )}
+      </div>
+      </div>
+      <style>{`@keyframes companion-breathe{0%,100%{transform:scale(1) rotate(0deg)}50%{transform:scale(1.016) rotate(.35deg)}}`}</style>
+    </div>
+  );
+}

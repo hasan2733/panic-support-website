@@ -5,7 +5,11 @@
  * offline even if never opened online), their static imports, CSS, and the
  * public shell. AIChat/EmergencyMap/audio are deliberately excluded
  * from the precache: audio is runtime-cached only after the user plays
- * it (see the fetch handler), never downloaded up front.
+ * it (see the fetch handler), never downloaded up front. The AI
+ * companion (Joya/Joy) is excluded the same way: its lazy chunk and
+ * /companion/ assets (avatar images, voice clips, script corpus) load
+ * only when the user opens it, so the offline shell never pays for
+ * them and Calm space stays instant.
  */
 export interface BundleEntryLike {
   type: string;
@@ -77,8 +81,22 @@ export function selectPrecacheAssets(
       (e.facadeModuleId ?? '').replace(/\\/g, '/'),
     ) ||
     /(^|\/)(AdaptivePanic|PanicCopingCapture)-[^/]+\.js$/.test(e.fileName);
+  // Companion guard: never seed or traverse into the lazy companion
+  // chunk, even if a future static import from the entry/PanicMode
+  // would otherwise pull it (and its avatar/voice weight) into the
+  // offline shell. Entry points navigate via callback props only.
+  const isCompanion = (e: BundleEntryLike) =>
+    (e.facadeModuleId ?? '').replace(/\\/g, '/').includes('/src/features/companion/') ||
+    (e.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').includes('/src/features/companion/'),
+    ) ||
+    /(^|\/)[Cc]ompanion[^/]*\.(js|css)$/.test(e.fileName) ||
+    /(^|\/)companion\//.test(e.fileName);
   const seeds = entries.filter(
-    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e) || isPanicChild(e)),
+    (e) =>
+      e.type === 'chunk' &&
+      !isCompanion(e) &&
+      (e.isEntry || isPanic(e) || isPanicChild(e)),
   );
   if (!seeds.some(isPanic)) {
     throw new Error('PWA precache: PanicMode chunk not found in bundle');
@@ -87,7 +105,7 @@ export function selectPrecacheAssets(
   const queue = [...seeds];
   while (queue.length) {
     const entry = queue.pop()!;
-    if (picked.has(entry.fileName)) continue;
+    if (picked.has(entry.fileName) || isCompanion(entry)) continue;
     picked.add(entry.fileName);
     for (const dep of entry.imports ?? []) {
       const depEntry = bundle[dep];
@@ -107,6 +125,7 @@ export function selectPrecacheAssets(
   }
   for (const e of entries) {
     if (e.type !== 'asset' || !e.fileName.endsWith('.css')) continue;
+    if (isCompanion(e)) continue;
     if (importedCss.size === 0 || importedCss.has(e.fileName)) {
       picked.add(e.fileName);
     }
@@ -165,6 +184,12 @@ export function buildServiceWorkerSource(assets: string[]): string {
     // the first-visit shell download for every user. Own cache so a
     // shell update never evicts them (activate deletes psw-shell-*).
     "const FONT_CACHE = 'psw-fonts-v1';",
+    // Companion offline pack: populated ONLY by the explicit
+    // in-panel download (chosen companion+language). The fetch
+    // handler below serves from it cache-first and never adds to
+    // it, so merely opening the companion caches nothing. Purged
+    // on delete-all/logout/rollback (dataStores.clearLocalData).
+    "const COMPANION_CACHE = 'psw-companion-v1';",
     "const NAVIGATION_TIMEOUT_MS = 3500;",
     "const CRISIS_PATH = '/crisis.html';",
     `const CRISIS_FALLBACK_HTML = ${JSON.stringify(CRISIS_FALLBACK_HTML)};`,
@@ -372,7 +397,9 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  event.waitUntil(',
     '    caches.keys()',
     '      .then((keys) => Promise.all(',
-    '        keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)',
+    '        keys.filter((k) =>',
+    '          (k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME) ||',
+    "          (k.startsWith('psw-companion-') && k !== COMPANION_CACHE))",
     '          .map((k) => caches.delete(k))))',
     '      .then(() => self.clients.claim()),',
     '  );',
@@ -390,6 +417,48 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  // fonts cached are the same-origin report fonts below.',
     '  if (url.origin !== self.location.origin) return;',
     "  if (url.pathname === '/sw.js') return;",
+    '',
+    '  // Companion offline pack (opt-in download only): serve',
+    '  // /companion/* cache-first from COMPANION_CACHE so the pack',
+    '  // actually works offline; network otherwise, WITHOUT caching',
+    '  // (opening the companion must not silently store the choice).',
+    '  // Before the range bail-out: media range requests still get',
+    '  // the cached full response offline.',
+    "  if (/^\\/companion\\//.test(url.pathname)) {",
+    '    event.respondWith(',
+    '      caches.open(COMPANION_CACHE).then(async (cache) => {',
+    '        let cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
+    '        if (cached && !(await cached.clone().blob()).size) {',
+    '          await cache.delete(request, { ignoreSearch: true });',
+    '          cached = undefined;',
+    '        }',
+    '        if (cached) {',
+    '          // corpus.json is the one non-immutable pack file:',
+    '          // stale-while-revalidate online, replace only on 200',
+    '          // basic, and only if the pack still exists (a purge',
+    '          // must never be resurrected by a late revalidate).',
+    "          if (url.pathname === '/companion/corpus.json') {",
+    '            event.waitUntil(fetch(request).then(async (response) => {',
+    "              if (response.status !== 200 || response.type !== 'basic') return;",
+    '              const names = await caches.keys();',
+    '              if (!names.includes(COMPANION_CACHE)) return;',
+    '              const still = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
+    '              if (still) await cache.put(request, response.clone());',
+    '            }).catch(() => {}));',
+    '          }',
+    '          return cached;',
+    '        }',
+    '        try {',
+    '          return await fetch(request);',
+    '        } catch {',
+    "          return new Response('Companion file is not available offline yet.',",
+    "            { status: 503, headers: { 'Content-Type': 'text/plain' } });",
+    '        }',
+    '      }),',
+    '    );',
+    '    return;',
+    '  }',
+    '',
     "  if (request.headers.has('range')) return;",
     '',
     "  if (request.mode === 'navigate') {",
