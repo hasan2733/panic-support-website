@@ -120,10 +120,12 @@ async function seedGuest(page: Page, lang: Lang, theme: Theme) {
         }
       }
       window.Date = FakeDate as DateConstructor
-      // Freeze interval-driven UI (breathing phase/count, minute
-      // ticks) at its initial state; setTimeout stays real so
-      // loading states can settle.
+      // Freeze timer-driven UI (breathing phase/count via timeout
+      // chains, minute ticks, delayed banners) at its initial
+      // state. Async data (fixture fetch, fonts, images) still
+      // settles via promises, which the suite waits for.
       window.setInterval = (() => 0) as unknown as typeof window.setInterval
+      window.setTimeout = (() => 0) as unknown as typeof window.setTimeout
       // Deterministic Math.random (mulberry32, fixed seed).
       let state = 0x337337
       Math.random = () => {
