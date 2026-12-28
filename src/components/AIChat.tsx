@@ -2130,7 +2130,7 @@ export default function AIChat({
             // Crisis on a phone: the model toolbar steps aside so the
             // Kaan Pete Roi pill in the shortcut bar does not shrink
             // the transcript. Desktop keeps the toolbar.
-            className={`relative z-20 border-b border-night-700/70 px-1.5 py-0.5 sm:px-3 sm:py-1.5 ${crisisEmphasis ? 'max-sm:hidden' : ''}`}
+            className={`relative z-20 border-b border-night-700/70 px-1.5 py-0.5 [@media(max-height:600px)]:py-0 sm:px-3 sm:py-1.5 ${crisisEmphasis ? 'max-sm:hidden' : ''}`}
             onKeyDown={(e) => {
               if (e.key === 'Escape' && showChatInfo) {
                 setShowChatInfo(false);
@@ -2705,19 +2705,38 @@ export default function AIChat({
 
           <p
             data-testid="chat-not-professional-care"
-            className="mx-auto w-full max-w-[56rem] px-3 pt-1.5 text-center text-xs leading-snug text-mist-500"
+            className="mx-auto w-full max-w-[56rem] px-3 pt-1 text-center text-xs leading-tight text-mist-500 [@media(max-height:600px)]:pt-0.5 sm:pt-1.5 sm:leading-snug"
           >
-            {crisisEmphasis
-              ? // One line in crisis: the 999/Kaan pills below carry
-                // the numbers, and the transcript keeps its height.
-                tr(
-                  'Self-help companion — not a therapist or emergency service.',
-                  'সেলফ-হেল্প সঙ্গী — থেরাপিস্ট বা জরুরি সেবা নয়।',
-                )
-              : tr(
-                  'Self-help companion — not a therapist, doctor, or emergency service. It cannot diagnose or treat you. In danger, call 999 first.',
-                  'সেলফ-হেল্প সঙ্গী — থেরাপিস্ট, ডাক্তার বা জরুরি সেবা নয়। এটি রোগ নির্ণয় বা চিকিৎসা করতে পারে না। বিপদে প্রথমে 999-এ কল করুন।',
-                )}
+            {crisisEmphasis ? (
+              // One line in crisis: the 999/Kaan pills below carry
+              // the numbers, and the transcript keeps its height.
+              tr(
+                'Self-help companion — not a therapist or emergency service.',
+                'সেলফ-হেল্প সঙ্গী — থেরাপিস্ট বা জরুরি সেবা নয়।',
+              )
+            ) : (
+              <>
+                <span className="sm:hidden">
+                  {tr(
+                    'Self-help only — not a therapist. Danger? Call 999.',
+                    'সেলফ-হেল্প — থেরাপিস্ট নয়। বিপদে 999-এ কল করুন।',
+                  )}
+                </span>
+                <span className="hidden sm:inline">
+                  {tr(
+                    'Self-help companion — not a therapist, doctor, or emergency service. It cannot diagnose or treat you. In danger, call 999 first.',
+                    'সেলফ-হেল্প সঙ্গী — থেরাপিস্ট, ডাক্তার বা জরুরি সেবা নয়। এটি রোগ নির্ণয় বা চিকিৎসা করতে পারে না। বিপদে প্রথমে 999-এ কল করুন।',
+                  )}
+                </span>
+                <span className="sr-only sm:hidden">
+                  {' '}
+                  {tr(
+                    'Not a doctor or emergency service. It cannot diagnose or treat you.',
+                    'ডাক্তার বা জরুরি সেবা নয়। এটি রোগ নির্ণয় বা চিকিৎসা করতে পারে না।',
+                  )}
+                </span>
+              </>
+            )}
           </p>
 
           <PanicShortcutBar
@@ -2733,7 +2752,7 @@ export default function AIChat({
               is already named in the toolbar selector). Status that used
               to sit in the caption is announced via a polite live region,
               and the character count appears only near the keyless limit. */}
-          <div className="rounded-b-3xl border-t border-night-700/70 bg-night-950/75 p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:p-2.5">
+          <div className="rounded-b-3xl border-t border-night-700/70 bg-night-950/75 p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] [@media(max-height:600px)]:p-0.5 sm:p-2.5">
             <div className="mx-auto flex w-full max-w-[56rem] min-w-0 items-end gap-1.5">
               <button
                 type="button"

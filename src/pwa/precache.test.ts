@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildServiceWorkerSource, precacheCacheName, precacheVersion,
   selectPrecacheAssets, splitPrecacheAssets,
-  type BundleEntryLike,
+  SERVICE_WORKER_CACHE_VERSION, type BundleEntryLike,
 } from './precache';
 
 const bundle: Record<string, BundleEntryLike> = {
@@ -88,8 +88,11 @@ describe('PWA precache selection', () => {
     // Data-saver crisis page (#388): precached, cache-first on
     // navigation, and never overwrites the '/' shell entry.
     expect(sw).toContain('/crisis.html');
-    expect(sw).toContain("url.pathname === '/crisis.html'");
-    expect(sw).toContain("cache.put('/crisis.html', copy)");
+    expect(sw).toContain('url.pathname === CRISIS_PATH');
+    expect(sw).toContain('cache.put(CRISIS_PATH, copy)');
+    // #542: cache version bump drops shell caches poisoned before the
+    // standalone validation existed, even if the precache list is same.
+    expect(sw).toContain(`psw-shell-r2-${SERVICE_WORKER_CACHE_VERSION}-`);
     // Update flow (P0-2): skipWaiting exists exactly once, behind the
     // SKIP_WAITING message — never bare in install, which would delete
     // old caches under open pages.
@@ -191,6 +194,12 @@ function loadServiceWorker(assets: string[], options: SwStubOptions = {}) {
       ok: true, status: 200, type: 'basic', precacheUrl: pathname,
       headers: { has: () => false },
       clone() { return this; },
+      // #542 validation reads crisis bodies before caching/serving.
+      text: async () => pathname === '/crisis.html'
+        ? '<html data-standalone-crisis="1"><a href="tel:999">999</a></html>'
+        : pathname === '/crisis.js'
+          ? '/* psw_data_saver */ document.documentElement.dataset.lang = "en";'
+          : '',
     };
   });
   // Immediate timers: retry backoff and the navigation timeout must not
@@ -242,6 +251,9 @@ describe('generated service worker update behaviour', () => {
       expect(sw.attempts.get(asset)).toBe(1);
     }
     expect(sw.store.has('/assets/PanicMode-bbb.js')).toBe(true);
+    // #542: crisis page cached only after standalone validation
+    // (harness serves the marker body), never an SPA shell.
+    expect(sw.store.has('/crisis.html')).toBe(true);
     expect(sw.skipWaiting).not.toHaveBeenCalled();
   });
 
@@ -382,6 +394,155 @@ describe('resilient precache install (#516)', () => {
     expect(sw.skipWaiting).not.toHaveBeenCalled();
     expect(sw.cacheDelete).not.toHaveBeenCalledWith('psw-audio-v1');
     expect(sw.cacheDelete).not.toHaveBeenCalledWith('psw-fonts-v1');
+  });
+});
+
+
+describe('crisis page first load: poisoned-cache guard (#542)', () => {
+  const assets = selectPrecacheAssets(bundle);
+  const standalone =
+    '<!doctype html><html data-standalone-crisis="1"><a href="tel:999">999</a>' +
+    '<a href="tel:09612119911">09612-119911</a></html>';
+  const spaShell =
+    '<!doctype html><html><head><title>Panic Support</title></head>' +
+    '<body><div id="root"></div><script src="/assets/index-aaa.js"></script></body></html>';
+  const html = (body: string) =>
+    new Response(body, { status: 200, headers: { 'Content-Type': 'text/html' } });
+
+  function loadCrisisWorker(
+    cached: Record<string, string>,
+    fetchImpl: (url: string) => Promise<Response>,
+  ) {
+    const handlers = new Map<string, (e: never) => void>();
+    const store = new Map<string, Response>(
+      Object.entries(cached).map(([k, v]) => [k, html(v)]),
+    );
+    const deleted: string[] = [];
+    const keyOf = (req: string | { url: string }) =>
+      typeof req === 'string' ? req : new URL(req.url).pathname;
+    const cache = {
+      addAll: vi.fn(async () => {}),
+      match: async (req: string | { url: string }) => store.get(keyOf(req))?.clone(),
+      put: async (req: string | { url: string }, res: Response) => {
+        store.set(keyOf(req), res.clone());
+      },
+      delete: async (req: string | { url: string }) => {
+        deleted.push(keyOf(req));
+        return store.delete(keyOf(req));
+      },
+    };
+    const fetchStub = vi.fn(async (input: string) => {
+      const response = await fetchImpl(String(input));
+      // Same-origin SW fetches are type 'basic'; Node Response is not.
+      Object.defineProperty(response, 'type', { value: 'basic' });
+      return response;
+    });
+    const selfStub = {
+      addEventListener: (t: string, h: (e: never) => void) => handlers.set(t, h),
+      skipWaiting: async () => {}, clients: { claim: async () => {} },
+      location: { origin: 'https://example.test' },
+    };
+    new Function('self', 'caches', 'fetch', buildServiceWorkerSource(assets))(
+      selfStub,
+      { open: async () => cache, keys: async () => [], delete: async () => true },
+      fetchStub,
+    );
+    const dispatchFetch = (path: string, mode = 'navigate') => {
+      let responded: Promise<Response> | undefined;
+      const waits: Promise<unknown>[] = [];
+      handlers.get('fetch')!({
+        request: {
+          method: 'GET', url: `https://example.test${path}`, mode,
+          headers: { has: () => false },
+        },
+        respondWith: (p: Promise<Response>) => { responded = p; },
+        waitUntil: (p: Promise<unknown>) => { waits.push(p); },
+      } as never);
+      return { responded: responded!, waits };
+    };
+    const dispatchInstall = async () => {
+      let waited: Promise<unknown> = Promise.resolve();
+      handlers.get('install')!({ waitUntil: (p: Promise<unknown>) => { waited = p; } } as never);
+      await waited;
+    };
+    return { dispatchFetch, dispatchInstall, store, deleted, fetchStub, cache };
+  }
+
+  it('poisoned cache (SPA shell) is evicted and standalone served on first hit', async () => {
+    const sw = loadCrisisWorker(
+      { '/crisis.html': spaShell },
+      async () => html(standalone),
+    );
+    const { responded } = sw.dispatchFetch('/crisis.html');
+    const text = await (await responded).text();
+    expect(text).toContain('data-standalone-crisis');
+    expect(text).not.toContain('id="root"');
+    expect(sw.deleted).toContain('/crisis.html');
+    // Cache repaired with the validated standalone copy.
+    expect(await sw.store.get('/crisis.html')!.text()).toContain('tel:999');
+  });
+
+  it('valid cached standalone is served even if network answers with the shell', async () => {
+    const sw = loadCrisisWorker(
+      { '/crisis.html': standalone },
+      async () => html(spaShell),
+    );
+    const { responded, waits } = sw.dispatchFetch('/crisis.html');
+    expect(await (await responded).text()).toContain('data-standalone-crisis');
+    await Promise.all(waits);
+    // Background refresh must not overwrite the good copy with the shell.
+    expect(await sw.store.get('/crisis.html')!.text()).toContain('data-standalone-crisis');
+  });
+
+  it('shell from network on both attempts yields the numbers fallback, never the SPA', async () => {
+    const sw = loadCrisisWorker(
+      { '/crisis.html': spaShell },
+      async () => html(spaShell),
+    );
+    const { responded } = sw.dispatchFetch('/crisis.html');
+    const text = await (await responded).text();
+    expect(text).toContain('href="tel:999"');
+    expect(text).toContain('09612-119911');
+    expect(text).toContain('কান পেতে রই');
+    expect(text).toContain('Daily 3pm–3am (not 24 hours)');
+    expect(text).not.toContain('id="root"');
+    // Cache-busting retry happened; fallback itself is not cached.
+    expect(sw.fetchStub.mock.calls.map((c) => c[0])).toEqual([
+      '/crisis.html', '/crisis.html?psw-standalone=1',
+    ]);
+    expect(sw.store.has('/crisis.html')).toBe(false);
+  });
+
+  it('offline with a poisoned cache still shows emergency numbers', async () => {
+    const sw = loadCrisisWorker(
+      { '/crisis.html': spaShell },
+      async () => { throw new Error('offline'); },
+    );
+    const { responded } = sw.dispatchFetch('/crisis.html');
+    const text = await (await responded).text();
+    expect(text).toContain('href="tel:999"');
+    expect(text).not.toContain('id="root"');
+  });
+
+  it('install precaches crisis only when the body is really standalone', async () => {
+    const shellFirst = loadCrisisWorker({}, async () => html(spaShell));
+    await shellFirst.dispatchInstall();
+    expect(shellFirst.store.has('/crisis.html')).toBe(false);
+
+    const good = loadCrisisWorker({}, async () => html(standalone));
+    await good.dispatchInstall();
+    expect(await good.store.get('/crisis.html')!.text()).toContain('tel:999');
+  });
+
+  it('poisoned crisis.js cache is bypassed so the EN/BN toggle works first hit', async () => {
+    const script = '/* psw_data_saver */ document.documentElement.dataset.lang = "en";';
+    const sw = loadCrisisWorker(
+      { '/crisis.js': spaShell },
+      async () => new Response(script, { status: 200 }),
+    );
+    const { responded } = sw.dispatchFetch('/crisis.js', 'no-cors');
+    expect(await (await responded).text()).toContain('psw_data_saver');
+    expect(sw.deleted).toContain('/crisis.js');
   });
 });
 

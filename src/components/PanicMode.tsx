@@ -525,59 +525,64 @@ export default function PanicMode({
     >
       <div className="ambient" aria-hidden="true" />
       <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl">
-        {/* Row at every width: stacking left the lone close button
-            stranded under the title on phones (guest Calm space has no
-            Reach button beside it). */}
-        <div className="mb-5 flex flex-row items-start justify-between gap-3 sm:gap-4">
-          <div className="min-w-0 flex-1">
-            {!setup.discreet && (
-              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-300">
-                {t('panic.youAreHere')}
-              </p>
-            )}
-            <h1
-              id="panic-mode-title"
-              className="font-display text-3xl font-medium text-mist-50"
-            >
-              {setup.discreet
-                ? tr('A quiet moment.', 'একটি নিরিবিলি মুহূর্ত।')
-                : t('panic.youAreSafe')}
-            </h1>
-            {!setup.sensory.minimalWords && (
-              <p className="mt-1.5 max-w-[44ch] text-sm leading-relaxed text-mist-500">
-                {t('panic.feelingPass')}
-              </p>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {onReachSomeone && (
-              <button
-                type="button"
-                onClick={onReachSomeone}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/15 px-3.5 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
+        {/* Title and close button always share the top row on phones so
+            a long Reach someone label (especially in Bangla) cannot
+            crush the heading into a narrow column and push Call 999 /
+            Kaan Pete Roi below the fold. */}
+        <div className="mb-5">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-4">
+            <div className="min-w-0 flex-1">
+              {!setup.discreet && (
+                <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-300">
+                  {t('panic.youAreHere')}
+                </p>
+              )}
+              <h1
+                id="panic-mode-title"
+                className="font-display text-3xl font-medium text-mist-50"
               >
-                <IconHeart className="h-3.5 w-3.5" />
-                {t('panic.reachSomeone')}
-              </button>
-            )}
-            {setup.discreet && onQuickExit && (
-              <button
-                type="button"
-                onClick={onQuickExit}
-                className="inline-flex min-h-11 items-center rounded-full border border-night-700/60 px-3 text-xs font-semibold text-mist-300 hover:text-mist-100"
-              >
-                {tr('Quick exit', 'দ্রুত বেরিয়ে যান')}
-              </button>
+                {setup.discreet
+                  ? tr('A quiet moment.', 'একটি নিরিবিলি মুহূর্ত।')
+                  : t('panic.youAreSafe')}
+              </h1>
+            </div>
+            {(onReachSomeone || (setup.discreet && onQuickExit)) && (
+              <div className="order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto sm:shrink-0">
+                {onReachSomeone && (
+                  <button
+                    type="button"
+                    onClick={onReachSomeone}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/15 px-3.5 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
+                  >
+                    <IconHeart className="h-3.5 w-3.5" />
+                    {t('panic.reachSomeone')}
+                  </button>
+                )}
+                {setup.discreet && onQuickExit && (
+                  <button
+                    type="button"
+                    onClick={onQuickExit}
+                    className="inline-flex min-h-11 items-center rounded-full border border-night-700/60 px-3 text-xs font-semibold text-mist-300 hover:text-mist-100"
+                  >
+                    {tr('Quick exit', 'দ্রুত বেরিয়ে যান')}
+                  </button>
+                )}
+              </div>
             )}
             <button
               ref={closeButtonRef}
               onClick={onClose}
               aria-label={t('panic.close')}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-night-700/60 text-mist-500 hover:text-mist-100"
+              className="order-2 grid h-11 w-11 shrink-0 place-items-center rounded-full border border-night-700/60 text-mist-500 hover:text-mist-100 sm:order-none"
             >
               <IconClose className="h-4 w-4" />
             </button>
           </div>
+          {!setup.sensory.minimalWords && (
+            <p className="mt-2 max-w-[44ch] text-sm leading-relaxed text-mist-500">
+              {t('panic.feelingPass')}
+            </p>
+          )}
         </div>
 
         {!online && (
