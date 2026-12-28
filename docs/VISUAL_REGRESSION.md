@@ -1,0 +1,114 @@
+# Visual regression testing (#337)
+
+Playwright screenshot tests that catch layout regressions in
+Bangla, night theme and mobile widths before users do.
+
+## What is covered
+
+- Screens (guest mode only): dashboard, Panic Mode (`/?panic=1`),
+  chat empty, chat with seeded composer text, daily check-in,
+  Learn (fixed article fixture), Settings.
+- Matrix: English/Bangla x day/night x mobile (390x844) /
+  desktop (1280x800) = 7 screens x 8 combinations = **56
+  screenshots**, viewport-sized (not full-page).
+- Chromium only. Signed-in screens, the service worker and
+  below-the-fold layout are out of scope for this suite.
+- Expected runtime in CI: a few minutes including build and
+  Chromium install (browser binaries are cached).
+
+Suite: `tests/visual/visual.suite.ts`, config:
+`playwright.visual.config.ts`, baselines:
+`tests/visual/__screenshots__/*.png`.
+
+## Determinism
+
+Screenshots must not flake from time, animation, fonts or live
+data, so the suite seeds everything before the app loads:
+
+- Fresh browser context per test; `localStorage` seeded with
+  guest mode (`psw_guest_mode=1`), language (`psw_language`) and
+  appearance (`psw_appearance` theme). No real accounts or data.
+- `Date` frozen at 2026-01-15 10:00 Asia/Dhaka and
+  `Math.random` seeded; real timers keep running so loading
+  states settle. Timezone is pinned to `Asia/Dhaka`, locale to
+  `en-US`/`bn-BD` matching the seeded language.
+- Default-deny network: only the local preview origin and
+  Google Fonts (Figtree/Fraunces/Noto Sans Bengali) are allowed.
+  Europe PMC is fulfilled from a fixed fixture; Firebase, AI
+  providers, maps and analytics are aborted and websockets are
+  closed. The build also uses fake `VITE_FIREBASE_*` values, so
+  the real project is never touched and fork PRs are safe.
+- Service workers are blocked, animations/transitions disabled,
+  `prefers-reduced-motion` and colour scheme emulated to match
+  the seeded theme, caret hidden, device scale factor 1.
+- Each screenshot waits for `document.fonts.ready`, image
+  decoding and two animation frames; Playwright additionally
+  retries until two consecutive captures are identical.
+  Tolerance is `maxDiffPixelRatio: 0.001` — tighten only with
+  evidence, and treat tolerance as the last lever, not the first.
+
+## CI behaviour
+
+`.github/workflows/visual-regression.yml` runs on every pull
+request (read-only token). A visual difference — or a missing
+baseline — fails the job and uploads a `visual-diff-<run id>`
+artifact (14 days) containing the Playwright HTML report with
+expected/actual/diff images. Download it from the failed run's
+Artifacts section and open `playwright-report/index.html`.
+
+Classify every failure before acting: real regression (fix the
+code), intentional change (update baselines, below), or flake
+(stabilise the source: environment, time/network/font/animation,
+then a narrow mask, tolerance last). Never update baselines
+just to make CI green.
+
+## Updating baselines intentionally
+
+Baselines are generated **in CI only**, because rendering varies
+by OS/browser/fonts and only CI-generated PNGs match the CI
+comparison environment. Never commit locally generated
+snapshots.
+
+On a pull request branch in this repository:
+
+1. Push your UI change.
+2. Add the `update-visual-baselines` label to the PR (remove and
+   re-add it to run again). The *Update visual baselines*
+   workflow generates screenshots in a read-only job, then a
+   separate write-only job that executes no repo code validates
+   and commits only `tests/visual/__screenshots__/*.png` (and
+   `package-lock.json` if it changed) back to your branch.
+3. Review every changed PNG in the PR's image diff. Baseline
+   changes deserve the same scrutiny as code; where possible a
+   second person approves them.
+4. Bot commits made with `GITHUB_TOKEN` do not trigger new
+   workflow runs, so push any follow-up commit (or re-run via
+   *Visual regression* -> *Run workflow* on your branch) and
+   confirm the comparison job is green before merging.
+
+Maintainers can also dispatch *Update visual baselines* manually
+(Actions tab) on a branch; leave `commit_baselines` off to only
+download the generated PNGs as an artifact and commit them
+yourself (unzip preserving paths). Never dispatch the commit
+mode against `main` — baselines always arrive via a reviewed PR.
+Fork branches cannot receive bot commits; a maintainer can
+regenerate baselines on a branch in this repository instead.
+
+Bumping `@playwright/test` (pinned exactly in `package.json`)
+changes the browser build, so regenerate all baselines in the
+same PR as the bump.
+
+## Running locally (debugging only)
+
+```bash
+npm ci
+npx playwright install chromium
+npm run test:visual            # compare (may differ from CI rendering)
+npm run test:visual:update     # regenerate — do NOT commit these PNGs
+npx playwright show-report     # inspect expected/actual/diff
+```
+
+Local results are for debugging the flow (navigation, seeding,
+waits). A local pass/fail does not prove the CI result, and
+locally generated baselines must never be committed — use the
+label workflow above so the committed PNGs come from CI.

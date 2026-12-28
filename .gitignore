@@ -23,3 +23,7 @@ Thumbs.db
 # Firebase
 .firebase/
 .firebaserc
+
+# Playwright visual regression (#337)
+playwright-report/
+test-results/
