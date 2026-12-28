@@ -193,4 +193,4 @@ reports an email as sent when the provider confirms it.
 
 ## License
 
-[MIT](LICENSE) — free to use, fork, and improve. Bundled meditation audio provenance is tracked in [docs/AUDIO-LICENSING.md](docs/AUDIO-LICENSING.md). If you build something that helps people feel calmer, we'd love to hear about it.
+[MIT](LICENSE) for the code — free to use, fork, and improve. Companion portraits, companion voice audio and the companion corpus are **not** MIT; see [ASSETS-LICENCE.md](ASSETS-LICENCE.md). Bundled meditation audio provenance is tracked in [docs/AUDIO-LICENSING.md](docs/AUDIO-LICENSING.md). If you build something that helps people feel calmer, we'd love to hear about it.

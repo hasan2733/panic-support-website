@@ -136,8 +136,8 @@ export default function AuthScreen({
             </button>
             <p className="mb-5 text-center text-xs leading-relaxed text-mist-500">
               {tr(
-                'As a guest you can use Panic Mode, breathing and grounding, calm games, helplines and hospitals, learning, chat, check-ins, your own contacts and basic settings. Anything you save stays on this device.',
-                'অতিথি হিসেবে Panic Mode, শ্বাস-প্রশ্বাস ও গ্রাউন্ডিং, শান্ত করার খেলা, হেল্পলাইন ও হাসপাতাল, শেখা, চ্যাট, চেক-ইন, নিজের কন্টাক্ট এবং সাধারণ সেটিংস ব্যবহার করতে পারবেন। যা সংরক্ষণ করবেন তা এই ডিভাইসেই থাকবে।',
+                'As a guest you can use Panic Mode, Joya and Joy (AI companions), breathing and grounding, calm games, helplines and hospitals, learning, chat, check-ins, your own contacts and basic settings. Anything you save stays on this device.',
+                'অতিথি হিসেবে Panic Mode, জয়া ও জয় (এআই সঙ্গী), শ্বাস-প্রশ্বাস ও গ্রাউন্ডিং, শান্ত করার খেলা, হেল্পলাইন ও হাসপাতাল, শেখা, চ্যাট, চেক-ইন, নিজের কন্টাক্ট এবং সাধারণ সেটিংস ব্যবহার করতে পারবেন। যা সংরক্ষণ করবেন তা এই ডিভাইসেই থাকবে।',
               )}
             </p>
           </>

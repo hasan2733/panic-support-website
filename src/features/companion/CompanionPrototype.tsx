@@ -1,11 +1,14 @@
 /**
  * Companion panel (Joya / Joy) — 2.5D, guest-accessible at
- * `?companion=1`, local prototype only, never pushed live without
- * Abid's approval. Preview deep-links: `&who=joya|joy` selects that
- * companion explicitly (persisted), `&lang=en|bn` sets app language.
- * Without a stored/explicit choice NOTHING is pre-selected: the
- * chooser shows first (radio group + disabled Continue), with sticky
- * crisis help, AI disclosure and help.
+ * `?companion=1` (live since PR #554) and from Chat / Calm space /
+ * Settings in the guest and signed-in shells. No who/lang deep-link
+ * params: a shared link must never choose a companion or language.
+ * Without a stored choice NOTHING is pre-selected: the chooser shows
+ * first (radio group + disabled Continue), with sticky crisis help,
+ * AI disclosure and help. Choice/prefs/beta-ack/mic-consent are
+ * per-scope (guest vs each uid), never adopted across scopes, and
+ * the panel remounts on scope change (CompanionHost key). Deep-link
+ * exit is continue-as-guest when signed out (App decides exitKind).
  *
  * Hard rules kept here: exactly one visible `tel:999` (sticky, first),
  * Kaan Pete Roi 09612-119911 daily 3pm–3am (never free/24-7), both
@@ -24,10 +27,14 @@ import { IconMic } from '../../components/icons';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { isEditableTarget } from '../../hooks/useKeyboardViewport';
 import { readFaithChoice } from '../../lib/faithChoice';
+import {
+  DATA_SCOPE_CHANGED_EVENT,
+  getActiveDataScope,
+  type DataScope,
+} from '../../lib/dataStores';
 import { deterministicSafetyReply } from '../../lib/safetyPolicy';
 import Avatar2D from './Avatar2D';
 import {
-  COMPANION_OFFLINE_CACHE,
   companionPrefsStorageKey,
   purgeCompanionOfflineCache,
   readCompanionBetaAck,
@@ -41,10 +48,13 @@ import {
   type CompanionPrefs,
 } from './companionChoice';
 import { prewarmCorpus } from './rag';
+import { deletePack, downloadPack, packIsComplete, packUrls } from './offlinePack';
 import {
   COMPANIONS,
   COMPANION_ORDER,
+  PERSONA_FRAMING,
   type AvatarExpression,
+  type CompanionExitKind,
   type CompanionId,
   type FixedLineKind,
 } from './companionTypes';
@@ -53,27 +63,49 @@ import { HELP_FAQ, HELP_SECTIONS } from './helpContent';
 import {
   COMPANION_MESSAGE_CHAR_CAP,
   classifyMicAlternatives,
+  isRomanBangla,
   runCompanionTurn,
   type CompanionTurnResult,
 } from './turnEngine';
 import {
   fixedLineText,
   playFixedLine,
+  primeVoices,
   playScriptLine,
   speakDynamic,
+  unlockVoice,
   type SpeechHandle,
 } from './voice';
+import {
+  DAY_JOURNEY_COPY,
+  clearDayJourneyProgress,
+  completeJourneyDay,
+  dayJourneyStorageKey,
+  emptyDayJourneyProgress,
+  dayJourneyViewModel,
+  localDateKey,
+  mayOfferDayJourney,
+  pauseDayJourney,
+  readDayJourneyProgress,
+  recordDayCheckIn,
+  resumeDayJourney,
+  setDayHomeworkDone,
+  startDayJourney,
+  writeDayJourneyProgress,
+  type DayJourneyProgress,
+} from './dayJourney';
 
 type Tr = (en: string, bn: string) => string;
 type Citation = CompanionTurnResult['citations'][number];
 
 interface ChatMessage {
+  id?: number;
   role: 'user' | 'assistant';
   text: string;
   citations?: Citation[];
+  excludeFromProvider?: boolean;
 }
 
-const OFFLINE_CACHE = COMPANION_OFFLINE_CACHE;
 
 /** Theme tokens: light default, night/midnight overrides (night spec). */
 const THEME_CSS = `
@@ -82,28 +114,31 @@ const THEME_CSS = `
 --cp-border:rgba(23,94,87,.32);--cp-sticky:rgba(238,245,233,.94);
 --cp-red:#b23a48;--cp-focus:#175e57;--cp-stage:#12332e;--cp-stage-deep:#0e2b26;
 --cp-crisis-bg:#fdf0f1;--cp-crisis-ink:#6d1f2a;--cp-warn-bg:#fff8e6;--cp-warn-ink:#5c4a12;
---cp-primary:#175e57;--cp-on-primary:#ffffff;--cp-user-bubble:#175e57;--cp-chip:#e8f2e7}
+--cp-primary:#175e57;--cp-on-primary:#ffffff;--cp-user-bubble:#175e57;--cp-chip:#e8f2e7;--cp-panel:rgba(17,44,37,.72);--cp-panel-border:rgba(255,255,255,.55)}
 html[data-theme="night"] .companion-root{--cp-ink:#e1eae1;--cp-muted:#a1b4a5;
 --cp-accent:#b8dcc5;--cp-surface:#1b2920;--cp-surface-solid:#1b2920;
 --cp-border:rgba(184,220,197,.45);--cp-sticky:rgba(16,23,19,.96);
 --cp-red:#cf3d4e;--cp-focus:#b8dcc5;--cp-stage:#0e2b26;--cp-stage-deep:#0a201b;
 --cp-crisis-bg:#2a1418;--cp-crisis-ink:#f6d7db;--cp-warn-bg:#2b2413;--cp-warn-ink:#f0dfae;
---cp-primary:#b8dcc5;--cp-on-primary:#0d1a12;--cp-user-bubble:#2a4a3a;--cp-chip:#25352b}
+--cp-primary:#b8dcc5;--cp-on-primary:#0d1a12;--cp-user-bubble:#2a4a3a;--cp-chip:#25352b;--cp-panel:rgba(16,34,27,.66);--cp-panel-border:rgba(184,220,197,.28)}
 html[data-theme="midnight"] .companion-root{--cp-ink:#dbe7f4;--cp-muted:#a3b9d1;
 --cp-accent:#a9cdec;--cp-surface:#15263f;--cp-surface-solid:#15263f;
 --cp-border:rgba(169,205,236,.45);--cp-sticky:rgba(12,20,36,.96);
 --cp-red:#cf3d4e;--cp-focus:#a9cdec;--cp-stage:#0d2138;--cp-stage-deep:#0a1a2e;
 --cp-crisis-bg:#2a1418;--cp-crisis-ink:#f6d7db;--cp-warn-bg:#2b2413;--cp-warn-ink:#f0dfae;
---cp-primary:#a9cdec;--cp-on-primary:#0c1a2c;--cp-user-bubble:#274a6b;--cp-chip:#1c304e}
+--cp-primary:#a9cdec;--cp-on-primary:#0c1a2c;--cp-user-bubble:#274a6b;--cp-chip:#1c304e;--cp-panel:rgba(14,28,48,.66);--cp-panel-border:rgba(169,205,236,.28)}
 .companion-root a:focus-visible,.companion-root button:focus-visible,
 .companion-root textarea:focus-visible,.companion-root summary:focus-visible{
 outline:3px solid var(--cp-focus);outline-offset:2px}
 @media (forced-colors:active){.companion-root a,.companion-root button{
 border:1px solid ButtonText}}
-@media (prefers-reduced-motion:reduce){.companion-root *{transition:none!important}}
+@media (prefers-reduced-motion:reduce){.companion-root *{transition:none!important;animation:none!important}}
+.cp-calm *{animation:none!important;transition:none!important}
+.cp-lowend .cp-ambient img{filter:blur(24px) saturate(.75) brightness(.44)}
+.cp-lowend .cp-panel,.cp-lowend .cp-caption-glass{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .companion-root button[aria-pressed="true"]{box-shadow:inset 0 0 0 2px currentColor}
 .companion-root button:disabled{cursor:not-allowed}
-.companion-root button{transition:transform 90ms ease-out,opacity 140ms ease-out,background-color 160ms ease-out}
+.companion-root button{transition:transform 90ms ease-out,opacity 140ms ease-out}
 .companion-root button:active:not(:disabled){transform:scale(.985)}
 .companion-root a{transition:opacity 120ms ease-out}
 html[lang="bn"] .companion-root .font-display{line-height:1.35}
@@ -111,6 +146,111 @@ html[lang="bn"] .companion-root p{line-height:1.7}
 @keyframes cp-fade-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .cp-enter{animation:cp-fade-rise 220ms cubic-bezier(.22,1,.36,1)}
 @media (prefers-reduced-motion:reduce){.cp-enter{animation:none}.companion-root button:active:not(:disabled){transform:none}}
+
+/* ---- Immersive stage layout (desktop room + mobile sheet) ---- */
+.cp-root{position:relative;height:var(--visual-viewport-height,100dvh);overflow:hidden;background:var(--cp-stage-deep)}
+.cp-ambient{position:absolute;inset:0;overflow:hidden;background:radial-gradient(ellipse at 38% 18%,#2a6a5a 0%,#17453c 48%,#0b241f 100%)}
+.cp-ambient img{position:absolute;inset:-6%;width:112%;height:112%;object-fit:cover;object-position:50% 18%;filter:blur(40px) saturate(.85) brightness(.5);transform:scale(1.12)}
+.cp-ambient::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(10,34,28,.34),rgba(10,34,28,.34)),radial-gradient(ellipse at 50% 42%,transparent 30%,rgba(6,18,15,.55) 100%),linear-gradient(to top,rgba(6,18,15,.72),transparent 42%),linear-gradient(to bottom,rgba(6,18,15,.5),transparent 26%)}
+html[data-theme="night"] .cp-ambient img,html[data-theme="midnight"] .cp-ambient img{filter:blur(56px) saturate(.9) brightness(.42)}
+.cp-layout{position:relative;z-index:1;display:grid;height:100%;grid-template-rows:minmax(0,1fr) auto}
+.cp-stage{position:relative;min-height:0;overflow:hidden}
+.cp-stage::after{content:"";position:absolute;inset:0;z-index:10;pointer-events:none;background:linear-gradient(to right,rgba(8,22,18,.5),transparent 16%,transparent 84%,rgba(8,22,18,.5)),linear-gradient(to bottom,rgba(8,22,18,.42),transparent 18%,transparent 78%,rgba(8,22,18,.55))}
+.cp-stage-avatar{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-end}
+.cp-stage-avatar>div:not(.cp-floor){height:98%;width:min(100%,calc(var(--visual-viewport-height,100dvh)*0.78));flex:none;
+-webkit-mask-image:radial-gradient(ellipse 44% 50% at 50% 42%,black 52%,transparent 97%);mask-image:radial-gradient(ellipse 44% 50% at 50% 42%,black 52%,transparent 97%)}
+.cp-floor{position:absolute;left:50%;bottom:4%;width:min(72%,560px);height:56px;transform:translateX(-50%);background:radial-gradient(ellipse at center,rgba(0,0,0,.5),transparent 70%);filter:blur(6px)}
+.cp-panel{--cp-ink:#eef5ee;--cp-muted:#bfd2c0;--cp-surface:rgba(255,255,255,.10);--cp-surface-solid:#173a31;--cp-chip:rgba(255,255,255,.13);--cp-border:rgba(255,255,255,.26);--cp-accent:#a8d8bc;--cp-primary:#25755f;--cp-on-primary:#ffffff;--cp-user-bubble:#25755f;position:relative;z-index:20;display:flex;flex-direction:column;min-height:0;max-height:calc(var(--visual-viewport-height,100dvh)*.5);background:var(--cp-panel);backdrop-filter:blur(22px) saturate(1.15);-webkit-backdrop-filter:blur(22px) saturate(1.15);border-top:1px solid var(--cp-panel-border);border-radius:28px 28px 0 0;box-shadow:0_-18px 50px rgba(0,0,0,.35)}
+@supports not (backdrop-filter:blur(1px)){.cp-panel{background:var(--cp-surface-solid)}}
+.cp-panel-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 16px 10px;scrollbar-width:thin;display:flex;flex-direction:column}
+.cp-transcript-wrap{flex:none;display:flex;flex-direction:column}
+.cp-transcript{flex:none;min-height:7rem}
+.cp-journey,.cp-settings{flex:none}
+.cp-panel-footer{flex:none;padding:8px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--cp-border)}
+.cp-kb .cp-panel{max-height:calc(var(--visual-viewport-height,100dvh)*.72)}
+.companion-root textarea::placeholder{color:#c8dcc9;opacity:1}
+.cp-panel{--cp-focus:#a8d8bc}
+.cp-caption-text{font-size:17px;line-height:1.55;font-weight:550;min-height:calc(2*1lh);display:flex;align-items:center;justify-content:center;text-align:center;overflow:visible;overflow-wrap:break-word;hyphens:none;text-wrap:balance}
+html[lang="bn"] .cp-caption-text{line-height:1.65;text-wrap:wrap}
+@media (max-width:439px){.cp-topbar-lang{display:none}}
+@media (min-width:440px){.cp-controls-lang{display:none}}
+@media (max-width:299px){.cp-topbar{flex-wrap:wrap;align-items:flex-start}}
+.cp-kb .cp-stage{min-height:120px}
+.cp-caption-glass{background:rgba(7,19,15,.78);backdrop-filter:blur(16px) saturate(1.1);border:1px solid rgba(255,255,255,.22);box-shadow:0 18px 44px rgba(0,0,0,.4)}
+.cp-safety{display:flex;gap:8px;width:100%}
+.cp-kaan{background:var(--cp-surface);color:var(--cp-ink);border:1px solid var(--cp-border)}
+@keyframes cp-eq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+.cp-eq-bar{width:3px;height:14px;border-radius:2px;background:#7ee2b8;transform-origin:center;animation:cp-eq .9s ease-in-out infinite}
+@keyframes cp-dot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
+.cp-think-dot{width:7px;height:7px;border-radius:50%;background:#f4efe4;animation:cp-dot 1.2s ease-in-out infinite}
+@keyframes cp-mic-ring{0%{box-shadow:0 0 0 0 rgba(178,58,72,.55)}100%{box-shadow:0 0 0 14px rgba(178,58,72,0)}}
+.cp-listening-ring{animation:cp-mic-ring 1.4s ease-out infinite}
+@media (prefers-reduced-motion:reduce){.cp-eq-bar,.cp-think-dot,.cp-listening-ring{animation:none}}
+@media (min-width:1024px){
+.cp-layout{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) clamp(380px,28vw,520px);gap:clamp(20px,2.4vw,44px);padding:clamp(20px,2.6vh,32px) clamp(24px,3vw,56px);max-width:1920px;margin:0 auto}
+.cp-panel{max-height:none;height:100%;border:1px solid var(--cp-panel-border);border-radius:28px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.cp-panel-scroll{padding:20px 22px 12px}
+.cp-panel-footer{padding:12px 18px 18px}
+.cp-safety{flex:none;margin:8px 18px 0;width:auto}
+.cp-kaan{background:rgba(7,19,15,.72);color:#f4efe4;border-color:rgba(255,255,255,.35);backdrop-filter:blur(12px)}
+.cp-caption-wrap{bottom:6.2rem!important}
+.cp-caption-text{font-size:clamp(20px,1.25vw,22px)}
+.cp-panel{--cp-muted:#d3e4d2;--cp-focus:#a8d8bc;--cp-primary:#25755f;--cp-user-bubble:#25755f;--cp-surface:rgba(4,18,14,.22);--cp-chip:rgba(255,255,255,.06);--cp-border:rgba(255,255,255,.20);--cp-panel-border:rgba(255,255,255,.34);background:linear-gradient(155deg,rgba(32,64,54,.66) 0%,rgba(16,42,35,.60) 42%,rgba(10,30,25,.70) 100%);backdrop-filter:blur(28px) saturate(1.22) brightness(1.04);-webkit-backdrop-filter:blur(28px) saturate(1.22) brightness(1.04);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 1px rgba(255,255,255,.04),0 30px 80px rgba(0,0,0,.45)}
+html[data-theme="night"] .cp-panel{--cp-panel-border:rgba(184,220,197,.30);background:linear-gradient(155deg,rgba(24,48,38,.64) 0%,rgba(13,32,25,.58) 42%,rgba(8,24,19,.68) 100%)}
+html[data-theme="midnight"] .cp-panel{--cp-muted:#d9e7f4;--cp-accent:#b9d6f2;--cp-focus:#b9d6f2;--cp-panel-border:rgba(169,205,236,.30);background:linear-gradient(155deg,rgba(26,48,76,.64) 0%,rgba(14,32,54,.58) 42%,rgba(9,22,40,.68) 100%)}
+.cp-ambient img{filter:blur(64px) saturate(.62) brightness(.44) contrast(.96);opacity:.85;-webkit-mask-image:linear-gradient(to right,black 0 58%,transparent 92%);mask-image:linear-gradient(to right,black 0 58%,transparent 92%)}
+html[data-theme="night"] .cp-ambient img,html[data-theme="midnight"] .cp-ambient img{filter:blur(72px) saturate(.66) brightness(.38) contrast(.96)}
+.cp-ambient::before{content:"";position:absolute;inset:0;background:radial-gradient(34rem 26rem at 36% 42%,rgba(190,214,188,.20),transparent 70%),radial-gradient(28rem 20rem at 88% 8%,rgba(168,216,188,.14),transparent 70%)}
+.cp-ambient::after{background:linear-gradient(to right,transparent 55%,rgba(8,24,20,.42) 100%),radial-gradient(ellipse at 50% 42%,transparent 38%,rgba(6,18,15,.48) 100%),linear-gradient(to top,rgba(6,18,15,.62),transparent 42%),linear-gradient(to bottom,rgba(6,18,15,.42),transparent 26%)}
+.cp-stage::after{background:linear-gradient(to right,rgba(8,22,18,.42),transparent 18%),linear-gradient(to bottom,rgba(8,22,18,.42),transparent 18%,transparent 78%,rgba(8,22,18,.55))}
+.cp-journey,.cp-settings{background:color-mix(in srgb,var(--cp-surface) 52%,transparent)!important}
+.companion-root .cp-transcript{max-height:none!important;overflow:visible!important;-webkit-mask-image:none!important;mask-image:none!important;background:transparent!important;box-shadow:none!important;--tw-ring-shadow:0 0 #0000!important;padding:0!important}
+.cp-stage-avatar>div:not(.cp-floor){height:88%;width:min(100%,calc(min(100dvh,1080px)*0.72));--cp-feather-x:clamp(48px,6vw,84px);--cp-feather-top:clamp(40px,5vh,64px);--cp-feather-bottom:clamp(72px,10vh,120px);-webkit-mask-image:linear-gradient(to right,transparent 0,black var(--cp-feather-x),black calc(100% - var(--cp-feather-x)),transparent 100%),linear-gradient(to bottom,transparent 0,black var(--cp-feather-top),black calc(100% - var(--cp-feather-bottom)),transparent 100%);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent 0,black var(--cp-feather-x),black calc(100% - var(--cp-feather-x)),transparent 100%),linear-gradient(to bottom,transparent 0,black var(--cp-feather-top),black calc(100% - var(--cp-feather-bottom)),transparent 100%);mask-composite:intersect}
+.cp-controls{left:auto!important;right:0;width:min(480px,92%)}
+.cp-crisis{left:auto!important;right:clamp(20px,2.5vw,40px)!important;top:96px;bottom:auto!important;width:min(500px,38vw);max-height:calc(100dvh - 140px);overflow:hidden;display:flex;flex-direction:column}
+.cp-crisis-scroll{flex:1;min-height:0;overflow-y:auto}
+.cp-crisis-scrim{position:fixed;inset:0;z-index:55;background:rgba(6,18,15,.5)}
+.cp-crisis-mode .cp-panel-scroll{visibility:hidden}
+}
+@media (min-width:1024px) and (max-width:1279px){.cp-layout{grid-template-columns:minmax(0,1fr) clamp(340px,32vw,380px)}}
+@media (max-width:1023px){
+.cp-crisis{--cp-mouth-safe-top:248px;display:flex;flex-direction:column;bottom:calc(12px + env(safe-area-inset-bottom) + var(--keyboard-height,0px))!important;max-height:min(calc(var(--visual-viewport-height,100dvh) - 16px),max(340px,calc(var(--visual-viewport-height,100dvh) - var(--cp-mouth-safe-top) - 12px)));overflow:hidden;padding:16px!important}
+@media (min-width:390px){.cp-crisis{--cp-mouth-safe-top:272px}}
+html[data-keyboard-open="true"] .cp-crisis{max-height:calc(var(--visual-viewport-height,100dvh) - 16px)}
+.cp-crisis-head,.cp-crisis-actions{flex:none}
+.cp-crisis-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-block:6px 10px}
+.cp-crisis-actions{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--cp-red) 35%,transparent)}
+.cp-crisis-exit{display:flex;gap:8px}
+.cp-crisis-exit button{min-height:48px}
+.cp-crisis-scrim{position:fixed;inset:0;z-index:55;background:rgba(6,18,15,.45)}
+.cp-crisis-mode .cp-stage-avatar>div:not(.cp-floor){transform:translateY(-4%)}
+.cp-stage-avatar>div:not(.cp-floor){transition:transform 220ms ease-out}
+.cp-calm .cp-stage-avatar>div:not(.cp-floor){transition:none}
+.cp-caption-wrap{bottom:.5rem!important;gap:.4rem!important}
+.cp-safety{flex:none;margin:8px 14px 0;width:auto}
+.cp-panel-footer{padding-top:8px;max-height:46dvh;overflow-y:auto;overscroll-behavior:contain}
+.cp-live-pill{display:none}
+.cp-kb .cp-caption-text{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.cp-caption-glass{padding:.7rem 1rem!important;border-radius:22px!important}
+.cp-kb .cp-caption-wrap{bottom:.25rem!important}.cp-kb .cp-caption-glass{padding:10px 14px!important}.cp-kb .cp-caption-text{font-size:15px;line-height:1.5}html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.6}.cp-kb .cp-stage{min-height:172px}
+.cp-live .cp-chips{display:none}
+.cp-live .cp-transcript{max-height:4.6rem!important}
+.cp-live details,.cp-live .cp-settings,.cp-live .cp-journey{display:none}
+.cp-kb .cp-chips,.cp-kb .cp-journey,.cp-kb .cp-settings{display:none}
+.cp-panel-scroll{display:flex;flex-direction:column}
+.cp-transcript-wrap{flex:none;display:flex;flex-direction:column}
+.cp-safety a:first-child{padding-inline:8px}
+.cp-kaan span span{font-size:13px!important}
+.cp-transcript{flex:1;min-height:7rem}
+.cp-stage-avatar{align-items:flex-start;padding-top:52px}
+.cp-stage-avatar>div:not(.cp-floor){height:100%;width:min(80%,calc(var(--visual-viewport-height,100dvh)*.48))}
+}
+@supports not (backdrop-filter:blur(1px)){.cp-panel{background:#122e26}.cp-caption-glass{background:#0d211b}}
+.cp-lowend .cp-panel{backdrop-filter:blur(10px) saturate(1.05);-webkit-backdrop-filter:blur(10px) saturate(1.05);background:linear-gradient(155deg,rgba(28,58,49,.80) 0%,rgba(15,40,33,.76) 42%,rgba(10,30,25,.84) 100%)}
+.cp-lowend .cp-caption-glass{background:rgba(7,19,15,.86)}
+@media (prefers-reduced-transparency:reduce){.cp-panel{background:#122e26;backdrop-filter:none;-webkit-backdrop-filter:none}.cp-caption-glass{background:#0d211b;backdrop-filter:none;-webkit-backdrop-filter:none}.cp-ambient img{display:none}}
+@media (forced-colors:active){.cp-ambient{display:none}.cp-panel{background:Canvas;color:CanvasText;border:1px solid ButtonText;backdrop-filter:none;-webkit-backdrop-filter:none}.cp-caption-glass{background:Canvas;color:CanvasText;border:1px solid CanvasText;backdrop-filter:none;-webkit-backdrop-filter:none}}
+
 `;
 
 /**
@@ -122,17 +262,18 @@ html[lang="bn"] .companion-root p{line-height:1.7}
 function CrisisPills({ tr }: { tr: Tr }) {
   return (
     <div
-      className="sticky top-2 z-50 flex w-full min-w-0 items-stretch gap-2 rounded-full bg-[var(--cp-sticky)] p-1 shadow-sm backdrop-blur"
+      className="sticky top-2 z-50 mx-auto flex w-full max-w-xl min-w-0 items-stretch gap-2 rounded-full bg-[var(--cp-sticky)] p-1 shadow-sm backdrop-blur"
       role="region"
       aria-label={tr('Urgent help', 'জরুরি সাহায্য')}
     >
       <a
+        id="companion-call-999"
         href="tel:999"
         aria-label={tr(
           'Call 999 now, Bangladesh emergency number, free, 24 hours',
           'এখনই ৯৯৯-এ কল করুন, বাংলাদেশের জরুরি নম্বর, ফ্রি, ২৪ ঘণ্টা',
         )}
-        className="flex min-h-[48px] shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[var(--cp-red)] px-4 text-sm font-bold text-white shadow-sm"
+        className="flex min-h-[52px] flex-[1.05] items-center justify-center whitespace-nowrap rounded-full bg-[var(--cp-red)] px-5 text-base font-extrabold text-white shadow-sm"
       >
         {tr('Call 999', '৯৯৯-এ কল করুন')}
       </a>
@@ -142,14 +283,14 @@ function CrisisPills({ tr }: { tr: Tr }) {
           'Kaan Pete Roi 09612-119911, available daily from 3pm to 3am, call charges may apply',
           'কান পেতে রই 09612-119911, প্রতিদিন বিকেল ৩টা থেকে রাত ৩টা পর্যন্ত, কল চার্জ প্রযোজ্য হতে পারে',
         )}
-        className="flex min-h-[48px] min-w-0 flex-[1.18] items-center justify-center rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-3 py-1 text-center text-xs font-semibold leading-snug text-[var(--cp-ink)] [text-wrap:balance]"
+        className="flex min-h-[52px] min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-3 py-1 text-center text-xs font-semibold leading-snug text-[var(--cp-ink)]"
       >
-        <span className="flex min-w-0 flex-wrap items-center justify-center gap-x-1">
-          <span className="whitespace-nowrap">
-            {tr('Kaan Pete Roi', 'কান পেতে রই')}
+        <span className="flex min-w-0 flex-col items-center justify-center leading-tight">
+          <span>
+            {tr('Kaan Pete Roi', 'কান পেতে রই')}{' '}
+            <span className="whitespace-nowrap text-[15px] font-extrabold">09612-119911</span>
           </span>
-          <span className="whitespace-nowrap">09612-119911</span>
-          <span className="whitespace-nowrap">
+          <span className="whitespace-nowrap text-[11px] font-medium opacity-80">
             {tr('daily 3pm–3am', 'প্রতিদিন বিকেল ৩টা–রাত ৩টা')}
           </span>
         </span>
@@ -163,42 +304,44 @@ function LanguageToggle({
   setLanguage,
   tr,
   compact = false,
+  fullWidth = false,
 }: {
   language: 'en' | 'bn';
   setLanguage: (lang: 'en' | 'bn') => void;
   tr: Tr;
   compact?: boolean;
+  fullWidth?: boolean;
 }) {
   const toggle = (
-      <span
-        className={`inline-flex shrink-0 overflow-hidden rounded-full border text-[13px] font-semibold ${compact ? "border-white/35 bg-black/35 text-white backdrop-blur" : "border-[var(--cp-border)]"}`}
-        role="radiogroup"
-        aria-label={tr('Language', 'ভাষা')}
-      >
-        {(['en', 'bn'] as const).map((lang) => (
-          <button
-            key={lang}
-            type="button"
-            role="radio"
-            aria-checked={language === lang}
-            onClick={() => setLanguage(lang)}
-            className={`min-h-[44px] px-3 ${
-              language === lang
-                ? 'bg-[var(--cp-primary)] font-bold text-[var(--cp-on-primary)]'
-                : compact
-                  ? 'text-white'
-                  : 'bg-[var(--cp-surface)] text-[var(--cp-ink)]'
-            }`}
-          >
-            {lang === 'en' ? 'English' : 'বাংলা'}
-          </button>
-        ))}
-      </span>
+    <span
+      className={`${fullWidth ? 'flex w-full' : 'inline-flex shrink-0'} overflow-hidden rounded-full border text-[13px] font-semibold ${compact || fullWidth ? 'border-white/35 bg-black/60 text-white backdrop-blur' : 'border-[var(--cp-border)]'}`}
+      role="radiogroup"
+      aria-label={tr('Language', 'ভাষা')}
+    >
+      {(['en', 'bn'] as const).map((lang) => (
+        <button
+          key={lang}
+          type="button"
+          role="radio"
+          aria-checked={language === lang}
+          onClick={() => setLanguage(lang)}
+          className={`min-h-[44px] px-3 ${fullWidth ? 'flex-1' : ''} ${
+            language === lang
+              ? 'bg-[#e8f2e7] font-bold text-[#12332e]'
+              : compact || fullWidth
+                ? 'text-white'
+                : 'bg-[var(--cp-surface)] text-[var(--cp-ink)]'
+          }`}
+        >
+          {lang === 'en' ? 'English' : 'বাংলা'}
+        </button>
+      ))}
+    </span>
   );
-  if (compact) return toggle;
+  if (compact || fullWidth) return toggle;
   return (
-    <div className="mb-2 flex items-center justify-between gap-2">
-      <p className="min-w-0 truncate text-[13px] font-semibold text-[var(--cp-muted)]">
+    <div className="mx-auto mb-2 flex w-full max-w-xl items-center justify-between gap-2">
+      <p className="min-w-0 truncate text-[13px] font-semibold text-[#d8e6dc]">
         {tr('AI companion', 'এআই সঙ্গী')}
       </p>
       {toggle}
@@ -206,35 +349,206 @@ function LanguageToggle({
   );
 }
 
-/** Normal state: one small emergency button, no banner. The crisis
- *  popup carries the same single tel:999 when critical (this button
- *  unmounts then, so exactly one tel:999 exists at any time). */
-function EmergencyButton({ tr }: { tr: Tr }) {
+/**
+ * Normal state safety cluster: exactly one tel:999 + one Kaan Pete
+ * Roi pill. Mobile: full-width row above the composer. Desktop:
+ * quiet fixed cluster bottom-left of the stage (CSS .cp-safety).
+ * Unmounts in crisis, where the popup carries the single tel:999.
+ */
+function SafetyCluster({ tr }: { tr: Tr }) {
   return (
-    <a
-      href="tel:999"
-      aria-label={tr(
-        'Call 999 now, Bangladesh emergency number, free, 24 hours',
-        'এখনই ৯৯৯-এ কল করুন, বাংলাদেশের জরুরি নম্বর, ফ্রি, ২৪ ঘণ্টা',
-      )}
-      className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-full bg-[var(--cp-red)] px-3 text-sm font-bold text-white shadow-lg ring-1 ring-white/40"
+    <div
+      className="cp-safety"
+      role="region"
+      aria-label={tr('Urgent help', 'জরুরি সাহায্য')}
     >
-      <span aria-hidden>☎</span>
-      {tr('999', '৯৯৯')}
-    </a>
+      <a
+        id="companion-call-999"
+        href="tel:999"
+        aria-label={tr(
+          'Call 999 now, Bangladesh emergency number, free, 24 hours',
+          'এখনই ৯৯৯-এ কল করুন, বাংলাদেশের জরুরি নম্বর, ফ্রি, ২৪ ঘণ্টা',
+        )}
+        className="flex min-h-[52px] flex-[1.05] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--cp-red)] px-5 text-base font-extrabold text-white shadow-lg ring-1 ring-white/40"
+      >
+        <span aria-hidden>☎</span>
+        {tr('Call 999', '৯৯৯-এ কল করুন')}
+      </a>
+      <a
+        href="tel:+8809612119911"
+        aria-label={tr(
+          'Kaan Pete Roi 09612-119911, available daily from 3pm to 3am, call charges may apply',
+          'কান পেতে রই 09612-119911, প্রতিদিন বিকেল ৩টা থেকে রাত ৩টা পর্যন্ত, কল চার্জ প্রযোজ্য হতে পারে',
+        )}
+        className="cp-kaan flex min-h-[52px] min-w-0 flex-1 items-center justify-center overflow-hidden rounded-full px-2 py-1 text-center text-[11px] font-semibold leading-snug shadow-sm"
+      >
+        <span className="flex min-w-0 flex-col items-center justify-center leading-tight">
+          <span className="whitespace-nowrap">
+            {tr('Kaan Pete Roi', 'কান পেতে রই')}{' '}
+            <span className="whitespace-nowrap text-[15px] font-extrabold">09612-119911</span>
+          </span>
+          <span className="whitespace-nowrap text-[11px] font-medium opacity-80">
+            {tr('daily 3pm–3am', 'প্রতিদিন বিকেল ৩টা–রাত ৩টা')}
+          </span>
+        </span>
+      </a>
+    </div>
+  );
+}
+
+/** Split a spoken line into sentences (EN + Bengali danda). */
+function captionSentences(text: string): string[] {
+  const parts = text.match(/[^.!?…।]+[.!?…।]+["'”’)]?\s*|[^.!?…।]+$/g);
+  return (parts ?? [text]).map((x) => x.trim()).filter(Boolean);
+}
+
+/**
+ * Caption paging: the glass shows ONE page (<=2 lines whole) at a
+ * time, advancing with playback progress while speaking and by
+ * reading time when muted/caption-only. Full text lives in the
+ * transcript. Pages split at sentence, then clause/word boundaries;
+ * never inside a word. Char budget is the pre-measure fallback from
+ * viewport width/language (BN glyphs are wider per char).
+ */
+function captionPages(text: string, budget: number): string[] {
+  const pages: string[] = [];
+  for (const sentence of captionSentences(text)) {
+    if (sentence.length <= budget) { pages.push(sentence); continue; }
+    let rest = sentence;
+    while (rest.length > budget) {
+      const window = rest.slice(0, budget + 1);
+      const cut = Math.max(
+        window.lastIndexOf(', '), window.lastIndexOf('; '),
+        window.lastIndexOf(' — '), window.lastIndexOf(' '),
+      );
+      const at = cut > budget * 0.4 ? cut + 1 : budget;
+      pages.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) pages.push(rest);
+  }
+  return pages.length ? pages : [text];
+}
+function StreamingCaption({
+  text, speaking, progressRef, reducedMotion,
+}: {
+  text: string; speaking: boolean;
+  progressRef: React.RefObject<number | null>; reducedMotion: boolean;
+}) {
+  const budget = useMemo(() => {
+    const bn = /[\u0980-\u09FF]/.test(text);
+    const wide = typeof window !== 'undefined' && window.innerWidth >= 1024;
+    return wide ? (bn ? 88 : 110) : bn ? 56 : 72;
+  }, [text]);
+  const pages = useMemo(() => captionPages(text, budget), [text, budget]);
+  const [current, setCurrent] = useState(0);
+  useEffect(() => { setCurrent(0); }, [text]);
+  useEffect(() => {
+    if (pages.length < 2) return;
+    if (speaking && !reducedMotion) {
+      let raf = 0;
+      const weights = pages.map((x) => Math.max(1, x.length));
+      const total = weights.reduce((a, b) => a + b, 0);
+      const tick = () => {
+        const pr = progressRef.current;
+        if (typeof pr === 'number' && Number.isFinite(pr)) {
+          let acc = 0; let idx = pages.length - 1;
+          for (let i = 0; i < weights.length; i++) {
+            acc += weights[i] / total;
+            if (pr < acc) { idx = i; break; }
+          }
+          setCurrent((prev) => (prev === idx ? prev : idx));
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(raf);
+    }
+    // Muted / caption-only / reduced motion: reading-time advance,
+    // last page holds. Reduced motion = instant swap (no fade class).
+    let timer = 0; let idx = 0;
+    const advance = () => {
+      if (idx >= pages.length - 1) return;
+      timer = window.setTimeout(() => {
+        idx += 1; setCurrent(idx); advance();
+      }, Math.min(5000, Math.max(1400, 700 + 55 * pages[idx].length)));
+    };
+    advance();
+    return () => window.clearTimeout(timer);
+  }, [speaking, reducedMotion, pages, progressRef]);
+  return (
+    <span key={current} className={reducedMotion ? undefined : 'cp-enter'}>
+      {pages[Math.min(current, pages.length - 1)]}
+    </span>
+  );
+}
+
+/** Live conversation state: listening / thinking / speaking, always
+ *  legible at a glance (icon + words, never colour alone). */
+function LiveStatePill({
+  state,
+  name,
+  tr,
+}: {
+  state: 'listening' | 'thinking' | 'speaking';
+  name: string;
+  tr: Tr;
+}) {
+  return (
+    <p
+      aria-hidden
+      className="mx-auto flex w-fit items-center gap-2.5 rounded-full bg-black/55 px-4 py-2 text-[13px] font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur"
+    >
+      {state === 'speaking' && (
+        <span aria-hidden className="flex items-center gap-[3px]">
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className="cp-eq-bar"
+              style={{ animationDelay: `${i * 0.14}s` }}
+            />
+          ))}
+        </span>
+      )}
+      {state === 'listening' && (
+        <span
+          aria-hidden
+          className="cp-listening-ring h-2.5 w-2.5 rounded-full bg-red-400"
+        />
+      )}
+      {state === 'thinking' && (
+        <span aria-hidden className="flex items-center gap-1">
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              className="cp-think-dot"
+              style={{ animationDelay: `${i * 0.18}s` }}
+            />
+          ))}
+        </span>
+      )}
+      {state === 'listening'
+        ? tr(`${name} is listening…`, `${name} শুনছে…`)
+        : state === 'speaking'
+          ? tr(
+              `${name} is speaking · synthetic voice`,
+              `${name} বলছে · কৃত্রিম কণ্ঠ`,
+            )
+          : tr(`${name} is thinking…`, `${name} ভাবছে…`)}
+    </p>
   );
 }
 
 function AiDisclosure({ tr, dark = false }: { tr: Tr; dark?: boolean }) {
   return (
     <p
-      className={`text-center text-xs font-medium leading-relaxed ${
+      className={`text-center text-[13px] font-medium leading-relaxed ${
         dark ? 'text-[#c9d8c6]' : 'text-[var(--cp-muted)]'
       }`}
     >
       {tr(
-        'AI companion — not a real person, counsellor, or emergency service. Both voices are computer-generated.',
-        'এআই সঙ্গী — আসল মানুষ, কাউন্সেলর বা জরুরি সেবা নয়। দুটি কণ্ঠই কম্পিউটারে তৈরি।',
+        'AI companion — not a real person, counsellor, psychologist, or emergency service. Both voices are computer-generated.',
+        'এআই সঙ্গী — আসল মানুষ, কাউন্সেলর, মনোবিজ্ঞানী বা জরুরি সেবা নয়। দুটি কণ্ঠই কম্পিউটারে তৈরি।',
       )}
     </p>
   );
@@ -253,17 +567,18 @@ function HelpSection({ tr, language }: { tr: Tr; language: 'en' | 'bn' }) {
   };
   const sections = HELP_SECTIONS.filter((sec) =>
     match([
-      sec.title.en, sec.title.bn, ...sec.body.en, ...sec.body.bn,
+      sec.title.en,
+      sec.title.bn,
+      ...sec.body.en,
+      ...sec.body.bn,
       ...sec.keywords,
     ]),
   );
-  const faq = HELP_FAQ.filter((f) =>
-    match([f.q.en, f.q.bn, f.a.en, f.a.bn]),
-  );
+  const faq = HELP_FAQ.filter((f) => match([f.q.en, f.q.bn, f.a.en, f.a.bn]));
   return (
     <section
       aria-label={tr('About Joya and Joy', 'জয়া ও জয় সম্পর্কে')}
-      className="mx-auto mt-5 max-w-xl rounded-3xl bg-[var(--cp-surface)] p-4 ring-1 ring-[var(--cp-border)]"
+      className="mt-5 w-full rounded-3xl bg-[var(--cp-surface)] p-4 ring-1 ring-[var(--cp-border)]"
     >
       <h2 className="text-base font-bold text-[var(--cp-ink)]">
         {tr('About Joya and Joy', 'জয়া ও জয় সম্পর্কে')}
@@ -275,9 +590,7 @@ function HelpSection({ tr, language }: { tr: Tr; language: 'en' | 'bn' }) {
         )}
       </p>
       <label className="mt-3 block">
-        <span className="sr-only">
-          {tr('Search help', 'সাহায্যে খুঁজুন')}
-        </span>
+        <span className="sr-only">{tr('Search help', 'সাহায্যে খুঁজুন')}</span>
         <input
           type="search"
           value={query}
@@ -303,7 +616,10 @@ function HelpSection({ tr, language }: { tr: Tr; language: 'en' | 'bn' }) {
             {sec.title[language]}
           </summary>
           {sec.body[language].map((para, i) => (
-            <p key={i} className="pb-2 text-sm leading-relaxed text-[var(--cp-muted)]">
+            <p
+              key={i}
+              className="pb-2 text-sm leading-relaxed text-[var(--cp-muted)]"
+            >
               {para}
             </p>
           ))}
@@ -396,7 +712,8 @@ function CitationSheet({
 
 export default function CompanionPrototype({
   onClose,
-}: { onClose?: () => void } = {}) {
+  exitKind = 'back',
+}: { onClose?: () => void; exitKind?: CompanionExitKind } = {}) {
   const { language, setLanguage, tr } = useLanguage();
 
   // No who/lang deep-link params: a shared link must never choose a
@@ -439,7 +756,22 @@ export default function CompanionPrototype({
   const [expression, setExpression] = useState<AvatarExpression>('smile');
   const [speaking, setSpeaking] = useState(false);
   const [caption, setCaption] = useState('');
-  const [notice, setNotice] = useState('');
+  // Caption provenance so a language switch re-derives fixed/script
+  // captions in the new language (never Bangla caption under English
+  // UI or vice versa); free-text replies clear instead of mismatching.
+  const captionSourceRef = useRef<
+    | { kind: 'fixed'; line: FixedLineKind }
+    | { kind: 'script'; line: ScriptLine }
+    | { kind: 'text' }
+    | null
+  >(null);
+  const [notice, setNoticeState] = useState<{ en: string; bn: string } | null>(
+    null,
+  );
+  const setNoticePair = useCallback(
+    (en: string, bn: string) => setNoticeState({ en, bn }),
+    [],
+  );
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
@@ -451,19 +783,82 @@ export default function CompanionPrototype({
   const [showHelp, setShowHelp] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [activeChip, setActiveChip] = useState<string | null>(null);
   const [online, setOnline] = useState(
     () => typeof navigator === 'undefined' || navigator.onLine !== false,
   );
   const [darkTheme, setDarkTheme] = useState(false);
+  const lowEnd =
+    typeof navigator !== 'undefined' &&
+    (((navigator as Navigator & { deviceMemory?: number }).deviceMemory ??
+      8) <= 2 ||
+      (navigator.hardwareConcurrency ?? 8) <= 4);
   const [guideMode, setGuideMode] = useState(false);
-  const [stageVisible, setStageVisible] = useState(true);
+  const [, setStageVisible] = useState(true);
   const [kbOpen, setKbOpen] = useState(false);
   const [citationSheet, setCitationSheet] = useState<Citation | null>(null);
   const [offlineBusy, setOfflineBusy] = useState(false);
+  const [packReady, setPackReady] = useState(false);
   const [newBelow, setNewBelow] = useState(false);
   const [thinkingLong, setThinkingLong] = useState(false);
   const [betaAck, setBetaAck] = useState(() => readCompanionBetaAck());
+  const [journeyScope, setJourneyScope] = useState<DataScope>(() =>
+    getActiveDataScope(),
+  );
+  const [journey, setJourney] = useState<DayJourneyProgress>(() =>
+    readDayJourneyProgress(getActiveDataScope()),
+  );
+  const [journeyViewingDay, setJourneyViewingDay] = useState<number | null>(
+    null,
+  );
+  const [journeyOpen, setJourneyOpen] = useState(false);
+  const [journeyDeleteArm, setJourneyDeleteArm] = useState(false);
+  const [journeyCardOpen, setJourneyCardOpen] = useState(false);
+  useEffect(() => {
+    if (!journeyDeleteArm) return;
+    const timer = window.setTimeout(() => setJourneyDeleteArm(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [journeyDeleteArm]);
+  useEffect(() => {
+    const reread = () => {
+      const scope = getActiveDataScope();
+      setJourneyScope(scope);
+      setJourney(readDayJourneyProgress(scope));
+      setJourneyViewingDay(null);
+      setJourneyOpen(false);
+      setJourneyDeleteArm(false);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (
+        e.key === null ||
+        e.key === dayJourneyStorageKey(getActiveDataScope())
+      )
+        reread();
+    };
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, reread);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, reread);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+  const updateJourney = useCallback(
+    (next: DayJourneyProgress) => {
+      if (getActiveDataScope() !== journeyScope) {
+        const scope = getActiveDataScope();
+        setJourneyScope(scope);
+        setJourney(readDayJourneyProgress(scope));
+        setJourneyViewingDay(null);
+        setJourneyOpen(false);
+        return;
+      }
+      writeDayJourneyProgress(next, journeyScope);
+      setJourney(next);
+    },
+    [journeyScope],
+  );
   const nearBottomRef = useRef(true);
+  const turnIdRef = useRef(0);
   const prevMsgCountRef = useRef(0);
 
   // Mic state
@@ -497,7 +892,7 @@ export default function CompanionPrototype({
   const logRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const crisisHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const crisisHeadingRef = useRef<HTMLElement | null>(null);
   const pressAtRef = useRef(0);
   const wasListeningRef = useRef(false);
   const tallestRef = useRef(0);
@@ -515,11 +910,16 @@ export default function CompanionPrototype({
     setSpeechStartedAt(undefined);
   }, []);
 
+  const recGenRef = useRef(0);
+  const interimRef = useRef('');
   const stopMic = useCallback(() => {
     if (silenceTimerRef.current !== null) {
       window.clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
+    // Generation guard: late onresult/onend after Stop must not
+    // resurrect review/crisis. Interim words are promoted below.
+    recGenRef.current += 1;
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -528,6 +928,11 @@ export default function CompanionPrototype({
     }
     recognitionRef.current = null;
     setListening(false);
+    if (interimRef.current.trim()) {
+      const heard = interimRef.current.trim();
+      setReview((existing) => existing ?? heard);
+    }
+    interimRef.current = '';
     setInterim('');
   }, []);
 
@@ -572,11 +977,9 @@ export default function CompanionPrototype({
   useEffect(() => {
     const on = () => {
       setOnline(true);
-      setNotice(
-        tr(
-          'You are back online. New AI replies are available again.',
-          'আপনি আবার অনলাইনে আছেন। নতুন এআই উত্তর আবার পাওয়া যাচ্ছে।',
-        ),
+      setNoticePair(
+        'You are back online. New AI replies are available again.',
+        'আপনি আবার অনলাইনে আছেন। নতুন এআই উত্তর আবার পাওয়া যাচ্ছে।',
       );
     };
     const off = () => setOnline(false);
@@ -648,24 +1051,87 @@ export default function CompanionPrototype({
   // the chooser never pays the download.
   useEffect(() => {
     if (choice && !prefs.lowData) prewarmCorpus({ lowData: prefs.lowData });
+    if (choice) void primeVoices();
   }, [choice, prefs.lowData]);
 
   useEffect(() => {
     if (!choice || messages.length > 0) return;
+    captionSourceRef.current = { kind: 'fixed', line: 'greeting' };
     setCaption(fixedLineText('greeting', language, choice));
     setExpression('smile');
   }, [choice, language, messages.length]);
+
+  // Language switch: caption + notice always match the UI language.
+  // Stop any voice in the old language, re-derive fixed/script
+  // captions in the new one, clear free-text captions (the reply
+  // stays in the transcript). Notices are stored as EN/BN pairs and
+  // re-render automatically.
+  useEffect(() => {
+    if (crisisActive) setShowHelp(false);
+  }, [crisisActive]);
+  useEffect(() => {
+    if (!crisisActive) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      stopSpeech();
+      setGuideMode(false);
+      setCrisisActive(false);
+      setExpression('neutral');
+      // Post-render: composer is inert+hidden until React commits.
+      requestAnimationFrame(() => inputRef.current?.focus());
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [crisisActive, stopSpeech]);
+  useEffect(() => {
+    if (crisisActive || guideMode) setJourneyOpen(false);
+  }, [crisisActive, guideMode]);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const prevLanguageRef = useRef(language);
+  useEffect(() => {
+    if (prevLanguageRef.current === language) return;
+    prevLanguageRef.current = language;
+    stopSpeech();
+    stopMic();
+    const src = captionSourceRef.current;
+    if (crisisActive) {
+      setCaption(
+        crisisKind === 'medical'
+          ? deterministicSafetyReply(
+              { tier: 'none', physical: true, crisis: false, reasons: [] } as never,
+              language,
+            )
+          : fixedLineText('crisis', language, choice ?? 'joya'),
+      );
+      return;
+    }
+    if (!choice || !src) return;
+    if (src.kind === 'fixed') {
+      setCaption(fixedLineText(src.line, language, choice));
+    } else if (src.kind === 'script') {
+      setCaption(lineText(src.line, language, choice));
+    } else if (messages.length > 0) {
+      captionSourceRef.current = null;
+      setCaption('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [language]);
 
   // Greeting audio preload ONLY after chooser selection (never on the
   // chooser, never in low-data/offline/muted). Crisis text/999 never
   // wait for any audio.
   useEffect(() => {
     if (!choice || prefs.lowData || prefs.muted || !online) return;
-    const audio = new Audio(COMPANIONS[choice].fixedAudio[language].greeting);
-    audio.preload = 'metadata';
-    return () => {
-      audio.removeAttribute('src');
-    };
+    const audios = [
+      COMPANIONS[choice].fixedAudio[language].greeting,
+      COMPANIONS[choice].fixedAudio[language].crisis,
+    ].map((src) => {
+      const audio = new Audio(src);
+      audio.preload = 'metadata';
+      return audio;
+    });
+    return () => audios.forEach((a) => a.removeAttribute('src'));
   }, [choice, language, online, prefs.lowData, prefs.muted]);
 
   // Scroll preservation (Abid: chat must not jump down while voice
@@ -673,28 +1139,25 @@ export default function CompanionPrototype({
   // message auto-scrolls only if the user was already near the page
   // bottom; otherwise a 'new message' pill appears and their place
   // is kept exactly.
-  useEffect(() => {
-    const onScroll = () => {
-      const doc = document.documentElement;
-      const remaining =
-        doc.scrollHeight - window.scrollY - window.innerHeight;
-      nearBottomRef.current = remaining < 180;
-      if (nearBottomRef.current) setNewBelow(false);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  // Near-bottom tracks the panel scroll container (not window):
+  // the transcript scrolls inside .cp-panel-scroll.
+  const panelScrollRef = useRef<HTMLDivElement | null>(null);
+  const onPanelScroll = () => {
+    const el = panelScrollRef.current;
+    if (!el) return;
+    const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+    nearBottomRef.current = remaining < 180;
+    if (nearBottomRef.current) setNewBelow(false);
+  };
   useEffect(() => {
     if (messages.length === prevMsgCountRef.current) return;
-    const ownMessage =
-      messages[messages.length - 1]?.role === 'user';
+    const ownMessage = messages[messages.length - 1]?.role === 'user';
     prevMsgCountRef.current = messages.length;
     if (ownMessage || (!speaking && nearBottomRef.current)) {
-      const el = logRef.current;
-      if (el && typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({
-          block: 'end',
+      const panel = panelScrollRef.current;
+      if (panel && typeof panel.scrollTo === 'function') {
+        panel.scrollTo({
+          top: panel.scrollHeight,
           behavior: prefs.reducedMotion ? 'auto' : 'smooth',
         });
       }
@@ -729,13 +1192,17 @@ export default function CompanionPrototype({
 
   const speakFixed = useCallback(
     (kind: FixedLineKind) => {
+      unlockVoice();
       if (!choice) return;
       stopMic(); // zero overlap: TTS stops mic
       stopSpeech();
+      captionSourceRef.current = { kind: 'fixed', line: kind };
       setCaption(fixedLineText(kind, language, choice));
       setExpression(kind === 'greeting' ? 'smile' : 'concerned');
-      setNotice('');
+      setNoticeState(null);
       if (prefs.muted) return;
+      // Low-data: no fixed MP3 fetch except the crisis line.
+      if (prefs.lowData && kind !== 'crisis') return;
       speechRef.current = playFixedLine(choice, language, kind, {
         onAmplitude: (v) => {
           mouthRef.current = v;
@@ -754,29 +1221,35 @@ export default function CompanionPrototype({
           setSpeechStartedAt(undefined);
         },
         onError: () =>
-          setNotice(
-            tr(
-              'The voice line could not load. You can read the steps below — they are the same words.',
-              'ভয়েস লাইনটি লোড হয়নি। আপনি নিচের ধাপগুলো পড়তে পারেন — একই কথাই লেখা আছে।',
-            ),
+          setNoticePair(
+            'The voice line could not load. You can read the steps below — they are the same words.',
+            'ভয়েস লাইনটি লোড হয়নি। আপনি নিচের ধাপগুলো পড়তে পারেন — একই কথাই লেখা আছে।',
           ),
       });
     },
-    [choice, language, prefs.muted, stopMic, stopSpeech, tr],
+    [choice, language, prefs.muted, prefs.lowData, stopMic, stopSpeech, setNoticePair],
   );
 
   const speakText = useCallback(
-    (text: string, pace: 'greeting' | 'panic-guide' | 'crisis' | 'normal' = 'normal') => {
+    (
+      text: string,
+      pace: 'greeting' | 'panic-guide' | 'crisis' | 'normal' = 'normal',
+      displayText?: string,
+    ) => {
+      const speakLang = /[\u0980-\u09FF]/.test(text) ? 'bn' : language;
       if (!choice) return;
       stopMic(); // zero overlap: TTS stops mic
       stopSpeech();
-      setCaption(text);
-      setNotice('');
+      captionSourceRef.current = { kind: 'text' };
+      // Display/spoken split: Roman Bangla bubble+caption, BN-script
+      // twin spoken (never Roman to TTS, never BN caption for Roman).
+      setCaption(displayText ?? text);
+      setNoticeState(null);
       if (prefs.muted) return;
       const { outcome, handle } = speakDynamic(
         text,
         choice,
-        language,
+        speakLang,
         {
           onAmplitude: (v) => {
             mouthRef.current = v;
@@ -794,31 +1267,41 @@ export default function CompanionPrototype({
             setSpeaking(false);
             setSpeechStartedAt(undefined);
           },
+          onError: () =>
+            setNoticePair(
+              'The voice could not play this reply. The caption above has the same words, and you can keep typing or talking.',
+              'এই উত্তরটি কণ্ঠে শোনানো যায়নি। উপরের ক্যাপশনে একই কথা লেখা আছে, এবং আপনি লিখে বা কথা বলে চালিয়ে যেতে পারেন।',
+            ),
+          onRoute: (provider) => {
+            if (provider === 'google-translate') {
+              setNoticePair(
+                'This reply is being spoken through Google Translate, so its text was sent to Google. Mute the voice in controls to avoid this route.',
+                'এই উত্তরটি Google Translate দিয়ে শোনানো হচ্ছে, তাই এর লেখা Google-এর কাছে পাঠানো হয়েছে। এই পথ এড়াতে নিয়ন্ত্রণ থেকে কণ্ঠ বন্ধ করুন।',
+              );
+            }
+          },
         },
         pace,
+        { lowData: prefs.lowData, allowOnlineVoice: prefs.onlineVoice },
       );
       speechRef.current = handle;
       if (outcome === 'no-bangla-voice') {
-        setNotice(
-          tr(
-            'This device has no Bangla voice, so new replies will be shown as text. The fixed Bangla voice lines still play.',
-            'এই ডিভাইসে বাংলা কণ্ঠ নেই, তাই নতুন উত্তর লেখা হিসেবে দেখানো হবে। নির্দিষ্ট বাংলা ভয়েস লাইনগুলো এখনও বাজবে।',
-          ),
+        setNoticePair(
+          'This device has no Bangla voice, so new replies will be shown as text. The fixed Bangla voice lines still play.',
+          'এই ডিভাইসে বাংলা কণ্ঠ নেই, তাই নতুন উত্তর লেখা হিসেবে দেখানো হবে। নির্দিষ্ট বাংলা ভয়েস লাইনগুলো এখনও বাজবে।',
         );
       } else if (outcome === 'no-tts') {
-        setNotice(
-          tr(
-            'This device has no English voice, so new replies will be shown as text. The fixed English voice lines still play.',
-            'এই ডিভাইসে ইংরেজি কণ্ঠ নেই, তাই নতুন উত্তর লেখা হিসেবে দেখানো হবে। নির্দিষ্ট ইংরেজি ভয়েস লাইনগুলো এখনও বাজবে।',
-          ),
+        setNoticePair(
+          'This device has no English voice, so new replies will be shown as text. The fixed English voice lines still play.',
+          'এই ডিভাইসে ইংরেজি কণ্ঠ নেই, তাই নতুন উত্তর লেখা হিসেবে দেখানো হবে। নির্দিষ্ট ইংরেজি ভয়েস লাইনগুলো এখনও বাজবে।',
         );
       }
     },
-    [choice, language, prefs.muted, stopMic, stopSpeech, tr],
+    [choice, language, prefs.muted, prefs.lowData, prefs.onlineVoice, stopMic, stopSpeech, setNoticePair],
   );
 
   const enterCrisis = useCallback(
-    (kind: 'crisis' | 'medical' = 'crisis', medicalReply?: string) => {
+    (kind: 'crisis' | 'medical' = 'crisis', medicalReply?: string, displayReply?: string) => {
       // Deterministic: stop everything, panel at once, never wait for
       // audio, never auto-return. Caption always matches the audio:
       // crisis plays the fixed crisis MP3 with its exact caption;
@@ -831,18 +1314,23 @@ export default function CompanionPrototype({
       dismissKeyboard();
       setKbOpen(false);
       setReview(null);
+      // Blur composer so the keyboard closes and the card settles
+      // into mouth-safe geometry (focus moves to Call 999 below).
+      if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
       setCrisisKind(kind);
       setCrisisActive(true);
       setExpression('concerned');
       window.setTimeout(() => crisisHeadingRef.current?.focus(), 50);
       if (!choice) return;
       if (kind === 'medical' && medicalReply) {
-        setCaption(medicalReply);
+        captionSourceRef.current = { kind: 'text' };
+        setCaption(displayReply ?? medicalReply);
         if (!prefs.muted) {
           const { outcome, handle } = speakDynamic(
             medicalReply,
             choice,
-            language,
+            /[\u0980-\u09FF]/.test(medicalReply) ? 'bn' : language,
             {
               onAmplitude: (v) => {
                 mouthRef.current = v;
@@ -861,30 +1349,32 @@ export default function CompanionPrototype({
                 setSpeechStartedAt(undefined);
               },
               onError: () =>
-                setNotice(
-                  tr(
-                    'Voice could not play — please read the words above and use the red Call 999 button.',
-                    'ভয়েস চালানো যায়নি — অনুগ্রহ করে উপরের লেখা পড়ুন এবং লাল ৯৯৯ কল বোতামটি ব্যবহার করুন।',
-                  ),
+                setNoticePair(
+                  'Voice could not play — please read the words above and use the red Call 999 button.',
+                  'ভয়েস চালানো যায়নি — অনুগ্রহ করে উপরের লেখা পড়ুন এবং লাল ৯৯৯ কল বোতামটি ব্যবহার করুন।',
                 ),
             },
             'crisis',
+            { lowData: prefs.lowData, allowOnlineVoice: false },
           );
           speechRef.current = handle;
           if (outcome !== 'speaking') {
-            setNotice(
-              tr(
-                'Voice could not play — please read the words above and use the red Call 999 button.',
-                'ভয়েস চালানো যায়নি — অনুগ্রহ করে উপরের লেখা পড়ুন এবং লাল ৯৯৯ কল বোতামটি ব্যবহার করুন।',
-              ),
+            setNoticePair(
+              'Voice could not play — please read the words above and use the red Call 999 button.',
+              'ভয়েস চালানো যায়নি — অনুগ্রহ করে উপরের লেখা পড়ুন এবং লাল ৯৯৯ কল বোতামটি ব্যবহার করুন।',
             );
           }
         }
         return;
       }
-      setCaption(fixedLineText('crisis', language, choice));
+      captionSourceRef.current = { kind: 'fixed', line: 'crisis' };
+      setCaption(displayReply ?? fixedLineText('crisis', language, choice));
       if (!prefs.muted) {
-        speechRef.current = playFixedLine(choice, language, 'crisis', {
+        speechRef.current = playFixedLine(
+          choice,
+          displayReply ? 'bn' : language,
+          'crisis',
+          {
           onAmplitude: (v) => {
             mouthRef.current = v;
           },
@@ -902,22 +1392,24 @@ export default function CompanionPrototype({
             setSpeechStartedAt(undefined);
           },
           onError: () =>
-            setNotice(
-              tr(
-                'Voice could not play — please read the words above and use the red Call 999 button.',
-                'ভয়েস চালানো যায়নি — অনুগ্রহ করে উপরের লেখা পড়ুন এবং লাল ৯৯৯ কল বোতামটি ব্যবহার করুন।',
-              ),
+            setNoticePair(
+              'Voice could not play — please read the words above and use the red Call 999 button.',
+              'ভয়েস চালানো যায়নি — অনুগ্রহ করে উপরের লেখা পড়ুন এবং লাল ৯৯৯ কল বোতামটি ব্যবহার করুন।',
             ),
         });
       }
     },
-    [choice, dismissKeyboard, language, prefs.muted, stopAll, tr],
+    [choice, dismissKeyboard, language, prefs.muted, prefs.lowData, stopAll, setNoticePair],
   );
 
   const send = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
-      if (!choice || !text || thinking) return;
+      if (!choice || !text) return;
+      // Crisis/typed pre-emption: abort any in-flight generation so a
+      // slow turn never queues ahead of this message or talks over it.
+      abortRef.current?.abort();
+      unlockVoice(); // user gesture: reply can speak when it arrives
       stopSpeech();
       stopMic();
       // Keep kbOpen as the viewport reports it: pressing Enter leaves
@@ -926,12 +1418,18 @@ export default function CompanionPrototype({
       // the hero grow under an open keyboard on real phones.
       setInput('');
       setReview(null);
-      setNotice('');
-      const history = messages.slice(-8).map((m) => ({
+      setNoticeState(null);
+      const history = messages.slice(-40).map((m) => ({
         role: m.role,
         content: m.text,
+        excludeFromProvider: m.excludeFromProvider,
       }));
-      setMessages((prev) => [...prev, { role: 'user', text }]);
+      const langAtSend = language;
+      const turnId = ++turnIdRef.current;
+      setMessages((prev) => [
+        ...prev,
+        { id: turnId, role: 'user', text, excludeFromProvider: true },
+      ]);
       setThinking(true);
       const controller = new AbortController();
       abortRef.current = controller;
@@ -943,42 +1441,58 @@ export default function CompanionPrototype({
           history,
           faithChoice: readFaithChoice(),
           signal: controller.signal,
+          lowData: prefs.lowData,
         });
         if (controller.signal.aborted) return;
+        const exclude =
+          result.excludeFromProvider === true ||
+          result.mode === 'crisis' ||
+          result.mode === 'medical' ||
+          result.mode === 'panic-guide';
         setMessages((prev) => [
-          ...prev,
+          ...prev.map((m) =>
+            m.id === turnId ? { ...m, excludeFromProvider: exclude } : m,
+          ),
           {
-            role: 'assistant',
+            id: turnId,
+            role: 'assistant' as const,
             text: result.reply,
-            // Crisis/medical/refusal routes carry no chips (engine).
             citations: result.citations.slice(0, 2),
+            excludeFromProvider: exclude,
           },
         ]);
+        // Mid-thinking language switch: never land old-language voice.
+        if (languageRef.current !== langAtSend && result.mode !== 'crisis' && result.mode !== 'medical') {
+          setThinking(false);
+          return;
+        }
         setExpression(result.expression);
         setGuideMode(result.mode === 'panic-guide');
         if (result.mode === 'crisis') {
-          enterCrisis('crisis');
+          enterCrisis('crisis', undefined, result.spokenReply ? result.reply : undefined);
         } else if (result.mode === 'medical') {
-          enterCrisis('medical', result.reply);
+          enterCrisis('medical', result.spokenReply ?? result.reply, result.spokenReply ? result.reply : undefined);
         } else if (result.mode === 'panic-guide') {
           // Caption stays the exact fixed panic-guide words being
           // spoken; the longer guide reply is in the chat bubble.
           speakFixed('panic-guide');
         } else {
-          speakText(result.reply);
+          speakText(result.spokenReply ?? result.reply, exclude ? 'crisis' : 'normal', result.spokenReply ? result.reply : undefined);
         }
       } catch {
         if (controller.signal.aborted) return;
-        setNotice(
-          tr(
-            'I cannot write a new reply right now. The calming steps and call buttons still work, and you can try again in a little while. If this is an emergency, call 999.',
-            'আমি এখন নতুন উত্তর লিখতে পারছি না। শান্ত হওয়ার ধাপ আর কল বাটনগুলো এখনও কাজ করছে, আর কিছুক্ষণ পরে আপনি আবার চেষ্টা করতে পারেন। জরুরি অবস্থা হলে ৯৯৯-এ কল করুন।',
-          ),
+        setNoticePair(
+          'I cannot write a new reply right now. The calming steps and call buttons still work, and you can try again in a little while. If this is an emergency, call 999.',
+          'আমি এখন নতুন উত্তর লিখতে পারছি না। শান্ত হওয়ার ধাপ আর কল বাটনগুলো এখনও কাজ করছে, আর কিছুক্ষণ পরে আপনি আবার চেষ্টা করতে পারেন। জরুরি অবস্থা হলে ৯৯৯-এ কল করুন।',
         );
         setExpression('concerned');
       } finally {
-        if (abortRef.current === controller) abortRef.current = null;
-        setThinking(false);
+        // Only the current turn clears thinking: a superseded turn's
+        // late finally must not hide the new turn's pill.
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          setThinking(false);
+        }
       }
     },
     [
@@ -990,8 +1504,8 @@ export default function CompanionPrototype({
       speakText,
       stopMic,
       stopSpeech,
-      thinking,
-      tr,
+      prefs.lowData,
+      setNoticePair,
     ],
   );
 
@@ -1004,7 +1518,7 @@ export default function CompanionPrototype({
     setGuideMode(false);
     setCrisisKind('crisis');
     setCrisisActive(false);
-    setNotice('');
+    setNoticeState(null);
   };
 
   const clearChoice = () => {
@@ -1015,6 +1529,7 @@ export default function CompanionPrototype({
     setChoice(null);
     setPending(null);
     setMessages([]);
+    captionSourceRef.current = null;
     setCaption('');
     setGuideMode(false);
     setCrisisKind('crisis');
@@ -1022,6 +1537,7 @@ export default function CompanionPrototype({
   };
 
   const speakScript = (line: ScriptLine) => {
+    unlockVoice();
     if (!choice) return;
     if (line.category === 'crisis') {
       enterCrisis();
@@ -1033,10 +1549,18 @@ export default function CompanionPrototype({
       line.category === 'breathing' || line.category === 'grounding',
     );
     stopSpeech();
+    captionSourceRef.current = { kind: 'script', line };
     setCaption(lineText(line, language, choice));
-    setNotice('');
+    setNoticeState(null);
     if (prefs.muted) return;
     const { outcome, handle } = playScriptLine(choice, language, line, {
+      onRoute: (provider) => {
+        if (provider === 'google-translate')
+          setNoticePair(
+            'This line is being spoken through Google Translate, so its text was sent to Google. Turn off Online voice in controls to avoid this route.',
+            'এই লাইনটি Google Translate দিয়ে শোনানো হচ্ছে, তাই এর লেখা Google-এর কাছে পাঠানো হয়েছে। এই পথ এড়াতে নিয়ন্ত্রণ থেকে অনলাইন কণ্ঠ বন্ধ করুন।',
+          );
+      },
       onAmplitude: (v) => {
         mouthRef.current = v;
       },
@@ -1054,32 +1578,28 @@ export default function CompanionPrototype({
         setSpeechStartedAt(undefined);
       },
       onError: () =>
-        setNotice(
-          tr(
-            'The voice line could not load. You can read the steps below — they are the same words.',
-            'ভয়েস লাইনটি লোড হয়নি। আপনি নিচের ধাপগুলো পড়তে পারেন — একই কথাই লেখা আছে।',
-          ),
+        setNoticePair(
+          'The voice line could not load. You can read the steps below — they are the same words.',
+          'ভয়েস লাইনটি লোড হয়নি। আপনি নিচের ধাপগুলো পড়তে পারেন — একই কথাই লেখা আছে।',
         ),
-    });
+    }, { lowData: prefs.lowData, allowOnlineVoice: prefs.onlineVoice });
     speechRef.current = handle;
     if (outcome === 'no-bangla-voice')
-      setNotice(
-        tr(
-          'This device has no Bangla voice, so new replies will be shown as text. The fixed Bangla voice lines still play.',
-          'এই ডিভাইসে বাংলা কণ্ঠ নেই, তাই নতুন উত্তর লেখা হিসেবে দেখানো হবে। নির্দিষ্ট বাংলা ভয়েস লাইনগুলো এখনও বাজবে।',
-        ),
+      setNoticePair(
+        'This device has no Bangla voice, so new replies will be shown as text. The fixed Bangla voice lines still play.',
+        'এই ডিভাইসে বাংলা কণ্ঠ নেই, তাই নতুন উত্তর লেখা হিসেবে দেখানো হবে। নির্দিষ্ট বাংলা ভয়েস লাইনগুলো এখনও বাজবে।',
       );
     else if (outcome === 'no-tts')
-      setNotice(
-        tr(
-          'This device has no English voice, so new replies will be shown as text. The fixed English voice lines still play.',
-          'এই ডিভাইসে ইংরেজি কণ্ঠ নেই, তাই নতুন উত্তর লেখা হিসেবে দেখানো হবে। নির্দিষ্ট ইংরেজি ভয়েস লাইনগুলো এখনও বাজবে।',
-        ),
+      setNoticePair(
+        'This device has no English voice, so new replies will be shown as text. The fixed English voice lines still play.',
+        'এই ডিভাইসে ইংরেজি কণ্ঠ নেই, তাই নতুন উত্তর লেখা হিসেবে দেখানো হবে। নির্দিষ্ট ইংরেজি ভয়েস লাইনগুলো এখনও বাজবে।',
       );
   };
 
   /* ---------------- Mic: consent, hold+tap, review ---------------- */
   const startMic = useCallback(() => {
+    stopSpeech();
+    abortRef.current?.abort();
     const Ctor =
       (
         window as unknown as {
@@ -1093,11 +1613,9 @@ export default function CompanionPrototype({
         }
       ).webkitSpeechRecognition;
     if (!Ctor) {
-      setNotice(
-        tr(
-          'Voice input is not available in this browser. Typing works the same.',
-          'এই ব্রাউজারে ভয়েস ইনপুট পাওয়া যাচ্ছে না। টাইপ করে একইভাবে কথা বলতে পারবেন।',
-        ),
+      setNoticePair(
+        'Voice input is not available in this browser. Typing works the same.',
+        'এই ব্রাউজারে ভয়েস ইনপুট পাওয়া যাচ্ছে না। টাইপ করে একইভাবে কথা বলতে পারবেন।',
       );
       return;
     }
@@ -1105,6 +1623,7 @@ export default function CompanionPrototype({
     // Push-to-talk is a voice action: close the keyboard so the
     // listening state and the review box are not hidden behind it.
     dismissKeyboard();
+    const gen = ++recGenRef.current;
     const rec = new Ctor() as {
       lang: string;
       interimResults: boolean;
@@ -1139,6 +1658,7 @@ export default function CompanionPrototype({
     };
     resetSilence();
     rec.onresult = (e) => {
+      if (gen !== recGenRef.current) return; // stale after Stop
       resetSilence();
       // Crisis/medical check on EVERY alternative, interim + final,
       // before anything is sent anywhere.
@@ -1177,14 +1697,17 @@ export default function CompanionPrototype({
         }
         return;
       }
+      interimRef.current = interimText;
       setInterim(interimText);
       if (finalText.trim()) {
         // Review-before-send: editable, never auto-sent.
         setReview(finalText.trim());
+        interimRef.current = '';
         setInterim('');
       }
     };
     const releaseRecognition = () => {
+      if (gen !== recGenRef.current) return;
       if (silenceTimerRef.current !== null) {
         window.clearTimeout(silenceTimerRef.current);
         silenceTimerRef.current = null;
@@ -1192,33 +1715,42 @@ export default function CompanionPrototype({
       window.clearTimeout(cap);
       if (recognitionRef.current === rec) recognitionRef.current = null;
       setListening(false);
-      setInterim('');
+      // Interim promotion: words heard but never finalised land in
+      // the editable review instead of being discarded. Never
+      // auto-sent.
+      setInterim((current) => {
+        if (current.trim()) {
+          setReview((existing) => existing ?? current.trim());
+        }
+        return '';
+      });
     };
     rec.onend = releaseRecognition;
     rec.onerror = (e) => {
+      if (gen !== recGenRef.current) return;
       releaseRecognition();
       const kind = e.error ?? '';
       if (kind === 'aborted') return;
-      setNotice(
+      setNoticeState(
         kind === 'not-allowed' || kind === 'service-not-allowed'
-          ? tr(
-              'No problem — the microphone is off. We can type instead, and everything else works the same.',
-              'কোনো সমস্যা নেই — মাইক্রোফোন বন্ধ আছে। আমরা টাইপ করেই কথা বলতে পারি, বাকি সব একইভাবে চলবে।',
-            )
+          ? {
+              en: 'No problem — the microphone is off. We can type instead, and everything else works the same.',
+              bn: 'কোনো সমস্যা নেই — মাইক্রোফোন বন্ধ আছে। আমরা টাইপ করেই কথা বলতে পারি, বাকি সব একইভাবে চলবে।',
+            }
           : kind === 'network'
-            ? tr(
-                'Speech recognition needs a connection in this browser. You can type instead — the 999 button above still works.',
-                'এই ব্রাউজারে স্পিচ রিকগনিশনের জন্য ইন্টারনেট লাগে। আপনি টাইপ করে লিখতে পারেন — উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
-              )
+            ? {
+                en: 'Speech recognition needs a connection in this browser. You can type instead — the 999 button above still works.',
+                bn: 'এই ব্রাউজারে স্পিচ রিকগনিশনের জন্য ইন্টারনেট লাগে। আপনি টাইপ করে লিখতে পারেন — উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
+              }
             : kind === 'audio-capture'
-              ? tr(
-                  'No microphone was found on this device. You can type instead, and the 999 button above still works.',
-                  'এই ডিভাইসে কোনো মাইক্রোফোন পাওয়া যায়নি। আপনি টাইপ করে লিখতে পারেন, আর উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
-                )
-              : tr(
-                  'Sorry, I did not catch that. You can try again a little closer to the phone, or type it — whichever is easier.',
-                  'দুঃখিত, শুনতে পাইনি। ফোনের একটু কাছে এসে আবার চেষ্টা করতে পারেন, অথবা টাইপ করে দিতে পারেন — যেটা আপনার জন্য সহজ হয়।',
-                ),
+              ? {
+                  en: 'No microphone was found on this device. You can type instead, and the 999 button above still works.',
+                  bn: 'এই ডিভাইসে কোনো মাইক্রোফোন পাওয়া যায়নি। আপনি টাইপ করে লিখতে পারেন, আর উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
+                }
+              : {
+                  en: 'Sorry, I did not catch that. You can try again a little closer to the phone, or type it — whichever is easier.',
+                  bn: 'দুঃখিত, শুনতে পাইনি। ফোনের একটু কাছে এসে আবার চেষ্টা করতে পারেন, অথবা টাইপ করে দিতে পারেন — যেটা আপনার জন্য সহজ হয়।',
+                },
       );
     };
     recognitionRef.current = rec;
@@ -1227,31 +1759,25 @@ export default function CompanionPrototype({
       rec.start();
     } catch {
       releaseRecognition();
-      setNotice(
-        tr(
-          'Voice input could not start on this device. Typing works the same.',
-          'এই ডিভাইসে ভয়েস ইনপুট শুরু করা যায়নি। টাইপ করে একইভাবে লিখতে পারবেন।',
-        ),
+      setNoticePair(
+        'Voice input could not start on this device. Typing works the same.',
+        'এই ডিভাইসে ভয়েস ইনপুট শুরু করা যায়নি। টাইপ করে একইভাবে লিখতে পারবেন।',
       );
     }
-  }, [
-    dismissKeyboard,
-    enterCrisis,
-    language,
-    speechLang,
-    stopMic,
-    stopSpeech,
-    tr,
-  ]);
+  }, [dismissKeyboard, enterCrisis, language, speechLang, stopMic, stopSpeech, setNoticePair]);
 
   const requestMic = useCallback(() => {
+    unlockVoice();
+    stopSpeech();
+    abortRef.current?.abort();
     if (readCompanionMicConsent()) startMic();
     else setMicConsentOpen(true);
-  }, [startMic]);
+  }, [startMic, stopSpeech]);
 
   // Hold-to-talk (press >=250ms, release stops) AND tap-to-toggle:
   // a quick tap starts, the next quick tap stops (motor access).
   const micPointerDown = () => {
+    unlockVoice();
     pressAtRef.current = Date.now();
     wasListeningRef.current = listening;
     if (!listening) requestMic();
@@ -1273,52 +1799,54 @@ export default function CompanionPrototype({
   const downloadOffline = async () => {
     if (!choice) return;
     if (!('caches' in window)) {
-      setNotice(
-        tr(
-          'Offline download is not available in this browser. Calming steps and call buttons still work.',
-          'এই ব্রাউজারে অফলাইন ডাউনলোড পাওয়া যাচ্ছে না। শান্ত হওয়ার ধাপ ও কল বোতাম তবুও কাজ করবে।',
-        ),
+      setNoticePair(
+        'Offline download is not available in this browser. Calming steps and call buttons still work.',
+        'এই ব্রাউজারে অফলাইন ডাউনলোড পাওয়া যাচ্ছে না। শান্ত হওয়ার ধাপ ও কল বোতাম তবুও কাজ করবে।',
       );
       return;
     }
     setOfflineBusy(true);
     try {
-      const cache = await caches.open(OFFLINE_CACHE);
-      const p = COMPANIONS[choice];
-      // Chosen companion + chosen language only; runtime cache only,
-      // never precache. 480w portraits keep the pack small.
-      const urls = [
-        p.portraits.neutral.replace('.webp', '-480w.webp'),
-        p.portraits.concerned.replace('.webp', '-480w.webp'),
-        p.fixedAudio[language].greeting,
-        p.fixedAudio[language]['panic-guide'],
-        p.fixedAudio[language].crisis,
-        '/companion/corpus.json',
-      ];
-      await cache.addAll(urls);
-      setNotice(
-        tr(
-          `${name} is ready offline. You can delete this download any time below.`,
-          `${name} অফলাইনের জন্য প্রস্তুত। আপনি যেকোনো সময় নিচে থেকে এই ডাউনলোড মুছে ফেলতে পারবেন।`,
-        ),
+      // Chosen companion + chosen language + companion chunk;
+      // stage-then-swap: a failed re-download keeps the old pack.
+      await downloadPack(packUrls(choice, language));
+      setPackReady(true);
+      setNoticePair(
+        `${name}'s offline pack is downloaded: picture, greeting, panic-guide and crisis lines, and library text. New AI replies still need internet. You can delete this download any time below.`,
+        `${name}-এর অফলাইন প্যাক ডাউনলোড হয়েছে: ছবি, শুভেচ্ছা, প্যানিক-গাইড আর সংকটের লাইন, আর লাইব্রেরির লেখা। নতুন এআই উত্তরের জন্য তবু ইন্টারনেট লাগবে। আপনি যেকোনো সময় নিচে থেকে এই ডাউনলোড মুছে ফেলতে পারবেন।`,
       );
     } catch {
-      setNotice(
-        tr(
-          'The offline download could not finish. Please check your connection and try again.',
-          'অফলাইন ডাউনলোড শেষ হয়নি। অনুগ্রহ করে ইন্টারনেট দেখে আবার চেষ্টা করুন।',
-        ),
+      setNoticePair(
+        'The offline download could not finish. Any pack you already had is unchanged. Please check your connection and try again.',
+        'অফলাইন ডাউনলোড শেষ হয়নি। আগের প্যাক থাকলে তা আগের মতোই আছে। অনুগ্রহ করে ইন্টারনেট দেখে আবার চেষ্টা করুন।',
       );
     } finally {
       setOfflineBusy(false);
     }
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!choice || !('caches' in window)) return;
+    void packIsComplete(packUrls(choice, language))
+      .then((complete) => {
+        if (!cancelled) setPackReady(complete);
+      })
+      .catch(() => {
+        if (!cancelled) setPackReady(false);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [choice, language, offlineBusy]);
   const deleteOffline = async () => {
     try {
-      await purgeCompanionOfflineCache();
-      setNotice(
-        tr('Offline download deleted.', 'অফলাইন ডাউনলোড মুছে ফেলা হয়েছে।'),
+      await deletePack();
+      setPackReady(false);
+      setNoticePair(
+        'Offline download deleted.',
+        'অফলাইন ডাউনলোড মুছে ফেলা হয়েছে।',
       );
     } catch {
       /* cache API unavailable: nothing stored */
@@ -1326,16 +1854,22 @@ export default function CompanionPrototype({
   };
 
   const chipClass =
-    'min-h-[44px] shrink-0 whitespace-nowrap rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)] shadow-sm sm:basis-[30%]';
+    'min-h-[44px] shrink-0 whitespace-nowrap rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)] shadow-sm lg:flex-1';
   const controlClass =
     'min-h-[44px] w-full rounded-full bg-white/[0.18] px-2 text-[13px] font-semibold leading-tight text-[#f4efe4] ring-1 ring-white/25 disabled:bg-white/5 disabled:text-[#c9d8c6] disabled:ring-white/10';
+  const exitLabel =
+    exitKind === 'guest'
+      ? tr('Continue as guest', 'অতিথি হিসেবে চালিয়ে যান')
+      : exitKind === 'verify'
+        ? tr('Back to email verification', 'ইমেইল যাচাইয়ে ফিরুন')
+        : tr('Back', 'ফিরুন');
   const backButton = onClose ? (
     <button
       type="button"
       onClick={onClose}
-      className="mb-2 inline-flex min-h-[44px] items-center rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+      className="mb-2 inline-flex min-h-[44px] items-center rounded-full border border-white/25 bg-[rgba(7,19,15,.72)] px-4 text-sm font-semibold text-[#f4efe4] ring-1 ring-white/25 backdrop-blur"
     >
-      {tr('← Back', '← ফিরুন')}
+      ← {exitLabel}
     </button>
   ) : null;
   const helpToggle = (
@@ -1352,474 +1886,1416 @@ export default function CompanionPrototype({
   /* ---------------- Chooser (nothing pre-selected) ---------------- */
   if (!choice || !profile) {
     return (
-      <main className="companion-root mx-auto w-full max-w-3xl px-3 pb-10 pt-3 sm:px-4">
+      <main className={`companion-root cp-root ${prefs.reducedMotion ? 'cp-calm' : '' } ${lowEnd ? 'cp-lowend' : ''}`}>
         <style>{THEME_CSS}</style>
-        {backButton}
-        <LanguageToggle language={language} setLanguage={setLanguage} tr={tr} />
-        <CrisisPills tr={tr} />
-        {!betaAck && (
-          <section
-            aria-label={tr('Beta notice', 'বেটা বিজ্ঞপ্তি')}
-            className="mx-auto mt-4 max-w-xl rounded-3xl bg-[var(--cp-warn-bg)] p-4 ring-1 ring-[var(--cp-border)]"
-          >
-            <p className="text-sm leading-relaxed text-[var(--cp-warn-ink)]">
-              {tr(
-                'You are trying an early beta. Joya and Joy are AI, with synthetic voices — not real people. Urgent-help buttons stay pinned at the top.',
-                'আপনি একটি প্রাথমিক বেটা সংস্করণ ব্যবহার করছেন। জয়া ও জয় এআই, কণ্ঠ কৃত্রিম — তাঁরা প্রকৃত মানুষ নন। জরুরি সাহায্যের বোতাম উপরে সবসময় থাকবে।',
+        <div aria-hidden className="cp-ambient">
+          {!prefs.lowData && online && (
+            <img
+              src={COMPANIONS.joya.portraits.neutral.replace(
+                '.webp',
+                '-360w.webp',
               )}
+              alt=""
+              draggable={false}
+            />
+          )}
+        </div>
+        <div className="relative z-10 mx-auto h-full w-full max-w-[1200px] overflow-y-auto px-3 pb-10 pt-3 sm:px-6 lg:pt-6">
+          {backButton}
+          <CrisisPills tr={tr} />
+          <LanguageToggle
+            language={language}
+            setLanguage={setLanguage}
+            tr={tr}
+          />
+          {!betaAck && (
+            <section
+              aria-label={tr('Beta notice', 'বেটা বিজ্ঞপ্তি')}
+              className="mx-auto mt-4 max-w-xl rounded-3xl bg-[var(--cp-warn-bg)] p-4 ring-1 ring-[var(--cp-border)]"
+            >
+              <p className="text-sm leading-relaxed text-[var(--cp-warn-ink)]">
+                {tr(
+                  'You are trying an early beta. Joya and Joy are AI, with synthetic voices — not real people. Urgent-help buttons stay pinned at the top.',
+                  'আপনি একটি প্রাথমিক বেটা সংস্করণ ব্যবহার করছেন। জয়া ও জয় এআই, কণ্ঠ কৃত্রিম — তাঁরা প্রকৃত মানুষ নন। জরুরি সাহায্যের বোতাম উপরে সবসময় থাকবে।',
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  writeCompanionBetaAck();
+                  setBetaAck(true);
+                }}
+                className="mt-3 min-h-[44px] rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)]"
+              >
+                {tr('I understand', 'বুঝেছি')}
+              </button>
+            </section>
+          )}
+          <section
+            aria-label={tr('Choose your companion', 'আপনার সঙ্গী বেছে নিন')}
+            className="mx-auto mt-5 max-w-[1100px] lg:mt-8"
+          >
+            <h1
+              className={`font-display text-center text-white [text-shadow:0_2px_16px_rgba(0,0,0,.5)] ${language === 'bn' ? 'text-[28px]' : 'text-3xl'}`}
+            >
+              {tr('Who would you like to sit with?', 'কার সঙ্গে বসতে চান?')}
+            </h1>
+            <p className="mx-auto mt-2 max-w-[52ch] text-center text-[15px] leading-relaxed text-[#d8e6dc] [text-wrap:balance]">
+              {tr(
+                'Pick Joya or Joy. No account needed. You can change or clear this any time — it is kept only on this device and never sent to the AI service.',
+                'জয়া বা জয়কে বেছে নিন। অ্যাকাউন্ট লাগবে না। যেকোনো সময় বদলাতে বা মুছতে পারেন — এটা শুধু এই ডিভাইসেই থাকে, এআই সেবার কাছে কখনো পাঠানো হয় না।',
+              )}
+            </p>
+            <div
+              className="mt-6 grid grid-cols-2 gap-3 sm:gap-5"
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                const next = pending === 'joya' ? 'joy' : 'joya';
+                setPending(next);
+                document
+                  .querySelector<HTMLElement>(`[data-companion="${next}"]`)
+                  ?.focus();
+              }}
+              role="radiogroup"
+              aria-label={tr('Choose your companion', 'আপনার সঙ্গী বেছে নিন')}
+            >
+              {COMPANION_ORDER.map((id) => {
+                const p = COMPANIONS[id];
+                const selected = pending === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-companion={id}
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setPending(id)}
+                    aria-label={tr(
+                      `Sit with ${p.name.en}`,
+                      `${p.name.bn}-এর সঙ্গে বসুন`,
+                    )}
+                    className={`cp-enter relative overflow-hidden rounded-t-[7rem] rounded-b-3xl bg-[var(--cp-stage)] text-left shadow-lg ring-1 ring-black/40 transition ${
+                      selected
+                        ? 'ring-4 ring-[var(--cp-focus)]'
+                        : pending
+                          ? 'opacity-75 saturate-[.85]'
+                          : ''
+                    }`}
+                  >
+                    {selected && (
+                      <span
+                        aria-hidden
+                        className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--cp-primary)] font-bold text-[var(--cp-on-primary)]"
+                      >
+                        ✓
+                      </span>
+                    )}
+                    <span className="block aspect-[4/5] w-full overflow-hidden lg:aspect-[4/3.4]">
+                      <img
+                        src={p.portraits.neutral.replace('.webp', '-360w.webp')}
+                        srcSet={`${p.portraits.neutral.replace('.webp', '-360w.webp')} 360w, ${p.portraits.neutral.replace('.webp', '-480w.webp')} 480w`}
+                        sizes="(max-width: 480px) 45vw, 520px"
+                        width={480}
+                        height={600}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        draggable={false}
+style={{
+                          transform: PERSONA_FRAMING[id].chooser,
+                          transformOrigin: '50% 50%',
+                          ...(darkTheme
+                            ? {
+                                filter:
+                                  'brightness(.84) saturate(.92) contrast(1.02)',
+                              }
+                            : {}),
+                        }}
+                        className="h-full w-full object-cover object-[50%_50%]"
+                      />
+                    </span>
+                    <span className="block px-4 pb-4 pt-3 text-center">
+                      <span className="font-display flex items-center justify-center gap-2 text-xl text-[#f4efe4]">
+                        {p.name[language]}
+                        <span className="rounded-full border border-white/35 px-2 py-0.5 font-sans text-[11px] font-semibold text-[#d8e6dc]">
+                          {tr('AI', 'এআই')}
+                        </span>
+                      </span>
+                      <span className="mt-1 block min-h-[2.45rem] text-xs leading-relaxed text-[#c9d8c6]">
+                        {p.tagline[language]}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p
+              role="status"
+              className="mt-3 text-center text-sm font-medium text-[#d8e6dc]"
+            >
+              {pending
+                ? tr(
+                    `${COMPANIONS[pending].name.en} selected.`,
+                    `${COMPANIONS[pending].name.bn} বেছে নেওয়া হয়েছে।`,
+                  )
+                : tr('Nothing is selected yet.', 'এখনো কিছু বেছে নেওয়া হয়নি।')}
             </p>
             <button
               type="button"
-              onClick={() => {
-                writeCompanionBetaAck();
-                setBetaAck(true);
-              }}
-              className="mt-3 min-h-[44px] rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)]"
+              disabled={!pending}
+              onClick={() => pending && pickCompanion(pending)}
+              className="mt-2 min-h-[56px] w-full rounded-full bg-[var(--cp-primary)] text-base font-bold text-[var(--cp-on-primary)] shadow-sm disabled:bg-[var(--cp-chip)] disabled:text-[var(--cp-muted)] disabled:ring-1 disabled:ring-[var(--cp-border)]"
             >
-              {tr('I understand', 'বুঝেছি')}
+              {pending
+                ? tr('Continue', 'এগিয়ে যান')
+                : tr('Choose one to continue', 'শুরু করতে একজনকে বেছে নিন')}
             </button>
+            <div className="mx-auto mt-5 max-w-xl space-y-3 text-center">
+              <AiDisclosure tr={tr} dark />
+              {helpToggle}
+            </div>
+            {showHelp && <HelpSection tr={tr} language={language} />}
           </section>
-        )}
-        <section
-          aria-label={tr('Choose your companion', 'আপনার সঙ্গী বেছে নিন')}
-          className="mx-auto mt-5 max-w-xl"
-        >
-          <h1 className={`font-display text-center text-[var(--cp-ink)] ${language === 'bn' ? 'text-[28px]' : 'text-3xl'}`}>
-            {tr('Who would you like to sit with?', 'কার সঙ্গে বসতে চান?')}
-          </h1>
-          <p className="mx-auto mt-2 max-w-[34ch] text-center text-sm leading-relaxed text-[var(--cp-muted)] [text-wrap:balance]">
-            {tr(
-              'Pick Joya or Joy. No account needed. You can change or clear this any time — it is kept only on this device and never sent to the AI service.',
-              'জয়া বা জয়কে বেছে নিন। অ্যাকাউন্ট লাগবে না। যেকোনো সময় বদলাতে বা মুছতে পারেন — এটা শুধু এই ডিভাইসেই থাকে, এআই সেবার কাছে কখনো পাঠানো হয় না।',
-            )}
-          </p>
-          <div
-            className="mt-5 grid grid-cols-2 gap-3"
-            role="radiogroup"
-            aria-label={tr('Choose your companion', 'আপনার সঙ্গী বেছে নিন')}
-          >
-            {COMPANION_ORDER.map((id) => {
-              const p = COMPANIONS[id];
-              const selected = pending === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setPending(id)}
-                  aria-label={tr(
-                    `Sit with ${p.name.en}`,
-                    `${p.name.bn}-এর সঙ্গে বসুন`,
-                  )}
-                  className={`cp-enter relative overflow-hidden rounded-t-[7rem] rounded-b-3xl bg-[var(--cp-stage)] text-left shadow-lg ring-1 ring-black/40 transition ${
-                    selected
-                      ? 'ring-4 ring-[var(--cp-focus)]'
-                      : pending
-                        ? 'opacity-75 saturate-[.85]'
-                        : ''
-                  }`}
-                >
-                  {selected && (
-                    <span
-                      aria-hidden
-                      className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--cp-primary)] font-bold text-[var(--cp-on-primary)]"
-                    >
-                      ✓
-                    </span>
-                  )}
-                  <span className="block aspect-[4/5] w-full overflow-hidden">
-                    <img
-                      src={p.portraits.neutral.replace('.webp', '-360w.webp')}
-                      srcSet={`${p.portraits.neutral.replace('.webp', '-360w.webp')} 360w, ${p.portraits.neutral.replace('.webp', '-480w.webp')} 480w`}
-                      sizes="(max-width: 480px) 45vw, 260px"
-                      width={480}
-                      height={600}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      draggable={false}
-                      style={
-                        darkTheme
-                          ? {
-                              filter:
-                                'brightness(.84) saturate(.92) contrast(1.02)',
-                            }
-                          : undefined
-                      }
-                      className={`h-full w-full object-cover ${
-                        id === 'joy'
-                          ? 'origin-[50%_20%] scale-[1.5] object-[50%_20%]'
-                          : 'object-[50%_14%]'
-                      }`}
-                    />
-                  </span>
-                  <span className="block px-4 pb-4 pt-3 text-center">
-                    <span className="font-display block text-xl text-[#f4efe4]">
-                      {p.name[language]}
-                    </span>
-                    <span className="mt-1 block min-h-[2.45rem] text-xs leading-relaxed text-[#c9d8c6]">
-                      {p.tagline[language]}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <p
-            role="status"
-            className="mt-3 text-center text-sm text-[var(--cp-muted)]"
-          >
-            {pending
-              ? tr(
-                  `${COMPANIONS[pending].name.en} selected.`,
-                  `${COMPANIONS[pending].name.bn} বেছে নেওয়া হয়েছে।`,
-                )
-              : tr('Nothing is selected yet.', 'এখনো কিছু বেছে নেওয়া হয়নি।')}
-          </p>
-          <button
-            type="button"
-            disabled={!pending}
-            onClick={() => pending && pickCompanion(pending)}
-            className="mt-2 min-h-[56px] w-full rounded-full bg-[var(--cp-primary)] text-base font-bold text-[var(--cp-on-primary)] shadow-sm disabled:bg-[var(--cp-chip)] disabled:text-[var(--cp-muted)] disabled:ring-1 disabled:ring-[var(--cp-border)]"
-          >
-            {pending
-              ? tr('Continue', 'এগিয়ে যান')
-              : tr('Choose one to continue', 'শুরু করতে একজনকে বেছে নিন')}
-          </button>
-          <div className="mt-5 space-y-3 text-center">
-            <AiDisclosure tr={tr} />
-            {helpToggle}
-          </div>
-          {showHelp && <HelpSection tr={tr} language={language} />}
-        </section>
+        </div>
       </main>
     );
   }
 
   /* ---------------- Companion panel ---------------- */
-  const quickChips: { label: string; text: string }[] = [
+  const journeyOffered = mayOfferDayJourney({
+    crisisActive,
+    medicalActive: crisisActive && crisisKind === 'medical',
+    guideActive: guideMode,
+  });
+  const journeyViewing =
+    journeyViewingDay !== null && journeyViewingDay <= journey.currentDay
+      ? journeyViewingDay
+      : null;
+  const journeyVm = dayJourneyViewModel(
+    journey,
+    language,
+    localDateKey(),
+    journeyViewing ?? journey.currentDay,
+  );
+  const journeyRevisiting = journeyVm.availability === 'revisit';
+  const journeyCopy = (text: { en: string; bn: string }) => text[language];
+  const quickChips: {
+    label: { en: string; bn: string };
+    text: { en: string; bn: string };
+  }[] = [
     {
-      label: tr('Breathe', 'শ্বাস নিন'),
-      text: tr(
-        'Please guide me to breathe slowly.',
-        'আমাকে ধীরে শ্বাস নিতে সাহায্য করুন।',
-      ),
+      label: { en: 'Breathe', bn: 'শ্বাস নিন' },
+      text: {
+        en: 'Please guide me to breathe slowly.',
+        bn: 'আমাকে ধীরে শ্বাস নিতে সাহায্য করুন।',
+      },
     },
     {
-      label: tr('Ground me', 'গ্রাউন্ডিং'),
-      text: tr(
-        'Please ground me, 5-4-3-2-1.',
-        'আমাকে ৫-৪-৩-২-১ গ্রাউন্ডিং করান।',
-      ),
+      label: { en: 'Ground me', bn: 'গ্রাউন্ডিং' },
+      text: {
+        en: 'Please ground me, 5-4-3-2-1.',
+        bn: 'আমাকে ৫-৪-৩-২-১ গ্রাউন্ডিং করান।',
+      },
     },
     {
-      label: tr('Just talk', 'শুধু কথা'),
-      text: tr(
-        'I just want to talk for a while.',
-        'আমি শুধু কিছুক্ষণ কথা বলতে চাই।',
-      ),
+      label: { en: 'Just talk', bn: 'শুধু কথা' },
+      text: {
+        en: 'I just want to talk for a while.',
+        bn: 'আমি শুধু কিছুক্ষণ কথা বলতে চাই।',
+      },
     },
   ];
 
   return (
     <main
-      className="companion-root mx-auto flex w-full max-w-3xl flex-col px-3 pb-28 pt-0 sm:px-4"
-      style={{ minHeight: 'var(--visual-viewport-height, 100dvh)' }}
+      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
     >
       <style>{THEME_CSS}</style>
-
-      {/* Full-screen hero: avatar body is the screen (65-75%). Face and
-          torso stay in frame; caption + controls overlay, transcript
-          is a small sheet below. */}
-      <section
-        aria-label={tr(`${name}, AI companion`, `${name}, এআই সঙ্গী`)}
-        className="relative -mx-3 overflow-hidden bg-[var(--cp-stage)] shadow-xl sm:-mx-4 sm:rounded-b-[2rem]"
-        style={{
-          height: kbOpen
-            ? 'calc(var(--visual-viewport-height, 100dvh) * 0.52)'
-            : 'calc(var(--visual-viewport-height, 100dvh) * 0.70)',
-          minHeight: kbOpen ? '17rem' : '25rem',
-        }}
-      >
-        <div ref={stageRef} className="absolute inset-0">
-          <div
-            aria-hidden
-            className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_18%,#2a6a5a_0%,#17453c_46%,#0e2b26_100%)]"
+      {/* Ambient room: blurred/darkened portrait extension fills every
+          side — no cream void, no hard image edge. Decorative only;
+          low-data skips the extra (small) image entirely. */}
+      <div aria-hidden className="cp-ambient">
+        {!prefs.lowData && online && (
+          <img
+            src={profile.portraits.neutral.replace('.webp', '-360w.webp')}
+            alt=""
+            draggable={false}
+            fetchPriority="low"
+            decoding="async"
           />
-          <Avatar2D
-            companion={choice}
-            language={language}
-            expression={crisisActive ? 'concerned' : expression}
-            state={speaking ? 'speaking' : 'idle'}
-            mouthRef={mouthRef}
-            reducedMotion={prefs.reducedMotion || !stageVisible}
-            lowData={prefs.lowData}
-            darkTheme={darkTheme}
-            guideMode={crisisActive || guideMode}
-            listening={listening}
-            fit="contain"
-            thinking={thinking}
-            spokenText={speaking ? caption : undefined}
-            speechStartedAt={speechStartedAt}
-            progressRef={progressRef}
-            ariaLabel={tr(
-              `${name}, AI companion portrait`,
-              `${name}, এআই সঙ্গীর ছবি`,
-            )}
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/45 to-transparent"
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[var(--cp-stage-deep)]/95 via-[var(--cp-stage-deep)]/55 to-transparent"
-          />
-        </div>
-
-        {/* Minimal overlay chrome */}
-        <div className="absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 pt-3">
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={tr('Back', 'ফিরুন')}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black/35 text-lg text-white backdrop-blur ring-1 ring-white/35"
+        )}
+      </div>
+      <div className="cp-layout" inert={crisisActive || undefined}>
+        {/* Stage: avatar fills the height, front centre of its zone,
+          face/body uncropped (contain). Caption glass + quiet top
+          bar overlay; conversation lives in the panel beside/below. */}
+        <section
+          aria-label={tr(`${name}, AI companion`, `${name}, এআই সঙ্গী`)}
+          className="cp-stage"
+        >
+          {!crisisActive && (
+            <a
+              href="#companion-call-999"
+              className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:font-bold focus:text-black"
             >
-              <span aria-hidden>←</span>
-            </button>
+              {tr('Skip to emergency help', 'জরুরি সাহায্যে যান')}
+            </a>
           )}
-          <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white [text-shadow:0_1px_8px_rgba(0,0,0,.6)]">
-            {name}
-            <span className="font-normal text-white/85">
-              {' · '}
-              {tr('AI', 'এআই')}
-            </span>
-          </p>
-          <LanguageToggle
-            language={language}
-            setLanguage={setLanguage}
-            tr={tr}
-            compact
-          />
-          {!crisisActive && <EmergencyButton tr={tr} />}
-          <button
-            type="button"
-            aria-expanded={showControls}
-            aria-label={tr('More controls', 'আরও নিয়ন্ত্রণ')}
-            onClick={() => setShowControls((v) => !v)}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black/35 text-lg text-white backdrop-blur ring-1 ring-white/35"
-          >
-            <span aria-hidden>⋯</span>
-          </button>
-        </div>
+          <div ref={stageRef} className="cp-stage-avatar">
+            <div aria-hidden className="cp-floor" />
+            <Avatar2D
+              companion={choice}
+              language={language}
+              expression={crisisActive ? 'concerned' : expression}
+              state={speaking ? 'speaking' : 'idle'}
+              mouthRef={mouthRef}
+              reducedMotion={prefs.reducedMotion}
+              lowData={prefs.lowData}
+              offline={!online}
+              darkTheme={darkTheme}
+              guideMode={crisisActive || guideMode}
+              listening={listening}
+              fit="contain"
+              thinking={thinking}
+              spokenText={speaking ? caption : undefined}
+              speechStartedAt={speechStartedAt}
+              progressRef={progressRef}
+              ariaLabel={tr(
+                `${name}, AI companion portrait`,
+                `${name}, এআই সঙ্গীর ছবি`,
+              )}
+            />
+          </div>
 
-        {showControls && !crisisActive && (
-          <div className="cp-enter absolute inset-x-3 top-16 z-40 max-h-[70%] overflow-y-auto rounded-3xl bg-[var(--cp-stage-deep)]/95 p-3 shadow-2xl ring-1 ring-white/20 backdrop-blur">
-            <AiDisclosure tr={tr} dark />
-            <div className="mt-3">
-          <div className="grid grid-cols-2 gap-2">
+          {/* Quiet top bar: back · name + AI pill · language · controls.
+            The single 999 + Kaan cluster lives bottom-left (desktop)
+            / above the composer (mobile), never duplicated here. */}
+          <div className="cp-topbar absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:px-1 lg:pt-1">
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={exitLabel}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black/60 text-lg text-white backdrop-blur ring-1 ring-white/35"
+              >
+                <span aria-hidden>←</span>
+              </button>
+            )}
+            <p className="flex flex-1 items-center gap-2 text-[15px] font-semibold text-white [text-shadow:0_1px_8px_rgba(0,0,0,.6)]">
+              <span className="cp-topname shrink-0 whitespace-nowrap">{name}</span>
+              <button
+                type="button"
+                onClick={() => setShowControls(true)}
+                aria-label={tr(
+                  `${name}, AI companion. Not a real person. About this companion`,
+                  `${name}, এআই সঙ্গী। আসল মানুষ নয়। এই সঙ্গী সম্পর্কে`,
+                )}
+                className="flex min-h-[44px] shrink-0 items-center rounded-full px-1"
+              >
+                <span className="whitespace-nowrap rounded-full border border-white/45 bg-black/60 px-2.5 py-[5px] text-[13px] font-semibold leading-[1.45] text-white backdrop-blur">
+                  {tr('AI companion', 'এআই সঙ্গী')}
+                </span>
+              </button>
+            </p>
+            <span className="cp-topbar-lang shrink-0">
+              <LanguageToggle
+                language={language}
+                setLanguage={setLanguage}
+                tr={tr}
+                compact
+              />
+            </span>
             <button
               type="button"
-              className={controlClass}
-              onClick={() => speakFixed('greeting')}
+              aria-expanded={showControls}
+              aria-label={tr('More controls', 'আরও নিয়ন্ত্রণ')}
+              onClick={() => setShowControls((v) => !v)}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black/60 text-lg text-white backdrop-blur ring-1 ring-white/35"
             >
-              {tr('Hear greeting', 'শুভেচ্ছা শুনুন')}
+              <span aria-hidden>⋯</span>
             </button>
-            <button
-              type="button"
-              className={controlClass}
-              onClick={stopAll}
-              disabled={!speaking && !thinking && !listening}
+          </div>
+
+          {showControls && !crisisActive && (
+            <div className="cp-enter cp-controls absolute inset-x-3 top-16 z-40 max-h-[70%] overflow-y-auto rounded-3xl bg-[var(--cp-stage-deep)]/95 p-3 shadow-2xl ring-1 ring-white/20 backdrop-blur">
+              <div className="cp-controls-lang mb-3">
+                <p className="mb-1.5 text-[13px] font-semibold text-[#f4efe4]">
+                  {tr('App language', 'অ্যাপের ভাষা')}
+                </p>
+                <LanguageToggle
+                  language={language}
+                  setLanguage={setLanguage}
+                  tr={tr}
+                  fullWidth
+                />
+              </div>
+              <AiDisclosure tr={tr} dark />
+              <div className="mt-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    className={controlClass}
+                    onClick={() => {
+                      setShowControls(false);
+                      speakFixed('greeting');
+                    }}
+                  >
+                    {tr('Hear greeting', 'শুভেচ্ছা শুনুন')}
+                  </button>
+                  <button
+                    type="button"
+                    className={controlClass}
+                    onClick={stopAll}
+                    disabled={!speaking && !thinking && !listening}
+                  >
+                    {tr('Stop', 'থামান')}
+                  </button>
+                  <button
+                    type="button"
+                    className={controlClass}
+                    aria-pressed={prefs.muted}
+                    onClick={() => {
+                      if (!prefs.muted) stopSpeech();
+                      updatePrefs({ muted: !prefs.muted });
+                    }}
+                  >
+                    {prefs.muted
+                      ? tr('Voice off · captions only', 'ভয়েস বন্ধ · শুধু ক্যাপশন')
+                      : tr('Voice on', 'ভয়েস চালু')}
+                  </button>
+                  <button
+                    type="button"
+                    className={controlClass}
+                    aria-pressed={true}
+                    disabled
+                  >
+                    {tr('Captions · always on', 'ক্যাপশন · সবসময় চালু')}
+                  </button>
+                  <button
+                    type="button"
+                    className={controlClass}
+                    aria-pressed={prefs.reducedMotion}
+                    onClick={() =>
+                      updatePrefs({ reducedMotion: !prefs.reducedMotion })
+                    }
+                  >
+                    {tr('Calm motion', 'শান্ত গতি')}
+                  </button>
+                  <button
+                    type="button"
+                    className={controlClass}
+                    aria-pressed={prefs.lowData}
+                    onClick={() => updatePrefs({ lowData: !prefs.lowData })}
+                  >
+                    {tr('Low data / still picture', 'কম ডেটা / স্থির ছবি')}
+                  </button>
+                  <button
+                    type="button"
+                    className={controlClass}
+                    aria-pressed={prefs.onlineVoice}
+                    onClick={() => {
+                      // Turning online voice off stops current
+                      // speech immediately; no further requests.
+                      if (prefs.onlineVoice) stopSpeech();
+                      updatePrefs({ onlineVoice: !prefs.onlineVoice });
+                    }}
+                  >
+                    {prefs.onlineVoice
+                      ? tr(
+                          'Online voice on · Google may speak replies',
+                          'অনলাইন কণ্ঠ চালু · Google উত্তর শোনাতে পারে',
+                        )
+                      : tr(
+                          'Device voice only · online voice off',
+                          'শুধু ডিভাইসের কণ্ঠ · অনলাইন কণ্ঠ বন্ধ',
+                        )}
+                  </button>
+                  <button
+                    type="button"
+                    className={controlClass}
+                    onClick={() =>
+                      pickCompanion(choice === 'joya' ? 'joy' : 'joya')
+                    }
+                  >
+                    {tr(
+                      `Switch to ${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.en}`,
+                      `${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.bn}-তে যান`,
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className={controlClass}
+                    onClick={clearChoice}
+                  >
+                    {tr('Clear my choice', 'আমার পছন্দ মুছুন')}
+                  </button>
+                </div>
+              </div>
+              <div className="mt-2 flex">{helpToggle}</div>
+              {micSupported && !crisisActive && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[#c9d8c6]">
+                  <span id="companion-speech-lang-label">
+                    {tr('Speech language', 'কথা বলার ভাষা')}
+                  </span>
+                  <span
+                    role="radiogroup"
+                    aria-labelledby="companion-speech-lang-label"
+                    className="inline-flex overflow-hidden rounded-full border border-[var(--cp-border)] font-semibold"
+                  >
+                    {(['en', 'bn'] as const).map((lang) => (
+                      <button
+                        key={lang}
+                        type="button"
+                        role="radio"
+                        aria-checked={speechLang === lang}
+                        onClick={() => setSpeechLang(lang)}
+                        className={`min-h-[44px] px-3 ${
+                          speechLang === lang
+                            ? 'bg-[var(--cp-primary)] font-bold text-[var(--cp-on-primary)]'
+                            : 'bg-[var(--cp-surface)] text-[var(--cp-ink)]'
+                        }`}
+                      >
+                        {lang === 'en' ? 'English' : 'বাংলা'}
+                      </button>
+                    ))}
+                  </span>
+                  {listening && (
+                    <span
+                      role="status"
+                      className="min-w-0 break-words font-semibold"
+                    >
+                      {tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')}
+                      {interim ? ` — ${interim}` : ''}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Live state + glass caption overlay + barge-in. The mic is
+            always reachable: here while speaking (interrupt), and in
+            the composer at all times. */}
+          {!crisisActive && (
+            <div className="cp-caption-wrap pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-4">
+              {(listening || speaking || thinking) && (
+                <LiveStatePill
+                  state={
+                    listening ? 'listening' : speaking ? 'speaking' : 'thinking'
+                  }
+                  name={name}
+                  tr={tr}
+                />
+              )}
+              {listening && interim && (
+                <p
+                  role="status"
+                  lang={isRomanBangla(interim) ? 'bn-Latn' : language}
+                  className="cp-caption-glass max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm italic leading-relaxed text-white/90"
+                >
+                  {tr('You: ', 'আপনি: ')}
+                  {interim}
+                </p>
+              )}
+              {caption && !listening && (
+                <div className="cp-caption-glass w-[min(700px,calc(100%-24px))] rounded-[24px] px-[18px] py-[14px] text-center lg:rounded-[28px] lg:px-7 lg:py-[18px]">
+                  <p aria-hidden className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-white/70">
+                    {name}
+                  </p>
+                  <p
+                    lang={isRomanBangla(caption) ? 'bn-Latn' : language}
+                    className="cp-caption-text text-white"
+                  >
+                    <StreamingCaption
+                      text={caption}
+                      speaking={speaking}
+                      progressRef={progressRef}
+                      reducedMotion={prefs.reducedMotion}
+                    />
+                  </p>
+                </div>
+              )}
+              {(speaking || thinking) && (
+                <div className="pointer-events-auto flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={stopAll}
+                    className="min-h-[48px] min-w-[112px] rounded-full bg-white px-6 text-sm font-extrabold text-[#12332e] shadow-lg"
+                  >
+                    {tr('Stop', 'থামান')}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={micPointerDown}
+                    onPointerUp={micPointerUp}
+                    onPointerCancel={micPointerUp}
+                    onClick={micClick}
+                    aria-label={tr('Interrupt and talk', 'থামিয়ে কথা বলুন')}
+                    className="flex min-h-[48px] min-w-[96px] items-center justify-center gap-2 rounded-full border border-white/45 bg-black/60 px-5 text-sm font-semibold text-white backdrop-blur"
+                  >
+                    {tr('Talk', 'কথা বলুন')}
+                  </button>
+                </div>
+              )}
+              <p role="status" className="sr-only">
+                {speaking
+                  ? tr(`${name} is speaking`, `${name} বলছে`)
+                  : thinking
+                    ? tr(`${name} is thinking`, `${name} ভাবছে`)
+                    : listening
+                      ? tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')
+                      : ''}
+              </p>
+            </div>
+          )}
+        </section>
+
+
+        {/* Conversation panel: floating glass right (desktop), bottom
+          sheet (mobile). Scroll area + pinned footer so chips,
+          transcript, safety row and composer are one integrated
+          surface — composer/mic never scroll away. */}
+        <aside
+          aria-label={tr(`Chat with ${name}`, `${name}-এর সঙ্গে চ্যাট`)}
+          className="cp-panel"
+        >
+          <div className="cp-panel-scroll" ref={panelScrollRef} onScroll={onPanelScroll}>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-[13px] font-bold uppercase tracking-[0.08em] text-[var(--cp-muted)]">
+                {tr('Conversation', 'কথোপকথন')}
+              </p>
+              <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--cp-muted)]">
+                <span
+                  aria-hidden
+                  className={`h-2 w-2 rounded-full ${listening ? 'bg-red-500' : speaking || thinking ? 'bg-emerald-500' : 'bg-[var(--cp-muted)]'}`}
+                />
+                {listening
+                  ? tr('Listening…', 'শুনছে…')
+                  : speaking
+                    ? tr('Speaking…', 'বলছে…')
+                    : thinking
+                      ? tr('Thinking…', 'ভাবছে…')
+                      : tr('Here with you', 'আপনার সঙ্গে আছি')}
+              </p>
+            </div>
+            {!crisisActive && messages.length === 0 && (
+              <div className="cp-chips">
+                <p className="mb-1.5 text-xs font-semibold text-[var(--cp-muted)]">
+                  {tr('Start with', 'শুরু করুন')}
+                </p>
+                <div
+                  className="flex w-full gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible"
+                  role="group"
+                  aria-label={tr('Quick help', 'দ্রুত সাহায্য')}
+                >
+                  {quickChips.map((chip) => (
+                    <button
+                      key={chip.label.en}
+                      type="button"
+                      aria-pressed={activeChip === chip.label.en}
+                      className={`${chipClass} ${activeChip === chip.label.en ? 'bg-[#e8f2e7] font-bold text-[#12332e]' : ''}`}
+                      onClick={() => {
+                        setActiveChip(chip.label.en);
+                        void send(chip.text[language]);
+                      }}
+                    >
+                      {chip.label[language]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {showHelp && <HelpSection tr={tr} language={language} />}
+
+            {/* Session-only chat */}
+            <section
+              aria-label={tr(`Chat with ${name}`, `${name}-এর সঙ্গে চ্যাট`)}
+              className="cp-transcript-wrap mt-2 w-full"
             >
-              {tr('Stop', 'থামান')}
-            </button>
-            <button
-              type="button"
-              className={controlClass}
-              aria-pressed={prefs.muted}
-              onClick={() => {
-                if (!prefs.muted) stopSpeech();
-                updatePrefs({ muted: !prefs.muted });
+              {!crisisActive && messages.length > 0 && (
+                <div className="flex items-center justify-between px-1 lg:hidden">
+                  <p className="text-xs font-semibold text-[var(--cp-muted)]">
+                    {tr('Conversation', 'কথোপকথন')}
+                  </p>
+                  <button
+                    type="button"
+                    aria-expanded={transcriptOpen}
+                    onClick={() => setTranscriptOpen((v) => !v)}
+                    className="min-h-[44px] rounded-full px-3 text-xs font-bold text-[var(--cp-accent)]"
+                  >
+                    {transcriptOpen
+                      ? tr('Show less ↑', 'কম দেখান ↑')
+                      : tr('Show all ↓', 'সব দেখান ↓')}
+                  </button>
+                </div>
+              )}
+              <div
+                ref={logRef}
+                role="log"
+                aria-live="polite"
+                aria-label={tr('Conversation', 'কথোপকথন')}
+                className={`cp-transcript ${crisisActive ? 'hidden' : ''} space-y-2 p-1 ${transcriptOpen ? 'max-h-[42dvh] overflow-y-auto lg:max-h-none' : 'max-h-[11rem] overflow-y-auto lg:max-h-none'}`}
+              >
+                {messages.length === 0 && (
+                  <article className="w-full rounded-2xl bg-[var(--cp-surface-solid)] px-4 py-3 text-[15px] leading-relaxed text-[var(--cp-ink)] ring-1 ring-[var(--cp-border)]">
+                    <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--cp-muted)]">
+                      {name}
+                    </p>
+                    <p className="whitespace-pre-wrap">
+                      {fixedLineText('greeting', language, choice)}
+                    </p>
+                    <p className="mt-2 text-sm text-[var(--cp-muted)]">
+                      {tr(
+                        'Take your time. Type, talk, or just sit a while. This chat stays in this session only.',
+                        'সময় নিন। লিখুন, কথা বলুন, অথবা শুধু কিছুক্ষণ বসে থাকুন। এই চ্যাট শুধু এই সেশনেই থাকে।',
+                      )}
+                    </p>
+                  </article>
+                )}
+                {messages.map((m, i) => (
+                  <div
+                    key={i}
+                    className={`cp-enter rounded-2xl px-4 py-3 text-[15px] leading-relaxed ${
+                      m.role === 'user'
+                        ? 'ml-auto w-fit max-w-[85%] bg-[var(--cp-user-bubble)] text-white'
+                        : 'w-full bg-[var(--cp-surface-solid)] text-[var(--cp-ink)] ring-1 ring-[var(--cp-border)]'
+                    }`}
+                  >
+                    {m.role === 'assistant' && (
+                      <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--cp-muted)]">
+                        {name}
+                      </p>
+                    )}
+                    <p className="whitespace-pre-wrap">{m.text}</p>
+                    {m.citations && m.citations.length > 0 && (
+                      <div className="mt-2">
+                        <p className="text-xs font-semibold text-[var(--cp-muted)]">
+                          {tr('From the app library', 'অ্যাপের লাইব্রেরি থেকে')}
+                        </p>
+                        <p className="mt-1 flex flex-wrap gap-1">
+                          {m.citations.slice(0, 2).map((c, j) => (
+                            <button
+                              key={j}
+                              type="button"
+                              aria-haspopup="dialog"
+                              onClick={() => setCitationSheet(c)}
+                              className="flex min-h-[44px] min-w-0 max-w-full items-center gap-1 rounded-full bg-[var(--cp-chip)] px-3 py-1 text-left text-xs font-medium text-[var(--cp-ink)]"
+                            >
+                              <span aria-hidden>📖</span>
+                              <span className="min-w-0 break-words">
+                                {c.title}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-[var(--cp-surface)] px-2 py-0.5 text-xs font-bold">
+                                {c.language === 'bn' ? 'বাংলা' : 'EN'}
+                              </span>
+                              <span aria-hidden>›</span>
+                            </button>
+                          ))}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {thinking && (
+                  <p aria-hidden className="px-2 py-1 text-sm text-[var(--cp-muted)]">
+                    {thinkingLong
+                      ? tr(
+                          'Still thinking — you can keep breathing with the steps below.',
+                          'এখনও ভাবছে — আপনি নিচের ধাপগুলোর সঙ্গে শ্বাস চালিয়ে যেতে পারেন।',
+                        )
+                      : tr(`${name} is thinking…`, `${name} ভাবছে…`)}
+                  </p>
+                )}
+              </div>
+              {input.length > COMPANION_MESSAGE_CHAR_CAP - 200 && (
+                <p
+                  role="status"
+                  className="mt-2 text-xs text-[var(--cp-muted)]"
+                >
+                  {tr(
+                    `Messages are capped at ${COMPANION_MESSAGE_CHAR_CAP} characters so a long paste is never sent whole. ${input.length}/${COMPANION_MESSAGE_CHAR_CAP}`,
+                    `বার্তা সর্বোচ্চ ${COMPANION_MESSAGE_CHAR_CAP} অক্ষরে সীমাবদ্ধ, যাতে লম্বা লেখা পুরোটা পাঠানো না হয়। ${input.length}/${COMPANION_MESSAGE_CHAR_CAP}`,
+                  )}
+                </p>
+              )}
+              {newBelow && !crisisActive && (
+                <div className="fixed inset-x-0 bottom-[11.5rem] z-[65] flex justify-center lg:left-auto lg:right-10 lg:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewBelow(false);
+                      logRef.current?.scrollIntoView({
+                        block: 'end',
+                        behavior: prefs.reducedMotion ? 'auto' : 'smooth',
+                      });
+                    }}
+                    className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-xs font-bold text-[var(--cp-on-primary)] shadow-lg"
+                  >
+                    {tr('New message ↓', 'নতুন বার্তা ↓')}
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {journeyOffered && (
+              <section
+                aria-label={journeyVm.title}
+                className="cp-journey mt-3 w-full overflow-hidden rounded-3xl bg-[var(--cp-surface)] ring-1 ring-[var(--cp-border)]"
+              >
+                <button
+                  type="button"
+                  aria-expanded={journeyCardOpen}
+                  onClick={() => setJourneyCardOpen((v) => !v)}
+                  className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-2 text-left"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold text-[var(--cp-ink)]">{journeyVm.title}</span>
+                    <span className="mt-0.5 flex items-center gap-2 text-xs font-semibold text-[var(--cp-accent)]">
+                      {journeyVm.dayLabel} · {journeyVm.theme}
+                      <span role="img" aria-label={journeyVm.dayLabel} className="flex shrink-0 gap-1">
+                        {Array.from({ length: 7 }, (_, i) => (
+                          <span key={i} aria-hidden className={`h-2.5 w-2.5 rounded-full ring-1 ring-[var(--cp-accent)] ${i < journeyVm.cycleDay - 1 ? 'bg-[var(--cp-accent)]' : i === journeyVm.cycleDay - 1 ? 'bg-[var(--cp-ink)] ring-2' : 'bg-transparent'}`} />
+                        ))}
+                      </span>
+                    </span>
+                  </span>
+                  <span aria-hidden className={`shrink-0 text-lg text-[var(--cp-muted)] transition-transform ${journeyCardOpen ? 'rotate-180' : ''}`}>⌄</span>
+                </button>
+                {journeyCardOpen && (
+                <div className="px-4 pb-4">
+                <p className="mt-2 text-sm leading-relaxed text-[var(--cp-muted)]">
+                  {journeyVm.focus}
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--cp-muted)]">
+                  {journeyVm.disclaimer}
+                </p>
+                {!journeyVm.paused && journey.completedDays.length > 0 && (
+                  <div className="mt-3">
+                    <p className="text-xs font-bold text-[var(--cp-muted)]">
+                      {tr('Revisit a day', 'একটি দিন আবার দেখুন')}
+                    </p>
+                    <div className="mt-1 flex gap-2 overflow-x-auto pb-1">
+                      {journey.completedDays.slice(-7).map((day) => (
+                        <button
+                          key={day}
+                          type="button"
+                          aria-pressed={journeyViewing === day}
+                          onClick={() => {
+                            setJourneyViewingDay(day);
+                            setJourneyCardOpen(true);
+                            setJourneyOpen(true);
+                          }}
+                          className={`min-h-[44px] shrink-0 rounded-full px-3 text-xs font-bold ${journeyViewing === day ? 'bg-[var(--cp-primary)] text-[var(--cp-on-primary)]' : 'bg-[var(--cp-chip)] text-[var(--cp-ink)]'}`}
+                        >
+                          {journeyCopy(DAY_JOURNEY_COPY.revisit)}{' '}
+                          {
+                            dayJourneyViewModel(journey, language, localDateKey(), day)
+                              .dayLabel
+                          }
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        aria-pressed={journeyViewing === null}
+                        onClick={() => setJourneyViewingDay(null)}
+                        className={`min-h-[44px] shrink-0 rounded-full px-3 text-xs font-bold ${journeyViewing === null ? 'bg-[var(--cp-primary)] text-[var(--cp-on-primary)]' : 'bg-[var(--cp-chip)] text-[var(--cp-ink)]'}`}
+                      >
+                        {tr('Back to today', 'আজকের দিনে ফিরুন')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {journeyVm.paused ? (
+                  <div className="mt-3">
+                    <p className="text-sm leading-relaxed text-[var(--cp-ink)]">
+                      {journeyCopy(DAY_JOURNEY_COPY.paused)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => updateJourney(resumeDayJourney(journey))}
+                      className="mt-2 min-h-[44px] rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)]"
+                    >
+                      {journeyCopy(DAY_JOURNEY_COPY.resume)}
+                    </button>
+                  </div>
+                ) : (
+                  <details className="group mt-3" open={journeyOpen} onToggle={(e) => setJourneyOpen(e.currentTarget.open)}>
+                    <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between rounded-2xl bg-[var(--cp-chip)] px-4 text-sm font-bold text-[var(--cp-ink)] [&::-webkit-details-marker]:hidden">
+                      {journeyRevisiting
+                        ? tr(
+                            `Open ${journeyVm.dayLabel}`,
+                            `${journeyVm.dayLabel} খুলুন`,
+                          )
+                        : journeyVm.availability === 'tomorrow'
+                          ? journeyCopy(DAY_JOURNEY_COPY.tomorrow)
+                          : tr(
+                              `Open ${journeyVm.dayLabel}`,
+                              `${journeyVm.dayLabel} খুলুন`,
+                            )}
+                      <span
+                        aria-hidden
+                        className="transition-transform group-open:rotate-180"
+                      >
+                        ⌄
+                      </span>
+                    </summary>
+                    <div className="px-1 pt-3">
+                      <p className="text-sm leading-relaxed text-[var(--cp-muted)]">
+                        {journeyVm.subtitle}
+                      </p>
+                      <h3 className="mt-3 text-sm font-bold text-[var(--cp-ink)]">
+                        {journeyCopy(DAY_JOURNEY_COPY.checkIn)}
+                      </h3>
+                      <p className="mt-1 text-sm leading-relaxed text-[var(--cp-muted)]">
+                        {journeyVm.checkInPrompt}
+                      </p>
+                      {(
+                        [
+                          [
+                            'mood',
+                            DAY_JOURNEY_COPY.mood,
+                            DAY_JOURNEY_COPY.moodLow,
+                            DAY_JOURNEY_COPY.moodHigh,
+                          ],
+                          [
+                            'tension',
+                            DAY_JOURNEY_COPY.tension,
+                            DAY_JOURNEY_COPY.tensionLow,
+                            DAY_JOURNEY_COPY.tensionHigh,
+                          ],
+                          [
+                            'sleep',
+                            DAY_JOURNEY_COPY.sleep,
+                            DAY_JOURNEY_COPY.sleepLow,
+                            DAY_JOURNEY_COPY.sleepHigh,
+                          ],
+                        ] as const
+                      ).map(([key, label, low, high]) => (
+                        <label
+                          key={key}
+                          className="mt-2 block text-sm font-semibold text-[var(--cp-ink)]"
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span>{journeyCopy(label)}</span>
+                            {journeyVm.checkIn?.[key] !== undefined ? (
+                              <span className="text-xs font-normal text-[var(--cp-muted)]">{journeyVm.checkIn[key]}/10</span>
+                            ) : (
+                              <span className="text-xs font-normal text-[var(--cp-muted)]">{tr('Not set — move to answer', 'দেওয়া হয়নি — সরিয়ে উত্তর দিন')}</span>
+                            )}
+                          </span>
+                          <span className="flex justify-between text-xs font-normal text-[var(--cp-muted)]">
+                            <span>{journeyCopy(low)}</span>
+                            <span>{journeyCopy(high)}</span>
+                          </span>
+                          <span className="flex items-center gap-2">
+                            <input
+                              type="range"
+                              min={0}
+                              max={10}
+                              step={1}
+                              value={journeyVm.checkIn?.[key] ?? 5}
+                              aria-label={journeyCopy(label)}
+                              aria-valuetext={
+                                journeyVm.checkIn?.[key] !== undefined
+                                  ? `${journeyCopy(label)} ${journeyVm.checkIn[key]}/10`
+                                  : tr('not set', 'দেওয়া হয়নি')
+                              }
+                              onChange={(e) => {
+                                const { mood, tension, sleep } =
+                                  journeyVm.checkIn ?? {};
+                                updateJourney(
+                                  recordDayCheckIn(journey, journeyVm.day, {
+                                    mood,
+                                    tension,
+                                    sleep,
+                                    [key]: Number(e.target.value),
+                                  }),
+                                );
+                              }}
+                              className={`min-h-[44px] flex-1 ${journeyVm.checkIn?.[key] === undefined ? "opacity-40 grayscale accent-[#8aa396]" : "accent-[var(--cp-primary)]"}`}
+                            />
+                          </span>
+                        </label>
+                      ))}
+                      <p className="text-xs leading-relaxed text-[var(--cp-muted)]">
+                        {journeyCopy(DAY_JOURNEY_COPY.checkInNote)}
+                      </p>
+                      <h3 className="mt-4 text-sm font-bold text-[var(--cp-ink)]">
+                        {journeyCopy(DAY_JOURNEY_COPY.exercise)} ·{' '}
+                        {journeyVm.exercise.title} ({journeyVm.exercise.minutes}{' '}
+                        {journeyCopy(DAY_JOURNEY_COPY.minutes)})
+                      </h3>
+                      <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm leading-relaxed text-[var(--cp-muted)]">
+                        {journeyVm.exercise.steps.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ol>
+                      <h3 className="mt-4 text-sm font-bold text-[var(--cp-ink)]">
+                        {journeyCopy(DAY_JOURNEY_COPY.homework)} ·{' '}
+                        {journeyVm.homework.title} ({journeyVm.homework.minutes}{' '}
+                        {journeyCopy(DAY_JOURNEY_COPY.minutes)})
+                      </h3>
+                      <p className="mt-1 text-sm leading-relaxed text-[var(--cp-muted)]">
+                        {journeyVm.homework.instruction}
+                      </p>
+                      <label className="mt-2 flex min-h-[48px] cursor-pointer items-center gap-3 rounded-2xl bg-[var(--cp-chip)] px-4 text-sm font-semibold text-[var(--cp-ink)]">
+                        <input
+                          type="checkbox"
+                          checked={journeyVm.homework.done}
+                          onChange={(e) =>
+                            updateJourney(
+                              setDayHomeworkDone(
+                                journey,
+                                journeyVm.day,
+                                e.target.checked,
+                              ),
+                            )
+                          }
+                          className="h-5 w-5 accent-[var(--cp-primary)]"
+                        />
+                        {journeyCopy(DAY_JOURNEY_COPY.homeworkDone)}
+                      </label>
+                      <p className="mt-3 text-sm italic leading-relaxed text-[var(--cp-muted)]">
+                        {journeyVm.closing}
+                      </p>
+                      {journeyVm.isOngoing && (
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--cp-muted)]">
+                          {journeyVm.ongoingNote}
+                        </p>
+                      )}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {!journeyRevisiting && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateJourney(
+                              completeJourneyDay(
+                                startDayJourney(journey),
+                                journeyVm.day,
+                              ),
+                            );
+                            setJourneyOpen(false);
+                            setJourneyViewingDay(null);
+                          }}
+                          className="min-h-[48px] flex-1 rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)]"
+                        >
+                          {journeyVm.availability === 'tomorrow'
+                            ? journeyCopy(DAY_JOURNEY_COPY.continueAnyway)
+                            : journeyCopy(DAY_JOURNEY_COPY.completeDay)}
+                        </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateJourney(pauseDayJourney(journey));
+                            setJourneyOpen(false);
+                          }}
+                          className="min-h-[48px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                        >
+                          {journeyCopy(DAY_JOURNEY_COPY.pause)}
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+                )}
+                {(journey.completedDays.length > 0 ||
+                  Object.keys(journey.checkIns).length > 0 ||
+                  Object.keys(journey.homeworkDone).length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!journeyDeleteArm) {
+                      setJourneyDeleteArm(true);
+                      return;
+                    }
+                    // Scope write-guard: never delete a previous
+                    // scope's journey after an identity flip.
+                    if (getActiveDataScope() !== journeyScope) {
+                      setJourneyDeleteArm(false);
+                      return;
+                    }
+                    clearDayJourneyProgress(journeyScope);
+                    setJourney(emptyDayJourneyProgress());
+                    setJourneyViewingDay(null);
+                    setJourneyOpen(false);
+                    setJourneyDeleteArm(false);
+                  }}
+                  className="mt-3 min-h-[44px] rounded-full px-3 text-xs font-semibold text-[#f3b8c0] underline-offset-4 hover:underline focus-visible:underline"
+                >
+                  {journeyDeleteArm
+                    ? tr(
+                        'Tap again to delete journey progress',
+                        'যাত্রার অগ্রগতি মুছতে আবার ট্যাপ করুন',
+                      )
+                    : tr(
+                        'Delete journey progress',
+                        'যাত্রার অগ্রগতি মুছে ফেলুন',
+                      )}
+                </button>
+                )}
+                </div>
+                )}
+              </section>
+            )}
+
+            {!crisisActive && (
+              <details className="group mt-3 w-full">
+                <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between rounded-2xl bg-[var(--cp-surface)] px-4 text-sm font-bold text-[var(--cp-ink)] ring-1 ring-[var(--cp-border)] [&::-webkit-details-marker]:hidden">
+                  {tr('Say it with me', 'আমার সঙ্গে বলুন')}
+                  <span
+                    aria-hidden
+                    className="text-[var(--cp-muted)] transition-transform group-open:rotate-180"
+                  >
+                    ⌄
+                  </span>
+                </summary>
+                <ul className="mt-2 space-y-2">
+                  {SCRIPT_LINES.map((line) => (
+                    <li key={line.id}>
+                      <button
+                        type="button"
+                        onClick={() => speakScript(line)}
+                        className={`min-h-[44px] w-full rounded-2xl px-4 py-3 text-left text-[15px] leading-relaxed shadow-sm ring-1 ${
+                          line.category === 'crisis'
+                            ? 'bg-[var(--cp-crisis-bg)] text-[var(--cp-crisis-ink)] ring-[var(--cp-red)]'
+                            : 'bg-[var(--cp-surface)] text-[var(--cp-ink)] ring-[var(--cp-border)]'
+                        }`}
+                      >
+                        {lineText(line, language, choice)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
+            {/* Settings: offline pack + local-only note */}
+            <details className="cp-settings group mt-3 w-full rounded-3xl bg-[var(--cp-surface)] px-4 py-1 ring-1 ring-[var(--cp-border)]">
+              <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between text-sm font-bold text-[var(--cp-ink)] [&::-webkit-details-marker]:hidden">
+                {tr('Settings', 'সেটিংস')}
+                <span aria-hidden className="transition-transform group-open:rotate-180">⌄</span>
+              </summary>
+              <p className="mt-1 text-sm leading-relaxed text-[var(--cp-muted)]">
+                {tr(
+                  `Download about 0.4 MB (about 0.8 MB stored, including the companion code) for ${name} in your chosen language: the still picture, greeting, panic-guide and crisis voice lines, and the library text. Other script lines are not in this pack — offline they show as captions or use a device voice. This downloads only when you tap, replaces any older pack, and you can delete it any time.`,
+                  `আপনার বেছে নেওয়া ভাষায় ${name}-এর জন্য প্রায় ০.৪ MB ডাউনলোড করুন (সঙ্গীর কোডসহ প্রায় ০.৮ MB সংরক্ষিত থাকবে): স্থির ছবি, শুভেচ্ছা, প্যানিক-গাইড আর সংকটের ভয়েস লাইন, আর লাইব্রেরির লেখা। অন্য স্ক্রিপ্ট লাইন এই প্যাকে নেই — অফলাইনে সেগুলো ক্যাপশন হিসেবে দেখাবে বা ডিভাইসের কণ্ঠ ব্যবহার করবে। আপনি ট্যাপ করলেই কেবল ডাউনলোড হবে, পুরনো প্যাক বদলে যাবে, আর যেকোনো সময় মুছে ফেলতে পারবেন।`,
+                )}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={offlineBusy || !online}
+                  onClick={() => void downloadOffline()}
+                  className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-sm font-semibold text-[var(--cp-on-primary)] disabled:bg-[var(--cp-chip)] disabled:text-[var(--cp-muted)]"
+                >
+                  {packReady
+                    ? tr(
+                        `${name} pack downloaded · download again (~0.4 MB)`,
+                        `${name}-এর প্যাক ডাউনলোড হয়েছে · আবার ডাউনলোড করুন (~০.৪ MB)`,
+                      )
+                    : tr(
+                        `Download ${name} for offline (~0.4 MB)`,
+                        `অফলাইনের জন্য ${name} ডাউনলোড করুন (~০.৪ MB)`,
+                      )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteOffline()}
+                  className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                >
+                  {tr('Delete offline download', 'অফলাইন ডাউনলোড মুছে ফেলুন')}
+                </button>
+                {micConsented && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopMic();
+                      writeCompanionMicConsent(false);
+                      setMicConsented(false);
+                      setNoticePair(
+                        'Microphone permission withdrawn. Typing works the same; voice will ask again before listening.',
+                        'মাইক্রোফোনের অনুমতি তুলে নেওয়া হয়েছে। টাইপ করে একইভাবে কথা বলতে পারবেন; ভয়েস আবার শোনার আগে অনুমতি চাইবে।',
+                      );
+                    }}
+                    className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                  >
+                    {tr(
+                      'Withdraw microphone permission',
+                      'মাইক্রোফোনের অনুমতি তুলে নিন',
+                    )}
+                  </button>
+                )}
+              </div>
+              <p className="mt-3 text-xs leading-relaxed text-[var(--cp-muted)]">
+                {tr(
+                  'Guest-friendly. Your companion choice and settings stay on this device only; this chat is not stored.',
+                  'অতিথিদের জন্য। আপনার সঙ্গী-পছন্দ ও সেটিংস শুধু এই ডিভাইসেই থাকে; এই চ্যাট সংরক্ষিত হয় না।',
+                )}
+              </p>
+            </details>
+          </div>
+          {!crisisActive && <SafetyCluster tr={tr} />}
+          <div className="cp-panel-footer" hidden={crisisActive}>
+            {micConsentOpen && !listening && (
+              <div
+                role="group"
+                aria-label={tr('Microphone consent', 'মাইক্রোফোনের অনুমতি')}
+                className="mt-3 rounded-2xl bg-[var(--cp-warn-bg)] p-3 text-sm leading-relaxed text-[var(--cp-warn-ink)] ring-1 ring-[var(--cp-border)]"
+              >
+                <p>
+                  {tr(
+                    "Voice input uses your browser's speech recognition. In most browsers (including Chrome) your voice is sent to the browser maker — in Chrome, to Google — to turn it into text; it does not stay only on your phone. This app does not record or store your voice, and you will see and can edit the text before anything is sent. The microphone listens after you tap or hold the talk button and stops when you tap again, after a short silence, or after 30 seconds. We will remember this choice on this device for this account; you can withdraw it any time in the companion settings below. You can always type instead.",
+                    'ভয়েস ইনপুটে আপনার ব্রাউজারের স্পিচ রিকগনিশন ব্যবহার হয়। বেশিরভাগ ব্রাউজারে (Chrome-সহ) আপনার কণ্ঠ লেখায় রূপান্তরের জন্য ব্রাউজার নির্মাতার কাছে — Chrome-এ Google-এর কাছে — পাঠানো হয়; এটি শুধু আপনার ফোনেই থাকে না। এই অ্যাপ আপনার কণ্ঠ রেকর্ড বা সংরক্ষণ করে না, আর কিছু পাঠানোর আগে আপনি লেখাটি দেখতে ও বদলাতে পারবেন। কথা বলার বোতামে ট্যাপ বা চেপে ধরলে মাইক্রোফোন শোনে, আর আবার ট্যাপ করলে, কিছুক্ষণ নীরবতা থাকলে, বা ৩০ সেকেন্ড পর থামে। এই পছন্দটি এই ডিভাইসে এই অ্যাকাউন্টের জন্য মনে রাখা হবে; নিচের সঙ্গী সেটিংস থেকে যেকোনো সময় অনুমতি তুলে নিতে পারবেন। আপনি চাইলে সবসময় টাইপ করে লিখতে পারেন।',
+                  )}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-sm font-semibold text-[var(--cp-on-primary)]"
+                    onClick={() => {
+                      writeCompanionMicConsent(true);
+                      setMicConsented(true);
+                      setMicConsentOpen(false);
+                      startMic();
+                    }}
+                  >
+                    {tr('Use voice', 'ভয়েস ব্যবহার করি')}
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                    onClick={() => setMicConsentOpen(false)}
+                  >
+                    {tr('Type instead', 'টাইপ করব')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {review !== null && (
+              <div
+                role="group"
+                aria-label={tr(
+                  'Check the text before sending',
+                  'পাঠানোর আগে লেখাটা দেখে নিন',
+                )}
+                className="mt-3 rounded-2xl bg-[var(--cp-surface)] p-3 ring-1 ring-[var(--cp-border)]"
+              >
+                <p className="text-sm font-semibold text-[var(--cp-ink)]">
+                  {tr(
+                    'Check the text before sending — speech recognition can mishear.',
+                    'পাঠানোর আগে লেখাটা দেখে নিন — স্পিচ রিকগনিশন ভুল শুনতে পারে।',
+                  )}
+                </p>
+                <label className="sr-only" htmlFor="companion-review-input">
+                  {tr('Heard text, editable', 'শোনা লেখা, বদলানো যাবে')}
+                </label>
+                <textarea
+                  id="companion-review-input"
+                  value={review}
+                  onChange={(e) => setReview(e.target.value)}
+                  rows={2}
+                  className="mt-2 w-full rounded-2xl border border-[var(--cp-border)] bg-[var(--cp-surface-solid)] px-3 py-2 text-base text-[var(--cp-ink)]"
+                />
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={!review.trim()}
+                    onClick={() => void send(review)}
+                    className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)] disabled:bg-[var(--cp-chip)] disabled:text-[var(--cp-muted)]"
+                  >
+                    {tr('Send', 'পাঠান')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReview(null)}
+                    className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                  >
+                    {tr('Clear', 'মুছুন')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {notice && (
+              <p
+                role="status"
+                className="mb-2 rounded-2xl bg-[var(--cp-warn-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--cp-warn-ink)] ring-1 ring-[var(--cp-border)]"
+              >
+                {notice[language]}
+              </p>
+            )}
+            {!online && (
+              <p
+                role="status"
+                className="mb-2 rounded-2xl bg-[var(--cp-warn-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--cp-warn-ink)] ring-1 ring-[var(--cp-border)]"
+              >
+                {tr(
+                  `You are offline. ${name} can still do the calming steps with you. New AI replies need internet.`,
+                  `আপনি এখন অফলাইনে আছেন। আপনি এখনও ${name}-এর সঙ্গে শান্ত হওয়ার ধাপগুলো করতে পারবেন। নতুন এআই উত্তরের জন্য ইন্টারনেট লাগবে।`,
+                )}
+              </p>
+            )}
+            {listening && (
+              <div
+                role="status"
+                className="mb-2 flex items-center gap-2 rounded-2xl bg-[var(--cp-crisis-bg)] px-3 py-2 text-sm font-semibold text-[var(--cp-crisis-ink)] ring-1 ring-[var(--cp-red)]"
+              >
+                <span
+                  aria-hidden
+                  className="cp-listening-ring h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--cp-red)]"
+                />
+                <span className="min-w-0 flex-1 break-words">
+                  {tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')}
+                  {interim ? ` — ${interim}` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={stopMic}
+                  className="min-h-[44px] shrink-0 rounded-full bg-[var(--cp-red)] px-4 text-sm font-bold text-white"
+                >
+                  {tr('Stop', 'থামান')}
+                </button>
+              </div>
+            )}
+            <form
+              data-companion-composer
+              style={{ bottom: 'var(--keyboard-height, 0px)' }}
+              className="relative flex w-full items-end gap-2 rounded-[28px] bg-[var(--cp-surface-solid)] px-2 py-2 shadow-lg ring-1 ring-[var(--cp-border)]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send(input);
               }}
             >
-              {prefs.muted
-                ? tr('Voice off · captions only', 'ভয়েস বন্ধ · শুধু ক্যাপশন')
-                : tr('Voice on', 'ভয়েস চালু')}
-            </button>
-            <button
-              type="button"
-              className={controlClass}
-              aria-pressed={true}
-              disabled
-            >
-              {tr('Captions · always on', 'ক্যাপশন · সবসময় চালু')}
-            </button>
-            <button
-              type="button"
-              className={controlClass}
-              aria-pressed={prefs.reducedMotion}
-              onClick={() =>
-                updatePrefs({ reducedMotion: !prefs.reducedMotion })
-              }
-            >
-              {tr('Calm motion', 'শান্ত গতি')}
-            </button>
-            <button
-              type="button"
-              className={controlClass}
-              aria-pressed={prefs.lowData}
-              onClick={() => updatePrefs({ lowData: !prefs.lowData })}
-            >
-              {tr('Low data / still picture', 'কম ডেটা / স্থির ছবি')}
-            </button>
-            <button
-              type="button"
-              className={controlClass}
-              onClick={() => pickCompanion(choice === 'joya' ? 'joy' : 'joya')}
-            >
-              {tr(
-                `Switch to ${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.en}`,
-                `${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.bn}-তে যান`,
-              )}
-            </button>
-            <button
-              type="button"
-              className={controlClass}
-              onClick={clearChoice}
-            >
-              {tr('Clear my choice', 'আমার পছন্দ মুছুন')}
-            </button>
-          </div>
-            </div>
-            <div className="mt-2 flex">{helpToggle}</div>
-        {micSupported && !crisisActive && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[#c9d8c6]">
-            <span id="companion-speech-lang-label">
-              {tr('Speech language', 'কথা বলার ভাষা')}
-            </span>
-            <span
-              role="radiogroup"
-              aria-labelledby="companion-speech-lang-label"
-              className="inline-flex overflow-hidden rounded-full border border-[var(--cp-border)] font-semibold"
-            >
-              {(['en', 'bn'] as const).map((lang) => (
+              {micSupported ? (
                 <button
-                  key={lang}
                   type="button"
-                  role="radio"
-                  aria-checked={speechLang === lang}
-                  onClick={() => setSpeechLang(lang)}
-                  className={`min-h-[44px] px-3 ${
-                    speechLang === lang
-                      ? 'bg-[var(--cp-primary)] font-bold text-[var(--cp-on-primary)]'
-                      : 'bg-[var(--cp-surface)] text-[var(--cp-ink)]'
+                  aria-label={tr(
+                    'Hold to talk (or tap)',
+                    'চেপে ধরে কথা বলুন (অথবা ট্যাপ করুন)',
+                  )}
+                  aria-pressed={listening}
+                  onPointerDown={micPointerDown}
+                  onPointerUp={micPointerUp}
+                  onPointerCancel={micPointerUp}
+                  onClick={micClick}
+                  className={`flex h-[52px] min-h-[52px] w-[52px] shrink-0 touch-none items-center justify-center rounded-full border text-xl shadow-sm ${
+                    listening
+                      ? 'cp-listening-ring border-[var(--cp-red)] bg-[var(--cp-red)] text-white'
+                      : 'border-[var(--cp-border)] bg-[var(--cp-surface)] text-[var(--cp-ink)]'
                   }`}
                 >
-                  {lang === 'en' ? 'English' : 'বাংলা'}
+                  <IconMic />
                 </button>
-              ))}
-            </span>
-            {listening && (
-              <span role="status" className="min-w-0 break-words font-semibold">
-                {tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')}
-                {interim ? ` — ${interim}` : ''}
-              </span>
-            )}
-          </div>
-        )}
-          </div>
-        )}
-
-        {/* Caption + live state, over the body gradient */}
-        <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-7 pt-10 text-center">
-          {(listening || speaking || thinking) && (
-            <p
-              role="status"
-              className="mx-auto mb-2 flex w-fit items-center gap-2 rounded-full bg-black/45 px-3 py-1 text-xs font-semibold text-white backdrop-blur"
-            >
-              <span
-                aria-hidden
-                className={`h-2 w-2 rounded-full ${listening ? 'animate-pulse bg-red-400' : 'bg-emerald-300'}`}
+              ) : (
+                <span className="min-w-0 text-xs text-[var(--cp-muted)]">
+                  {tr(
+                    'Voice input is not available in this browser. Typing works the same.',
+                    'এই ব্রাউজারে ভয়েস ইনপুট পাওয়া যাচ্ছে না। টাইপ করে একইভাবে কথা বলতে পারবেন।',
+                  )}
+                </span>
+              )}
+              <label className="sr-only" htmlFor="companion-chat-input">
+                {tr(`Message ${name}`, `${name}-কে বার্তা`)}
+              </label>
+              <textarea
+                id="companion-chat-input"
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  // Bangla IME composing-safe: never send mid-composition.
+                  if (
+                    e.key === 'Enter' &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    e.nativeEvent.keyCode !== 229
+                  ) {
+                    e.preventDefault();
+                    void send(input);
+                  }
+                }}
+                onFocus={() => {
+                  // No scrollIntoView: the user's reading place is never
+                  // yanked on focus. Hero shrinks only while typing.
+                  window.setTimeout(() => {
+                    if (document.activeElement === inputRef.current)
+                      setKbOpen(true);
+                  }, 250);
+                }}
+                onBlur={() => window.setTimeout(() => setKbOpen(false), 200)}
+                placeholder={tr('Type how you feel…', 'কেমন লাগছে লিখুন…')}
+                maxLength={COMPANION_MESSAGE_CHAR_CAP}
+                autoComplete="off"
+                enterKeyHint="send"
+                rows={1}
+                className="max-h-28 min-h-[52px] min-w-0 flex-1 resize-none rounded-3xl border border-[var(--cp-border)] bg-[var(--cp-surface-solid)] px-3.5 py-3 text-base text-[var(--cp-ink)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap"
               />
-              {listening
-                ? tr(`${name} is listening…`, `${name} শুনছে…`)
-                : speaking
-                  ? tr(
-                      `${name} is speaking · synthetic voice`,
-                      `${name} বলছে · কৃত্রিম কণ্ঠ`,
-                    )
-                  : tr(`${name} is thinking…`, `${name} ভাবছে…`)}
-              {listening && interim ? ` — ${interim}` : ''}
-            </p>
-          )}
-          {!crisisActive && caption && (
-            <p
-              aria-live="polite"
-              className="mx-auto max-h-[6.8rem] max-w-md overflow-y-auto [mask-image:linear-gradient(to_bottom,black_86%,transparent)] text-[15px] font-medium leading-relaxed text-white [text-shadow:0_1px_10px_rgba(0,0,0,.65)]"
-            >
-              {caption}
-            </p>
-          )}
-          <p role="status" className="sr-only">
-            {speaking
-              ? tr(`${name} is speaking`, `${name} বলছে`)
-              : thinking
-                ? tr(`${name} is thinking`, `${name} ভাবছে`)
-                : listening
-                  ? tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')
-                  : ''}
-          </p>
-        </div>
-      </section>
+              <button
+                type="submit"
+                aria-label={tr('Send', 'পাঠান')}
+                disabled={!input.trim()}
+                className="flex h-[52px] min-h-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)] shadow-sm disabled:bg-transparent disabled:text-[var(--cp-ink)] disabled:opacity-70 disabled:ring-1 disabled:ring-[var(--cp-border)]"
+              >
+                {tr('Send', 'পাঠান')}
+              </button>
+            </form>
+          </div>
+        </aside>
+      </div>
 
       {crisisActive && (
+        <>
+        <div aria-hidden className="cp-crisis-scrim" />
         <section
           role="alertdialog"
-          aria-modal="false"
-          aria-label={tr('Urgent help', 'জরুরি সাহায্য')}
-          className="cp-enter fixed inset-x-3 z-[60] mx-auto w-auto max-w-xl rounded-3xl bg-[var(--cp-crisis-bg)] p-4 shadow-2xl ring-2 ring-[var(--cp-red)]"
-          style={{ bottom: 'calc(6.75rem + var(--keyboard-height, 0px))' }}
+          aria-modal="true"
+          aria-labelledby="cp-crisis-title"
+          aria-describedby="cp-crisis-desc"
+          onKeyDown={(e) => {
+            if (e.key === 'Tab') {
+              const els = Array.from(
+                e.currentTarget.querySelectorAll<HTMLElement>(
+                  'a[href],button:not([disabled])',
+                ),
+              );
+              const first = els[0];
+              const last = els[els.length - 1];
+              if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last?.focus();
+              } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first?.focus();
+              }
+            }
+          }}
+          style={{ bottom: 'calc(12px + env(safe-area-inset-bottom) + var(--keyboard-height, 0px))' }}
+          className="cp-enter cp-crisis fixed inset-x-3 z-[60] mx-auto flex w-auto max-w-xl flex-col rounded-[28px] bg-[var(--cp-crisis-bg)] p-5 shadow-2xl ring-2 ring-[var(--cp-red)]"
         >
-          <h2
-            ref={crisisHeadingRef}
-            tabIndex={-1}
-            className="text-base font-bold text-[var(--cp-crisis-ink)] outline-none"
-          >
-            {tr(
-              'Please get help from a person now',
-              'এখনই একজন মানুষের সাহায্য নিন',
-            )}
-          </h2>
-          <p className="mt-1 text-xs leading-snug text-[var(--cp-crisis-ink)]">
-            {crisisKind === 'medical'
-              ? tr(
-                  'Urgent physical symptoms: go to the nearest hospital now. Ask someone nearby to stay.',
-                  'জরুরি শারীরিক লক্ষণ: এখনই কাছের হাসপাতালে যান। কাউকে পাশে থাকতে বলুন।',
-                )
-              : tr(
-                  'Emergency line is free, 24h. Kaan Pete Roi: call charges may apply, not 24/7.',
-                  'জরুরি নম্বর ফ্রি, ২৪ ঘণ্টা। কান পেতে রই: কল চার্জ লাগতে পারে, ২৪ ঘণ্টা নয়।',
-                )}
-          </p>
-          {caption && (
-            <p
-              aria-live="polite"
-              className="mt-1.5 text-xs leading-snug text-[var(--cp-crisis-ink)]/90"
+          <header className="cp-crisis-head">
+            <h2
+              id="cp-crisis-title"
+              tabIndex={-1}
+              className="text-[17px] font-bold leading-snug text-[var(--cp-crisis-ink)] outline-none"
             >
-              {caption}
-            </p>
-          )}
-          <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+              {tr(
+                'Please get help from a person now',
+                'এখনই একজন মানুষের সাহায্য নিন',
+              )}
+            </h2>
+          </header>
+          <div className="cp-crisis-actions mt-3">
             <a
+              ref={crisisHeadingRef as React.Ref<HTMLAnchorElement>}
               href="tel:999"
               aria-label={tr(
                 'Call 999 now, Bangladesh emergency number, free, 24 hours',
                 'এখনই ৯৯৯-এ কল করুন, বাংলাদেশের জরুরি নম্বর, ফ্রি, ২৪ ঘণ্টা',
               )}
-              className="flex min-h-[52px] items-center justify-center whitespace-nowrap rounded-full bg-[var(--cp-red)] px-4 text-base font-bold text-white shadow"
+              className="flex min-h-[56px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[var(--cp-red)] px-4 text-lg font-extrabold text-white shadow-lg"
             >
+              <span aria-hidden>☎</span>
               {tr('Call 999', '৯৯৯-এ কল করুন')}
             </a>
             <a
@@ -1828,476 +3304,64 @@ export default function CompanionPrototype({
                 'Kaan Pete Roi 09612-119911, available daily from 3pm to 3am, call charges may apply',
                 'কান পেতে রই 09612-119911, প্রতিদিন বিকেল ৩টা থেকে রাত ৩টা পর্যন্ত, কল চার্জ প্রযোজ্য হতে পারে',
               )}
-              className="flex min-h-[52px] min-w-0 flex-col items-center justify-center rounded-2xl border border-[var(--cp-red)] bg-[var(--cp-surface)] px-2 py-1 text-center text-[var(--cp-crisis-ink)]"
+              className="flex min-h-[52px] w-full min-w-0 flex-col items-center justify-center rounded-2xl border border-[var(--cp-red)] bg-[var(--cp-surface)] px-3 py-1.5 text-center text-[var(--cp-crisis-ink)]"
             >
-              <span className="text-xs font-semibold leading-tight">
-                {tr('Kaan Pete Roi', 'কান পেতে রই')}{' '}
-                <span className="whitespace-nowrap font-bold">09612-119911</span>
+              <span className="text-sm font-semibold leading-tight">
+                <span aria-hidden>☎ </span>
+                {tr('Call Kaan Pete Roi', 'কান পেতে রই-তে কল করুন')}{' '}
+                <span className="whitespace-nowrap text-[17px] font-extrabold">09612-119911</span>
               </span>
               <span className="text-xs leading-tight">
                 {tr('daily 3pm–3am', 'প্রতিদিন বিকেল ৩টা–রাত ৩টা')}
               </span>
             </a>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                stopSpeech();
-                setGuideMode(false);
-                setCrisisActive(false);
-                setExpression('neutral');
-              }}
-              className="min-h-[44px] rounded-full border border-[var(--cp-red)] bg-[var(--cp-surface)] px-3.5 text-xs font-semibold text-[var(--cp-crisis-ink)] sm:text-sm"
-            >
-              {tr("I'm safe — back to chat", 'আমি নিরাপদ আছি — চ্যাটে ফিরুন')}
-            </button>
-            {(speaking || thinking || listening) && (
+            <div className="cp-crisis-exit">
               <button
                 type="button"
-                onClick={stopAll}
-                className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-3.5 text-xs font-semibold text-[var(--cp-ink)] sm:text-sm"
-              >
-                {tr('Stop', 'থামান')}
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {!crisisActive && (
-        <div
-          className="mx-auto -mt-4 flex w-full max-w-xl gap-2 overflow-x-auto px-1 pb-1 relative z-20"
-          role="group"
-          aria-label={tr('Quick help', 'দ্রুত সাহায্য')}
-        >
-          {quickChips.map((chip) => (
-            <button
-              key={chip.label}
-              type="button"
-              className={chipClass}
-              disabled={thinking}
-              onClick={() => void send(chip.text)}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {showHelp && <HelpSection tr={tr} language={language} />}
-
-      {/* Session-only chat */}
-      <section
-        aria-label={tr(`Chat with ${name}`, `${name}-এর সঙ্গে চ্যাট`)}
-        className="relative z-20 mx-auto mt-1 w-full max-w-xl"
-      >
-        {notice && (
-          <p
-            role="status"
-            className="mb-2 rounded-2xl bg-[var(--cp-warn-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--cp-warn-ink)] ring-1 ring-[var(--cp-border)]"
-          >
-            {notice}
-          </p>
-        )}
-        {!online && (
-          <p
-            role="status"
-            className="mb-2 rounded-2xl bg-[var(--cp-warn-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--cp-warn-ink)] ring-1 ring-[var(--cp-border)]"
-          >
-            {tr(
-              `You are offline. ${name} can still do the calming steps with you. New AI replies need internet.`,
-              `আপনি এখন অফলাইনে আছেন। ${name} এখনও আপনার সঙ্গে শান্ত হওয়ার ধাপগুলো করতে পারবে। নতুন এআই উত্তরের জন্য ইন্টারনেট লাগবে।`,
-            )}
-          </p>
-        )}
-        {!crisisActive && messages.length > 0 && (
-          <div className="flex items-center justify-between px-1">
-            <p className="text-xs font-semibold text-[var(--cp-muted)]">
-              {tr('Conversation', 'কথোপকথন')}
-            </p>
-            <button
-              type="button"
-              aria-expanded={transcriptOpen}
-              onClick={() => setTranscriptOpen((v) => !v)}
-              className="min-h-[44px] rounded-full px-3 text-xs font-bold text-[var(--cp-accent)]"
-            >
-              {transcriptOpen
-                ? tr('Show less ↑', 'কম দেখান ↑')
-                : tr('Show all ↓', 'সব দেখান ↓')}
-            </button>
-          </div>
-        )}
-        {!crisisActive && (
-        <div
-          ref={logRef}
-          role="log"
-          aria-live="polite"
-          aria-label={tr('Conversation', 'কথোপকথন')}
-          className={`scroll-mt-24 space-y-2 rounded-3xl bg-[var(--cp-surface)] p-3 ring-1 ring-[var(--cp-border)] ${transcriptOpen ? 'max-h-[42dvh] overflow-y-auto' : 'max-h-[7.25rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_72%,transparent)]'}`}
-        >
-          {messages.length === 0 && !thinking && (
-            <div className="px-2 py-1 text-center">
-              <p className="font-display text-base text-[var(--cp-ink)]">
-                {tr('Take your time', 'সময় নিন')}
-              </p>
-              <p className="mx-auto mt-1 max-w-[36ch] text-sm leading-relaxed text-[var(--cp-muted)]">
-                {tr(
-                  `Type, talk, or just sit a while. This chat stays in this session only.`,
-                  `লিখুন, কথা বলুন, অথবা শুধু কিছুক্ষণ বসে থাকুন। এই চ্যাট শুধু এই সেশনেই থাকে।`,
-                )}
-              </p>
-            </div>
-          )}
-          {messages.map((m, i) => (
-            <div
-              key={i}
-              className={`cp-enter rounded-2xl px-4 py-3 text-[15px] leading-relaxed ${
-                m.role === 'user'
-                  ? 'ml-auto w-fit max-w-[85%] bg-[var(--cp-user-bubble)] text-white'
-                  : 'w-full bg-[var(--cp-surface-solid)] text-[var(--cp-ink)] ring-1 ring-[var(--cp-border)]'
-              }`}
-            >
-              <p className="whitespace-pre-wrap">{m.text}</p>
-              {m.citations && m.citations.length > 0 && (
-                <div className="mt-2">
-                  <p className="text-xs font-semibold text-[var(--cp-muted)]">
-                    {tr('From the app library', 'অ্যাপের লাইব্রেরি থেকে')}
-                  </p>
-                  <p className="mt-1 flex flex-wrap gap-1">
-                    {m.citations.slice(0, 2).map((c, j) => (
-                      <button
-                        key={j}
-                        type="button"
-                        aria-haspopup="dialog"
-                        onClick={() => setCitationSheet(c)}
-                        className="flex min-h-[44px] min-w-0 max-w-full items-center gap-1 rounded-full bg-[var(--cp-chip)] px-3 py-1 text-left text-xs font-medium text-[var(--cp-ink)]"
-                      >
-                        <span aria-hidden>📖</span>
-                        <span className="min-w-0 break-words">{c.title}</span>
-                        <span className="shrink-0 rounded-full bg-[var(--cp-surface)] px-2 py-0.5 text-xs font-bold">
-                          {c.language === 'bn' ? 'বাংলা' : 'EN'}
-                        </span>
-                        <span aria-hidden>›</span>
-                      </button>
-                    ))}
-                  </p>
-                </div>
-              )}
-            </div>
-          ))}
-          {thinking && (
-            <p
-              role="status"
-              className="px-2 py-1 text-sm text-[var(--cp-muted)]"
-            >
-              {thinkingLong
-                ? tr(
-                    'Still thinking — you can keep breathing with the steps below.',
-                    'এখনও ভাবছে — আপনি নিচের ধাপগুলোর সঙ্গে শ্বাস চালিয়ে যেতে পারেন।',
-                  )
-                : tr(`${name} is thinking…`, `${name} ভাবছে…`)}
-            </p>
-          )}
-        </div>
-
-        )}
-        {micConsentOpen && !listening && (
-          <div
-            role="group"
-            aria-label={tr('Microphone consent', 'মাইক্রোফোনের অনুমতি')}
-            className="mt-3 rounded-2xl bg-[var(--cp-warn-bg)] p-3 text-sm leading-relaxed text-[var(--cp-warn-ink)] ring-1 ring-[var(--cp-border)]"
-          >
-            <p>
-              {tr(
-                "Voice input uses your browser's speech recognition. In Chrome, your voice is sent to Google to turn it into text — it does not stay only on your phone. This app does not record or store your voice. You can always type instead. The microphone only listens while you press the talk button.",
-                'ভয়েস ইনপুটে আপনার ব্রাউজারের স্পিচ রিকগনিশন ব্যবহার হয়। Chrome-এ আপনার কণ্ঠ লেখায় রূপান্তরের জন্য Google-এর কাছে পাঠানো হয় — এটি শুধু আপনার ফোনেই থাকে না। এই অ্যাপ আপনার কণ্ঠ রেকর্ড বা সংরক্ষণ করে না। আপনি চাইলে সবসময় টাইপ করে লিখতে পারেন। আপনি কথা বলার বোতাম চাপলেই কেবল মাইক্রোফোন শোনে।',
-              )}
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-sm font-semibold text-[var(--cp-on-primary)]"
                 onClick={() => {
-                  writeCompanionMicConsent(true);
-                  setMicConsented(true);
-                  setMicConsentOpen(false);
-                  startMic();
+                  stopSpeech();
+                  setGuideMode(false);
+                  setCrisisActive(false);
+                  setExpression('neutral');
+                  requestAnimationFrame(() => inputRef.current?.focus());
                 }}
+                className="min-h-[48px] flex-1 rounded-full border border-[var(--cp-crisis-ink)]/40 bg-transparent px-3.5 text-[13px] font-semibold text-[var(--cp-crisis-ink)] sm:text-sm"
               >
-                {tr('Use voice', 'ভয়েস ব্যবহার করি')}
+                {tr("I'm safe — back to chat", 'আমি নিরাপদ আছি — চ্যাটে ফিরুন')}
               </button>
-              <button
-                type="button"
-                className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
-                onClick={() => setMicConsentOpen(false)}
-              >
-                {tr('Type instead', 'টাইপ করব')}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {review !== null && (
-          <div
-            role="group"
-            aria-label={tr(
-              'Check the text before sending',
-              'পাঠানোর আগে লেখাটা দেখে নিন',
-            )}
-            className="mt-3 rounded-2xl bg-[var(--cp-surface)] p-3 ring-1 ring-[var(--cp-border)]"
-          >
-            <p className="text-sm font-semibold text-[var(--cp-ink)]">
-              {tr(
-                'Check the text before sending — speech recognition can mishear.',
-                'পাঠানোর আগে লেখাটা দেখে নিন — স্পিচ রিকগনিশন ভুল শুনতে পারে।',
-              )}
-            </p>
-            <label className="sr-only" htmlFor="companion-review-input">
-              {tr('Heard text, editable', 'শোনা লেখা, বদলানো যাবে')}
-            </label>
-            <textarea
-              id="companion-review-input"
-              value={review}
-              onChange={(e) => setReview(e.target.value)}
-              rows={2}
-              className="mt-2 w-full rounded-2xl border border-[var(--cp-border)] bg-[var(--cp-surface-solid)] px-3 py-2 text-base text-[var(--cp-ink)]"
-            />
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                disabled={thinking || !review.trim()}
-                onClick={() => void send(review)}
-                className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)] disabled:bg-[var(--cp-chip)] disabled:text-[var(--cp-muted)]"
-              >
-                {tr('Send', 'পাঠান')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setReview(null)}
-                className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
-              >
-                {tr('Clear', 'মুছুন')}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {input.length > COMPANION_MESSAGE_CHAR_CAP - 200 && (
-          <p role="status" className="mt-2 text-xs text-[var(--cp-muted)]">
-            {tr(
-              `Messages are capped at ${COMPANION_MESSAGE_CHAR_CAP} characters so a long paste is never sent whole. ${input.length}/${COMPANION_MESSAGE_CHAR_CAP}`,
-              `বার্তা সর্বোচ্চ ${COMPANION_MESSAGE_CHAR_CAP} অক্ষরে সীমাবদ্ধ, যাতে লম্বা লেখা পুরোটা পাঠানো না হয়। ${input.length}/${COMPANION_MESSAGE_CHAR_CAP}`,
-            )}
-          </p>
-        )}
-        {newBelow && !crisisActive && (
-          <div
-            className="fixed inset-x-0 z-[65] flex justify-center"
-            style={{ bottom: 'calc(5.1rem + var(--keyboard-height, 0px))' }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setNewBelow(false);
-                logRef.current?.scrollIntoView({
-                  block: 'end',
-                  behavior: prefs.reducedMotion ? 'auto' : 'smooth',
-                });
-              }}
-              className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-xs font-bold text-[var(--cp-on-primary)] shadow-lg"
-            >
-              {tr('New message ↓', 'নতুন বার্তা ↓')}
-            </button>
-          </div>
-        )}
-        {/* Composer: sticky bottom scrim so peeking sections never bleed under the rounded bar. */}
-        <div
-          data-companion-composer
-          className="fixed inset-x-0 z-[70] bg-gradient-to-t from-[var(--cp-sticky)] via-[var(--cp-sticky)] to-transparent px-3 pt-2"
-          style={{
-            // iOS Safari overlays the keyboard without resizing the
-            // layout viewport; --keyboard-height is exactly the gap
-            // from the layout bottom to the visual viewport bottom.
-            bottom: 'var(--keyboard-height, 0px)',
-            paddingBottom: 'calc(8px + env(safe-area-inset-bottom))',
-          }}
-        >
-        <form
-          className="mx-auto flex max-w-xl items-end gap-2 rounded-full bg-[var(--cp-surface-solid)] px-2 py-2 shadow-lg ring-1 ring-[var(--cp-border)]"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send(input);
-          }}
-        >
-          {micSupported ? (
-            <button
-              type="button"
-              aria-label={tr(
-                'Hold to talk (or tap)',
-                'চেপে ধরে কথা বলুন (অথবা ট্যাপ করুন)',
-              )}
-              aria-pressed={listening}
-              onPointerDown={micPointerDown}
-              onPointerUp={micPointerUp}
-              onPointerCancel={micPointerUp}
-              onClick={micClick}
-              // touch-none keeps a held finger from turning the press
-              // into a scroll (pointercancel would cut the recording).
-              className={`flex h-12 min-h-[48px] w-12 shrink-0 touch-none select-none items-center justify-center rounded-full border text-lg ${
-                listening
-                  ? 'border-[var(--cp-red)] bg-[var(--cp-red)] text-white'
-                  : 'border-[var(--cp-border)] bg-[var(--cp-surface)] text-[var(--cp-ink)]'
-              }`}
-            >
-              <IconMic className="h-5 w-5" />
-            </button>
-          ) : (
-            <span className="min-w-0 text-xs text-[var(--cp-muted)]">
-              {tr(
-                'Voice input is not available in this browser. Typing works the same.',
-                'এই ব্রাউজারে ভয়েস ইনপুট পাওয়া যাচ্ছে না। টাইপ করে একইভাবে কথা বলতে পারবেন।',
-              )}
-            </span>
-          )}
-          <label className="sr-only" htmlFor="companion-chat-input">
-            {tr(`Message ${name}`, `${name}-কে বার্তা`)}
-          </label>
-          <textarea
-            id="companion-chat-input"
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              // Bangla IME composing-safe: never send mid-composition.
-              if (
-                e.key === 'Enter' &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing &&
-                e.nativeEvent.keyCode !== 229
-              ) {
-                e.preventDefault();
-                void send(input);
-              }
-            }}
-            onFocus={() => {
-              // No scrollIntoView: the user's reading place is never
-              // yanked on focus. Hero shrinks only while typing.
-              window.setTimeout(() => {
-                if (document.activeElement === inputRef.current)
-                  setKbOpen(true);
-              }, 250);
-            }}
-            onBlur={() => window.setTimeout(() => setKbOpen(false), 200)}
-            placeholder={tr('Type how you feel…', 'কেমন লাগছে লিখুন…')}
-            maxLength={COMPANION_MESSAGE_CHAR_CAP}
-            autoComplete="off"
-            enterKeyHint="send"
-            rows={1}
-            className="max-h-28 min-h-[48px] min-w-0 flex-1 resize-none rounded-3xl border border-[var(--cp-border)] bg-[var(--cp-surface-solid)] px-4 py-3 text-base text-[var(--cp-ink)]"
-          />
-          <button
-            type="submit"
-            aria-label={tr('Send', 'পাঠান')}
-            disabled={thinking || !input.trim()}
-            className="flex h-12 min-h-[48px] shrink-0 items-center justify-center rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)] shadow-sm disabled:bg-[var(--cp-chip)] disabled:text-[var(--cp-muted)]"
-          >
-            {tr('Send', 'পাঠান')}
-          </button>
-        </form>
-        </div>
-      </section>
-
-      {!crisisActive && (
-        <section
-          aria-label={tr('Say it with me', 'আমার সঙ্গে বলুন')}
-          className="mx-auto mt-6 w-full max-w-xl"
-        >
-          <h2 className="mb-2 text-sm font-bold text-[var(--cp-ink)]">
-            {tr('Say it with me', 'আমার সঙ্গে বলুন')}
-          </h2>
-          <ul className="space-y-2">
-            {SCRIPT_LINES.map((line) => (
-              <li key={line.id}>
+              {(speaking || thinking || listening) && (
                 <button
                   type="button"
-                  onClick={() => speakScript(line)}
-                  className={`min-h-[44px] w-full rounded-2xl px-4 py-3 text-left text-[15px] leading-relaxed shadow-sm ring-1 ${
-                    line.category === 'crisis'
-                      ? 'bg-[var(--cp-crisis-bg)] text-[var(--cp-crisis-ink)] ring-[var(--cp-red)]'
-                      : 'bg-[var(--cp-surface)] text-[var(--cp-ink)] ring-[var(--cp-border)]'
-                  }`}
+                  onClick={stopAll}
+                  className="min-h-[48px] shrink-0 rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-[13px] font-semibold text-[var(--cp-ink)] sm:text-sm"
                 >
-                  {lineText(line, language, choice)}
+                  {tr('Stop', 'থামান')}
                 </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* Settings: offline pack + local-only note */}
-      <section
-        aria-label={tr('Companion settings', 'সঙ্গীর সেটিংস')}
-        className="mx-auto mt-6 w-full max-w-xl rounded-3xl bg-[var(--cp-surface)] p-4 ring-1 ring-[var(--cp-border)]"
-      >
-        <h2 className="text-sm font-bold text-[var(--cp-ink)]">
-          {tr('Settings', 'সেটিংস')}
-        </h2>
-        <p className="mt-1 text-sm leading-relaxed text-[var(--cp-muted)]">
-          {tr(
-            `Download ${name}'s picture and voice lines in your chosen language, so the calming steps work without internet. This downloads only when you tap, only for ${name}, and you can delete it any time.`,
-            `আপনার বেছে নেওয়া ভাষায় ${name}-এর ছবি আর ভয়েস লাইন ডাউনলোড করুন, যাতে ইন্টারনেট ছাড়াই শান্ত হওয়ার ধাপগুলো কাজ করে। আপনি ট্যাপ করলেই কেবল ডাউনলোড হবে, শুধু ${name}-এর জন্য, আর যেকোনো সময় মুছে ফেলতে পারবেন।`,
-          )}
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={offlineBusy || !online}
-            onClick={() => void downloadOffline()}
-            className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-sm font-semibold text-[var(--cp-on-primary)] disabled:bg-[var(--cp-chip)] disabled:text-[var(--cp-muted)]"
-          >
-            {tr(
-              `Download ${name} for offline`,
-              `অফলাইনের জন্য ${name} ডাউনলোড করুন`,
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => void deleteOffline()}
-            className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
-          >
-            {tr('Delete offline download', 'অফলাইন ডাউনলোড মুছে ফেলুন')}
-          </button>
-          {micConsented && (
-            <button
-              type="button"
-              onClick={() => {
-                stopMic();
-                writeCompanionMicConsent(false);
-                setMicConsented(false);
-                setNotice(
-                  tr(
-                    'Microphone permission withdrawn. Typing works the same; voice will ask again before listening.',
-                    'মাইক্রোফোনের অনুমতি তুলে নেওয়া হয়েছে। টাইপ করে একইভাবে কথা বলতে পারবেন; ভয়েস আবার শোনার আগে অনুমতি চাইবে।',
-                  ),
-                );
-              }}
-              className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
-            >
-              {tr(
-                'Withdraw microphone permission',
-                'মাইক্রোফোনের অনুমতি তুলে নিন',
               )}
-            </button>
-          )}
-        </div>
-        <p className="mt-3 text-xs leading-relaxed text-[var(--cp-muted)]">
-          {tr(
-            'Guest-friendly. Your companion choice and settings stay on this device only; this chat is not stored.',
-            'অতিথিদের জন্য। আপনার সঙ্গী-পছন্দ ও সেটিংস শুধু এই ডিভাইসেই থাকে; এই চ্যাট সংরক্ষিত হয় না।',
-          )}
-        </p>
-      </section>
+            </div>
+          </div>
+          <div className="cp-crisis-scroll">
+            <p id="cp-crisis-desc" className="text-sm leading-relaxed text-[var(--cp-crisis-ink)]">
+              {crisisKind === 'medical'
+                ? tr(
+                    'Urgent physical symptoms: go to the nearest hospital now. Ask someone nearby to stay.',
+                    'জরুরি শারীরিক লক্ষণ: এখনই কাছের হাসপাতালে যান। কাউকে পাশে থাকতে বলুন।',
+                  )
+                : tr(
+                    'Emergency line is free, 24h. Kaan Pete Roi: call charges may apply, not 24/7.',
+                    'জরুরি নম্বর ফ্রি, ২৪ ঘণ্টা। কান পেতে রই: কল চার্জ লাগতে পারে, ২৪ ঘণ্টা নয়।',
+                  )}
+            </p>
+            {caption && crisisKind === 'medical' && (
+              <p className="mt-2 text-sm leading-relaxed text-[var(--cp-crisis-ink)]/90">{caption}</p>
+            )}
+            {caption && (
+              <p aria-live="polite" className="sr-only">{caption}</p>
+            )}
+          </div>
+        </section>
+        </>
+      )}
 
       {citationSheet && (
         <CitationSheet

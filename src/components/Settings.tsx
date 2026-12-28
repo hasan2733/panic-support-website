@@ -279,7 +279,7 @@ function CompanionSettingsCard({
       </h3>
       <p className="mb-3 text-xs leading-relaxed text-mist-400">
         {tr(
-          'A calm voice companion, not a counsellor or emergency service. Your choice stays on this device only — it is never synced or shared. Avatar and voice files load only when you open the companion, so they use no data before that.',
+          'A calm voice companion, not a counsellor or emergency service. Your companion choice stays on this device and is not synced to your account or named to the AI service. Avatar and voice files load only when you open the companion, so they use no data before that.',
           'একটি শান্ত ভয়েস সঙ্গী, পরামর্শদাতা বা জরুরি সেবা নয়। আপনার পছন্দ শুধু এই ডিভাইসেই থাকে — কখনো সিঙ্ক বা শেয়ার হয় না। অ্যাভাটার ও ভয়েস ফাইল শুধু সঙ্গী খুললেই লোড হয়, তার আগে কোনো ডেটা খরচ হয় না।',
         )}
       </p>

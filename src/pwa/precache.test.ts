@@ -103,7 +103,18 @@ describe('PWA precache selection', () => {
         type: 'asset', fileName: 'assets/CompanionPrototype-jjj.css',
       },
     };
-    const assets = selectPrecacheAssets(withCompanion);
+    // Static import from entry is now a loud build error.
+    expect(() => selectPrecacheAssets(withCompanion)).toThrow(/statically pulls in companion/);
+    // Lazy (dynamic-only) companion stays out of the shell.
+    const lazy = {
+      ...withCompanion,
+      'assets/index-aaa.js': {
+        ...bundle['assets/index-aaa.js'],
+        imports: ['assets/shared-ccc.js'],
+        dynamicImports: ['assets/CompanionPrototype-iii.js'],
+      },
+    };
+    const assets = selectPrecacheAssets(lazy);
     expect(assets.join(' ')).not.toMatch(/companion/i);
     expect(assets.join(' ')).not.toMatch(/\.webp|\.mp3|corpus\.json/);
     // The offline shell itself is unaffected.
@@ -754,7 +765,7 @@ describe('CSP-safe theme-boot.js bootstrap', () => {
 });
 
 describe('companion SW route (SW spec)', () => {
-  it('cache-first /companion/*, corpus SWR, old companion versions purged on activate, never precached', () => {
+  it('cache-first /companion/* (no corpus SWR), old companion versions purged on activate, never precached', () => {
     const assets = selectPrecacheAssets(bundle);
     const sw = buildServiceWorkerSource(assets);
     expect(assets.join(' ')).not.toMatch(/companion/i);
@@ -762,10 +773,10 @@ describe('companion SW route (SW spec)', () => {
     const route = sw.slice(sw.indexOf('/companion/'), sw.indexOf("request.headers.has('range')"));
     expect(route).toContain('ignoreSearch: true');
     expect(route).toContain('Companion file is not available offline yet.');
-    expect(route).toContain("url.pathname === '/companion/corpus.json'");
-    // Never silently populate: no cache.put outside corpus SWR guard.
-    expect(route.match(/cache\.put/g)).toHaveLength(1);
-    expect(route).toContain('names.includes(COMPANION_CACHE)');
+    // Cache-first only: no stale-while-revalidate spend, and the
+    // companion route never silently populates the pack cache.
+    expect(route).not.toContain('stale-while-revalidate online');
+    expect(route.match(/cache\.put/g) ?? []).toHaveLength(0);
     const activate = sw.slice(sw.indexOf("'activate'"), sw.indexOf("'fetch'"));
     expect(activate).toContain("k.startsWith('psw-companion-') && k !== COMPANION_CACHE");
   });

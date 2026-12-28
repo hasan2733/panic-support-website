@@ -45,3 +45,18 @@ Still needed:
 Calm Games soundscapes are generated in code with the Web Audio API
 (`src/components/CalmGames.tsx`) and the spoken exercises use the
 browser's speech synthesis; no third-party recordings are involved.
+
+## Companion fixed-line audio (Joya/Joy)
+
+264 MP3 files under `public/companion/` (counted 2026-12-29), plus
+302 other bundled synthetic MP3s elsewhere in `public/` (566 total
+bundled synthetic audio files). Companion voices are Microsoft
+neural voices (Aria/Andrew EN, Nabanita/Pradeep BN) generated via
+the unofficial edge-tts route; a subset of EN lines used a
+JennyNeural route — do not claim all files are edge-tts. Azure
+Speech F0 is a planned production route only: it is **not**
+licence-clean for the shipped audio and nothing is deployed.
+See `ASSETS-LICENCE.md` (DRAFT, pending maintainer approval) for
+the voice-route decision. The live online-voice option uses the
+unofficial Google Translate TTS bridge (translate_tts), not
+Google Cloud, only behind explicit user opt-in.

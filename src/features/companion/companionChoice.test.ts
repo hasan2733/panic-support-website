@@ -50,7 +50,7 @@ describe('companion prefs', () => {
   });
 
   it('round-trips prefs under the scoped key', () => {
-    const prefs = { muted: true, captionsOn: false, reducedMotion: true, lowData: true };
+    const prefs = { muted: true, captionsOn: false, reducedMotion: true, lowData: true, onlineVoice: true };
     writeCompanionPrefs(prefs, 'uid-2');
     expect(companionPrefsStorageKey('uid-2')).toBe('psw_companion_prefs_uid-2');
     expect(readCompanionPrefs('uid-2')).toEqual(prefs);
