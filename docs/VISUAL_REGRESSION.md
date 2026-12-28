@@ -146,3 +146,5 @@ excludes `tests/visual` so the Node-only project stays DOM-free.
 <!-- follow-up after main-merge baseline regeneration -->
 
 Panic captures pin the dialog scroll position to the top after fonts settle, for the same scroll-anchoring reason as chat.
+
+<!-- follow-up after panic-pinned baselines -->
