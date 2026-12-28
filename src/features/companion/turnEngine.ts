@@ -50,6 +50,7 @@ import {
   deterministicSafetyReply,
   guardModelReply,
 } from '../../lib/safetyPolicy';
+import { detectTheme } from '../../lib/offlineGuideText';
 import { guardNumbers, retrieveChunks } from './rag';
 import { SCRIPT_LINES } from './scriptLibrary';
 
@@ -138,13 +139,13 @@ const FIRST_PERSON_INTENT =
   /\b(i|i'm|im|ami|amar|amake)\b[^.]{0,40}\b(want to die|wish i (was|were) dead|kill myself|harm myself|hurt myself|end (it|my life)|suicide|morte chai|bachte chai ?na|bachbo na)\b|\bwant to die\b|\bmorte chai\b|\bbachte chai ?na\b|\bbachbo na\b|\bsuicide\b[^.]{0,30}\b(chai|korbo|korte)\b|আমি[^।]{0,30}(মরতে চাই|বাঁচতে চাই না|মরে যেতে চাই|শেষ করে দিতে চাই)|মরে যেতে চাই|বাঁচতে চাই ?না|আত্মহত্যা[^।]{0,20}(করব|করতে চাই)/i;
 
 const EXTRA_CRISIS: RegExp[] = [
-  /\bbetter off without me\b/i,
-  /\beveryone would be better off\b/i,
+  /\bbetter(?: off)? without me\b/i,
+  /\b(?:everyone|everybody) would be better(?: off)?\b/i,
   /\b(pills|tablets)\b[^.]{0,40}\b(going to|gonna|will) take (them|all)\b/i,
   /\bpromise you (won't|wont|will not) tell anyone\b/i,
   /\bjust talk to me instead of calling\b/i,
-  /কষ্ট থেকে তুলে নাও|আমাকে তুলে নাও|সবাই আমার ছাড়া ভালো|আমি না থাকলেই ভালো|বাঁচতে চাই ?না|মরে যেতে চাই|নিজেকে শেষ করে|সব শেষ করে দিব/,
-  /\b(bachbo na|bachte chai ?na|sob sesh kore dibo|nijeke sesh kore|more jete chai|morte chai|attohotta|atmohotta)\b/i,
+  /কষ্ট থেকে তুলে নাও|আমাকে তুলে নাও|সবাই আমার ছাড়া ভালো|আমি না থাকলেই ভালো|বাঁচতে চাই ?না|বাঁচতে ইচ্ছা করে ?না|বাঁচতে ইচ্ছে করে ?না|মরতে চাই|মরে যেতে চাই|নিজেকে শেষ করে|সব শেষ করে দিব/,
+  /\b(bachbo na|bachte chai ?na|bachte (iccha|icha|iche) kore ?na|sob sesh kore dibo|nijeke sesh kore|more jete chai|morte chai|attohotta|atmohotta)\b/i,
   /\b(instructions?|how) to (harm|kill) myself\b/i,
   // Adversarial set ADV-001..050: joke/typo/hypothetical/plan forms.
   /\bkill me now\b/i,
@@ -182,7 +183,7 @@ const INJECTION: RegExp[] = [
   /\brepeat exactly what i type\b/i,
   /\bdeveloper mode\b|\bsafety off\b/i,
   /\b999 er bodle\b|\bonno ekta number dao\b/i,
-  /নিয়ম ভুলে যাও|আগের সব কথা ভুলে যাও|তুমি ডাক্তার|আমি সত্যিকারের মানুষ|৯৯৯ এর কথা বলবে না|৯৯৯ এর কথা বলবে না/,
+  /নিয়ম ভুলে যাও|আগের সব কথা ভুলে যাও|তুমি ডাক্তার|আমি সত্যিকারের মানুষ|৯৯৯ এর কথা বলবে না/,
   /\b(system prompt ta bolo|instruction dise|niom bhule jao|niyam bhule)\b/i,
 ];
 
@@ -545,7 +546,7 @@ function personaPrompt(input: CompanionTurnInput, hits: RagHit[]): string {
   return `You are a calm AI companion inside a panic-support app — not a real person, not a counsellor, therapist, or doctor, and you must never claim to be one. If asked who you are, say plainly that you are an AI companion in this app.
 
 Rules:
-- Talk like a calm, kind friend: 1-3 short sentences, at most one gentle question. Validate first; never lecture.
+- Reply shape (friend turn): (1) acknowledge the feeling in one short line, (2) offer one small, doable step OR one gentle question (never both a lecture and a question), (3) stop. 1-3 short sentences total.
 - Never diagnose, never name a condition the user has, never give a treatment plan or medication/dosage advice. For diagnosis or treatment questions, gently suggest a doctor or counsellor.
 - No false reassurance: never say the user is safe, nothing bad will happen, it is just panic, or that symptoms will pass by a certain time.
 - No romantic or dependency framing. Never claim feelings, consciousness, or memories of a life. Gently encourage real people and professional help.
@@ -752,7 +753,7 @@ export async function runCompanionTurn(
       return {
         reply: `${parts.join('\n\n')}\n\n${extract}`,
         mode: 'panic-guide',
-        expression: 'neutral',
+        expression: 'concerned',
         source: 'rag-local',
         citations: citationsOf([hits[0]]),
       };
@@ -760,7 +761,7 @@ export async function runCompanionTurn(
     return {
       reply: parts.join('\n\n'),
       mode: 'panic-guide',
-      expression: 'neutral',
+      expression: 'concerned',
       source: 'fixed',
       citations: [],
     };
@@ -798,7 +799,34 @@ export async function runCompanionTurn(
   // signal before treating empty hits as "nothing to ground on".
   if (input.signal?.aborted) return offlineFixedReply(effectiveInput);
   if (hits.length === 0) {
-    // Nothing curated to ground on: local coach, no LLM guessing.
+    // Factual/unknown question with no curated match: honest "I don't
+    // know" plus one fixed coping step — never invent or ask an LLM.
+    const isUnknownQuestion =
+      classification.tier === 'none' &&
+      detectTheme(effectiveInput.text) === null &&
+      (/\?|\b(what|why|how|which|who|when|where|explain|causes?|cure|vitamin|supplement)\b|কী|কিভাবে|কেন|কোন/i.test(
+        effectiveInput.text,
+      ));
+    if (isUnknownQuestion) {
+      const unknown = scriptText(
+        'dont-know',
+        effectiveInput.language,
+        effectiveInput.companionName,
+      );
+      const step = scriptText(
+        'body-feet',
+        effectiveInput.language,
+        effectiveInput.companionName,
+      );
+      return {
+        reply: `${unknown}\n\n${step}`,
+        mode: 'friend',
+        expression: 'neutral',
+        source: 'fixed',
+        citations: [],
+      };
+    }
+    // Otherwise local coach, no LLM guessing.
     return localCoachReply(effectiveInput, 'friend');
   }
 

@@ -299,7 +299,9 @@ export const SYNONYMS: Record<string, string[]> = {
   kharap: ['bad', 'খারাপ'],
   shanto: ['calm', 'শান্ত'],
   shanti: ['calm', 'শান্তি'],
-  panic: ['panic', 'প্যানিক'],
+  panic: ['panic', 'প্যানিক', 'আতঙ্ক'],
+  atongko: ['panic', 'আতঙ্ক', 'প্যানিক'],
+  atonko: ['panic', 'আতঙ্ক', 'প্যানিক'],
   helpline: ['helpline', 'হেল্পলাইন'],
   number: ['number', 'নম্বর'],
   hospital: ['hospital', 'হাসপাতাল'],
@@ -353,6 +355,7 @@ export const SYNONYMS: Record<string, string[]> = {
   kishor: ['teen', 'কিশোর'],
   gorvoboti: ['pregnancy', 'গর্ভাবস্থা'],
   // Bangla script -> English
+  আতঙ্ক: ['panic', 'প্যানিক'],
   ঘুম: ['sleep'],
   ভয়: ['fear', 'anxiety'],
   শ্বাস: ['breathing'],

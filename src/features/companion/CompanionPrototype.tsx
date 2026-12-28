@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { readFaithChoice } from '../../lib/faithChoice';
+import { deterministicSafetyReply } from '../../lib/safetyPolicy';
 import Avatar2D from './Avatar2D';
 import {
   COMPANION_OFFLINE_CACHE,
@@ -441,6 +442,10 @@ export default function CompanionPrototype({
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
   const [crisisActive, setCrisisActive] = useState(false);
+  const [crisisKind, setCrisisKind] = useState<'crisis' | 'medical'>('crisis');
+  const [speechStartedAt, setSpeechStartedAt] = useState<number | undefined>(
+    undefined,
+  );
   const [showHelp, setShowHelp] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
@@ -482,9 +487,11 @@ export default function CompanionPrototype({
   );
 
   const mouthRef = useRef(0);
+  const progressRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechHandle | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -499,12 +506,18 @@ export default function CompanionPrototype({
   const stopSpeech = useCallback(() => {
     speechRef.current?.stop();
     speechRef.current = null;
-    if ('speechSynthesis' in window) if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     mouthRef.current = 0;
+    progressRef.current = null;
     setSpeaking(false);
+    setSpeechStartedAt(undefined);
   }, []);
 
   const stopMic = useCallback(() => {
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
     recognitionRef.current?.stop();
     recognitionRef.current = null;
     setListening(false);
@@ -662,7 +675,7 @@ export default function CompanionPrototype({
     const ownMessage =
       messages[messages.length - 1]?.role === 'user';
     prevMsgCountRef.current = messages.length;
-    if (ownMessage || nearBottomRef.current) {
+    if (ownMessage || (!speaking && nearBottomRef.current)) {
       const el = logRef.current;
       if (el && typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({
@@ -672,7 +685,12 @@ export default function CompanionPrototype({
       }
       setNewBelow(false);
     } else {
-      setNewBelow(true);
+      const rect = logRef.current?.getBoundingClientRect();
+      // In real browsers, only show the pill when the chat log bottom
+      // is actually off-screen; in jsdom (height 0), trust nearBottomRef.
+      const logOffScreen =
+        !rect || rect.height === 0 || rect.bottom > window.innerHeight;
+      setNewBelow(logOffScreen);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
@@ -697,17 +715,29 @@ export default function CompanionPrototype({
   const speakFixed = useCallback(
     (kind: FixedLineKind) => {
       if (!choice) return;
+      stopMic(); // zero overlap: TTS stops mic
       stopSpeech();
       setCaption(fixedLineText(kind, language, choice));
-      setExpression(kind === 'crisis' ? 'concerned' : 'smile');
+      setExpression(kind === 'greeting' ? 'smile' : 'concerned');
       setNotice('');
       if (prefs.muted) return;
       speechRef.current = playFixedLine(choice, language, kind, {
         onAmplitude: (v) => {
           mouthRef.current = v;
         },
-        onStart: () => setSpeaking(true),
-        onEnd: () => setSpeaking(false),
+        onProgress: (p) => {
+          progressRef.current = p;
+        },
+        onStart: () => {
+          progressRef.current = 0;
+          setSpeechStartedAt(performance.now());
+          setSpeaking(true);
+        },
+        onEnd: () => {
+          progressRef.current = null;
+          setSpeaking(false);
+          setSpeechStartedAt(undefined);
+        },
         onError: () =>
           setNotice(
             tr(
@@ -717,23 +747,41 @@ export default function CompanionPrototype({
           ),
       });
     },
-    [choice, language, prefs.muted, stopSpeech, tr],
+    [choice, language, prefs.muted, stopMic, stopSpeech, tr],
   );
 
   const speakText = useCallback(
-    (text: string) => {
+    (text: string, pace: 'greeting' | 'panic-guide' | 'crisis' | 'normal' = 'normal') => {
       if (!choice) return;
+      stopMic(); // zero overlap: TTS stops mic
       stopSpeech();
       setCaption(text);
       setNotice('');
       if (prefs.muted) return;
-      const { outcome, handle } = speakDynamic(text, choice, language, {
-        onAmplitude: (v) => {
-          mouthRef.current = v;
+      const { outcome, handle } = speakDynamic(
+        text,
+        choice,
+        language,
+        {
+          onAmplitude: (v) => {
+            mouthRef.current = v;
+          },
+          onProgress: (p) => {
+            progressRef.current = p;
+          },
+          onStart: () => {
+            progressRef.current = 0;
+            setSpeechStartedAt(performance.now());
+            setSpeaking(true);
+          },
+          onEnd: () => {
+            progressRef.current = null;
+            setSpeaking(false);
+            setSpeechStartedAt(undefined);
+          },
         },
-        onStart: () => setSpeaking(true),
-        onEnd: () => setSpeaking(false),
-      });
+        pace,
+      );
       speechRef.current = handle;
       if (outcome === 'no-bangla-voice') {
         setNotice(
@@ -751,7 +799,7 @@ export default function CompanionPrototype({
         );
       }
     },
-    [choice, language, prefs.muted, stopSpeech, tr],
+    [choice, language, prefs.muted, stopMic, stopSpeech, tr],
   );
 
   const enterCrisis = useCallback(
@@ -764,6 +812,7 @@ export default function CompanionPrototype({
       stopAll();
       setKbOpen(false);
       setReview(null);
+      setCrisisKind(kind);
       setCrisisActive(true);
       setExpression('concerned');
       window.setTimeout(() => crisisHeadingRef.current?.focus(), 50);
@@ -779,8 +828,19 @@ export default function CompanionPrototype({
               onAmplitude: (v) => {
                 mouthRef.current = v;
               },
-              onStart: () => setSpeaking(true),
-              onEnd: () => setSpeaking(false),
+              onProgress: (p) => {
+                progressRef.current = p;
+              },
+              onStart: () => {
+                progressRef.current = 0;
+                setSpeechStartedAt(performance.now());
+                setSpeaking(true);
+              },
+              onEnd: () => {
+                progressRef.current = null;
+                setSpeaking(false);
+                setSpeechStartedAt(undefined);
+              },
               onError: () =>
                 setNotice(
                   tr(
@@ -789,6 +849,7 @@ export default function CompanionPrototype({
                   ),
                 ),
             },
+            'crisis',
           );
           speechRef.current = handle;
           if (outcome !== 'speaking') {
@@ -808,8 +869,19 @@ export default function CompanionPrototype({
           onAmplitude: (v) => {
             mouthRef.current = v;
           },
-          onStart: () => setSpeaking(true),
-          onEnd: () => setSpeaking(false),
+          onProgress: (p) => {
+            progressRef.current = p;
+          },
+          onStart: () => {
+            progressRef.current = 0;
+            setSpeechStartedAt(performance.now());
+            setSpeaking(true);
+          },
+          onEnd: () => {
+            progressRef.current = null;
+            setSpeaking(false);
+            setSpeechStartedAt(undefined);
+          },
           onError: () =>
             setNotice(
               tr(
@@ -907,6 +979,8 @@ export default function CompanionPrototype({
     setChoice(id);
     setPending(null);
     setMessages([]);
+    setGuideMode(false);
+    setCrisisKind('crisis');
     setCrisisActive(false);
     setNotice('');
   };
@@ -920,6 +994,8 @@ export default function CompanionPrototype({
     setPending(null);
     setMessages([]);
     setCaption('');
+    setGuideMode(false);
+    setCrisisKind('crisis');
     setCrisisActive(false);
   };
 
@@ -929,6 +1005,7 @@ export default function CompanionPrototype({
       enterCrisis();
       return;
     }
+    stopMic(); // zero overlap: TTS stops mic
     setExpression(line.expression);
     setGuideMode(
       line.category === 'breathing' || line.category === 'grounding',
@@ -941,8 +1018,19 @@ export default function CompanionPrototype({
       onAmplitude: (v) => {
         mouthRef.current = v;
       },
-      onStart: () => setSpeaking(true),
-      onEnd: () => setSpeaking(false),
+      onProgress: (p) => {
+        progressRef.current = p;
+      },
+      onStart: () => {
+        progressRef.current = 0;
+        setSpeechStartedAt(performance.now());
+        setSpeaking(true);
+      },
+      onEnd: () => {
+        progressRef.current = null;
+        setSpeaking(false);
+        setSpeechStartedAt(undefined);
+      },
       onError: () =>
         setNotice(
           tr(
@@ -1017,7 +1105,16 @@ export default function CompanionPrototype({
     rec.continuous = false;
     rec.maxAlternatives = 3;
     const cap = window.setTimeout(() => stopMic(), 30_000);
+    // Silence auto-stop safety net in case a browser does not end on silence.
+    const resetSilence = () => {
+      if (silenceTimerRef.current !== null) {
+        window.clearTimeout(silenceTimerRef.current);
+      }
+      silenceTimerRef.current = window.setTimeout(() => stopMic(), 5_000);
+    };
+    resetSilence();
     rec.onresult = (e) => {
+      resetSilence();
       // Crisis/medical check on EVERY alternative, interim + final,
       // before anything is sent anywhere.
       const alternatives: { transcript: string; confidence?: number }[] = [];
@@ -1037,7 +1134,22 @@ export default function CompanionPrototype({
       const route = classifyMicAlternatives(alternatives);
       if (route !== 'ok') {
         window.clearTimeout(cap);
-        enterCrisis();
+        if (route === 'medical') {
+          enterCrisis(
+            'medical',
+            deterministicSafetyReply(
+              {
+                tier: 'none',
+                physical: true,
+                crisis: false,
+                reasons: ['physical-symptoms'],
+              },
+              language,
+            ),
+          );
+        } else {
+          enterCrisis('crisis');
+        }
         return;
       }
       setInterim(interimText);
@@ -1082,7 +1194,7 @@ export default function CompanionPrototype({
     } catch {
       setListening(false);
     }
-  }, [enterCrisis, speechLang, stopMic, stopSpeech, tr]);
+  }, [enterCrisis, language, speechLang, stopMic, stopSpeech, tr]);
 
   const requestMic = useCallback(() => {
     if (readCompanionMicConsent()) startMic();
@@ -1401,6 +1513,8 @@ export default function CompanionPrototype({
             fit="contain"
             thinking={thinking}
             spokenText={speaking ? caption : undefined}
+            speechStartedAt={speechStartedAt}
+            progressRef={progressRef}
             ariaLabel={tr(
               `${name}, AI companion portrait`,
               `${name}, এআই সঙ্গীর ছবি`,
@@ -1489,10 +1603,10 @@ export default function CompanionPrototype({
             <button
               type="button"
               className={controlClass}
-              aria-pressed={prefs.captionsOn}
-              onClick={() => updatePrefs({ captionsOn: !prefs.captionsOn })}
+              aria-pressed={true}
+              disabled
             >
-              {tr('Captions', 'ক্যাপশন')}
+              {tr('Captions · always on', 'ক্যাপশন · সবসময় চালু')}
             </button>
             <button
               type="button"
@@ -1584,12 +1698,15 @@ export default function CompanionPrototype({
               {listening
                 ? tr(`${name} is listening…`, `${name} শুনছে…`)
                 : speaking
-                  ? tr(`${name} is speaking`, `${name} বলছে`)
+                  ? tr(
+                      `${name} is speaking · synthetic voice`,
+                      `${name} বলছে · কৃত্রিম কণ্ঠ`,
+                    )
                   : tr(`${name} is thinking…`, `${name} ভাবছে…`)}
               {listening && interim ? ` — ${interim}` : ''}
             </p>
           )}
-          {prefs.captionsOn && caption && (
+          {!crisisActive && caption && (
             <p
               aria-live="polite"
               className="mx-auto max-h-[6.8rem] max-w-md overflow-y-auto [mask-image:linear-gradient(to_bottom,black_86%,transparent)] text-[15px] font-medium leading-relaxed text-white [text-shadow:0_1px_10px_rgba(0,0,0,.65)]"
@@ -1626,20 +1743,33 @@ export default function CompanionPrototype({
               'এখনই একজন মানুষের সাহায্য নিন',
             )}
           </h2>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--cp-crisis-ink)]">
-            {tr(
-              'Chest pain or trouble breathing: go to the nearest hospital now. Ask a trusted person nearby to stay with you.',
-              'বুকে ব্যথা বা শ্বাসকষ্ট হলে এখনই কাছের হাসপাতালে যান। বিশ্বাসের কাউকে পাশে থাকতে বলুন।',
-            )}
+          <p className="mt-1 text-xs leading-snug text-[var(--cp-crisis-ink)]">
+            {crisisKind === 'medical'
+              ? tr(
+                  'Urgent physical symptoms: go to the nearest hospital now. Ask someone nearby to stay.',
+                  'জরুরি শারীরিক লক্ষণ: এখনই কাছের হাসপাতালে যান। কাউকে পাশে থাকতে বলুন।',
+                )
+              : tr(
+                  'Emergency line is free, 24h. Kaan Pete Roi: call charges may apply, not 24/7.',
+                  'জরুরি নম্বর ফ্রি, ২৪ ঘণ্টা। কান পেতে রই: কল চার্জ লাগতে পারে, ২৪ ঘণ্টা নয়।',
+                )}
           </p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          {caption && (
+            <p
+              aria-live="polite"
+              className="mt-1.5 text-xs leading-snug text-[var(--cp-crisis-ink)]/90"
+            >
+              {caption}
+            </p>
+          )}
+          <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-2">
             <a
               href="tel:999"
               aria-label={tr(
                 'Call 999 now, Bangladesh emergency number, free, 24 hours',
                 'এখনই ৯৯৯-এ কল করুন, বাংলাদেশের জরুরি নম্বর, ফ্রি, ২৪ ঘণ্টা',
               )}
-              className="flex min-h-[52px] items-center justify-center rounded-full bg-[var(--cp-red)] px-3 text-base font-bold text-white shadow"
+              className="flex min-h-[52px] items-center justify-center whitespace-nowrap rounded-full bg-[var(--cp-red)] px-4 text-base font-bold text-white shadow"
             >
               {tr('Call 999', '৯৯৯-এ কল করুন')}
             </a>
@@ -1649,7 +1779,7 @@ export default function CompanionPrototype({
                 'Kaan Pete Roi 09612-119911, available daily from 3pm to 3am, call charges may apply',
                 'কান পেতে রই 09612-119911, প্রতিদিন বিকেল ৩টা থেকে রাত ৩টা পর্যন্ত, কল চার্জ প্রযোজ্য হতে পারে',
               )}
-              className="flex min-h-[52px] min-w-0 flex-col items-center justify-center rounded-full border border-[var(--cp-red)] bg-[var(--cp-surface)] px-2 py-1 text-center text-[var(--cp-crisis-ink)]"
+              className="flex min-h-[52px] min-w-0 flex-col items-center justify-center rounded-2xl border border-[var(--cp-red)] bg-[var(--cp-surface)] px-2 py-1 text-center text-[var(--cp-crisis-ink)]"
             >
               <span className="text-xs font-semibold leading-tight">
                 {tr('Kaan Pete Roi', 'কান পেতে রই')}{' '}
@@ -1665,10 +1795,11 @@ export default function CompanionPrototype({
               type="button"
               onClick={() => {
                 stopSpeech();
+                setGuideMode(false);
                 setCrisisActive(false);
                 setExpression('neutral');
               }}
-              className="min-h-[44px] rounded-full border border-[var(--cp-red)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-crisis-ink)]"
+              className="min-h-[44px] rounded-full border border-[var(--cp-red)] bg-[var(--cp-surface)] px-3.5 text-xs font-semibold text-[var(--cp-crisis-ink)] sm:text-sm"
             >
               {tr("I'm safe — back to chat", 'আমি নিরাপদ আছি — চ্যাটে ফিরুন')}
             </button>
@@ -1676,7 +1807,7 @@ export default function CompanionPrototype({
               <button
                 type="button"
                 onClick={stopAll}
-                className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-3.5 text-xs font-semibold text-[var(--cp-ink)] sm:text-sm"
               >
                 {tr('Stop', 'থামান')}
               </button>
@@ -1910,8 +2041,8 @@ export default function CompanionPrototype({
             )}
           </p>
         )}
-        {newBelow && (
-          <div className="fixed inset-x-0 bottom-24 z-[65] flex justify-center">
+        {newBelow && !crisisActive && (
+          <div className="fixed inset-x-0 bottom-[5.1rem] z-[65] flex justify-center">
             <button
               type="button"
               onClick={() => {
@@ -1921,16 +2052,19 @@ export default function CompanionPrototype({
                   behavior: prefs.reducedMotion ? 'auto' : 'smooth',
                 });
               }}
-              className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-5 text-sm font-bold text-[var(--cp-on-primary)] shadow-lg"
+              className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-xs font-bold text-[var(--cp-on-primary)] shadow-lg"
             >
               {tr('New message ↓', 'নতুন বার্তা ↓')}
             </button>
           </div>
         )}
-        {/* Composer: sticky bottom, 48px voice/send, 16px textarea. */}
-        <form
-          className="fixed inset-x-3 bottom-2 z-[70] mx-auto flex max-w-xl items-end gap-2 rounded-full bg-[var(--cp-sticky)] px-2 py-2 shadow-lg ring-1 ring-[var(--cp-border)] backdrop-blur"
+        {/* Composer: sticky bottom scrim so peeking sections never bleed under the rounded bar. */}
+        <div
+          className="fixed inset-x-0 bottom-0 z-[70] bg-gradient-to-t from-[var(--cp-sticky)] via-[var(--cp-sticky)] to-transparent px-3 pt-2"
           style={{ paddingBottom: 'calc(8px + env(safe-area-inset-bottom))' }}
+        >
+        <form
+          className="mx-auto flex max-w-xl items-end gap-2 rounded-full bg-[var(--cp-surface-solid)] px-2 py-2 shadow-lg ring-1 ring-[var(--cp-border)]"
           onSubmit={(e) => {
             e.preventDefault();
             void send(input);
@@ -1946,6 +2080,7 @@ export default function CompanionPrototype({
               aria-pressed={listening}
               onPointerDown={micPointerDown}
               onPointerUp={micPointerUp}
+              onPointerCancel={micPointerUp}
               onClick={micClick}
               className={`flex h-12 min-h-[48px] w-12 shrink-0 items-center justify-center rounded-full border text-lg ${
                 listening
@@ -2008,6 +2143,7 @@ export default function CompanionPrototype({
             {tr('Send', 'পাঠান')}
           </button>
         </form>
+        </div>
       </section>
 
       {!crisisActive && (

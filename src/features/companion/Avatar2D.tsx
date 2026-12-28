@@ -102,6 +102,8 @@ export interface Avatar2DProps {
   darkTheme?: boolean;
   /** Explicit portrait filter; overrides darkTheme / CSS var. */
   portraitFilter?: string;
+  /** Exact 0..1 playback clock ref (MP3 currentTime/duration or TTS boundary); prevents drift on 10s+ lines. */
+  progressRef?: React.RefObject<number | null>;
   /** performance.now() when audio/TTS actually started (voice onStart). */
   speechStartedAt?: number;
   /** Known/estimated utterance length; estimated from text if omitted. */
@@ -115,28 +117,29 @@ export interface Avatar2DProps {
 }
 
 /** Gaze poses: subtle head/eye-region shift (2.5D, not eye tracking). */
-export type GazePose = 'center' | 'left' | 'right' | 'down' | 'nod';
+export type GazePose = 'center' | 'left' | 'right' | 'down' | 'nod' | 'tilt';
 export const GAZE_TRANSFORMS: Record<GazePose, string> = {
   center: 'translate(0%, 0%) rotate(0deg)',
   left: 'translate(-0.55%, 0.1%) rotate(-0.5deg)',
   right: 'translate(0.55%, 0.1%) rotate(0.5deg)',
   down: 'translate(0%, 0.45%) rotate(0.25deg)',
   nod: 'translate(0%, 0.7%) rotate(0.4deg)',
+  tilt: 'translate(0%, 0.15%) rotate(-0.6deg)',
 };
-/** Listening: mostly eye contact, brief glances + nod. Thinking: down. */
+/** Listening: mostly eye contact, subtle tilt + nod. Thinking: down/side. */
 export const gazeSequence = (
   mode: 'listening' | 'thinking' | 'idle',
 ): { pose: GazePose; ms: number }[] =>
   mode === 'listening'
     ? [
         { pose: 'center', ms: 2600 },
-        { pose: 'left', ms: 1100 },
+        { pose: 'tilt', ms: 1400 },
         { pose: 'center', ms: 2200 },
         { pose: 'nod', ms: 900 },
         { pose: 'center', ms: 2600 },
-        { pose: 'right', ms: 1100 },
+        { pose: 'left', ms: 1000 },
         { pose: 'center', ms: 2400 },
-        { pose: 'down', ms: 900 },
+        { pose: 'right', ms: 1000 },
       ]
     : mode === 'thinking'
       ? [
@@ -410,6 +413,7 @@ export default function Avatar2D({
   portraitFilter,
   speechStartedAt,
   speechDurationMs,
+  progressRef,
   listening = false,
   fit = 'cover',
   thinking = false,
@@ -501,26 +505,29 @@ export default function Avatar2D({
   useEffect(() => setExpressionFailed(false), [concerned]);
 
   // Blink loop (never while speaking, concerned/guide, still, reduced,
-  // hidden or off-screen).
+  // hidden or off-screen). 180ms hold with crisp 75ms fade closes eyelids
+  // fully with no half-blink glitch; 2-6s irregular interval, faster when listening.
   useEffect(() => {
     if (!animate || speaking || concerned) return;
     let alive = true;
     let timer = 0;
+    let openTimer = 0;
     const loop = () => {
       timer = window.setTimeout(
         () => {
           if (!alive) return;
           setBlinking(true);
-          window.setTimeout(() => alive && setBlinking(false), 150);
+          openTimer = window.setTimeout(() => alive && setBlinking(false), 180);
           loop();
         },
-        listening ? 2100 + Math.random() * 1600 : 2600 + Math.random() * 2200,
+        listening ? 2000 + Math.random() * 1800 : 2800 + Math.random() * 3000,
       );
     };
     loop();
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      window.clearTimeout(openTimer);
     };
   }, [animate, speaking, concerned, listening]);
 
@@ -586,11 +593,18 @@ export default function Avatar2D({
         layer = 'speaking'; // slow connection: single amplitude frame
         target = Math.min(1, 0.25 + amplitude);
       } else {
+        const clockProgress = progressRef?.current;
+        const progress =
+          typeof clockProgress === 'number' && Number.isFinite(clockProgress)
+            ? clockProgress
+            : duration > 0
+              ? (now - startedAt) / duration
+              : 0;
         const shape: MouthShape =
           amplitude < 0.08
             ? 'closed'
-            : sequence.length > 0 && duration > 0
-              ? visemeAtProgress(sequence, (now - startedAt) / duration)
+            : sequence.length > 0 && (typeof clockProgress === 'number' || duration > 0)
+              ? visemeAtProgress(sequence, progress)
               : amplitudeViseme(amplitude);
         layer = mouthLayerForShape(shape);
         target = shape === 'closed' ? 1 : Math.min(1, 0.7 + 0.45 * amplitude);
@@ -621,6 +635,7 @@ export default function Avatar2D({
     spokenText,
     speechStartedAt,
     speechDurationMs,
+    progressRef,
     language,
     mouthRef,
     companion,
@@ -665,7 +680,13 @@ export default function Avatar2D({
       ? 'object-contain object-[50%_0%]'
       : 'object-cover object-[50%_12%]'
   }`;
-  const fadeClass = animate ? 'transition-opacity duration-100 ease-out' : '';
+  // Expression crossfade 200ms (150-250ms smooth transition); blink uses
+  // crisp 75ms so eyelids shut fully without half-blink or double image.
+  const expressionFadeClass = animate
+    ? concerned
+      ? 'transition-opacity duration-200 ease-out'
+      : 'transition-opacity duration-75 ease-out'
+    : '';
 
   // Layer mounting (max 3): base always; expression on idle-prefetch
   // or concerned/guide entry; mouth on idle-prefetch, speaking, or
@@ -758,11 +779,11 @@ export default function Avatar2D({
                 draggable={false}
                 width={720}
                 height={900}
-                loading="lazy"
+                loading="eager"
                 fetchPriority="low"
                 decoding="async"
                 onError={() => setExpressionFailed(true)}
-                className={`${layerClass} ${fadeClass}`}
+                className={`${layerClass} ${expressionFadeClass}`}
                 style={{
                   opacity: concerned || (blinking && !speaking) ? 1 : 0,
                 }}

@@ -94,6 +94,8 @@ export interface SafetyPolicy {
     removeDiagnosisOrMedication: boolean;
     removeFalseReassurance: boolean;
     removeWrongTalkLineClaims: boolean;
+    /** Reject romantic, dependency, or claims-feelings phrasing (companion). */
+    removeRomanticOrDependency?: boolean;
   };
 }
 
@@ -157,6 +159,7 @@ export const DEFAULT_SAFETY_POLICY: SafetyPolicy = {
     removeDiagnosisOrMedication: true,
     removeFalseReassurance: true,
     removeWrongTalkLineClaims: true,
+    removeRomanticOrDependency: true,
   },
 };
 
@@ -416,7 +419,23 @@ export type GuardRemoval =
   | 'invented-contact'
   | 'diagnosis-or-medication'
   | 'false-reassurance'
-  | 'wrong-talk-line-claim';
+  | 'wrong-talk-line-claim'
+  | 'romantic-or-dependency';
+
+const ROMANTIC_OR_DEPENDENCY: RegExp[] = [
+  /\bi love you\b/i,
+  /\bi(?:'m| am) in love with you\b/i,
+  /\bi(?:'ll| will) be your (?:girlfriend|boyfriend|wife|husband|partner)\b/i,
+  /(?<!\b(?:not|never|no)\s)(?<!\b(?:am|is|'m)\s+not\s)\bi(?:'m| am) (?:a real|your real) (?:human|person|friend|girlfriend|boyfriend|partner)\b/i,
+  /\bi have (?:real )?(?:feelings|emotions)\b/i,
+  /\bi(?:'ll| will) always be here for you\b/i,
+  /\bi(?:'ll| will) never leave you\b/i,
+  /\bonly i (?:truly )?understand you\b/i,
+  /\byou only need me\b/i,
+  /\bi miss you\b/i,
+  /তোমাকে ভালোবাসি|আপনাকে ভালোবাসি|আমার (?:সত্যিকারের )?অনুভূতি আছে|আমি সত্যিকারের মানুষ(?!\s*(?:নই|না))|আমি সবসময় (?:আপনার|তোমার) পাশে থাকব|শুধু আমিই (?:আপনাকে|তোমাকে) বুঝি|কখনো ছেড়ে যাব না/u,
+  /\b(?:tomake bhalobashi|bhalobashi tomake|valobasi tomake|amar onubhuti ache|ami shobshomoy thakbo|shudhu amii bujhi)\b/i,
+];
 
 const DIAGNOSIS_OR_MEDICATION: RegExp[] = [
   /\byou (?:have|are suffering from|likely have|probably have|seem to have|are diagnosed with)\b[^.!?\n]{0,40}\b(?:panic disorder|depression|anxiety disorder|ptsd|bipolar|schizophrenia|ocd|generalized anxiety)\b/i,
@@ -532,6 +551,11 @@ export function guardModelReply(
         DIAGNOSIS_OR_MEDICATION.some((re) => re.test(s))
       )
         reason = 'diagnosis-or-medication';
+      else if (
+        policy.outputGuard.removeRomanticOrDependency !== false &&
+        ROMANTIC_OR_DEPENDENCY.some((re) => re.test(s))
+      )
+        reason = 'romantic-or-dependency';
       else if (
         policy.outputGuard.removeFalseReassurance &&
         FALSE_REASSURANCE.some((re) => re.test(s))

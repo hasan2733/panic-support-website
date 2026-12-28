@@ -81,7 +81,8 @@ describe('fixed script audio pack', () => {
   });
 });
 
-import { pickVoice } from './voice';
+import { SPEECH_PACE_RATE, pickVoice, speakDynamic } from './voice';
+import { vi } from 'vitest';
 describe('voice picking scoring (VP-01..24)', () => {
   const CASES: [string, 'joya'|'joy', 'en'|'bn', {name:string;lang:string;localService?:boolean}[], string|null][] = [
   ["VP-01","joy","en",[{"name": "Google UK English Female", "lang": "en-GB"}, {"name": "Google UK English Male", "lang": "en-GB"}],"Google UK English Male"],
@@ -117,5 +118,58 @@ describe('voice picking scoring (VP-01..24)', () => {
       if (got !== expected) failures.push(`${id}: got ${got} want ${expected}`);
     }
     expect(failures).toEqual([]);
+  });
+
+  it('applies pace rates and emits boundary progress + stop cleanup', () => {
+    let captured: {
+      rate: number;
+      onboundary?: (e: { charIndex: number }) => void;
+    } | null = null;
+    const cancel = vi.fn();
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => [{ name: 'Microsoft Aria Online (Natural)', lang: 'en-US' }],
+      speak: (u: { rate: number; onboundary?: (e: { charIndex: number }) => void }) => {
+        captured = u;
+      },
+      cancel,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        rate = 1;
+        pitch = 1;
+        lang = '';
+        voice: unknown = null;
+        constructor(public text: string) {}
+      },
+    );
+    const progress: number[] = [];
+    const amps: number[] = [];
+    try {
+      const { outcome, handle } = speakDynamic(
+        'Take one slow breath.',
+        'joya',
+        'en',
+        {
+          onProgress: (p) => progress.push(p),
+          onAmplitude: (a) => amps.push(a),
+        },
+        'panic-guide',
+      );
+      expect(outcome).toBe('speaking');
+      expect(captured!.rate).toBe(SPEECH_PACE_RATE['panic-guide']);
+      expect(SPEECH_PACE_RATE['panic-guide']).toBeLessThan(SPEECH_PACE_RATE.greeting);
+      expect(SPEECH_PACE_RATE.crisis).toBeLessThan(SPEECH_PACE_RATE.greeting);
+      captured!.onboundary?.({ charIndex: 10 });
+      expect(progress.some((p) => p > 0.4 && p < 0.6)).toBe(true);
+      handle.stop();
+      expect(cancel).toHaveBeenCalled();
+      expect(amps[amps.length - 1]).toBe(0);
+      expect(progress[progress.length - 1]).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
