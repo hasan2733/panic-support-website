@@ -20,7 +20,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { IconMic } from '../../components/icons';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import { isEditableTarget } from '../../hooks/useKeyboardViewport';
 import { readFaithChoice } from '../../lib/faithChoice';
 import { deterministicSafetyReply } from '../../lib/safetyPolicy';
 import Avatar2D from './Avatar2D';
@@ -518,10 +520,23 @@ export default function CompanionPrototype({
       window.clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
-    recognitionRef.current?.stop();
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // iOS Safari / Chrome throw InvalidStateError when the engine
+      // already ended; stopping again must not break cleanup.
+    }
     recognitionRef.current = null;
     setListening(false);
     setInterim('');
+  }, []);
+
+  // Mobile keyboards overlay fixed UI on iOS Safari. Before showing a
+  // crisis panel or starting the mic, drop the keyboard so the single
+  // tel:999 / listening state stays on screen.
+  const dismissKeyboard = useCallback(() => {
+    const active = document.activeElement;
+    if (isEditableTarget(active)) (active as HTMLElement).blur();
   }, []);
 
   const stopAll = useCallback(() => {
@@ -810,6 +825,10 @@ export default function CompanionPrototype({
       // medical speaks the medical reply text itself (no crisis MP3
       // under a medical bubble).
       stopAll();
+      // Dismiss the phone keyboard first: the crisis popup is fixed
+      // above the composer, and on iOS the overlay keyboard would
+      // otherwise cover the only visible tel:999.
+      dismissKeyboard();
       setKbOpen(false);
       setReview(null);
       setCrisisKind(kind);
@@ -892,7 +911,7 @@ export default function CompanionPrototype({
         });
       }
     },
-    [choice, language, prefs.muted, stopAll, tr],
+    [choice, dismissKeyboard, language, prefs.muted, stopAll, tr],
   );
 
   const send = useCallback(
@@ -901,7 +920,10 @@ export default function CompanionPrototype({
       if (!choice || !text || thinking) return;
       stopSpeech();
       stopMic();
-      setKbOpen(false);
+      // Keep kbOpen as the viewport reports it: pressing Enter leaves
+      // the textarea focused (keyboard stays up), while tapping Send
+      // blurs it and onBlur closes the state. Forcing false here made
+      // the hero grow under an open keyboard on real phones.
       setInput('');
       setReview(null);
       setNotice('');
@@ -1080,6 +1102,9 @@ export default function CompanionPrototype({
       return;
     }
     stopSpeech(); // barge-in: starting mic stops companion voice
+    // Push-to-talk is a voice action: close the keyboard so the
+    // listening state and the review box are not hidden behind it.
+    dismissKeyboard();
     const rec = new Ctor() as {
       lang: string;
       interimResults: boolean;
@@ -1159,15 +1184,19 @@ export default function CompanionPrototype({
         setInterim('');
       }
     };
-    rec.onend = () => {
+    const releaseRecognition = () => {
+      if (silenceTimerRef.current !== null) {
+        window.clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = null;
+      }
       window.clearTimeout(cap);
+      if (recognitionRef.current === rec) recognitionRef.current = null;
       setListening(false);
       setInterim('');
     };
+    rec.onend = releaseRecognition;
     rec.onerror = (e) => {
-      window.clearTimeout(cap);
-      setListening(false);
-      setInterim('');
+      releaseRecognition();
       const kind = e.error ?? '';
       if (kind === 'aborted') return;
       setNotice(
@@ -1181,10 +1210,15 @@ export default function CompanionPrototype({
                 'Speech recognition needs a connection in this browser. You can type instead — the 999 button above still works.',
                 'এই ব্রাউজারে স্পিচ রিকগনিশনের জন্য ইন্টারনেট লাগে। আপনি টাইপ করে লিখতে পারেন — উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
               )
-            : tr(
-                'Sorry, I did not catch that. You can try again a little closer to the phone, or type it — whichever is easier.',
-                'দুঃখিত, শুনতে পাইনি। ফোনের একটু কাছে এসে আবার চেষ্টা করতে পারেন, অথবা টাইপ করে দিতে পারেন — যেটা আপনার জন্য সহজ হয়।',
-              ),
+            : kind === 'audio-capture'
+              ? tr(
+                  'No microphone was found on this device. You can type instead, and the 999 button above still works.',
+                  'এই ডিভাইসে কোনো মাইক্রোফোন পাওয়া যায়নি। আপনি টাইপ করে লিখতে পারেন, আর উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
+                )
+              : tr(
+                  'Sorry, I did not catch that. You can try again a little closer to the phone, or type it — whichever is easier.',
+                  'দুঃখিত, শুনতে পাইনি। ফোনের একটু কাছে এসে আবার চেষ্টা করতে পারেন, অথবা টাইপ করে দিতে পারেন — যেটা আপনার জন্য সহজ হয়।',
+                ),
       );
     };
     recognitionRef.current = rec;
@@ -1192,9 +1226,23 @@ export default function CompanionPrototype({
     try {
       rec.start();
     } catch {
-      setListening(false);
+      releaseRecognition();
+      setNotice(
+        tr(
+          'Voice input could not start on this device. Typing works the same.',
+          'এই ডিভাইসে ভয়েস ইনপুট শুরু করা যায়নি। টাইপ করে একইভাবে লিখতে পারবেন।',
+        ),
+      );
     }
-  }, [enterCrisis, language, speechLang, stopMic, stopSpeech, tr]);
+  }, [
+    dismissKeyboard,
+    enterCrisis,
+    language,
+    speechLang,
+    stopMic,
+    stopSpeech,
+    tr,
+  ]);
 
   const requestMic = useCallback(() => {
     if (readCompanionMicConsent()) startMic();
@@ -1731,7 +1779,8 @@ export default function CompanionPrototype({
           role="alertdialog"
           aria-modal="false"
           aria-label={tr('Urgent help', 'জরুরি সাহায্য')}
-          className="cp-enter fixed inset-x-3 bottom-[6.75rem] z-[60] mx-auto w-auto max-w-xl rounded-3xl bg-[var(--cp-crisis-bg)] p-4 shadow-2xl ring-2 ring-[var(--cp-red)]"
+          className="cp-enter fixed inset-x-3 z-[60] mx-auto w-auto max-w-xl rounded-3xl bg-[var(--cp-crisis-bg)] p-4 shadow-2xl ring-2 ring-[var(--cp-red)]"
+          style={{ bottom: 'calc(6.75rem + var(--keyboard-height, 0px))' }}
         >
           <h2
             ref={crisisHeadingRef}
@@ -2042,7 +2091,10 @@ export default function CompanionPrototype({
           </p>
         )}
         {newBelow && !crisisActive && (
-          <div className="fixed inset-x-0 bottom-[5.1rem] z-[65] flex justify-center">
+          <div
+            className="fixed inset-x-0 z-[65] flex justify-center"
+            style={{ bottom: 'calc(5.1rem + var(--keyboard-height, 0px))' }}
+          >
             <button
               type="button"
               onClick={() => {
@@ -2060,8 +2112,15 @@ export default function CompanionPrototype({
         )}
         {/* Composer: sticky bottom scrim so peeking sections never bleed under the rounded bar. */}
         <div
-          className="fixed inset-x-0 bottom-0 z-[70] bg-gradient-to-t from-[var(--cp-sticky)] via-[var(--cp-sticky)] to-transparent px-3 pt-2"
-          style={{ paddingBottom: 'calc(8px + env(safe-area-inset-bottom))' }}
+          data-companion-composer
+          className="fixed inset-x-0 z-[70] bg-gradient-to-t from-[var(--cp-sticky)] via-[var(--cp-sticky)] to-transparent px-3 pt-2"
+          style={{
+            // iOS Safari overlays the keyboard without resizing the
+            // layout viewport; --keyboard-height is exactly the gap
+            // from the layout bottom to the visual viewport bottom.
+            bottom: 'var(--keyboard-height, 0px)',
+            paddingBottom: 'calc(8px + env(safe-area-inset-bottom))',
+          }}
         >
         <form
           className="mx-auto flex max-w-xl items-end gap-2 rounded-full bg-[var(--cp-surface-solid)] px-2 py-2 shadow-lg ring-1 ring-[var(--cp-border)]"
@@ -2082,13 +2141,15 @@ export default function CompanionPrototype({
               onPointerUp={micPointerUp}
               onPointerCancel={micPointerUp}
               onClick={micClick}
-              className={`flex h-12 min-h-[48px] w-12 shrink-0 items-center justify-center rounded-full border text-lg ${
+              // touch-none keeps a held finger from turning the press
+              // into a scroll (pointercancel would cut the recording).
+              className={`flex h-12 min-h-[48px] w-12 shrink-0 touch-none select-none items-center justify-center rounded-full border text-lg ${
                 listening
                   ? 'border-[var(--cp-red)] bg-[var(--cp-red)] text-white'
                   : 'border-[var(--cp-border)] bg-[var(--cp-surface)] text-[var(--cp-ink)]'
               }`}
             >
-              <span aria-hidden>🎙</span>
+              <IconMic className="h-5 w-5" />
             </button>
           ) : (
             <span className="min-w-0 text-xs text-[var(--cp-muted)]">
