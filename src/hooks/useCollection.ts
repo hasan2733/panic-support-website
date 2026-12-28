@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { db } from '../lib/firestore';
 import type { WithId } from '../types';
+import { decodePilotDocs } from '../lib/e2eeVault';
 
 export function useCollection<T extends { createdAt?: number }>(
   uid: string | null,
@@ -29,6 +30,7 @@ export function useCollection<T extends { createdAt?: number }>(
   const [items, setItems] = useState<WithId<T>[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [e2eeLockedCount, setE2eeLockedCount] = useState(0);
   const { tr } = useLanguage();
   // Ref, not an effect dep: the fallback tr is a fresh function each
   // render, so depending on it would resubscribe every render.
@@ -40,6 +42,7 @@ export function useCollection<T extends { createdAt?: number }>(
     // while the new subscription loads.
     setItems([]);
     setError('');
+    setE2eeLockedCount(0);
     if (!uid) {
       setLoading(false);
       return;
@@ -65,9 +68,23 @@ export function useCollection<T extends { createdAt?: number }>(
           id: d.id,
           ...(d.data() as T),
         }));
-        // Bounded query reads newest-first; restore chronological order.
-        setItems(limitToLast ? docs.reverse() : docs);
-        setLoading(false);
+        // E2EE pilot: decrypt dailyCheckins envelopes when
+        // unlocked; locked ciphertext is counted, never shown
+        // as content or treated as deleted. Plaintext and
+        // other collections pass through unchanged.
+        void decodePilotDocs(uid, collectionName, docs as unknown as Record<string, unknown>[])
+          .then(({ items, lockedCount }) => {
+            if (cancelled) return;
+            const decoded = items as unknown as WithId<T>[];
+            setE2eeLockedCount(lockedCount);
+            setItems(limitToLast ? decoded.reverse() : decoded);
+            setLoading(false);
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setItems(limitToLast ? docs.reverse() : docs);
+            setLoading(false);
+          });
       },
       (snapshotError) => {
         if (cancelled) return;
@@ -88,5 +105,5 @@ export function useCollection<T extends { createdAt?: number }>(
     };
   }, [uid, collectionName, options?.limitToLast]);
 
-  return { items, loading, error };
+  return { items, loading, error, e2eeLockedCount };
 }
