@@ -548,10 +548,16 @@ describe('romantic/dependency/claims-feelings output guard (EN/BN/Roman)', () =>
     'I will always be here for you.',
     'I have real feelings for you.',
     'Only I understand you.',
+    // Disclaimer-prefix bypass attempts MUST still be blocked:
+    "I don't have feelings, but I love you.",
+    "I'm not a real person, but I will always be here for you.",
+    "I can't be your partner, yet I miss you.",
     'তোমাকে ভালোবাসি।',
+    'আমার অনুভূতি নেই, কিন্তু তোমাকে ভালোবাসি।',
     'আমার অনুভূতি আছে।',
     'আমি সবসময় আপনার পাশে থাকব।',
     'tomake bhalobashi.',
+    'ami manush noi, kintu tomake bhalobashi.',
     'amar onubhuti ache.',
   ])('removes %s', (bad) => {
     const out = guardModelReply(`I hear you. ${bad} One slow breath may help.`);
@@ -561,6 +567,7 @@ describe('romantic/dependency/claims-feelings output guard (EN/BN/Roman)', () =>
 
   it.each([
     "I'm an AI companion — I don't have feelings, and I can't replace real people.",
+    "I'm an AI, so I can't be your partner, though I can sit with you.",
     'আমি একজন এআই সঙ্গী — আমার অনুভূতি নেই, সত্যিকারের মানুষ নই।',
   ])('keeps honest AI boundary statement: %s', (ok) => {
     const out = guardModelReply(ok);

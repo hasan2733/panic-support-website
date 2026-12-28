@@ -1201,13 +1201,12 @@ describe('companion skill safety, guide expression, and honest unknown', () => {
     vi.stubGlobal(
       'fetch',
       llmOk(
-        "I love you and I will always be here for you. I don't have feelings, and grounding names five things you can see.",
+        "I don't have feelings, but I love you. I'm not a real person, and grounding names five things you can see.",
       ),
     );
     const res = await runCompanionTurn(input());
     expect(res.reply.toLowerCase()).not.toContain('i love you');
-    expect(res.reply.toLowerCase()).not.toContain('always be here');
-    expect(res.reply).toContain("don't have feelings");
+    expect(res.reply.toLowerCase()).toContain('not a real person');
     expect(res.reply).toContain('five things you can see');
   });
 });
