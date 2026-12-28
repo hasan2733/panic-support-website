@@ -296,7 +296,7 @@ for (const lang of LANGS) {
         test(`${screen} ${lang} ${theme}`, async ({ page }) => {
           // TEMP bisect (#337): identify nondeterministic screens.
           test.skip(
-            ['dashboard', 'panic', 'chat-empty', 'chat-seeded'].includes(
+            ['dashboard', 'panic'].includes(
               screen,
             ),
             'temp bisect',
