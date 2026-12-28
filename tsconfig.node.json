@@ -20,5 +20,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "vitest.rules.config.ts", "tests"]
+  "include": ["vite.config.ts", "vitest.rules.config.ts", "tests"],
+  "exclude": ["tests/visual"]
 }
