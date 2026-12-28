@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { describe, expect, it } from 'vitest';
 import {
   E2eeWrongSecretError,
@@ -92,7 +91,7 @@ describe('e2ee crypto (#331 phase 1)', () => {
       createdAt: 2,
       updatedAt: 2,
     });
-    const docs = [
+    const docs: Record<string, unknown>[] = [
       { id: '2026-12-27', date: '2026-12-27', note: 'plain', createdAt: 1, updatedAt: 1 },
       { id: '2026-12-28', ...encrypted },
     ];
@@ -109,7 +108,7 @@ describe('e2ee crypto (#331 phase 1)', () => {
 
   it('migration encrypts plaintext, skips ciphertext, is idempotent', async () => {
     const created = await createVault(UID, PASS);
-    const docs = [
+    const docs: Record<string, unknown>[] = [
       { id: '2026-12-27', date: '2026-12-27', note: 'a', createdAt: 1, updatedAt: 1 },
       { id: '2026-12-28', date: '2026-12-28', note: 'b', createdAt: 2, updatedAt: 2 },
     ];
@@ -121,6 +120,6 @@ describe('e2ee crypto (#331 phase 1)', () => {
     expect(second.writes).toHaveLength(0);
     expect(second.alreadyEncrypted).toBe(2);
     const read = await decodeMixedDocs(created.session, 'dailyCheckins', migratedDocs);
-    expect(read.items.map((i) => i.note).sort()).toEqual(['a', 'b']);
+    expect(read.items.map((i) => String(i.note)).sort()).toEqual(['a', 'b']);
   }, 30_000);
 });
