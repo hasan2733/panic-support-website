@@ -128,9 +128,20 @@ export interface SpeechHandle {
   stop: () => void;
 }
 
+export type SpeechPace = 'greeting' | 'panic-guide' | 'crisis' | 'normal';
+
+export const SPEECH_PACE_RATE: Record<SpeechPace, number> = {
+  greeting: 0.98,
+  normal: 0.95,
+  'panic-guide': 0.82,
+  crisis: 0.88,
+};
+
 export interface SpeechCallbacks {
   /** Mouth amplitude 0..1 while speaking; called with 0 at the end. */
   onAmplitude?: (value: number) => void;
+  /** Exact 0..1 playback progress (MP3 currentTime/duration or TTS boundary). */
+  onProgress?: (progress: number, durationMs?: number) => void;
   onStart?: () => void;
   onEnd?: () => void;
   /** Playback/TTS failed; caption remains the source of truth. */
@@ -153,11 +164,20 @@ export function playAudioUrl(
   let ctx: AudioContext | null = null;
   let rhythmTimer: number | null = null;
 
+  const reportAudioProgress = () => {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      callbacks.onProgress?.(
+        Math.min(1, Math.max(0, audio.currentTime / audio.duration)),
+        audio.duration * 1000,
+      );
+    }
+  };
   const cleanup = () => {
     cancelAnimationFrame(raf);
     if (rhythmTimer !== null) window.clearInterval(rhythmTimer);
     rhythmTimer = null;
     callbacks.onAmplitude?.(0);
+    callbacks.onProgress?.(1);
     if (ctx) void ctx.close().catch(() => undefined);
     ctx = null;
   };
@@ -183,6 +203,7 @@ export function playAudioUrl(
     rhythmTimer = window.setInterval(() => {
       phase += 1;
       callbacks.onAmplitude?.(phase % 2 ? 0.85 : 0.15);
+      reportAudioProgress();
     }, 190);
   };
   const startPlayback = () => {
@@ -233,6 +254,7 @@ export function playAudioUrl(
         }
         const rms = Math.sqrt(sum / data.length);
         callbacks.onAmplitude?.(Math.min(1, Math.max(0, (rms - 0.015) * 9)));
+        reportAudioProgress();
         raf = requestAnimationFrame(tick);
       };
       tick();
@@ -267,6 +289,7 @@ export function speakDynamic(
   companion: CompanionId,
   lang: CompanionLang,
   callbacks: SpeechCallbacks = {},
+  pace: SpeechPace = 'normal',
 ): { outcome: TtsOutcome; handle: SpeechHandle } {
   const noop: SpeechHandle = { stop: () => undefined };
   if (!('speechSynthesis' in window)) {
@@ -281,7 +304,7 @@ export function speakDynamic(
       const onVoices = () => {
         window.speechSynthesis.removeEventListener('voiceschanged', onVoices);
         if (stoppedWait) return;
-        const retry = speakDynamic(text, companion, lang, callbacks);
+        const retry = speakDynamic(text, companion, lang, callbacks, pace);
         if (retry.outcome !== 'speaking') callbacks.onError?.();
       };
       window.speechSynthesis.addEventListener('voiceschanged', onVoices);
@@ -307,7 +330,7 @@ export function speakDynamic(
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = voice ? voice.lang.replace('_', '-') : utteranceLang(lang);
   if (voice) utterance.voice = voice as SpeechSynthesisVoice;
-  utterance.rate = 0.92;
+  utterance.rate = SPEECH_PACE_RATE[pace];
   utterance.pitch = COMPANIONS[companion].pitch;
 
   let stopped = false;
@@ -317,6 +340,7 @@ export function speakDynamic(
     if (timer !== null) window.clearInterval(timer);
     timer = null;
     callbacks.onAmplitude?.(0);
+    callbacks.onProgress?.(1);
   };
   const finish = () => {
     if (stopped) return;
@@ -324,8 +348,13 @@ export function speakDynamic(
     cleanup();
     callbacks.onEnd?.();
   };
-  utterance.onboundary = () => {
+  utterance.onboundary = (e) => {
     mouth = 0.85;
+    if (text.length > 0 && typeof e?.charIndex === 'number') {
+      callbacks.onProgress?.(
+        Math.min(1, Math.max(0, e.charIndex / text.length)),
+      );
+    }
   };
   utterance.onstart = () => {
     callbacks.onStart?.();
@@ -372,7 +401,9 @@ export function playFixedLine(
   kind: FixedLineKind,
   callbacks: SpeechCallbacks = {},
 ): SpeechHandle {
-  return playAudioUrl(COMPANIONS[companion].fixedAudio[lang][kind], callbacks);
+  return playAudioUrl(COMPANIONS[companion].fixedAudio[lang][kind], {
+    ...callbacks,
+  });
 }
 
 /** Lazy classification of the fixed-audio pack (reporting only). */
@@ -520,18 +551,30 @@ export function playScriptLine(
   callbacks: SpeechCallbacks = {},
 ): { outcome: ScriptSpeechOutcome; handle: SpeechHandle } {
   const url = lineAudioUrl(companion, lang, line);
+  const pace: SpeechPace =
+    line.category === 'crisis' || line.category === 'medical'
+      ? 'crisis'
+      : line.category === 'breathing' ||
+          line.category === 'grounding' ||
+          line.category === 'panic-guide'
+        ? 'panic-guide'
+        : line.category === 'welcome'
+          ? 'greeting'
+          : 'normal';
   if (!url)
     return speakDynamic(
       lineText(line, lang, companion),
       companion,
       lang,
       callbacks,
+      pace,
     );
   let stopped = false;
   let fellBack = false;
   let active: SpeechHandle | null = null;
   active = playAudioUrl(url, {
     onAmplitude: callbacks.onAmplitude,
+    onProgress: callbacks.onProgress,
     onStart: callbacks.onStart,
     // playAudioUrl reports onError then onEnd; once the TTS fallback
     // owns the line, its onEnd is the one that counts.
@@ -546,6 +589,7 @@ export function playScriptLine(
         companion,
         lang,
         callbacks,
+        pace,
       );
       active = fallback.handle;
       if (fallback.outcome !== 'speaking') {
