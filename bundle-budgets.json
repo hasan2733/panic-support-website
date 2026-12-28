@@ -12,8 +12,8 @@
     "reason": "The largest one is the Firestore SDK, measured 140 kB. Anything larger is a new heavy dependency."
   },
   "precache": {
-    "limitBytes": 500000,
-    "reason": "Downloaded on the first visit so that the site works offline. Measured 441 kB after shipping icon-192.png instead of the duplicated 512px logo/icon and dropping install-only icons (maskable/apple-touch/icon-512) from the shell."
+    "limitBytes": 530000,
+    "reason": "Downloaded on the first visit so that the site works offline. Measured 441 kB after shipping icon-192.png instead of the duplicated 512px logo/icon and dropping install-only icons (maskable/apple-touch/icon-512) from the shell. Raised 500 to 530 kB for the opt-in E2EE pilot (#331): the lazy Settings card, vault and crypto chunks are precached so unlock works offline; legacy/guest entry cost is unchanged apart from the small guards."
   },
   "crisisRoute": {
     "limitBytes": 50000,
