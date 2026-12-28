@@ -120,6 +120,12 @@ async function seedGuest(page: Page, lang: Lang, theme: Theme) {
         }
       }
       window.Date = FakeDate as DateConstructor
+      // Freeze interval-driven UI (breathing phase/count, minute
+      // ticks) at its initial state; setTimeout stays real so
+      // loading states can settle.
+      window.setInterval = () => 0 as unknown as ReturnType<
+        typeof setInterval
+      >
       // Deterministic Math.random (mulberry32, fixed seed).
       let state = 0x337337
       Math.random = () => {
@@ -159,6 +165,31 @@ async function blockNetwork(page: Page) {
 
 async function settle(page: Page) {
   await page.evaluate(async () => {
+    // Load every family/weight the screens use explicitly:
+    // fonts.ready alone can resolve before the webfont CSS has
+    // even arrived, capturing fallback-font screenshots.
+    const loads: Array<[string, string?]> = [
+      ['400 16px Figtree'],
+      ['500 16px Figtree'],
+      ['600 16px Figtree'],
+      ['700 16px Figtree'],
+      ['italic 400 16px Figtree'],
+      ['400 16px Fraunces'],
+      ['500 16px Fraunces'],
+      ['600 16px Fraunces'],
+      ['400 16px "Noto Sans Bengali"', 'বাংলা'],
+      ['500 16px "Noto Sans Bengali"', 'বাংলা'],
+      ['600 16px "Noto Sans Bengali"', 'বাংলা'],
+      ['700 16px "Noto Sans Bengali"', 'বাংলা'],
+      ['400 16px "Noto Naskh Arabic"', 'سلام'],
+      ['500 16px "Noto Naskh Arabic"', 'سلام'],
+      ['600 16px "Noto Naskh Arabic"', 'سلام'],
+    ]
+    await Promise.all(
+      loads.map(([font, sample]) =>
+        document.fonts.load(font, sample).catch(() => []),
+      ),
+    )
     await document.fonts.ready
     await Promise.all(
       Array.from(document.images).map((img) =>
@@ -243,6 +274,7 @@ async function gotoScreen(
         .toBe(true)
     }
   }
+  await page.waitForLoadState('networkidle').catch(() => undefined)
   await settle(page)
 }
 
