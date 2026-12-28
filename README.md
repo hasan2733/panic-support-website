@@ -66,7 +66,17 @@ Panic attacks are terrifying, and in that moment a complicated app is useless. P
 - **📊 Egogram** — reflect on five “inner voices” with a short question for each. The chart shows daily answers as dots and weekly averages as bars once you’ve answered on at least 5 of the last 7 days
 - **📅 Reports** — review weekly, monthly or yearly patterns in your check-ins, notes and logs. Missing days don’t count as zero, and patterns alone can’t tell you what caused a change
 
-Use **Print / Save as PDF** for the selected period. **Download CSV** includes all available dates and may contain personal notes.
+Use **Print / Save as PDF** or **Download CSV** for the selected period — both exports cover the same weekly, monthly or yearly window shown on screen, and both may contain personal notes, so treat the downloaded file as private.
+
+#### What the report includes (privacy)
+
+- **Selected period only:** every section of the PDF and the CSV is restricted to the period you selected (the CSV starts with a `# period,start,end` line). Data outside that window is excluded. One honest exception: an exposure-ladder step created before the period still appears if you practised it inside the period (only the in-period attempts are listed), and the PDF may show its all-time attempt count next to the in-period count.
+- **Sources:** your daily check-ins (sleep, mood, anxiety, time use, egogram answers, follow-up answers, check-in note and any panic details you logged there), CBT thought records and quick notes, faith/gratitude and reflection notes, episode-tracker entries, sleep and mood logs, Drama Triangle practice, practice sessions, and exposure-ladder steps/attempts. Note text you wrote is included word for word — the PDF lists the latest 200 notes in the period (counts and repeated-word themes still use all of them), while the CSV contains every note in the period.
+- **Chat is counts only:** the report reads only each message's role and date, so it can show how many user/assistant messages there were per day. Chat content is never read into the report, PDF or CSV.
+- **Contacts are count only:** only how many emergency contacts you have is read into the report data. Contact names, phone numbers and email addresses never enter the report, PDF or CSV.
+- **Exclusions and honest counting:** missing answers stay missing (never counted as zero), unfilled defaults (an untouched 7-hour sleep value or an all-zero time split) are not counted as real data, episodes you marked "unsure" or "not panic" are not counted as panic, and duplicate records of the same episode are counted once. API keys, passwords and app settings are never included.
+- **Local vs cloud:** the report is generated on your device in the browser — printing to PDF and downloading the CSV do not upload the report anywhere. As a guest, the source data lives only on this device. Signed in, the source records sync to your private Firestore account data (`users/{uid}/...`) and check-ins also keep an encrypted on-device copy; the report reads that same account-scoped data.
+- **Deleting:** deleting a record, or using **Delete all my data** in Settings (guest: **Delete guest data on this device**), removes it from the app's data — on this device and, when signed in, from your account cloud data — so future reports no longer include it. Already-downloaded PDF/CSV files, printouts and copies you shared are separate copies the app cannot recall or delete; delete those yourself wherever you saved or sent them.
 
 ## ⭐ Why star this repo?
 

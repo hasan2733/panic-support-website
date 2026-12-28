@@ -1174,6 +1174,7 @@ html.screen-transition::view-transition-new(screen) {
    marker image assets are needed; sizes are fixed px so numbers stay
    readable at any zoom or screen width. */
 .hospital-map-marker-icon,
+.hospital-map-cluster-icon,
 .hospital-map-user-icon {
   background: transparent;
   border: none;
@@ -1183,6 +1184,18 @@ html.screen-transition::view-transition-new(screen) {
   place-items: center;
   width: 44px;
   height: 44px;
+}
+.hospital-map-cluster-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+.hospital-map-marker-icon:focus-visible,
+.hospital-map-cluster-icon:focus-visible {
+  outline: 3px solid #1976d2;
+  outline-offset: 2px;
+  border-radius: 9999px;
 }
 .hospital-map-marker {
   display: grid;
@@ -1202,6 +1215,31 @@ html.screen-transition::view-transition-new(screen) {
 .hospital-map-marker.is-selected {
   box-shadow:
     0 0 0 4px var(--map-marker-ring),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+/* Cluster count badge (issue #431): larger blue disc so a group reads
+   differently from a single numbered hospital marker at a glance. */
+.hospital-map-cluster {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background: #155e8a;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow:
+    0 0 0 5px rgba(21, 94, 138, 0.35),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.hospital-map-cluster.is-selected {
+  box-shadow:
+    0 0 0 4px rgba(25, 118, 210, 0.55),
+    0 0 0 9px rgba(21, 94, 138, 0.35),
     0 2px 8px rgba(0, 0, 0, 0.35);
 }
 .hospital-map-user-dot {
@@ -1297,6 +1335,40 @@ html.screen-transition::view-transition-new(screen) {
   min-height: 44px;
   font-weight: 600;
   color: #315e49;
+}
+/* Identical-coordinates cluster list: each hospital stays selectable
+   with its own Directions/Call links. */
+.hospital-map-cluster-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.hospital-map-cluster-list li + li {
+  border-top: 1px solid rgba(29, 43, 36, 0.14);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.hospital-map-cluster-choose {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  color: #1d2b24;
+  cursor: pointer;
+}
+.hospital-map-cluster-choose[aria-current='true'] {
+  color: #155e8a;
+  text-decoration: underline;
 }
 @keyframes hospital-route-flow {
   to {
@@ -1546,13 +1618,15 @@ html.screen-transition::view-transition-new(screen) {
   /* Hospital map markers: numbered discs keep a boundary; the
      selected marker gets an outline instead of a coloured ring. */
   .hospital-map-marker,
+  .hospital-map-cluster,
   .hospital-map-user-dot {
     border: 2px solid CanvasText;
     background: Canvas;
     color: CanvasText;
     box-shadow: none;
   }
-  .hospital-map-marker.is-selected {
+  .hospital-map-marker.is-selected,
+  .hospital-map-cluster.is-selected {
     outline: 3px solid Highlight;
     outline-offset: 2px;
     box-shadow: none;

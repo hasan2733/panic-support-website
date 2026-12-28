@@ -112,6 +112,82 @@ same `npm run test:rules` command on every pull request, so the result is
 still checked before merge — but a local run is strongly preferred for
 rules changes, since CI feedback is slower to iterate on.
 
+## Check-in, Egogram, and Report Architecture
+
+The daily check-in, egogram charts, and period report share one stored
+record per local date. The main pieces are:
+
+- `src/lib/checkin.ts` — the stored `DailyCheckIn` shape, time-structuring
+  categories, the five egogram states (`CP`, `NP`, `A`, `FC`, `AC`), the
+  rotating daily questions, and the rolling-mean calculations.
+- `src/components/DailyCheckIn.tsx` — the Learn / Check-in / My patterns /
+  Report screen. It merges the encrypted local copy with the signed-in
+  user's Firestore copy (latest `updatedAt` per date wins) and owns saving
+  and deleting a day.
+- `src/lib/checkinStorage.ts` — encrypted local storage plus the queued,
+  retrying cloud writes and delete tombstones.
+- `src/components/CheckInCharts.tsx` — the time bars and egogram dots/bars
+  shown under My patterns.
+- `src/report/` — the report engine. `adapter.ts` converts stored check-ins
+  to the report shape, `aggregate.ts` computes period summaries,
+  `ReportView.tsx` renders the weekly/monthly/yearly report, and `csv.ts`
+  builds the CSV download. Print / Save as PDF uses the browser print path.
+
+### Data flow
+
+1. **Capture.** One check-in per local date (`YYYY-MM-DD`) records sleep,
+   waking-time allocation, five egogram answers (one rotating question per
+   state, scored 0–4), mood/anxiety, panic fields, and a free-text note.
+   Saving also updates the linked canonical episode, sleep, and mood records
+   where applicable (`src/lib/canonicalData.ts`); a tracker episode can be
+   shown as a derived summary without fabricating a check-in.
+2. **Store.** Guests are local-first: check-ins stay on the device, scoped to
+   the guest. Signed-in check-ins also sync to
+   `users/{uid}/dailyCheckins/{date}` through the encrypted pending-sync
+   queue, so offline saves and deletes retry instead of being lost. Local
+   copies are scoped per account, and guest data never merges into an
+   account.
+3. **Chart.** Egogram answers are reflection dots for the day. Bars are
+   independent 7-day rolling means per state — never normalised to 100% and
+   never presented as an ideal profile or personality label — and appear
+   only once at least 5 of the last 7 days have answers.
+4. **Report.** The report adapts the merged check-ins and combines them with
+   the user's other saved data (thought records, episodes, sleep/mood logs,
+   notes, practice, exposure, chat, Drama Triangle reflections, learning
+   progress, and emergency contacts) for the selected week, month, or year.
+   It never renders, prints, or exports a partial report while data is
+   still loading or after a load error, and an empty period stays empty —
+   no sample or zero-filled data.
+
+### Privacy and data rules
+
+- **Missing is not zero.** An egogram answer of "didn't come up today" is
+  stored as `null` and excluded from every mean; an explicit `0` is a real
+  answer and counts. The same rule applies across the report: unfilled
+  defaults (for example the untouched 7-hour sleep slider or an all-zero
+  time split) are treated as missing, not as real data.
+- **Local encryption, owner-only cloud.** The on-device check-in copy is
+  AES-GCM encrypted at rest. That encryption is local only: the synced
+  Firestore copy lives in the private `users/{uid}/**` tree, which
+  `firestore.rules` restricts to the verified owner — admins and moderators
+  have no read path into it. Do not describe synced check-ins as
+  end-to-end encrypted.
+- **Deletes stay deleted.** Delete tombstones and the delete-all wipe
+  generation stop a stale local or cloud copy from resurrecting a deleted
+  day, including after a wipe on another device. Check-ins are covered by
+  the export/import/delete-all registry in `src/lib/dataStores.ts`; new
+  check-in-adjacent stores must be registered there too.
+- **User text stays the user's.** Notes and other free text are never
+  translated or altered, and report/CSV/PDF output is generated on the
+  device from the user's own data when they ask for it.
+- **Language.** English is the default. Bangla appears only when the user
+  chooses it in Settings (the choice is kept on the device and, when signed
+  in, synced to their own settings); check-in and report strings follow
+  that choice, with English fallback for anything untranslated.
+- **Self-reflection only.** Egogram and report wording must stay calm and
+  non-diagnostic: patterns may "tend to go together", but nothing here
+  diagnoses, labels a personality, or claims what caused a change.
+
 ## Good First Issues: One Per Person
 
 **Good first issues are for first-time contributors.** Please claim only **one** `good first issue`, and only if you have no merged PR in this repository yet. If you already have a merged PR here, please leave good first issues for newcomers and pick a regular `help wanted` issue instead — you are very welcome there. PRs that close a good first issue from someone who already has a merged PR (or another open good-first-issue PR) may be held so a new contributor can take it.
