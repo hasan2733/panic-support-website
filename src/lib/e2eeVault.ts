@@ -241,7 +241,6 @@ export function lockE2ee(uid: string) {
  * both, locked or unlocked.
  */
 export async function destructiveResetE2ee(uid: string): Promise<void> {
-  const { collection, doc, getDocs, query, setDoc, writeBatch, db } = await fs();
   const { collection, deleteDoc, getDocs, query, writeBatch, db } = await fs();
   const snap = await getDocs(
     query(collection(db, 'users', uid, E2EE_PILOT_COLLECTION)),
