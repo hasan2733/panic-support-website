@@ -47,7 +47,7 @@ export const TIME_CATEGORIES: TimeCategory[] = [
       en: 'Sitting with family but lost in your own thoughts, not really hearing anyone.',
       bn: 'পরিবারের সঙ্গে বসে আছেন, কিন্তু নিজের ভাবনায় ডুবে — কারো কথা ঠিকমতো শুনছেন না।',
     },
-    color: '#8aa8a5',
+    color: 'var(--chart-time-withdrawal)',
   },
   {
     id: 'rituals',
@@ -60,7 +60,7 @@ export const TIME_CATEGORIES: TimeCategory[] = [
       en: 'Brushing teeth, saying good morning, salaam, checking phone after waking.',
       bn: 'দাঁত ব্রাশ, সুপ্রভাত বলা, সালাম দেওয়া, ঘুম থেকে উঠে ফোন দেখা।',
     },
-    color: '#c9b458',
+    color: 'var(--chart-time-rituals)',
   },
   {
     id: 'pastimes',
@@ -73,7 +73,7 @@ export const TIME_CATEGORIES: TimeCategory[] = [
       en: 'Chatting about weather or cricket, scrolling, watching TV.',
       bn: 'আবহাওয়া বা ক্রিকেট নিয়ে কথা, স্ক্রল করা, টিভি দেখা।',
     },
-    color: '#7fb069',
+    color: 'var(--chart-time-pastimes)',
   },
   {
     id: 'activities',
@@ -86,7 +86,7 @@ export const TIME_CATEGORIES: TimeCategory[] = [
       en: 'Two hours of study, cooking lunch, walking to the bazaar.',
       bn: 'দুই ঘণ্টা পড়া, দুপুরের রান্না, বাজারে হেঁটে যাওয়া।',
     },
-    color: '#4f9da6',
+    color: 'var(--chart-time-activities)',
   },
   {
     id: 'games',
@@ -99,7 +99,7 @@ export const TIME_CATEGORIES: TimeCategory[] = [
       en: 'Replaying a comment for hours, checking again and again, "why always me?"',
       bn: 'একটা মন্তব্য ঘণ্টার পর ঘণ্টা মাথায় ঘোরা, বারবার চেক করা, "কেন সবসময় আমার সঙ্গেই?"',
     },
-    color: '#d08c60',
+    color: 'var(--chart-time-games)',
   },
   {
     id: 'intimacy',
@@ -112,7 +112,7 @@ export const TIME_CATEGORIES: TimeCategory[] = [
       en: 'Telling a friend honestly "today was hard", and feeling heard.',
       bn: 'বন্ধুকে সত্যি করে বলা "আজকের দিনটা কঠিন ছিল", আর শোনা হয়েছে বলে মনে হওয়া।',
     },
-    color: '#b56576',
+    color: 'var(--chart-time-intimacy)',
   },
 ];
 
@@ -133,7 +133,7 @@ export const EGO_STATES: EgoState[] = [
       bn: 'নিয়ম আর "উচিত"-এর ভেতরের কণ্ঠ। ভালো দিক: গঠন ও মান। ভারী দিক: কঠোর আত্ম-সমালোচনা।',
     },
     example: { en: '"You should have done better."', bn: '"তোমার আরও ভালো করা উচিত ছিল।"' },
-    color: '#a26769',
+    color: 'var(--chart-ego-cp)',
   },
   {
     id: 'NP',
@@ -143,7 +143,7 @@ export const EGO_STATES: EgoState[] = [
       bn: 'যত্নের কণ্ঠ। ভালো দিক: নিজের ও অন্যের প্রতি সদয়তা। ভারী দিক: সবাইকে উদ্ধার করতে গিয়ে নিজেকে ভুলে যাওয়া।',
     },
     example: { en: '"Rest a little, you did enough today."', bn: '"একটু বিশ্রাম নাও, আজ যথেষ্ট করেছ।"' },
-    color: '#7fb069',
+    color: 'var(--chart-ego-np)',
   },
   {
     id: 'A',
@@ -153,7 +153,7 @@ export const EGO_STATES: EgoState[] = [
       bn: 'এখনকার বাস্তব তথ্যের কণ্ঠ: যাচাই, সিদ্ধান্ত, সমাধান। অন্যদের চেয়ে "ভালো" নয় — তথ্য দরকার হলে কাজে লাগে।',
     },
     example: { en: '"What do I actually know? What is one next step?"', bn: '"আমি আসলে কী জানি? পরের একটা ধাপ কী?"' },
-    color: '#4f9da6',
+    color: 'var(--chart-ego-a)',
   },
   {
     id: 'FC',
@@ -163,7 +163,7 @@ export const EGO_STATES: EgoState[] = [
       bn: 'স্বতঃস্ফূর্ত অনুভূতি, খেলা, কৌতূহল। ভালো দিক: আনন্দ ও শক্তি। ভারী দিক: না ভেবে আবেগে কাজ করা।',
     },
     example: { en: 'Laughing freely, enjoying rain, a song you love.', bn: 'মন খুলে হাসা, বৃষ্টি উপভোগ, প্রিয় গান।' },
-    color: '#e0a458',
+    color: 'var(--chart-ego-fc)',
   },
   {
     id: 'AC',
@@ -173,7 +173,7 @@ export const EGO_STATES: EgoState[] = [
       bn: 'খুশি করতে বা ঝামেলা এড়াতে মানিয়ে চলা। ভালো দিক: সহযোগিতা। ভারী দিক: নিজের প্রয়োজন ও কথা চেপে রাখা।',
     },
     example: { en: '"It\'s fine" — when it is not fine.', bn: '"ঠিক আছে" — যখন আসলে ঠিক নেই।' },
-    color: '#8e7cc3',
+    color: 'var(--chart-ego-ac)',
   },
 ];
 

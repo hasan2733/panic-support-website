@@ -23,6 +23,30 @@ export interface BundleEntryLike {
 // the small icon-192.png instead; install icons (icon-512, maskable,
 // apple-touch) are fetched by the OS/browser at install time and are
 // not precached.
+// Non-critical shell assets (#516): nice to have offline, but a failed
+// favicon/icon/manifest fetch must never abort install and leave the
+// user with no offline Calm space. Everything else precached — entry,
+// PanicMode + children, shared chunks, shell CSS, '/', the data-saver
+// crisis page/script and theme-boot — is critical: if it cannot be
+// fetched after bounded retries, install fails loudly instead of
+// claiming offline support with a half-broken shell.
+export const NON_CRITICAL_PRECACHE = [
+  '/favicon.png',
+  '/icon-192.png',
+  '/manifest.webmanifest',
+] as const;
+
+export function splitPrecacheAssets(assets: string[]): {
+  critical: string[];
+  nonCritical: string[];
+} {
+  const nonCritical = new Set<string>(NON_CRITICAL_PRECACHE);
+  return {
+    critical: assets.filter((a) => !nonCritical.has(a)),
+    nonCritical: assets.filter((a) => nonCritical.has(a)),
+  };
+}
+
 export const PUBLIC_SHELL = [
   '/',
   // Data-saver crisis page (#388): standalone text-first HTML+JS,
@@ -99,11 +123,23 @@ export function precacheVersion(assets: string[]): string {
   return (hash >>> 0).toString(16);
 }
 
+export function precacheCacheName(assets: string[]): string {
+  // r2: resilient per-asset install (#516) starts from a clean shell
+  // cache instead of reusing a cache written by the old atomic addAll
+  // install; the old psw-shell-* cache is dropped on activate.
+  return `psw-shell-r2-${precacheVersion(assets)}`;
+}
+
 export function buildServiceWorkerSource(assets: string[]): string {
-  const cacheName = `psw-shell-${precacheVersion(assets)}`;
+  const cacheName = precacheCacheName(assets);
+  const { critical, nonCritical } = splitPrecacheAssets(assets);
   return [
     `const CACHE_NAME = ${JSON.stringify(cacheName)};`,
     `const PRECACHE = ${JSON.stringify(assets)};`,
+    `const CRITICAL_PRECACHE = ${JSON.stringify(critical)};`,
+    `const NONCRITICAL_PRECACHE = ${JSON.stringify(nonCritical)};`,
+    'const PRECACHE_RETRY_DELAYS_MS = [250, 1000];',
+    "const NONCRITICAL_RETRY_KEY = '/__psw_noncritical_retry__';",
     "const CACHE_PREFIX = 'psw-shell-';",
     // Played Bangla audio only: public guided content, cached on demand",
     // in its own cache so a shell update never evicts it (activate only",
@@ -118,12 +154,126 @@ export function buildServiceWorkerSource(assets: string[]): string {
     "const FONT_CACHE = 'psw-fonts-v1';",
     "const NAVIGATION_TIMEOUT_MS = 3500;",
     '',
+    'const precacheSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));',
+    '',
+    '// Per-asset precache with bounded retry (#516): one transient failure',
+    '// (even the favicon) must not atomically kill the whole offline shell',
+    '// the way cache.addAll did. Same-origin paths only: PRECACHE is built',
+    '// from same-origin shell/bundle assets, never cross-origin URLs.',
+    'async function precacheOne(cache, url) {',
+    '  let lastError;',
+    '  for (let attempt = 0; attempt <= PRECACHE_RETRY_DELAYS_MS.length; attempt++) {',
+    '    try {',
+    "      const response = await fetch(url, { cache: 'reload' });",
+    "      if (!response.ok || response.type !== 'basic') {",
+    "        throw new Error('Precache failed for ' + url + ': ' + response.status);",
+    '      }',
+    '      await cache.put(url, response);',
+    '      return;',
+    '    } catch (error) {',
+    '      lastError = error;',
+    '      if (attempt < PRECACHE_RETRY_DELAYS_MS.length) {',
+    '        await precacheSleep(PRECACHE_RETRY_DELAYS_MS[attempt]);',
+    '      }',
+    '    }',
+    '  }',
+    '  throw lastError;',
+    '}',
+    '',
+    'async function recordNoncriticalRetry(cache, failed) {',
+    '  try {',
+    '    if (failed.length === 0) {',
+    '      await cache.delete(NONCRITICAL_RETRY_KEY);',
+    '      return;',
+    '    }',
+    '    await cache.put(NONCRITICAL_RETRY_KEY, new Response(JSON.stringify(failed), {',
+    "      headers: { 'Content-Type': 'application/json' },",
+    '    }));',
+    '  } catch {',
+    '    // Recording is best-effort: self-repair also retries any missing',
+    '    // non-critical asset, so a failed record never blocks install.',
+    '  }',
+    '}',
+    '',
+    'async function readNoncriticalRetry(cache) {',
+    '  try {',
+    '    const cached = await cache.match(NONCRITICAL_RETRY_KEY);',
+    '    if (!cached) return [];',
+    "    const copy = typeof cached.clone === 'function' ? cached.clone() : cached;",
+    '    const parsed = JSON.parse(await copy.text());',
+    '    return Array.isArray(parsed)',
+    '      ? parsed.filter((url) => NONCRITICAL_PRECACHE.includes(url))',
+    '      : [];',
+    '  } catch {',
+    '    return [];',
+    '  }',
+    '}',
+    '',
+    '// Background self-repair (#516): if a critical asset is missing from',
+    '// the shell cache (evicted, partial write) or a non-critical asset is',
+    '// missing / was recorded as failed at install, re-fetch it while',
+    '// online. One repair runs at a time (later navigations re-check',
+    '// after it settles) and only via waitUntil: it never blocks',
+    '// navigation or the crisis path, never deletes the audio/font',
+    '// caches, and never skipWaiting or reloads the page.',
+    'let selfRepairPromise = null;',
+    'function scheduleSelfRepair(event) {',
+    '  if (!selfRepairPromise) {',
+    '    selfRepairPromise = (async () => {',
+    '      const cache = await caches.open(CACHE_NAME);',
+    '      const recorded = await readNoncriticalRetry(cache);',
+    '      const targets = [];',
+    '      for (const url of CRITICAL_PRECACHE) {',
+    "        if (!(await cache.match(url, { ignoreSearch: true, ignoreVary: true }))) {",
+    '          targets.push(url);',
+    '        }',
+    '      }',
+    '      for (const url of NONCRITICAL_PRECACHE) {',
+    "        const missing = !(await cache.match(url, { ignoreSearch: true, ignoreVary: true }));",
+    '        if ((missing || recorded.includes(url)) && !targets.includes(url)) {',
+    '          targets.push(url);',
+    '        }',
+    '      }',
+    '      if (targets.length === 0) return;',
+    '      const results = await Promise.allSettled(',
+    '        targets.map((url) => precacheOne(cache, url)));',
+    '      const stillFailed = targets.filter(',
+    "        (url, i) => results[i].status === 'rejected' &&",
+    '          NONCRITICAL_PRECACHE.includes(url));',
+    '      await recordNoncriticalRetry(cache, stillFailed);',
+    '    })().catch(() => {});',
+    '    const repair = selfRepairPromise;',
+    '    repair.then(() => {',
+    '      if (selfRepairPromise === repair) selfRepairPromise = null;',
+    '    });',
+    '  }',
+    '  if (event) event.waitUntil(selfRepairPromise);',
+    '}',
+    '',
     "self.addEventListener('install', (event) => {",
     '  // Deliberately no skipWaiting here: activating immediately would',
     '  // delete the old cache under pages still running the old shell.',
     '  // This worker waits until the page prompts the user and they accept',
     '  // (SKIP_WAITING below), or until every tab/window has closed.',
-    '  event.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(PRECACHE)));',
+    '  event.waitUntil((async () => {',
+    '    const cache = await caches.open(CACHE_NAME);',
+    '    const criticalResults = await Promise.allSettled(',
+    '      CRITICAL_PRECACHE.map((url) => precacheOne(cache, url)));',
+    '    const failedCritical = CRITICAL_PRECACHE.filter(',
+    "      (url, i) => criticalResults[i].status === 'rejected');",
+    '    if (failedCritical.length > 0) {',
+    '      // Fail loudly: a half-broken shell must not claim offline',
+    '      // support. The previous worker (different cache name) keeps',
+    '      // serving its intact shell; this partial cache is cleaned up',
+    '      // on the next successful activation.',
+    "      throw new Error('Critical precache failed: ' + failedCritical.join(', '));",
+    '    }',
+    '    const noncriticalResults = await Promise.allSettled(',
+    '      NONCRITICAL_PRECACHE.map((url) => precacheOne(cache, url)));',
+    '    const failedNoncritical = NONCRITICAL_PRECACHE.filter(',
+    "      (url, i) => noncriticalResults[i].status === 'rejected');",
+    '    await recordNoncriticalRetry(cache, failedNoncritical);',
+    '  })());',
     '});',
     '',
     "self.addEventListener('message', (event) => {",
@@ -145,6 +295,9 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '          .map((k) => caches.delete(k))))',
     '      .then(() => self.clients.claim()),',
     '  );',
+    '  // Retry recorded/missing non-critical assets (and repair any',
+    '  // missing critical asset) in the background; never blocks claim.',
+    '  scheduleSelfRepair(event);',
     '});',
     '',
     "self.addEventListener('fetch', (event) => {",
@@ -159,6 +312,9 @@ export function buildServiceWorkerSource(assets: string[]): string {
     "  if (request.headers.has('range')) return;",
     '',
     "  if (request.mode === 'navigate') {",
+    '    // Background self-repair on ordinary navigations only: never',
+    '    // compete for bandwidth with the crisis page itself.',
+    "    if (url.pathname !== '/crisis.html') scheduleSelfRepair(event);",
     '    // Data-saver crisis page (#388): precached standalone page.',
     '    // Cache-first so it opens instantly offline/on 2G; refresh its',
     '    // own cache entry in the background. Never let it overwrite',

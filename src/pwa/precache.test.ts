@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  buildServiceWorkerSource, precacheVersion, selectPrecacheAssets,
+  buildServiceWorkerSource, precacheCacheName, precacheVersion,
+  selectPrecacheAssets, splitPrecacheAssets,
   type BundleEntryLike,
 } from './precache';
 
@@ -110,17 +111,54 @@ describe('PWA precache selection', () => {
 
 type SwHandler = (event: {
   data?: { type?: string };
+  request?: unknown;
+  respondWith?: (p: Promise<unknown>) => void;
   waitUntil: (p: Promise<unknown>) => void;
 }) => void;
 
-/** Execute the generated SW source against stubs and capture its handlers. */
-function loadServiceWorker(assets: string[]) {
+interface SwStubOptions {
+  /** Return an HTTP 500 for these pathnames (every attempt). */
+  failUrls?: Set<string>;
+  /** Throw (network down) for these pathnames, or for all when '*'. */
+  throwUrls?: Set<string>;
+  /** Fail the first N attempts for a pathname, then succeed. */
+  transientFailures?: Map<string, number>;
+}
+
+/**
+ * Execute the generated SW source against an in-memory Cache Storage
+ * and a fault-injecting fetch stub, and capture its handlers.
+ */
+function loadServiceWorker(assets: string[], options: SwStubOptions = {}) {
   const handlers = new Map<string, SwHandler>();
   const skipWaiting = vi.fn(async () => {});
   const claim = vi.fn(async () => {});
-  const addAll = vi.fn(async (urls: string[]) => { void urls; });
+  const store = new Map<string, unknown>();
+  const attempts = new Map<string, number>();
+  const state = { offline: false };
+  const failUrls = options.failUrls ?? new Set<string>();
+  const throwUrls = options.throwUrls ?? new Set<string>();
+  const transient = new Map(options.transientFailures ?? []);
+  const keyOf = (req: unknown): string => {
+    const raw = typeof req === 'string' ? req : (req as { url: string }).url;
+    return raw.startsWith('http') ? new URL(raw).pathname : raw.split('?')[0];
+  };
+  const addAll = vi.fn(async (urls: string[]) => {
+    // Atomic like the real Cache.addAll: any failure stores nothing.
+    for (const url of urls) {
+      if (failUrls.has(url) || throwUrls.has(url)) throw new Error('addAll failed');
+    }
+    for (const url of urls) store.set(url, { precacheUrl: url });
+  });
+  const cache = {
+    addAll,
+    match: async (req: unknown) => store.get(keyOf(req)),
+    put: async (req: unknown, res: unknown) => { store.set(keyOf(req), res); },
+    delete: async (req: unknown) => store.delete(keyOf(req)),
+    keys: async () => [...store.keys()].map((url) => ({ url })),
+  };
   const cacheDelete = vi.fn(async (key: string) => { void key; return true; });
-  const currentCache = `psw-shell-${precacheVersion(assets)}`;
+  const currentCache = precacheCacheName(assets);
   const selfStub = {
     addEventListener: (type: string, handler: SwHandler) =>
       handlers.set(type, handler),
@@ -129,31 +167,81 @@ function loadServiceWorker(assets: string[]) {
     location: { origin: 'https://example.test' },
   };
   const cachesStub = {
-    open: vi.fn(async () => ({ addAll, match: async () => undefined, put: async () => {} })),
-    keys: vi.fn(async () => ['psw-shell-old', currentCache, 'unrelated']),
+    open: vi.fn(async () => cache),
+    keys: vi.fn(async () => [
+      'psw-shell-old', currentCache, 'psw-audio-v1', 'psw-fonts-v1', 'unrelated',
+    ]),
     delete: cacheDelete,
   };
-  const run = new Function('self', 'caches', 'fetch', buildServiceWorkerSource(assets));
-  run(selfStub, cachesStub, vi.fn());
+  const fetchStub = vi.fn(async (input: unknown) => {
+    const pathname = keyOf(input);
+    attempts.set(pathname, (attempts.get(pathname) ?? 0) + 1);
+    if (state.offline || throwUrls.has('*') || throwUrls.has(pathname)) {
+      throw new TypeError('network down');
+    }
+    const left = transient.get(pathname) ?? 0;
+    if (left > 0) {
+      transient.set(pathname, left - 1);
+      return { ok: false, status: 503, type: 'basic', clone() { return this; } };
+    }
+    if (failUrls.has(pathname)) {
+      return { ok: false, status: 500, type: 'basic', clone() { return this; } };
+    }
+    return {
+      ok: true, status: 200, type: 'basic', precacheUrl: pathname,
+      headers: { has: () => false },
+      clone() { return this; },
+    };
+  });
+  // Immediate timers: retry backoff and the navigation timeout must not
+  // slow the suite; the delays themselves are asserted from the source.
+  const fakeSetTimeout = (fn: () => void) => { fn(); return 0; };
+  const run = new Function(
+    'self', 'caches', 'fetch', 'setTimeout', buildServiceWorkerSource(assets),
+  );
+  run(selfStub, cachesStub, fetchStub, fakeSetTimeout);
   const dispatch = async (type: string, data?: { type?: string }) => {
     const handler = handlers.get(type);
     if (!handler) throw new Error(`no ${type} handler registered`);
-    let waited: Promise<unknown> = Promise.resolve();
-    handler({ data, waitUntil: (p) => { waited = p; } });
-    await waited;
+    const waits: Promise<unknown>[] = [];
+    handler({ data, waitUntil: (p) => { waits.push(p); } });
+    await Promise.all(waits);
   };
-  return { dispatch, skipWaiting, claim, addAll, cacheDelete, currentCache };
+  const dispatchFetch = (url: string, mode = 'navigate') => {
+    const handler = handlers.get('fetch');
+    if (!handler) throw new Error('no fetch handler registered');
+    let responded: Promise<unknown> | undefined;
+    const waits: Promise<unknown>[] = [];
+    handler({
+      request: {
+        method: 'GET', url, mode,
+        headers: { has: () => false },
+      },
+      respondWith: (p) => { responded = p; },
+      waitUntil: (p) => { waits.push(p); },
+    });
+    return { responded, waits };
+  };
+  return {
+    dispatch, dispatchFetch, skipWaiting, claim, addAll, cacheDelete,
+    currentCache, store, attempts, fetchStub, state, failUrls,
+  };
 }
 
 describe('generated service worker update behaviour', () => {
   const assets = selectPrecacheAssets(bundle);
 
-  it('install precaches PanicMode and does not skipWaiting', async () => {
+  it('install precaches PanicMode per-asset and does not skipWaiting', async () => {
     const sw = loadServiceWorker(assets);
     await sw.dispatch('install');
-    expect(sw.addAll).toHaveBeenCalledWith(
-      expect.arrayContaining(['/assets/PanicMode-bbb.js', '/assets/index-aaa.js', '/']),
-    );
+    // Per-asset install (#516): atomic addAll is gone, every asset is
+    // fetched and stored individually, behaviour otherwise identical.
+    expect(sw.addAll).not.toHaveBeenCalled();
+    for (const asset of assets) {
+      expect(sw.store.has(asset)).toBe(true);
+      expect(sw.attempts.get(asset)).toBe(1);
+    }
+    expect(sw.store.has('/assets/PanicMode-bbb.js')).toBe(true);
     expect(sw.skipWaiting).not.toHaveBeenCalled();
   });
 
@@ -168,11 +256,132 @@ describe('generated service worker update behaviour', () => {
 
   it('activate deletes only old shell caches, then claims clients', async () => {
     const sw = loadServiceWorker(assets);
+    await sw.dispatch('install');
     await sw.dispatch('activate');
     expect(sw.cacheDelete).toHaveBeenCalledTimes(1);
     expect(sw.cacheDelete).toHaveBeenCalledWith('psw-shell-old');
     expect(sw.cacheDelete).not.toHaveBeenCalledWith(sw.currentCache);
+    // Self-repair/activate must never delete played audio or fonts.
+    expect(sw.cacheDelete).not.toHaveBeenCalledWith('psw-audio-v1');
+    expect(sw.cacheDelete).not.toHaveBeenCalledWith('psw-fonts-v1');
     expect(sw.claim).toHaveBeenCalledTimes(1);
+    expect(sw.skipWaiting).not.toHaveBeenCalled();
+  });
+});
+
+describe('resilient precache install (#516)', () => {
+  const assets = selectPrecacheAssets(bundle);
+
+  it('splits critical from non-critical, crisis + theme-boot critical', () => {
+    const { critical, nonCritical } = splitPrecacheAssets(assets);
+    expect(nonCritical.sort()).toEqual(
+      ['/favicon.png', '/icon-192.png', '/manifest.webmanifest']);
+    for (const url of [
+      '/', '/crisis.html', '/crisis.js', '/theme-boot.js',
+      '/assets/index-aaa.js', '/assets/PanicMode-bbb.js',
+      '/assets/AdaptivePanic-ggg.js', '/assets/PanicCopingCapture-hhh.js',
+      '/assets/index-eee.css',
+    ]) {
+      expect(critical).toContain(url);
+    }
+    const sw = buildServiceWorkerSource(assets);
+    expect(sw).not.toContain('.addAll(');
+    expect(sw).toContain('PRECACHE_RETRY_DELAYS_MS = [250, 1000]');
+    expect(sw).not.toContain('location.reload');
+    // skipWaiting still exists exactly once, behind the message.
+    expect(sw.match(/self\.skipWaiting\(\)/g)).toHaveLength(1);
+  });
+
+  it('non-critical failure: install succeeds, recorded, offline Calm + 999 reachable', async () => {
+    const sw = loadServiceWorker(assets, {
+      failUrls: new Set(['/favicon.png', '/icon-192.png']),
+    });
+    await sw.dispatch('install');
+    // Critical shell fully cached despite the forced icon failures —
+    // the old atomic addAll would have left no cache at all.
+    for (const url of [
+      '/', '/crisis.html', '/crisis.js', '/theme-boot.js',
+      '/assets/PanicMode-bbb.js', '/assets/index-aaa.js',
+    ]) {
+      expect(sw.store.has(url)).toBe(true);
+    }
+    expect(sw.store.has('/favicon.png')).toBe(false);
+    // Bounded retry: 1 attempt + 2 retries, then recorded for later.
+    expect(sw.attempts.get('/favicon.png')).toBe(3);
+    const record = sw.store.get('/__psw_noncritical_retry__') as Response;
+    expect(record).toBeTruthy();
+    expect(JSON.parse(await record.clone().text()).sort()).toEqual(
+      ['/favicon.png', '/icon-192.png']);
+
+    // Offline: Calm space shell and the crisis 999 page still serve
+    // from cache; background repair cannot block either navigation.
+    sw.state.offline = true;
+    const calm = sw.dispatchFetch('https://example.test/?panic=1');
+    const calmResponse = await calm.responded as { precacheUrl: string };
+    expect(calmResponse.precacheUrl).toBe('/');
+    const crisis = sw.dispatchFetch('https://example.test/crisis.html');
+    const crisisResponse = await crisis.responded as { precacheUrl: string };
+    expect(crisisResponse.precacheUrl).toBe('/crisis.html');
+    await Promise.all([...calm.waits, ...crisis.waits]);
+    expect(sw.skipWaiting).not.toHaveBeenCalled();
+  });
+
+  it('non-critical failures are retried on activation and record clears', async () => {
+    const sw = loadServiceWorker(assets, {
+      failUrls: new Set(['/favicon.png']),
+    });
+    await sw.dispatch('install');
+    expect(sw.store.has('/favicon.png')).toBe(false);
+    sw.failUrls.delete('/favicon.png');
+    await sw.dispatch('activate');
+    expect(sw.store.has('/favicon.png')).toBe(true);
+    expect(sw.store.has('/__psw_noncritical_retry__')).toBe(false);
+    expect(sw.claim).toHaveBeenCalledTimes(1);
+  });
+
+  it('critical failure after retries fails install loudly', async () => {
+    const sw = loadServiceWorker(assets, {
+      failUrls: new Set(['/assets/PanicMode-bbb.js']),
+    });
+    await expect(sw.dispatch('install')).rejects.toThrow(
+      /Critical precache failed: \/assets\/PanicMode-bbb\.js/);
+    expect(sw.attempts.get('/assets/PanicMode-bbb.js')).toBe(3);
+    expect(sw.skipWaiting).not.toHaveBeenCalled();
+  });
+
+  it('crisis page failure is critical and fails install', async () => {
+    const sw = loadServiceWorker(assets, {
+      throwUrls: new Set(['/crisis.html']),
+    });
+    await expect(sw.dispatch('install')).rejects.toThrow(
+      /Critical precache failed: .*\/crisis\.html/);
+    expect(sw.attempts.get('/crisis.html')).toBe(3);
+  });
+
+  it('transient critical failure succeeds within bounded retries', async () => {
+    const sw = loadServiceWorker(assets, {
+      transientFailures: new Map([['/assets/PanicMode-bbb.js', 2]]),
+    });
+    await sw.dispatch('install');
+    expect(sw.attempts.get('/assets/PanicMode-bbb.js')).toBe(3);
+    expect(sw.store.has('/assets/PanicMode-bbb.js')).toBe(true);
+  });
+
+  it('self-repair re-fetches a missing critical asset in the background', async () => {
+    const sw = loadServiceWorker(assets);
+    await sw.dispatch('install');
+    await sw.dispatch('activate');
+    // Simulate eviction/partial write after install.
+    sw.store.delete('/assets/PanicMode-bbb.js');
+    const nav = sw.dispatchFetch('https://example.test/');
+    // Navigation is answered without waiting for repair to finish.
+    const response = await nav.responded as { precacheUrl: string };
+    expect(response.precacheUrl).toBe('/');
+    await Promise.all(nav.waits);
+    expect(sw.store.has('/assets/PanicMode-bbb.js')).toBe(true);
+    expect(sw.skipWaiting).not.toHaveBeenCalled();
+    expect(sw.cacheDelete).not.toHaveBeenCalledWith('psw-audio-v1');
+    expect(sw.cacheDelete).not.toHaveBeenCalledWith('psw-fonts-v1');
   });
 });
 

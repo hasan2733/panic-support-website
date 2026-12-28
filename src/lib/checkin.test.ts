@@ -176,6 +176,45 @@ describe('rolling ego gating edges (#252)', () => {
   });
 });
 
+describe('egogram explicit 0 vs missing in rolling mean (#272)', () => {
+  const END = '2026-12-24';
+  const ago = (n: number) => shiftDateKey(END, -n);
+
+  it('an explicit 0 counts as an answered day and enters the mean denominator', () => {
+    // Same four answered days in both runs; the fifth day differs only
+    // in explicit 0 vs missing (null = "didn't come up").
+    const base = [0, 1, 2, 3].map((i) => mk(ago(i), { cp1: 4 }));
+    const withZero = rollingEgo([...base, mk(ago(4), { cp1: 0 })], END);
+    const withMissing = rollingEgo([...base, mk(ago(4), { cp1: null })], END);
+    // Explicit 0: fifth answered day, bars ready, mean pulled down.
+    expect(withZero.daysWithData).toBe(5);
+    expect(withZero.ready).toBe(true);
+    expect(withZero.means.CP).toBe(3.2); // (4 + 4 + 4 + 4 + 0) / 5
+    // Missing: still only four answered days, mean untouched.
+    expect(withMissing.daysWithData).toBe(4);
+    expect(withMissing.ready).toBe(false);
+    expect(withMissing.means.CP).toBe(4); // (4 + 4 + 4 + 4) / 4
+  });
+
+  it('five explicit zeros give a real mean of 0; five missing give no mean', () => {
+    const zeros = rollingEgo([0, 1, 2, 3, 4].map((i) => mk(ago(i), { cp1: 0 })), END);
+    expect(zeros.daysWithData).toBe(5);
+    expect(zeros.ready).toBe(true);
+    expect(zeros.means.CP).toBe(0);
+    const missing = rollingEgo([0, 1, 2, 3, 4].map((i) => mk(ago(i), { cp1: null })), END);
+    expect(missing.daysWithData).toBe(0);
+    expect(missing.ready).toBe(false);
+    expect(missing.means.CP).toBeUndefined();
+  });
+
+  it('daily means keep explicit 0 and drop missing', () => {
+    const m = dailyEgoMeans(mk(END, { cp1: 0, np1: null, a1: 2 }));
+    expect(m.CP).toBe(0);
+    expect(m.NP).toBeUndefined();
+    expect(m.A).toBe(2);
+  });
+});
+
 describe('localDateKey and shiftDateKey edge cases (#309)', () => {
   it('localDateKey zero-pads single-digit month and day', () => {
     expect(localDateKey(new Date(2026, 0, 5, 12))).toBe('2026-01-05');

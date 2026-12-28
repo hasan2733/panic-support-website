@@ -45,6 +45,38 @@
   --text-accent: #466c7c;
   --text-glow: #33644e;
   --text-rosesoft: #823f4a;
+  /* Semantic chart, Drama Triangle & map tokens (PR 10) */
+  --role-victim: #7fb3d5;
+  --role-persecutor: #e5989b;
+  --role-rescuer: #95c9a4;
+  --role-adult: #f2d492;
+  --role-marker-fill: #ffffff;
+  --role-marker-stroke: #24332d;
+  --chart-bar-ink: #14211b;
+  --chart-time-withdrawal: #8aa8a5;
+  --chart-time-rituals: #c9b458;
+  --chart-time-pastimes: #7fb069;
+  --chart-time-activities: #4f9da6;
+  --chart-time-games: #d08c60;
+  --chart-time-intimacy: #b56576;
+  --chart-ego-cp: #d19294;
+  --chart-ego-np: #88be71;
+  --chart-ego-a: #6db7bf;
+  --chart-ego-fc: #e6b16a;
+  --chart-ego-ac: #ab9ad8;
+  --chart-pattern-bar: #2b736b;
+  --chart-pattern-bar-soft: #7fb3c8;
+  --chart-pattern-track: rgba(127, 179, 200, 0.22);
+  --chart-axis-line: #cbd5e1;
+  --chart-axis-text: var(--color-mist-500);
+  --map-marker-bg: #9f3948;
+  --map-marker-fg: #ffffff;
+  --map-marker-border: #ffffff;
+  --map-marker-ring: rgba(25, 118, 210, 0.55);
+  --map-user-accent: #1976d2;
+  --map-route-fallback: #6b7280;
+  --map-overlay-bg: rgba(255, 255, 255, 0.95);
+  --map-overlay-fg: #1d2b24;
   --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     sans-serif;
   --font-display: "Fraunces", ui-serif, Georgia, serif;
@@ -193,6 +225,15 @@ html[data-theme="night"] {
   --text-accent: #7d9fad;
   --text-glow: #b8dcc5;
   --text-rosesoft: #e9acb8;
+  --role-victim: #7eb8db;
+  --role-persecutor: #e79ca0;
+  --role-rescuer: #93cda3;
+  --role-adult: #f1d18a;
+  --role-marker-stroke: #101713;
+  --chart-pattern-bar: #66b8ad;
+  --chart-pattern-bar-soft: #8bc4dc;
+  --chart-pattern-track: rgba(139, 196, 220, 0.22);
+  --chart-axis-line: #4a6554;
 }
 
 html[data-theme="read"] {
@@ -511,6 +552,15 @@ html[data-theme="midnight"] {
   --text-accent: #7fb0dd;
   --text-glow: #a9cdec;
   --text-rosesoft: #e8a9b6;
+  --role-victim: #7eb8db;
+  --role-persecutor: #e79ca0;
+  --role-rescuer: #93cda3;
+  --role-adult: #f1d18a;
+  --role-marker-stroke: #0c1424;
+  --chart-pattern-bar: #70b4d8;
+  --chart-pattern-bar-soft: #96cce8;
+  --chart-pattern-track: rgba(150, 204, 232, 0.22);
+  --chart-axis-line: #3d5c86;
 }
 
 /* Accent colour families (#199): primary-role variables swapped under
@@ -1124,6 +1174,7 @@ html.screen-transition::view-transition-new(screen) {
    marker image assets are needed; sizes are fixed px so numbers stay
    readable at any zoom or screen width. */
 .hospital-map-marker-icon,
+.hospital-map-cluster-icon,
 .hospital-map-user-icon {
   background: transparent;
   border: none;
@@ -1134,15 +1185,27 @@ html.screen-transition::view-transition-new(screen) {
   width: 44px;
   height: 44px;
 }
+.hospital-map-cluster-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+.hospital-map-marker-icon:focus-visible,
+.hospital-map-cluster-icon:focus-visible {
+  outline: 3px solid #1976d2;
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
 .hospital-map-marker {
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
   border-radius: 9999px;
-  border: 3px solid #fff;
-  background: #9f3948;
-  color: #fff;
+  border: 3px solid var(--map-marker-border);
+  background: var(--map-marker-bg);
+  color: var(--map-marker-fg);
   font-size: 15px;
   font-weight: 700;
   line-height: 1;
@@ -1151,7 +1214,32 @@ html.screen-transition::view-transition-new(screen) {
 }
 .hospital-map-marker.is-selected {
   box-shadow:
+    0 0 0 4px var(--map-marker-ring),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+/* Cluster count badge (issue #431): larger blue disc so a group reads
+   differently from a single numbered hospital marker at a glance. */
+.hospital-map-cluster {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background: #155e8a;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow:
+    0 0 0 5px rgba(21, 94, 138, 0.35),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.hospital-map-cluster.is-selected {
+  box-shadow:
     0 0 0 4px rgba(25, 118, 210, 0.55),
+    0 0 0 9px rgba(21, 94, 138, 0.35),
     0 2px 8px rgba(0, 0, 0, 0.35);
 }
 .hospital-map-user-dot {
@@ -1160,20 +1248,71 @@ html.screen-transition::view-transition-new(screen) {
   width: 24px;
   height: 24px;
   border-radius: 9999px;
-  border: 3px solid #fff;
-  background: #1976d2;
+  border: 3px solid var(--map-marker-border);
+  background: var(--map-user-accent);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 .hospital-map-user-dot span {
   width: 8px;
   height: 8px;
   border-radius: 9999px;
-  background: #fff;
+  background: var(--map-marker-fg);
 }
 .hospital-map-popup {
   font-family: var(--font-sans);
-  color: #1d2b24;
+  color: var(--map-overlay-fg);
   min-width: 180px;
+}
+
+/* Responsive BarRows layout (PR 10): prevents narrow 320-480px cards
+   from crushing the bar next to long labels and counts. Print keeps
+   the compact 3-column grid. */
+.pattern-bar-row {
+  display: grid;
+  grid-template-columns: minmax(88px, 34%) minmax(40px, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.pattern-bar-label {
+  overflow-wrap: anywhere;
+}
+.pattern-bar-track {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--chart-pattern-track, rgba(127, 179, 200, 0.22));
+  overflow: hidden;
+}
+.pattern-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--chart-pattern-bar, #2b736b);
+  border-radius: 5px;
+}
+.pattern-bar-count {
+  white-space: nowrap;
+}
+@media screen and (max-width: 480px) {
+  .pattern-bar-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    margin-bottom: 8px;
+  }
+  .pattern-bar-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .pattern-bar-count {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .pattern-bar-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 .hospital-map-popup strong {
   display: block;
@@ -1196,6 +1335,40 @@ html.screen-transition::view-transition-new(screen) {
   min-height: 44px;
   font-weight: 600;
   color: #315e49;
+}
+/* Identical-coordinates cluster list: each hospital stays selectable
+   with its own Directions/Call links. */
+.hospital-map-cluster-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.hospital-map-cluster-list li + li {
+  border-top: 1px solid rgba(29, 43, 36, 0.14);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.hospital-map-cluster-choose {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  color: #1d2b24;
+  cursor: pointer;
+}
+.hospital-map-cluster-choose[aria-current='true'] {
+  color: #155e8a;
+  text-decoration: underline;
 }
 @keyframes hospital-route-flow {
   to {
@@ -1445,13 +1618,15 @@ html.screen-transition::view-transition-new(screen) {
   /* Hospital map markers: numbered discs keep a boundary; the
      selected marker gets an outline instead of a coloured ring. */
   .hospital-map-marker,
+  .hospital-map-cluster,
   .hospital-map-user-dot {
     border: 2px solid CanvasText;
     background: Canvas;
     color: CanvasText;
     box-shadow: none;
   }
-  .hospital-map-marker.is-selected {
+  .hospital-map-marker.is-selected,
+  .hospital-map-cluster.is-selected {
     outline: 3px solid Highlight;
     outline-offset: 2px;
     box-shadow: none;

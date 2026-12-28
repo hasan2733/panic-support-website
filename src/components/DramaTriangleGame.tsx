@@ -60,10 +60,10 @@ const KIND_LABEL: Record<SceneKind, LocalText> = {
 };
 
 const ROLE_COLOR: Record<Position, string> = {
-  victim: '#7fb3d5',
-  persecutor: '#e5989b',
-  rescuer: '#95c9a4',
-  adult: '#f2d492',
+  victim: 'var(--role-victim)',
+  persecutor: 'var(--role-persecutor)',
+  rescuer: 'var(--role-rescuer)',
+  adult: 'var(--role-adult)',
 };
 
 function Triangle({ position, lang }: { position: Position; lang: 'en' | 'bn' }) {
@@ -119,8 +119,8 @@ function Triangle({ position, lang }: { position: Position; lang: 'en' | 'bn' })
         cx={p.x}
         cy={p.y}
         r="9"
-        fill="#fff"
-        stroke="#333"
+        fill="var(--role-marker-fill)"
+        stroke="var(--role-marker-stroke)"
         strokeWidth="2"
         style={{ transition: 'cx 0.7s ease, cy 0.7s ease' }}
       />

@@ -71,4 +71,23 @@ describe('EpisodePatternPanel', () => {
     );
     expect(screen.getByText(/n=2/)).toBeTruthy();
   });
+
+  it('uses CSS theme tokens and responsive pattern-bar-row layout (PR 10)', () => {
+    const { container } = render(
+      <EpisodePatternPanel
+        patterns={episodePatterns(eps, {
+          start: '2026-12-20',
+          end: '2026-12-26',
+        })}
+        lang="en"
+      />,
+    );
+    expect(container.querySelectorAll('.pattern-bar-row').length).toBeGreaterThan(0);
+    expect(container.querySelector('.pattern-bar-track')).toBeTruthy();
+    expect(container.querySelector('.pattern-bar-fill')).toBeTruthy();
+    const svg = container.querySelector('svg');
+    expect(svg?.querySelector('rect')?.getAttribute('fill')).toContain('var(--chart-pattern-bar');
+    expect(svg?.querySelector('line')?.getAttribute('stroke')).toContain('var(--chart-axis-line');
+    expect(svg?.querySelector('text')?.getAttribute('fill')).toContain('var(--chart-axis-text');
+  });
 });
