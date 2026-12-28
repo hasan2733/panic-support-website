@@ -142,3 +142,5 @@ The suite and config are typechecked by `tsconfig.visual.json`
 (DOM lib, because the suite seeds browser globals via
 `page.addInitScript`/`page.evaluate`); `tsconfig.node.json`
 excludes `tests/visual` so the Node-only project stays DOM-free.
+
+<!-- follow-up after scroll-pinned chat baselines -->
