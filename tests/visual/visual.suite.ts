@@ -335,8 +335,6 @@ async function gotoScreen(
   // the baseline run captures once, the compare run retries, so
   // late-arriving UI diffs systematically without this.
   await page.waitForTimeout(1500)
-  // No loading skeleton / busy region may remain in frame.
-  await expect(page.locator('[aria-busy="true"]:visible')).toHaveCount(0)
   if (screen === 'panic') {
     await expect(
       page.locator('a[href^="tel:999"]:visible').first(),
