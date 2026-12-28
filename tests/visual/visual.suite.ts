@@ -115,12 +115,12 @@ async function seedGuest(page: Page, lang: Lang, theme: Theme) {
         localStorage.setItem(
           'psw_latest_articles_bn_v1',
           JSON.stringify({
-            '39000001': {
+            'MED:39000001': {
               text: 'এটি একটি নির্দিষ্ট দৃশ্য-পরীক্ষার সারাংশ। এটি চিকিৎসা পরামর্শ নয়।',
               modelLabel: 'Visual fixture',
               savedAt: 1768449600000,
             },
-            '39000002': {
+            'MED:39000002': {
               text: 'দ্বিতীয় নির্দিষ্ট সারাংশ, কার্ডের বিন্যাস পরীক্ষার জন্য।',
               modelLabel: 'Visual fixture',
               savedAt: 1768449600000,
