@@ -1,3 +1,5 @@
+// EN+BN copy for the E2EE pilot (#331). Kept separate so
+// Settings does not pull the crypto module into its chunk.
 export const E2EE_COPY = {
   locked: {
     en: 'Your synced daily check-ins are locked. Unlock with your E2EE passphrase or recovery code to see them. Emergency help and 999 still work without unlocking.',
