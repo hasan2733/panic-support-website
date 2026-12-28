@@ -26,6 +26,10 @@ Suite: `tests/visual/visual.suite.ts`, config:
 Screenshots must not flake from time, animation, fonts or live
 data, so the suite seeds everything before the app loads:
 
+- Lazy screens are waited for by a screen-specific element
+  (e.g. the chat composer) so captures never take the loading
+  fallback, which the compare run's capture retries would
+  otherwise outgrow.
 - Fresh browser context per test; `localStorage` seeded with
   guest mode (`psw_guest_mode=1`), language (`psw_language`) and
   appearance (`psw_appearance` theme). No real accounts or data.
