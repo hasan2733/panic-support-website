@@ -1341,7 +1341,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                       <p className="mt-0.5 truncate text-xs text-glow-300">
                         {entry.email || 'No email'}
                       </p>
-                      <p className="mt-1 text-[11px] text-mist-500">
+                      <p className="mt-1 text-xs text-mist-500">
                         Joined {entry.createdAt ? fmtDate(entry.createdAt) : 'Unknown'}
                       </p>
                     </div>
@@ -1719,7 +1719,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                           {item.published ? 'Published' : 'Hidden'}
                         </span>
                       </div>
-                      <span className="text-[11px] text-mist-500">
+                      <span className="text-xs text-mist-500">
                         Updated {fmtDate(item.updatedAt)}
                       </span>
                     </div>
@@ -1844,12 +1844,12 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                                       ? ` ← v${ver.restoredFromVersion}`
                                       : ''}
                                   </span>
-                                  <span className="text-[11px] text-mist-500">
+                                  <span className="text-xs text-mist-500">
                                     {ver.savedAt ? fmtDate(ver.savedAt) : '—'}
                                   </span>
                                 </div>
                                 {diff.length > 0 && (
-                                  <ul className="mt-1.5 space-y-0.5 text-[11px] text-mist-400">
+                                  <ul className="mt-1.5 space-y-0.5 text-xs text-mist-400">
                                     {diff.map((d) => (
                                       <li key={d.field}>
                                         {AUDIT_FIELD_LABELS[d.field]?.[language] ?? d.field}:{' '}
@@ -2028,14 +2028,14 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                         <p className="mt-0.5 break-all text-xs text-glow-300">
                           {mod.email}
                         </p>
-                        <p className="mt-1 text-[11px] text-mist-500">
+                        <p className="mt-1 text-xs text-mist-500">
                           {mod.appointedAt
                             ? t('admin.appointedOn', {
                                 date: fmtDate(mod.appointedAt),
                               })
                             : t('admin.unknown')}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-mist-500">
+                        <p className="mt-0.5 text-xs text-mist-500">
                           {mod.expiresAt
                             ? isModeratorGrantActive(mod)
                               ? tr(

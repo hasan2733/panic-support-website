@@ -796,7 +796,7 @@ export default function Dashboard({
                         <div className="font-display text-2xl text-glow-300">
                           {loadError ? '—' : m.value}
                         </div>
-                        <div className="mt-1 text-[11px] leading-tight text-mist-300">
+                        <div className="mt-1 text-xs leading-tight text-mist-300">
                           {m.label}
                         </div>
                       </Card>

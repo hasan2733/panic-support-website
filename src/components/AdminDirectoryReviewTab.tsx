@@ -165,7 +165,7 @@ export function AdminDirectoryReviewTab({
             {tr('Verified entries', 'যাচাইকৃত এন্ট্রি')}
           </p>
           <p className="mt-1 font-display text-3xl text-mist-50">{catalog.length}</p>
-          <p className="mt-1 text-[11px] text-glow-300">
+          <p className="mt-1 text-xs text-glow-300">
             {tr('999 stays first and unchanged', '999 সর্বদা প্রথমে ও অপরিবর্তিত')}
           </p>
         </Card>
@@ -177,7 +177,7 @@ export function AdminDirectoryReviewTab({
             )}
           </p>
           <p className="mt-1 font-display text-3xl text-mist-50">{staleCount}</p>
-          <p className="mt-1 text-[11px] text-mist-400">
+          <p className="mt-1 text-xs text-mist-400">
             {tr('Flagged for human check', 'মানব যাচাইয়ের জন্য চিহ্নিত')}
           </p>
         </Card>
@@ -188,7 +188,7 @@ export function AdminDirectoryReviewTab({
           <p className="mt-1 font-display text-3xl text-mist-50">
             {pendingReviews.length}
           </p>
-          <p className="mt-1 text-[11px] text-mist-400">
+          <p className="mt-1 text-xs text-mist-400">
             {tr('Never auto-overwritten', 'কখনো স্বয়ংক্রিয়ভাবে বদলানো হয় না')}
           </p>
         </Card>
@@ -326,7 +326,7 @@ export function AdminDirectoryReviewTab({
                     {rev.status}
                   </span>
                 </div>
-                <span className="text-[11px] text-mist-500">
+                <span className="text-xs text-mist-500">
                   {rev.updatedAt ? fmtDate(rev.updatedAt) : '—'}
                 </span>
               </div>
@@ -339,7 +339,7 @@ export function AdminDirectoryReviewTab({
                   </p>
                   <p className="mt-1 text-mist-100">{rev.verifiedSnapshot.name}</p>
                   <p className="text-mist-300">{rev.verifiedSnapshot.phone || '—'}</p>
-                  <p className="mt-1 text-[11px] text-mist-500">
+                  <p className="mt-1 text-xs text-mist-500">
                     {rev.verifiedSnapshot.verifiedOn} · {rev.verifiedSnapshot.sourceName}
                   </p>
                 </div>
@@ -349,7 +349,7 @@ export function AdminDirectoryReviewTab({
                   </p>
                   <p className="mt-1 text-mist-100">{rev.proposedSnapshot.name}</p>
                   <p className="text-mist-300">{rev.proposedSnapshot.phone || '—'}</p>
-                  <p className="mt-1 text-[11px] text-mist-500">
+                  <p className="mt-1 text-xs text-mist-500">
                     {rev.proposedSnapshot.verifiedOn} · {rev.proposedSnapshot.sourceName}
                   </p>
                 </div>
@@ -458,10 +458,10 @@ export function AdminDirectoryReviewTab({
                   </div>
                   <p className="mt-1 font-semibold text-mist-50">{record.name}</p>
                   <p className="text-xs text-glow-300">{record.phone || '—'}</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-mist-400">
+                  <p className="mt-1 text-xs leading-relaxed text-mist-400">
                     {record.sourceName} · {record.verificationMethod} · {record.verifiedBy}
                   </p>
-                  <p className="text-[11px] text-mist-500">
+                  <p className="text-xs text-mist-500">
                     {tr(
                       `Last verified ${record.verifiedOn}`,
                       `সর্বশেষ যাচাই ${record.verifiedOn}`,

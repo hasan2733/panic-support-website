@@ -2542,7 +2542,7 @@ export default function AIChat({
 
           <p
             data-testid="chat-not-professional-care"
-            className="mx-auto w-full max-w-[56rem] px-3 pt-1.5 text-center text-[11px] leading-snug text-mist-500"
+            className="mx-auto w-full max-w-[56rem] px-3 pt-1.5 text-center text-xs leading-snug text-mist-500"
           >
             {crisisEmphasis
               ? // One line in crisis: the 999/Kaan pills below carry

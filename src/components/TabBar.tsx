@@ -242,7 +242,7 @@ export default function TabBar({
                     itemActive ? 'bg-glow-500/20' : 'hover:bg-night-850'
                   }`}
                 >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-glow-400/30 bg-glow-500/20 text-glow-700">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-glow-400/30 bg-glow-500/20 text-glow-300">
                     <item.Icon className="h-[18px] w-[18px]" />
                   </span>
                   <span className="block font-medium">{t(item.labelKey)}</span>
@@ -353,7 +353,7 @@ export default function TabBar({
                   aria-current={active && (item.id !== 'more' || moreView !== null) ? 'page' : undefined}
                   aria-expanded={item.id === 'more' ? moreOpen : undefined}
                   aria-controls={item.id === 'more' ? morePanelId : undefined}
-                  className={`relative flex min-h-11 min-w-0 flex-col items-center px-0.5 text-[11px] font-medium leading-tight ${compact ? 'gap-0 py-0.5' : 'gap-1 py-2'} ${
+                  className={`relative flex min-h-11 min-w-0 flex-col items-center px-0 text-xs font-medium leading-tight ${compact ? 'gap-0 py-0.5' : 'gap-1 py-2'} ${
                     active ? 'text-mist-50' : 'text-mist-300 hover:text-mist-50'
                   }`}
                 >

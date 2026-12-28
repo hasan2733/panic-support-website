@@ -116,7 +116,7 @@ export function AdminAuditTab({
                     </span>
                   ) : null}
                 </div>
-                <span className="text-[11px] text-mist-500">
+                <span className="text-xs text-mist-500">
                   {entry.timestamp ? fmtDate(entry.timestamp) : '—'}
                 </span>
               </div>
@@ -124,7 +124,7 @@ export function AdminAuditTab({
               <p className="mt-2 text-sm font-semibold text-mist-100">
                 {entry.targetLabel || entry.targetId}
               </p>
-              <p className="mt-0.5 break-words text-[11px] text-mist-500">
+              <p className="mt-0.5 break-words text-xs text-mist-500">
                 {tr('Actor hash:', 'অ্যাক্টর হ্যাশ:')}{' '}
                 <code className="font-mono text-mist-300">
                   {entry.actorEmailHash.slice(0, 12)}

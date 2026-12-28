@@ -404,7 +404,7 @@ export default function ClinicianSharePanel() {
               {tr('Revoke on this device', 'এই ডিভাইসে বাতিল করুন')}
             </GhostButton>
           </div>
-          <p className="break-all font-mono text-[11px] text-mist-500">
+          <p className="break-all font-mono text-xs text-mist-500">
             {tr('Key (kept in URL # fragment only): ', 'কী (শুধু URL # অংশে থাকে): ')}
             {created.keyBase64Url}
           </p>

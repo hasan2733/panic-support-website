@@ -348,7 +348,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
               বাংলা অনুবাদ এখনো যোগ করা হয়নি; ওপরে ইংরেজি দেওয়া আছে।
             </p>
           )}
-          <p className="mt-auto pt-3 text-[11px] text-mist-600">
+          <p className="mt-auto pt-3 text-xs text-mist-600">
             {tr(
               'Auto-rotates hourly · non-religious support note',
               'প্রতি ঘণ্টায় নিজে বদলায় · ধর্মনিরপেক্ষ সহায়ক নোট',
@@ -395,7 +395,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
               src={timedQuran.audioUrl}
             />
           )}
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-[11px] text-mist-500">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-mist-500">
             <span>
               {quranSource === 'live'
                 ? tr('Synced via AlQuran Cloud', 'AlQuran Cloud থেকে সিঙ্ক করা')

@@ -890,7 +890,7 @@ export function EmergencyMap() {
                     )}
             </p>
           )}
-          <p className="px-2 pt-2 text-[11px] text-mist-500">
+          <p className="px-2 pt-2 text-xs text-mist-500">
             {tr(
               'Routing by OSRM · Tap a numbered marker, or “Show route” in the list, to see its route. Drag to move the map; pinch or scroll to zoom.',
               'রুটিং OSRM দিয়ে · রুট দেখতে নম্বর দেওয়া মার্কারে, বা তালিকায় “রুট দেখুন”-এ ট্যাপ করুন। মানচিত্র সরাতে টানুন; জুম করতে পিঞ্চ বা স্ক্রল করুন।',

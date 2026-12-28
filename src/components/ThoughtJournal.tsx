@@ -670,7 +670,7 @@ function ThoughtJournalScope() {
                           onClick={() =>
                             setField('nextAction', tr(step, stepBn))
                           }
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                          className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
                             form.nextAction === tr(step, stepBn)
                               ? 'border-glow-400 bg-glow-500/20 text-glow-300'
                               : 'border-night-700 text-mist-500 hover:text-mist-100'

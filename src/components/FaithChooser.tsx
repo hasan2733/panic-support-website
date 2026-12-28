@@ -90,7 +90,7 @@ export default function FaithChooser() {
                   <span className="block wrap-anywhere text-xs font-semibold leading-snug text-mist-50 sm:text-sm">
                     {tr(option.labelEn, option.labelBn)}
                   </span>
-                  <span className="mt-0.5 block text-[11px] leading-snug text-mist-400 sm:text-xs sm:leading-relaxed">
+                  <span className="mt-0.5 block text-xs leading-snug text-mist-400 sm:leading-relaxed">
                     {tr(option.hintEn, option.hintBn)}
                   </span>
                 </span>

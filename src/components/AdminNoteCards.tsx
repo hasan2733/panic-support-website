@@ -29,7 +29,7 @@ export function AdminNoteCards({
                 {badge}
               </span>
               {item.updatedAt > 0 && (
-                <span className="text-[11px] text-mist-500">
+                <span className="text-xs text-mist-500">
                   {fmtDate(item.updatedAt)}
                 </span>
               )}

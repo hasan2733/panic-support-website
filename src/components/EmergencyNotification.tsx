@@ -532,7 +532,7 @@ export function EmergencyNotification({
   const actionBtn =
     'flex min-h-11 flex-col items-center justify-center rounded-2xl border px-3 py-2 text-center';
   const actionLabel = 'text-sm font-semibold leading-tight';
-  const actionHint = 'mt-0.5 text-[11px] leading-tight opacity-80';
+  const actionHint = 'mt-0.5 text-xs leading-tight opacity-80';
 
   return (
     <div

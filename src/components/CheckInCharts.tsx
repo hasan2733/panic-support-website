@@ -128,7 +128,7 @@ export function TimeStackedBars({
                   )}
                 </div>
               ) : (
-                <div className="flex h-5 flex-1 items-center rounded-md bg-night-800/60 px-2 text-[11px] text-mist-600">
+                <div className="flex h-5 flex-1 items-center rounded-md bg-night-800/60 px-2 text-xs text-mist-600">
                   {L(lang, 'no check-in', 'চেক-ইন নেই')}
                 </div>
               )}

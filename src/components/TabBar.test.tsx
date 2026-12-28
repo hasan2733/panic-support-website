@@ -140,3 +140,20 @@ describe('TabBar overlap layout (#139)', () => {
     );
   });
 });
+
+describe('TabBar icon token and label size (PR 9)', () => {
+  it('uses the AA text-glow-300 token for More-sheet icons and >=12px mobile tab labels', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: /More/ }));
+    const moreNav = screen.getByRole('navigation', { name: 'More navigation' });
+    expect(moreNav.querySelector('.text-glow-700')).toBeNull();
+    expect(moreNav.querySelectorAll('.text-glow-300').length).toBeGreaterThanOrEqual(7);
+
+    const mobileNav = screen.getByRole('navigation', { name: 'Mobile navigation' });
+    for (const btn of Array.from(mobileNav.querySelectorAll('button'))) {
+      expect(btn.className).toContain('text-xs');
+      expect(btn.className).toContain('min-h-11');
+      expect(btn.className).not.toContain('text-[11px]');
+    }
+  });
+});

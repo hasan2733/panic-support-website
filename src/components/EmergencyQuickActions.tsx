@@ -293,7 +293,7 @@ export function EmergencyQuickActions({
       <p
         role="status"
         aria-live="polite"
-        className="mt-1 text-[11px] leading-snug text-mist-300 empty:hidden"
+        className="mt-1 text-xs leading-snug text-mist-300 empty:hidden"
       >
         {statusText}
       </p>

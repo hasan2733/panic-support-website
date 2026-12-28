@@ -404,7 +404,7 @@ export default function ProgressTrendChart({
                   />
                 </div>
               )}
-              <p className="mt-2 text-[11px] leading-relaxed text-mist-500">
+              <p className="mt-2 text-xs leading-relaxed text-mist-500">
                 {tr('Uses all five mood types: low (1), tense (2), anxious (3), okay (4), calm (5). This is a simple summary of your entries, not a clinical measure.', 'পাঁচটি মেজাজের ধরনই ব্যবহার হয়: মন খারাপ (1), টানটান (2), উদ্বিগ্ন (3), ঠিক আছে (4), শান্ত (5)। এটি আপনার লেখার সহজ সংক্ষেপ, চিকিৎসাগত পরিমাপ নয়।')}
               </p>
             </>
@@ -437,7 +437,7 @@ export default function ProgressTrendChart({
                   />
                 </div>
               )}
-              <p className="mt-2 text-[11px] leading-relaxed text-mist-500">
+              <p className="mt-2 text-xs leading-relaxed text-mist-500">
                 {tr('The bar reflects average self-reported intensity (1–10); lower intensity fills more of the bar. Based on your entries, not a clinical measure.', 'বারটি নিজে জানানো গড় তীব্রতা (1–10) দেখায়; তীব্রতা কম হলে বার বেশি ভরে। আপনার লেখার উপর ভিত্তি করে, চিকিৎসাগত পরিমাপ নয়।')}
               </p>
             </>

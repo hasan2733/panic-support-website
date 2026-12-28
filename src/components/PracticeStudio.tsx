@@ -324,7 +324,7 @@ function SyncedMeditationCard({
           className={`mb-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100 ${bn ? 'font-bengali' : ''}`}
           aria-live="polite"
         >
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-glow-300">
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-glow-300">
             {isPlaying && !bnAudioError
               ? tr(`Now speaking · Part ${activeIdx + 1} of ${transcript.length}`, `এখন বলা হচ্ছে · ${transcript.length} অংশের ${activeIdx + 1} নম্বর অংশ`)
               : ttsStatus === 'paused'
@@ -349,7 +349,7 @@ function SyncedMeditationCard({
             type="button"
             aria-pressed={autoFollow}
             onClick={() => setAutoFollow((v) => !v)}
-            className={`inline-flex min-h-11 items-center rounded-full border px-3 text-[11px] ${
+            className={`inline-flex min-h-11 items-center rounded-full border px-3 text-xs ${
               autoFollow
                 ? 'border-glow-400/40 bg-glow-500/15 text-glow-300'
                 : 'border-night-700 text-mist-500'
@@ -379,7 +379,7 @@ function SyncedMeditationCard({
                     : 'border-transparent text-mist-500 hover:bg-night-850 hover:text-mist-100'
                 }`}
               >
-                <span className="mr-2 font-mono text-[11px] text-glow-300/80">
+                <span className="mr-2 font-mono text-xs text-glow-300/80">
                   {bn ? `${idx + 1}` : fmtClock(m.cues[idx] ?? 0)}
                 </span>
                 {line}

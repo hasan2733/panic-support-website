@@ -325,7 +325,7 @@ export default function SleepLogCard({
             </table>
           </div>
         )}
-        <p className="mt-2 text-[11px] leading-relaxed text-mist-500">
+        <p className="mt-2 text-xs leading-relaxed text-mist-500">
           {t('sleep.note')}
           {pairedCount < 14 ? t('sleep.noteMore') : ''}
         </p>
