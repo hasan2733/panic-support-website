@@ -487,9 +487,11 @@ export default function CompanionPrototype({
   );
 
   const mouthRef = useRef(0);
+  const progressRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechHandle | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -506,11 +508,16 @@ export default function CompanionPrototype({
     speechRef.current = null;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     mouthRef.current = 0;
+    progressRef.current = null;
     setSpeaking(false);
     setSpeechStartedAt(undefined);
   }, []);
 
   const stopMic = useCallback(() => {
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
     recognitionRef.current?.stop();
     recognitionRef.current = null;
     setListening(false);
@@ -708,6 +715,7 @@ export default function CompanionPrototype({
   const speakFixed = useCallback(
     (kind: FixedLineKind) => {
       if (!choice) return;
+      stopMic(); // zero overlap: TTS stops mic
       stopSpeech();
       setCaption(fixedLineText(kind, language, choice));
       setExpression(kind === 'greeting' ? 'smile' : 'concerned');
@@ -717,11 +725,16 @@ export default function CompanionPrototype({
         onAmplitude: (v) => {
           mouthRef.current = v;
         },
+        onProgress: (p) => {
+          progressRef.current = p;
+        },
         onStart: () => {
+          progressRef.current = 0;
           setSpeechStartedAt(performance.now());
           setSpeaking(true);
         },
         onEnd: () => {
+          progressRef.current = null;
           setSpeaking(false);
           setSpeechStartedAt(undefined);
         },
@@ -734,29 +747,41 @@ export default function CompanionPrototype({
           ),
       });
     },
-    [choice, language, prefs.muted, stopSpeech, tr],
+    [choice, language, prefs.muted, stopMic, stopSpeech, tr],
   );
 
   const speakText = useCallback(
-    (text: string) => {
+    (text: string, pace: 'greeting' | 'panic-guide' | 'crisis' | 'normal' = 'normal') => {
       if (!choice) return;
+      stopMic(); // zero overlap: TTS stops mic
       stopSpeech();
       setCaption(text);
       setNotice('');
       if (prefs.muted) return;
-      const { outcome, handle } = speakDynamic(text, choice, language, {
-        onAmplitude: (v) => {
-          mouthRef.current = v;
+      const { outcome, handle } = speakDynamic(
+        text,
+        choice,
+        language,
+        {
+          onAmplitude: (v) => {
+            mouthRef.current = v;
+          },
+          onProgress: (p) => {
+            progressRef.current = p;
+          },
+          onStart: () => {
+            progressRef.current = 0;
+            setSpeechStartedAt(performance.now());
+            setSpeaking(true);
+          },
+          onEnd: () => {
+            progressRef.current = null;
+            setSpeaking(false);
+            setSpeechStartedAt(undefined);
+          },
         },
-        onStart: () => {
-          setSpeechStartedAt(performance.now());
-          setSpeaking(true);
-        },
-        onEnd: () => {
-          setSpeaking(false);
-          setSpeechStartedAt(undefined);
-        },
-      });
+        pace,
+      );
       speechRef.current = handle;
       if (outcome === 'no-bangla-voice') {
         setNotice(
@@ -774,7 +799,7 @@ export default function CompanionPrototype({
         );
       }
     },
-    [choice, language, prefs.muted, stopSpeech, tr],
+    [choice, language, prefs.muted, stopMic, stopSpeech, tr],
   );
 
   const enterCrisis = useCallback(
@@ -803,11 +828,16 @@ export default function CompanionPrototype({
               onAmplitude: (v) => {
                 mouthRef.current = v;
               },
+              onProgress: (p) => {
+                progressRef.current = p;
+              },
               onStart: () => {
+                progressRef.current = 0;
                 setSpeechStartedAt(performance.now());
                 setSpeaking(true);
               },
               onEnd: () => {
+                progressRef.current = null;
                 setSpeaking(false);
                 setSpeechStartedAt(undefined);
               },
@@ -819,6 +849,7 @@ export default function CompanionPrototype({
                   ),
                 ),
             },
+            'crisis',
           );
           speechRef.current = handle;
           if (outcome !== 'speaking') {
@@ -838,11 +869,16 @@ export default function CompanionPrototype({
           onAmplitude: (v) => {
             mouthRef.current = v;
           },
+          onProgress: (p) => {
+            progressRef.current = p;
+          },
           onStart: () => {
+            progressRef.current = 0;
             setSpeechStartedAt(performance.now());
             setSpeaking(true);
           },
           onEnd: () => {
+            progressRef.current = null;
             setSpeaking(false);
             setSpeechStartedAt(undefined);
           },
@@ -943,6 +979,7 @@ export default function CompanionPrototype({
     setChoice(id);
     setPending(null);
     setMessages([]);
+    setGuideMode(false);
     setCrisisKind('crisis');
     setCrisisActive(false);
     setNotice('');
@@ -957,6 +994,7 @@ export default function CompanionPrototype({
     setPending(null);
     setMessages([]);
     setCaption('');
+    setGuideMode(false);
     setCrisisKind('crisis');
     setCrisisActive(false);
   };
@@ -967,6 +1005,7 @@ export default function CompanionPrototype({
       enterCrisis();
       return;
     }
+    stopMic(); // zero overlap: TTS stops mic
     setExpression(line.expression);
     setGuideMode(
       line.category === 'breathing' || line.category === 'grounding',
@@ -979,11 +1018,16 @@ export default function CompanionPrototype({
       onAmplitude: (v) => {
         mouthRef.current = v;
       },
+      onProgress: (p) => {
+        progressRef.current = p;
+      },
       onStart: () => {
+        progressRef.current = 0;
         setSpeechStartedAt(performance.now());
         setSpeaking(true);
       },
       onEnd: () => {
+        progressRef.current = null;
         setSpeaking(false);
         setSpeechStartedAt(undefined);
       },
@@ -1061,7 +1105,16 @@ export default function CompanionPrototype({
     rec.continuous = false;
     rec.maxAlternatives = 3;
     const cap = window.setTimeout(() => stopMic(), 30_000);
+    // Silence auto-stop safety net in case a browser does not end on silence.
+    const resetSilence = () => {
+      if (silenceTimerRef.current !== null) {
+        window.clearTimeout(silenceTimerRef.current);
+      }
+      silenceTimerRef.current = window.setTimeout(() => stopMic(), 5_000);
+    };
+    resetSilence();
     rec.onresult = (e) => {
+      resetSilence();
       // Crisis/medical check on EVERY alternative, interim + final,
       // before anything is sent anywhere.
       const alternatives: { transcript: string; confidence?: number }[] = [];
@@ -1461,6 +1514,7 @@ export default function CompanionPrototype({
             thinking={thinking}
             spokenText={speaking ? caption : undefined}
             speechStartedAt={speechStartedAt}
+            progressRef={progressRef}
             ariaLabel={tr(
               `${name}, AI companion portrait`,
               `${name}, এআই সঙ্গীর ছবি`,
@@ -1689,15 +1743,15 @@ export default function CompanionPrototype({
               'এখনই একজন মানুষের সাহায্য নিন',
             )}
           </h2>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--cp-crisis-ink)]">
+          <p className="mt-1 text-xs leading-snug text-[var(--cp-crisis-ink)]">
             {crisisKind === 'medical'
               ? tr(
-                  'Chest pain, trouble breathing, or urgent symptoms: call 999 first (free, 24h) or go to the nearest hospital now. Ask a trusted person nearby to stay with you.',
-                  'বুকে ব্যথা, শ্বাসকষ্ট বা জরুরি লক্ষণ হলে প্রথমে ৯৯৯-এ কল করুন (ফ্রি, ২৪ ঘণ্টা) অথবা এখনই কাছের হাসপাতালে যান। বিশ্বাসের কাউকে পাশে থাকতে বলুন।',
+                  'Urgent physical symptoms: go to the nearest hospital now. Ask someone nearby to stay.',
+                  'জরুরি শারীরিক লক্ষণ: এখনই কাছের হাসপাতালে যান। কাউকে পাশে থাকতে বলুন।',
                 )
               : tr(
-                  'Call 999 first (free, 24h). Kaan Pete Roi 09612-119911 listens daily 3pm–3am (call charges may apply). Ask someone nearby to stay with you.',
-                  'প্রথমে ৯৯৯-এ কল করুন (ফ্রি, ২৪ ঘণ্টা)। কান পেতে রই 09612-119911 প্রতিদিন বিকেল ৩টা–রাত ৩টা শোনে (কল চার্জ লাগতে পারে)। কাছের কাউকে পাশে থাকতে বলুন।',
+                  'Emergency line is free, 24h. Kaan Pete Roi: call charges may apply, not 24/7.',
+                  'জরুরি নম্বর ফ্রি, ২৪ ঘণ্টা। কান পেতে রই: কল চার্জ লাগতে পারে, ২৪ ঘণ্টা নয়।',
                 )}
           </p>
           {caption && (
@@ -1741,6 +1795,7 @@ export default function CompanionPrototype({
               type="button"
               onClick={() => {
                 stopSpeech();
+                setGuideMode(false);
                 setCrisisActive(false);
                 setExpression('neutral');
               }}
@@ -2025,6 +2080,7 @@ export default function CompanionPrototype({
               aria-pressed={listening}
               onPointerDown={micPointerDown}
               onPointerUp={micPointerUp}
+              onPointerCancel={micPointerUp}
               onClick={micClick}
               className={`flex h-12 min-h-[48px] w-12 shrink-0 items-center justify-center rounded-full border text-lg ${
                 listening
