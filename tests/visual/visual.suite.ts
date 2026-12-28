@@ -280,6 +280,11 @@ async function gotoScreen(
     }
   }
   await page.waitForLoadState('networkidle').catch(() => undefined)
+  // Let async hydration (encrypted-store reads, model discovery
+  // abort, ResizeObserver measurements) land before capture;
+  // the baseline run captures once, the compare run retries, so
+  // late-arriving UI diffs systematically without this.
+  await page.waitForTimeout(1500)
   await settle(page)
 }
 
