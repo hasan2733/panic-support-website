@@ -1,6 +1,8 @@
 name: Unpack companion assets
 on:
-  workflow_dispatch:
+  push:
+    branches: [feat/companion-joya-joy]
+    paths: [.github/workflows/companion-assets-unpack.yml]
 permissions:
   contents: write
 jobs:
