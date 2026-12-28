@@ -57,7 +57,7 @@ Panic attacks are terrifying, and in that moment a complicated app is useless. P
 - **📈 Episode tracker** (sign-in) — log episodes and see patterns over time
 - **📚 Learning library** — curated coping resources and research articles with source links
 - **🗺️ Emergency map & contacts** — nearby hospitals and one-tap outreach to trusted people
-- **🌙 Optional Faith Corner** — motivational reflections for anyone; Islamic passages/recitations are hidden by default and shown only if you turn them on
+- **🌙 Optional Faith Corner** — motivational reflections for anyone, with a neutral chooser: Islam, Hinduism, Christianity, or secular/agnostic. Nothing is pre-selected, you can change or clear your choice in Settings, and it is never inferred from your name, language, or location
 - **♿ Accessible by design** — guest mode without an account, large tap targets, reduced-motion support, text-size settings, Bangla + English
 
 ### Daily Check-in, Egogram & Reports
