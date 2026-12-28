@@ -37,10 +37,10 @@ describe('EmergencyContacts', () => {
     ).toBeInTheDocument();
 
     // Source name + last-verified date are rendered per listing (F09/F33).
-    expect(screen.getAllByText(/Last verified 2026-12-26/).length).toBeGreaterThan(0);
     expect(
-      screen.getByRole('link', { name: /Daily Star/ }),
-    ).toHaveAttribute(
+      screen.getAllByText(/Last verified 2026-12-2[68]/).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: /Daily Star/ })).toHaveAttribute(
       'href',
       'https://www.thedailystar.net/life-living/news/suicide-prevention-helpline-kaan-pete-roi-10-years-and-counting-3612786',
     );

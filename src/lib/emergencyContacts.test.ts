@@ -41,7 +41,7 @@ describe('predefined helplines data', () => {
   it('every predefined line carries a source and verification date', () => {
     for (const helpline of PREDEFINED_HELPLINES) {
       expect(helpline.sourceUrl).toMatch(/^https:\/\//);
-      expect(helpline.verifiedOn).toBe('2026-12-26');
+      expect(['2026-12-26', '2026-12-28']).toContain(helpline.verifiedOn);
       expect(helpline.name.bn.length).toBeGreaterThan(0);
       expect(helpline.hours.bn.length).toBeGreaterThan(0);
       expect(helpline.cost.bn.length).toBeGreaterThan(0);
@@ -56,6 +56,26 @@ describe('predefined helplines data', () => {
     expect(phones).not.toContain('16789');
     expect(phones).not.toContain('01404000080');
     expect(phones).not.toContain('01404000081');
+  });
+
+  it('records the 2026-12-28 recheck and keeps NIMH on its older source date', () => {
+    const byId = new Map(PREDEFINED_HELPLINES.map((h) => [h.id, h]));
+    for (const id of [
+      'bd-999',
+      'kaan-pete-roi',
+      'moner-bondhu',
+      'shastho-batayon-16263',
+      'women-children-109',
+      'child-helpline-1098',
+    ]) {
+      expect(byId.get(id)?.verifiedOn, id).toBe('2026-12-28');
+    }
+    // nimh.gov.bd was unreachable on 2026-12-28; do not fake a refresh.
+    expect(byId.get('nimh-dhaka')?.verifiedOn).toBe('2026-12-26');
+    const shastho = byId.get('shastho-batayon-16263');
+    expect(shastho?.hours.en).toMatch(/not stated/i);
+    expect(shastho?.cost.en).toContain('2.45');
+    expect(shastho?.cost.en.toLowerCase()).not.toContain('free');
   });
 
   it('safety rules are bilingual and put 999 first', () => {

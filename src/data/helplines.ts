@@ -1,12 +1,12 @@
 /**
  * Verified Bangladesh helplines shown as predefined emergency contacts.
  *
- * Verification policy (checked 2026-12-26): a number is included only
- * when a source we could actually read states the number, and its
- * hours/cost are labelled exactly as honestly as that source allows.
- * Where sources disagree about cost, the label says so instead of
- * picking the nicer claim. Numbers we could NOT verify are omitted
- * on purpose — see the omitted list at the bottom of this file.
+ * Verification policy (full pass 2026-12-26; rechecked 2026-12-28): a
+ * number is included only when a source we could actually read states
+ * the number, and its hours/cost are labelled exactly as honestly as
+ * that source allows. Where a source does not state cost or hours, the
+ * label says so instead of guessing. Numbers we could NOT verify are
+ * omitted on purpose — see the omitted list at the bottom of this file.
  *
  * Sources per entry are in `sourceUrl` and the comment above it.
  * Hours and charges can change; the UI tells people to fall back to
@@ -54,14 +54,18 @@ export interface Helpline {
   verificationMethod: VerificationMethod;
 }
 
+/** Original full-pass date, kept for entries not rechecked on 2026-12-28. */
 export const HELPLINES_VERIFIED_ON = '2026-12-26';
+/** Recheck date for entries whose source was readable on 2026-12-28. */
+const HELPLINES_REVERIFIED_ON = '2026-12-28';
 const HELPLINES_VERIFIED_BY = 'maintainer-manual-check';
 
 export const PREDEFINED_HELPLINES: readonly Helpline[] = [
   {
     // Bangladesh government emergency-call-centre listing: 999 is run
     // under Bangladesh Police for police/fire/ambulance, open 24
-    // hours, toll-free.
+    // hours, toll-free. Page last updated 20 Jun 2026; rechecked
+    // 2026-12-28.
     // https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b
     id: 'bd-999',
     name: {
@@ -80,15 +84,19 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
     verifiedBy: HELPLINES_VERIFIED_BY,
-    sourceName: { en: 'Bangladesh government emergency-call-centre listing', bn: 'বাংলাদেশ সরকারের জরুরি কল সেন্টারের তালিকা' },
-    verifiedOn: HELPLINES_VERIFIED_ON,
+    sourceName: {
+      en: 'Bangladesh government emergency-call-centre listing',
+      bn: 'বাংলাদেশ সরকারের জরুরি কল সেন্টারের তালিকা',
+    },
+    verifiedOn: HELPLINES_REVERIFIED_ON,
     verificationMethod: 'official-list',
   },
   {
     // Kaan Pete Roi, Bangladesh's emotional-support and suicide
     // prevention helpline: 09612-119911, daily 3pm–3am. It is NOT
-    // open 24/7, and we do not claim the call is free — the user's
-    // operator may charge its normal rate.
+    // open 24/7, and we do not claim the call is free — the 2024
+    // Daily Star report states number and hours but not cost, so the
+    // user's operator may charge its normal rate. Rechecked 2026-12-28.
     // https://www.thedailystar.net/life-living/news/suicide-prevention-helpline-kaan-pete-roi-10-years-and-counting-3612786
     id: 'kaan-pete-roi',
     name: { en: 'Kaan Pete Roi', bn: 'কান পেতে রই' },
@@ -110,15 +118,18 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     sourceUrl:
       'https://www.thedailystar.net/life-living/news/suicide-prevention-helpline-kaan-pete-roi-10-years-and-counting-3612786',
     verifiedBy: HELPLINES_VERIFIED_BY,
-    sourceName: { en: 'The Daily Star — Kaan Pete Roi helpline report', bn: 'দ্য ডেইলি স্টার — কান পেতে রই হেল্পলাইন প্রতিবেদন' },
-    verifiedOn: HELPLINES_VERIFIED_ON,
+    sourceName: {
+      en: 'The Daily Star — Kaan Pete Roi helpline report',
+      bn: 'দ্য ডেইলি স্টার — কান পেতে রই হেল্পলাইন প্রতিবেদন',
+    },
+    verifiedOn: HELPLINES_REVERIFIED_ON,
     verificationMethod: 'published-report',
   },
   {
-    // Moner Bondhu's own site describes a 24/7 hotline with trained
-    // counsellors and lists the contact number +880 1776632344.
-    // Counselling itself is a paid professional service on that site,
-    // so the label tells people to ask about cost first.
+    // Moner Bondhu's own site describes 24/7 help through its
+    // helpline and lists +880 1776632344. It calls counselling
+    // "affordable" but publishes no fee, so the label asks people to
+    // confirm cost first. Rechecked 2026-12-28.
     // https://monerbondhu.com/
     id: 'moner-bondhu',
     name: { en: 'Moner Bondhu', bn: 'মনের বন্ধু' },
@@ -134,22 +145,23 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       bn: 'তাদের ওয়েবসাইট অনুযায়ী ২৪/৭ হটলাইন',
     },
     cost: {
-      en: 'Counselling may be paid — ask the cost first; normal call charges may apply',
-      bn: 'কাউন্সেলিংয়ে টাকা লাগতে পারে — আগে খরচ জেনে নিন; স্বাভাবিক কল চার্জ প্রযোজ্য হতে পারে',
+      en: 'Fees are not listed on their website — ask before booking; normal call charges may apply',
+      bn: 'তাদের ওয়েবসাইটে ফি উল্লেখ নেই — বুক করার আগে জেনে নিন; স্বাভাবিক কল চার্জ প্রযোজ্য হতে পারে',
     },
     sourceUrl: 'https://monerbondhu.com/',
     verifiedBy: HELPLINES_VERIFIED_BY,
-    sourceName: { en: 'Moner Bondhu official website', bn: 'মনের বন্ধুর অফিসিয়াল ওয়েবসাইট' },
-    verifiedOn: HELPLINES_VERIFIED_ON,
+    sourceName: {
+      en: 'Moner Bondhu official website',
+      bn: 'মনের বন্ধুর অফিসিয়াল ওয়েবসাইট',
+    },
+    verifiedOn: HELPLINES_REVERIFIED_ON,
     verificationMethod: 'official-website',
   },
   {
     // Shastho Batayon 16263 (DGHS): doctors by phone, including
-    // mental-health advice. It was suspended in Nov 2026 and resumed
-    // in Dec 2026; recent reports say dialling is free of charge,
-    // while an older government listing showed a per-minute rate —
-    // so the cost label states the disagreement instead of guessing.
-    // https://bdnews24.com/health/imgu0p6zxc
+    // mental-health advice. The official government listing rechecked
+    // 2026-12-28 states a call rate of 2 taka 45 paisa per minute and
+    // does not state hours, so we no longer claim 24 hours or free.
     // https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b
     id: 'shastho-batayon-16263',
     name: { en: 'Shastho Batayon 16263', bn: 'স্বাস্থ্য বাতায়ন 16263' },
@@ -160,21 +172,28 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       en: 'Government health line: talk to a doctor, including mental-health advice and hospital information.',
       bn: 'সরকারি স্বাস্থ্য লাইন: ডাক্তারের সঙ্গে কথা বলুন — মানসিক স্বাস্থ্যের পরামর্শ ও হাসপাতালের তথ্যসহ।',
     },
-    hours: { en: '24 hours, every day', bn: 'প্রতিদিন ২৪ ঘণ্টা' },
-    cost: {
-      en: 'Recent reports say free; an older government listing showed a per-minute charge — check before a long call',
-      bn: 'সাম্প্রতিক খবরে ফ্রি বলা হয়েছে; পুরোনো সরকারি তালিকায় মিনিটপ্রতি চার্জ ছিল — লম্বা কলের আগে জেনে নিন',
+    hours: {
+      en: 'Hours are not stated on the official listing — call to check',
+      bn: 'সরকারি তালিকায় সময় উল্লেখ নেই — কল করে জেনে নিন',
     },
-    sourceUrl: 'https://bdnews24.com/health/imgu0p6zxc',
+    cost: {
+      en: '2.45 taka per minute, per the official government listing',
+      bn: 'সরকারি তালিকা অনুযায়ী মিনিটে ২.৪৫ টাকা',
+    },
+    sourceUrl:
+      'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
     verifiedBy: HELPLINES_VERIFIED_BY,
-    sourceName: { en: 'bdnews24 report on Shastho Batayon', bn: 'স্বাস্থ্য বাতায়ন নিয়ে bdnews24-এর প্রতিবেদন' },
-    verifiedOn: HELPLINES_VERIFIED_ON,
-    verificationMethod: 'published-report',
+    sourceName: {
+      en: 'Bangladesh government emergency-call-centre listing',
+      bn: 'বাংলাদেশ সরকারের জরুরি কল সেন্টারের তালিকা',
+    },
+    verifiedOn: HELPLINES_REVERIFIED_ON,
+    verificationMethod: 'official-list',
   },
   {
     // National Helpline Centre for Violence Against Women and
     // Children, Ministry of Women and Children Affairs: 109,
-    // 24 hours, toll-free (government listing).
+    // 24 hours, toll-free (government listing, rechecked 2026-12-28).
     // https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b
     id: 'women-children-109',
     name: {
@@ -193,14 +212,17 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
     verifiedBy: HELPLINES_VERIFIED_BY,
-    sourceName: { en: 'Bangladesh government emergency-call-centre listing', bn: 'বাংলাদেশ সরকারের জরুরি কল সেন্টারের তালিকা' },
-    verifiedOn: HELPLINES_VERIFIED_ON,
+    sourceName: {
+      en: 'Bangladesh government emergency-call-centre listing',
+      bn: 'বাংলাদেশ সরকারের জরুরি কল সেন্টারের তালিকা',
+    },
+    verifiedOn: HELPLINES_REVERIFIED_ON,
     verificationMethod: 'official-list',
   },
   {
     // Child Helpline 1098, Department of Social Services: 24-hour
     // emergency help for children at risk, toll-free (government
-    // listing).
+    // listing, rechecked 2026-12-28).
     // https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b
     id: 'child-helpline-1098',
     name: { en: 'Child Helpline 1098', bn: 'চাইল্ড হেল্পলাইন 1098' },
@@ -216,8 +238,11 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
     verifiedBy: HELPLINES_VERIFIED_BY,
-    sourceName: { en: 'Bangladesh government emergency-call-centre listing', bn: 'বাংলাদেশ সরকারের জরুরি কল সেন্টারের তালিকা' },
-    verifiedOn: HELPLINES_VERIFIED_ON,
+    sourceName: {
+      en: 'Bangladesh government emergency-call-centre listing',
+      bn: 'বাংলাদেশ সরকারের জরুরি কল সেন্টারের তালিকা',
+    },
+    verifiedOn: HELPLINES_REVERIFIED_ON,
     verificationMethod: 'official-list',
   },
   {
@@ -226,6 +251,9 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     // crisis helpline, and the site states no hours. Included only
     // as a hospital contact, labelled that way. The old NIMH COVID
     // hotlines (01404000080/81, 2020) are deliberately NOT listed.
+    // nimh.gov.bd returned 522 / did not resolve on 2026-12-28, so
+    // this keeps its 2026-12-26 verification and must be rechecked;
+    // do not replace it from a mirror or listicle.
     // https://nimh.gov.bd/
     id: 'nimh-dhaka',
     name: {
@@ -249,20 +277,26 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
     },
     sourceUrl: 'https://nimh.gov.bd/',
     verifiedBy: HELPLINES_VERIFIED_BY,
-    sourceName: { en: 'National Institute of Mental Health official website', bn: 'জাতীয় মানসিক স্বাস্থ্য ইনস্টিটিউটের অফিসিয়াল ওয়েবসাইট' },
+    sourceName: {
+      en: 'National Institute of Mental Health official website',
+      bn: 'জাতীয় মানসিক স্বাস্থ্য ইনস্টিটিউটের অফিসিয়াল ওয়েবসাইট',
+    },
     verifiedOn: HELPLINES_VERIFIED_ON,
     verificationMethod: 'official-website',
   },
 ];
 
 /**
- * Deliberately omitted on 2026-12-26 (do not add without a readable
- * source stating number + hours):
+ * Deliberately omitted on 2026-12-26, rechecked 2026-12-28 (do not add
+ * without a readable source stating number + hours):
  * - "National Mental Health Helpline 16789" — only low-authority
  *   listicles, no official/primary source found.
  * - NIMH COVID-era hotlines 01404000080/81 — from 2020 reporting,
  *   no evidence they still run.
  * - Older Kaan Pete Roi mobile numbers — superseded by 09612-119911.
+ * - NIMH's website was unreachable on 2026-12-28; the existing entry
+ *   keeps its 2026-12-26 verification. Do not refresh it from a mirror,
+ *   social post, or listicle, and recheck before its 90-day due date.
  */
 
 /* ------------------------------------------------------------------ */

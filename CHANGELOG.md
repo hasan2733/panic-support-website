@@ -8,6 +8,21 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-28: Companion helpline re-verification (#565): every shipped
+  EN/BN helpline chunk now has a 90-day expiry (was 180), a next-due
+  helper and a coverage test; the 2026-12-28 recheck corrected 16263
+  to the official 2.45 taka/minute rate with hours marked “not stated”,
+  kept 999 first, and kept Kaan Pete Roi 3pm–3am and not free/24-7.
+  NIMH keeps its 2026-12-26 verification because its site was
+  unreachable; the checklist records it as blocked, not refreshed.
+
+- 2026-12-28: Bangladesh psychologist/doctor directory research
+  (#561): source, consent and update-cadence review in
+  `docs/BD_MENTAL_HEALTH_DIRECTORY_RESEARCH.md`. No individual
+  clinician or new crisis number is listed; BPA member data is not
+  scraped, and every future listing needs a source, consent status and
+  maintainer approval before it can enter fixed app data.
+
 - 2026-12-28: Companion real-device keyboard + mic QA (#558): a
   repeatable device matrix (`docs/COMPANION_DEVICE_QA.md`) plus fixes
   found in it — the composer, crisis popup and new-message pill anchor

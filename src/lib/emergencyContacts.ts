@@ -30,8 +30,8 @@
 import { PREDEFINED_HELPLINES, type Helpline } from '../data/helplines';
 import { registerEncryptionKeyReset } from './encryptionKeys';
 
-/** Days after which a verified helpline listing is labelled possibly stale. */
-export const HELPLINE_STALE_AFTER_DAYS = 180;
+/** Companion helpline chunks expire after 90 days (see #565). */
+export const HELPLINE_STALE_AFTER_DAYS = 90;
 
 export function isHelplineStale(
   verifiedOn: string,
@@ -40,6 +40,17 @@ export function isHelplineStale(
   const checked = Date.parse(verifiedOn);
   if (!Number.isFinite(checked)) return true;
   return now - checked > HELPLINE_STALE_AFTER_DAYS * 86_400_000;
+}
+
+/** ISO date by which a helpline must be re-verified, or null if invalid. */
+export function nextHelplineReverificationDue(
+  verifiedOn: string,
+  days: number = HELPLINE_STALE_AFTER_DAYS,
+): string | null {
+  const checked = Date.parse(verifiedOn);
+  if (!Number.isFinite(checked)) return null;
+  const due = new Date(checked + days * 86_400_000);
+  return Number.isFinite(due.getTime()) ? due.toISOString().slice(0, 10) : null;
 }
 import {
   DATA_SCOPE_CHANGED_EVENT,
