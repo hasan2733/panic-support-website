@@ -681,10 +681,17 @@ export default function AIChat({
   onSettings,
   onPanic,
   onEmergency,
+  onOpenCompanion,
 }: {
   onSettings: () => void;
   onPanic?: () => void;
   onEmergency?: () => void;
+  /**
+   * Navigate to the AI companion (Joya/Joy) screen. Callback only —
+   * the companion is its own lazy screen, never embedded here.
+   * Absent = entry card hidden (feature flag off in App).
+   */
+  onOpenCompanion?: () => void;
 }) {
   const { user } = useAuth();
   const { t, tr, language } = useLanguage();
@@ -2738,6 +2745,31 @@ export default function AIChat({
               </>
             )}
           </p>
+
+          {/* Companion entry card: one compact row above the panic
+              shortcut bar/composer so the transcript keeps its
+              height on a phone. Guest-visible. Hidden while the
+              latest message looks like a crisis — the 999/Kaan
+              pills own that moment, nothing competes with them. */}
+          {onOpenCompanion && !crisisEmphasis && (
+            <div className="mx-auto w-full max-w-[56rem] px-2 pt-1.5 sm:px-3">
+              <button
+                type="button"
+                onClick={onOpenCompanion}
+                className="flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl border border-glow-400/30 bg-glow-500/10 px-3.5 py-2 text-left hover:bg-glow-500/20"
+              >
+                <span className="text-sm font-semibold text-glow-300">
+                  {tr('Talk with Joya/Joy', 'জয়া/জয়ের সঙ্গে কথা বলুন')}
+                </span>
+                <span className="text-xs text-mist-400">
+                  {tr(
+                    'Voice companion — not a counsellor or emergency service',
+                    'ভয়েস সঙ্গী — পরামর্শদাতা বা জরুরি সেবা নয়',
+                  )}
+                </span>
+              </button>
+            </div>
+          )}
 
           <PanicShortcutBar
             contact={panicContact}

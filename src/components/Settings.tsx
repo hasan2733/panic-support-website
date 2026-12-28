@@ -28,6 +28,7 @@ import {
 import {
   DATA_SCOPE_CHANGED_EVENT,
   clearLocalData,
+  scopedKey,
   validateBackup,
 } from '../lib/dataStores';
 import type { PlanDoc, SupportMessageTemplate, TrustedContact } from '../types';
@@ -144,6 +145,8 @@ const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
   copingFeedback: ['coping ratings', 'কোপিং রেটিং'],
   toolbox: ['toolbox', 'টুলবক্স'],
   faithChoice: ['faith choice', 'বিশ্বাসের পছন্দ'],
+  companionChoice: ['companion choice', 'সঙ্গীর পছন্দ'],
+  companionPrefs: ['companion settings', 'সঙ্গীর সেটিংস'],
   backupTooLargeToRestore: [
     'a backup this large cannot be restored by the app yet — please keep this file safe and contact support before deleting anything',
     'এত বড় ব্যাকআপ অ্যাপ এখনো ফিরিয়ে আনতে পারে না — ফাইলটি নিরাপদে রাখুন এবং কিছু মোছার আগে সহায়তায় যোগাযোগ করুন',
@@ -167,11 +170,188 @@ function SettingsSectionHeading({ id, title }: { id: string; title: string }) {
   );
 }
 
+type CompanionChoice = 'joya' | 'joy';
+
+/**
+ * AI companion (Joya/Joy) settings row. The choice and prefs live
+ * only in this device's localStorage, scoped per account exactly
+ * like the faith choice (lib/faithChoice.ts precedent): never
+ * synced, never sent to an AI provider, nothing pre-selected.
+ * Registered in lib/dataStores.ts, so export/delete-all/logout
+ * cover them. Rendered only when App passes onOpenCompanion
+ * (feature flag on); the companion code itself is never imported
+ * here — opening it is a callback, choosing is plain storage.
+ */
+function CompanionSettingsCard({
+  uid,
+  onOpenCompanion,
+}: {
+  uid: string | null;
+  onOpenCompanion: () => void;
+}) {
+  const { tr } = useLanguage();
+  const choiceKey = scopedKey('psw_companion_choice', uid);
+  const prefsKey = scopedKey('psw_companion_prefs', uid);
+  const readChoice = useCallback((): CompanionChoice | null => {
+    try {
+      const stored = localStorage.getItem(choiceKey);
+      return stored === 'joya' || stored === 'joy' ? stored : null;
+    } catch {
+      return null;
+    }
+  }, [choiceKey]);
+  const readLowData = useCallback((): boolean => {
+    try {
+      const raw = localStorage.getItem(prefsKey);
+      if (!raw) return false;
+      const parsed: unknown = JSON.parse(raw);
+      return (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        (parsed as { lowData?: unknown }).lowData === true
+      );
+    } catch {
+      return false;
+    }
+  }, [prefsKey]);
+  const [choice, setChoice] = useState<CompanionChoice | null>(readChoice);
+  const [lowData, setLowData] = useState<boolean>(readLowData);
+
+  // Stay in step if the choice changes on the companion screen, an
+  // import/wipe clears it, or the account scope switches.
+  useEffect(() => {
+    const sync = () => {
+      setChoice(readChoice());
+      setLowData(readLowData());
+    };
+    sync();
+    window.addEventListener('psw-companion-choice-changed', sync);
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, sync);
+    return () => {
+      window.removeEventListener('psw-companion-choice-changed', sync);
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, sync);
+    };
+  }, [readChoice, readLowData]);
+
+  const writeChoice = (next: CompanionChoice | null) => {
+    setChoice(next);
+    try {
+      if (next === null) localStorage.removeItem(choiceKey);
+      else localStorage.setItem(choiceKey, next);
+    } catch {
+      /* storage unavailable: choice applies to this visit only */
+    }
+    try {
+      window.dispatchEvent(new Event('psw-companion-choice-changed'));
+    } catch {
+      /* non-DOM environment */
+    }
+  };
+
+  const writeLowData = (next: boolean) => {
+    setLowData(next);
+    try {
+      const raw = localStorage.getItem(prefsKey);
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      const prefs =
+        typeof parsed === 'object' && parsed !== null
+          ? { ...(parsed as Record<string, unknown>) }
+          : {};
+      prefs.lowData = next;
+      localStorage.setItem(prefsKey, JSON.stringify(prefs));
+    } catch {
+      /* storage unavailable: pref applies to this visit only */
+    }
+  };
+
+  const choiceLabel =
+    choice === 'joya'
+      ? tr('Joya', 'জয়া')
+      : choice === 'joy'
+        ? tr('Joy', 'জয়')
+        : tr('Not chosen yet', 'এখনো বেছে নেওয়া হয়নি');
+
+  return (
+    <Card>
+      <h3 className="mb-1 font-display text-lg text-mist-50">
+        {tr('Try the AI companion (beta)', 'এআই সঙ্গী ব্যবহার করে দেখুন (বেটা)')}
+      </h3>
+      <p className="mb-3 text-xs leading-relaxed text-mist-400">
+        {tr(
+          'A calm voice companion, not a counsellor or emergency service. Your choice stays on this device only — it is never synced or shared. Avatar and voice files load only when you open the companion, so they use no data before that.',
+          'একটি শান্ত ভয়েস সঙ্গী, পরামর্শদাতা বা জরুরি সেবা নয়। আপনার পছন্দ শুধু এই ডিভাইসেই থাকে — কখনো সিঙ্ক বা শেয়ার হয় না। অ্যাভাটার ও ভয়েস ফাইল শুধু সঙ্গী খুললেই লোড হয়, তার আগে কোনো ডেটা খরচ হয় না।',
+        )}
+      </p>
+      <p className="mb-3 text-sm text-mist-100">
+        {tr('Current companion:', 'বর্তমান সঙ্গী:')}{' '}
+        <span className="font-semibold text-mist-50">{choiceLabel}</span>
+      </p>
+      <div
+        className="mb-3 flex flex-wrap gap-2"
+        role="group"
+        aria-label={tr('Choose your companion', 'আপনার সঙ্গী বেছে নিন')}
+      >
+        {(
+          [
+            { id: 'joya', label: tr('Joya', 'জয়া') },
+            { id: 'joy', label: tr('Joy', 'জয়') },
+          ] as const
+        ).map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={choice === option.id}
+            onClick={() => writeChoice(option.id)}
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold ${
+              choice === option.id
+                ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+                : 'border-night-600/60 text-mist-300 hover:border-glow-400/40 hover:text-mist-100'
+            }`}
+          >
+            {option.label}
+            {choice === option.id && <IconCheck className="h-4 w-4" />}
+          </button>
+        ))}
+        {choice !== null && (
+          <GhostButton onClick={() => writeChoice(null)}>
+            {tr('Clear choice', 'পছন্দ মুছে ফেলুন')}
+          </GhostButton>
+        )}
+      </div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm text-mist-100">
+          {tr('Low-data mode', 'কম ডেটা মোড')}
+          <span className="block text-xs leading-relaxed text-mist-400">
+            {tr(
+              'Asks the companion to prefer lighter visuals and audio.',
+              'সঙ্গীকে হালকা ছবি ও অডিও ব্যবহার করতে বলে।',
+            )}
+          </span>
+        </span>
+        <Switch
+          checked={lowData}
+          onChange={writeLowData}
+          label={tr('Low-data mode', 'কম ডেটা মোড')}
+        />
+      </div>
+      <GhostButton onClick={onOpenCompanion}>
+        {tr('Meet Joya and Joy', 'জয়া ও জয়ের সঙ্গে পরিচিত হোন')}
+      </GhostButton>
+    </Card>
+  );
+}
+
 export default function Settings({
   onSignIn,
+  onOpenCompanion,
 }: {
   /** Guest state: where the account card's Sign-in button goes. */
   onSignIn?: () => void;
+  /**
+   * Navigate to the AI companion (Joya/Joy) screen. Absent = the
+   * companion settings card is hidden (feature flag off in App).
+   */
+  onOpenCompanion?: () => void;
 } = {}) {
   const { user, logOut, updateNickname, deleteAccount } = useAuth();
   const { theme, fontSize, accent, setTheme, setFontSize, setAccent } =
@@ -1672,6 +1852,12 @@ export default function Settings({
           />
           {/* Faith/reflection chooser (#350): device-local, nothing pre-selected */}
           <IslamicComfortSettings />
+
+          {/* Voice companion choice/prefs: device-local, nothing
+              pre-selected; hidden entirely when the flag is off. */}
+          {onOpenCompanion && (
+            <CompanionSettingsCard uid={uid} onOpenCompanion={onOpenCompanion} />
+          )}
 
           {/* Daily check-in reminder */}
           <Card>
