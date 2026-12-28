@@ -26,6 +26,7 @@ import {
 import { pickVoice, speakInSentences } from '../lib/speech';
 import { useCalmSetup } from '../hooks/useCalmSetup';
 import { Card, Chip, Field, GhostButton, PageHeader, PrimaryButton, Screen, SectionTitle, Switch } from './ui';
+import { CrisisPillStrip } from './CrisisPills';
 import { IconCheck, IconClose, IconHeart, IconSpeaker } from './icons';
 
 function stepLabel(step: PlanStepId, tr: (en: string, bn: string) => string): string {
@@ -239,9 +240,11 @@ export function NonBreathingPath() {
 export function RecoveryPlanRunner({
   setup,
   onReachSomeone,
+  showEmergencyLink = true,
 }: {
   setup: CalmSetup;
   onReachSomeone?: () => void;
+  showEmergencyLink?: boolean;
 }) {
   const { tr } = useLanguage();
   const plan = setup.plan.length >= 2 ? setup.plan : [...SUGGESTED_PLAN];
@@ -293,20 +296,22 @@ export function RecoveryPlanRunner({
           <NonBreathingPath />
         </div>
       )}
-      {step === 'contact' && (
+      {step === 'contact' && (onReachSomeone || showEmergencyLink) && (
         <div className="mt-4 flex flex-wrap gap-2">
           {onReachSomeone && (
             <PrimaryButton onClick={onReachSomeone}>
               {tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')}
             </PrimaryButton>
           )}
-          <a
-            href="tel:999"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300"
-          >
-            <IconHeart className="h-4 w-4" />
-            {tr('Call 999 (emergency)', '999-এ কল করুন (জরুরি)')}
-          </a>
+          {showEmergencyLink && (
+            <a
+              href="tel:999"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-4 text-sm font-semibold text-rosesoft-300"
+            >
+              <IconHeart className="h-4 w-4" />
+              {tr('Call 999 (emergency)', '999-এ কল করুন (জরুরি)')}
+            </a>
+          )}
         </div>
       )}
       <div className="mt-5 flex flex-wrap gap-2">
@@ -363,6 +368,7 @@ export default function CalmSetupScreen({
   return (
     <Screen>
       <PageHeader
+        className="mb-4 lg:mb-8"
         title={tr('My calm plan', 'আমার শান্ত পরিকল্পনা')}
         sub={tr(
           'Set this up while you feel steady. In a hard moment, one tap starts it.',
@@ -376,6 +382,7 @@ export default function CalmSetupScreen({
           ) : undefined
         }
       />
+      <CrisisPillStrip className="mb-4 lg:hidden" />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -432,7 +439,7 @@ export default function CalmSetupScreen({
             />
           </label>
           <div className="mt-5 border-t border-night-700/70 pt-4">
-            <RecoveryPlanRunner setup={setup} />
+            <RecoveryPlanRunner setup={setup} showEmergencyLink={false} />
           </div>
         </Card>
 

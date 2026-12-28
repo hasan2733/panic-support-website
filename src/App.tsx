@@ -6,7 +6,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AuthScreen from './components/AuthScreen';
-import VerifyEmailScreen from './components/VerifyEmailScreen';
 import { needsEmailVerification } from './lib/emailVerification';
 import TabBar from './components/TabBar';
 import { AppearanceProvider } from './context/AppearanceContext';
@@ -74,6 +73,7 @@ const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
 const SharePacketViewer = lazy(() => import('./components/SharePacketViewer'));
 const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
+const VerifyEmailScreen = lazy(() => import('./components/VerifyEmailScreen'));
 
 function LoadingFallback() {
   const { tr } = useLanguage();
@@ -532,7 +532,11 @@ function Shell() {
       <>
         <AppHeader variant="public" />
         <OfflineNotice />
-        <VerifyEmailScreen onGuestHelp={() => setGuestPanicOpen(true)} />
+        <ErrorBoundary>
+          <Suspense fallback={<LoadingFallback />}>
+            <VerifyEmailScreen onGuestHelp={() => setGuestPanicOpen(true)} />
+          </Suspense>
+        </ErrorBoundary>
         <AppFooter />
         {guestPanicOverlay}
       </>

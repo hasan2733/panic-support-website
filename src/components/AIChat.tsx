@@ -107,6 +107,7 @@ import {
   IconSpeaker,
   IconTrash,
 } from './icons';
+import { Call999Pill, KaanPeteRoiPill } from './CrisisPills';
 
 function formatDateTime(ts: number): string {
   const d = new Date(ts);
@@ -383,14 +384,7 @@ export function PanicShortcutBar({
           aria-label={tr('Panic shortcuts', 'প্যানিকের দ্রুত সহায়তা')}
           className="flex flex-nowrap gap-1"
         >
-          <a
-            href="tel:999"
-            aria-label={tr('Call 999', '999-এ কল করুন')}
-            className={`${chip} border-rosesoft-300/70 bg-rosesoft-300/25 px-3 font-bold text-rosesoft-300 hover:bg-rosesoft-300/35`}
-          >
-            <IconPhone className="h-4 w-4 shrink-0" />
-            {tr('Call 999', '999-এ কল')}
-          </a>
+          <Call999Pill />
           {contact && tel ? (
             <>
               <a
@@ -474,22 +468,7 @@ export function PanicShortcutBar({
              name, number and real hours fit 360px in EN and BN
              without truncating; the aria-label carries the
              not-24/7 / call-charge caveat. */
-          <a
-            href="tel:09612119911"
-            aria-label={tr(
-              'Call Kaan Pete Roi 09612-119911 (daily 3pm–3am, not 24/7; normal call charge may apply)',
-              'কান পেতে রই 09612-119911-এ কল করুন (প্রতিদিন বিকেল ৩টা–রাত ৩টা, ২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)',
-            )}
-            className="mt-1 flex min-h-11 w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-0 rounded-full border border-glow-400/40 bg-glow-500/15 px-3 py-1 text-center text-[13px] font-semibold leading-snug text-glow-300 hover:bg-glow-500/25"
-          >
-            <IconPhone className="h-4 w-4 shrink-0" />
-            <span>
-              {tr(
-                'Kaan Pete Roi 09612-119911 · daily 3pm–3am',
-                'কান পেতে রই 09612-119911 · বিকেল ৩টা–রাত ৩টা',
-              )}
-            </span>
-          </a>
+          <KaanPeteRoiPill className="mt-1 w-full" />
         )}
 
         {breathingOpen && (

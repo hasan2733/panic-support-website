@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Card, Field, LogoMark, PrimaryButton, SafetyNote } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
+import { CrisisPillStrip } from './CrisisPills';
 import AppFooter from './AppFooter';
 import { readAuthPersistenceChoice } from '../lib/authPersistence';
 
@@ -94,7 +95,7 @@ export default function AuthScreen({
   return (
     <div className="min-h-[calc(100dvh-3.75rem)] flex flex-col items-center justify-center px-5 py-6 sm:py-12">
       <div className="w-full max-w-sm rise-in">
-        <div className="text-center mb-5">
+        <div className="text-center mb-3.5">
           <div className="flex justify-center mb-3">
             <LogoMark size="lg" />
           </div>
@@ -108,6 +109,8 @@ export default function AuthScreen({
             {t('auth.subtitle')}
           </p>
         </div>
+
+        <CrisisPillStrip className="mb-3.5" />
 
         {onGuestHelp && (
           <button

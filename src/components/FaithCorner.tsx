@@ -52,6 +52,7 @@ import {
 } from './ui';
 import { IconHands } from './icons';
 import { useIslamicComfort } from '../context/IslamicComfortContext';
+import { CrisisPillStrip } from './CrisisPills';
 import DhikrCounter from './DhikrCounter';
 import FaithChooser from './FaithChooser';
 import FaithPathSection from './FaithPathSection';
@@ -259,6 +260,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
   return (
     <Screen>
       <PageHeader
+        className="mb-4 lg:mb-8"
         kicker={tr(
           'Optional · Auto-updates hourly',
           'ঐচ্ছিক · প্রতি ঘণ্টায় হালনাগাদ হয়',
@@ -276,6 +278,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
               )
         }
       />
+      <CrisisPillStrip className="mb-3 lg:hidden" />
       <LoadErrorNotice message={loadError} />
 
       <SectionTitle>

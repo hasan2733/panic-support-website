@@ -35,6 +35,22 @@ describe('CalmSetupScreen', () => {
     expect(saved.discreet).toBe(true);
     expect(screen.getByRole('button', { name: 'Quick exit' })).toBeInTheDocument();
   });
+
+  it('shows exactly one direct tel:999 link even when stepping to the contact step', () => {
+    wrap(<CalmSetupScreen onQuickExit={vi.fn()} />);
+    const links999 = () =>
+      document.querySelectorAll('a[href="tel:999"]');
+    expect(links999()).toHaveLength(1);
+    expect(document.querySelectorAll('a[href="tel:09612119911"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Start my plan' }));
+    // Walk through the default plan until the contact step (or end)
+    for (let i = 0; i < 6; i += 1) {
+      const next = screen.queryByRole('button', { name: 'Next step' });
+      if (!next) break;
+      fireEvent.click(next);
+    }
+    expect(links999()).toHaveLength(1);
+  });
 });
 
 describe('RecoveryPlanRunner', () => {

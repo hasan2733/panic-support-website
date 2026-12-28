@@ -69,3 +69,15 @@ describe('AuthScreen remember-me / shared device (F18)', () => {
     });
   });
 });
+
+describe('AuthScreen direct crisis links (PR 8)', () => {
+  it('renders exactly one tel:999 link and one Kaan Pete Roi link', () => {
+    render(<AuthScreen />);
+    const call999 = screen.getAllByRole('link', { name: /999/ });
+    expect(call999).toHaveLength(1);
+    expect(call999[0]).toHaveAttribute('href', 'tel:999');
+    const kaan = screen.getAllByRole('link', { name: /Kaan Pete Roi/i });
+    expect(kaan).toHaveLength(1);
+    expect(kaan[0]).toHaveAttribute('href', 'tel:09612119911');
+  });
+});
