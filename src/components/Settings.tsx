@@ -66,7 +66,6 @@ import { IconCheck } from './icons';
 import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
 import PinLockSettings from './PinLockSettings';
-import E2eeSettings from './E2eeSettings';
 import EmergencyContacts from './EmergencyContacts';
 const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
 import ShareCards from './ShareCards';
@@ -1713,8 +1712,6 @@ export default function Settings({
           {/* PIN lock (#80): optional, device-local, off by default */}
           <PinLockSettings />
 
-          {/* E2EE cloud sync (#331 phase 1 pilot): opt-in only */}
-          <E2eeSettings uid={uid} />
 
 
           <SettingsSectionHeading
