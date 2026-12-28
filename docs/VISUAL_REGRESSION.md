@@ -17,7 +17,8 @@ Bangla, night theme and mobile widths before users do.
   Chromium install (browser binaries are cached).
 
 Suite: `tests/visual/visual.suite.ts`, config:
-`playwright.visual.config.ts`, baselines:
+`playwright.visual.config.ts`, typecheck project:
+`tsconfig.visual.json`, baselines:
 `tests/visual/__screenshots__/*.png`.
 
 ## Determinism
