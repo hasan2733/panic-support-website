@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  PIN_ATTEMPTS_KEY,
+  PIN_BASE_LOCKOUT_MS,
+  PIN_MAX_FREE_ATTEMPTS,
   PIN_PBKDF2_ITERATIONS,
   PIN_STORAGE_KEY,
   clearPin,
@@ -195,4 +198,63 @@ describe('device PIN lock (#80)', () => {
     await expect(setPin('12')).rejects.toThrow(/4 to 6 digits/);
     expect(hasPin()).toBe(false);
   });
+
+  it('fails closed on corrupt, non-numeric, or negative attempt records (#509)', async () => {
+    await seedV2Pin('2468');
+    const now = 1_700_000_000_000;
+    const badValues = [
+      '',
+      'not-json',
+      'null',
+      '[]',
+      '"hello"',
+      JSON.stringify({ fails: '0', lockedUntil: 0 }),
+      JSON.stringify({ fails: 0, lockedUntil: '0' }),
+      JSON.stringify({ fails: -1, lockedUntil: 0 }),
+      JSON.stringify({ fails: 0, lockedUntil: -100 }),
+      JSON.stringify({ fails: 1.5, lockedUntil: 0 }),
+      JSON.stringify({ fails: 0 }),
+      JSON.stringify({ lockedUntil: 0 }),
+    ];
+
+    for (const bad of badValues) {
+      localStorage.setItem(PIN_ATTEMPTS_KEY, bad);
+      expect(pinLockoutSeconds(now)).toBe(PIN_BASE_LOCKOUT_MS / 1000);
+      const rewritten = JSON.parse(
+        localStorage.getItem(PIN_ATTEMPTS_KEY) ?? '{}',
+      ) as { fails: number; lockedUntil: number };
+      expect(rewritten).toEqual({
+        fails: PIN_MAX_FREE_ATTEMPTS,
+        lockedUntil: now + PIN_BASE_LOCKOUT_MS,
+      });
+    }
+
+    // Even the correct PIN is blocked while the fail-closed lockout is active.
+    localStorage.setItem(PIN_ATTEMPTS_KEY, '{corrupt');
+    await expect(verifyPin('2468')).resolves.toBe(false);
+    expect(pinLockoutSeconds()).toBeGreaterThan(0);
+
+    // An absent record still starts at zero (no lockout).
+    localStorage.removeItem(PIN_ATTEMPTS_KEY);
+    expect(pinLockoutSeconds(now)).toBe(0);
+    await expect(verifyPin('2468')).resolves.toBe(true);
+  });
+
+  it('keeps valid attempt records unchanged (#509)', () => {
+    const now = 1_700_000_000_000;
+    const valid = { fails: 2, lockedUntil: 0 };
+    localStorage.setItem(PIN_ATTEMPTS_KEY, JSON.stringify(valid));
+    expect(pinLockoutSeconds(now)).toBe(0);
+    expect(JSON.parse(localStorage.getItem(PIN_ATTEMPTS_KEY) ?? '{}')).toEqual(
+      valid,
+    );
+
+    const active = { fails: 5, lockedUntil: now + 12_000 };
+    localStorage.setItem(PIN_ATTEMPTS_KEY, JSON.stringify(active));
+    expect(pinLockoutSeconds(now)).toBe(12);
+    expect(JSON.parse(localStorage.getItem(PIN_ATTEMPTS_KEY) ?? '{}')).toEqual(
+      active,
+    );
+  });
 });
+

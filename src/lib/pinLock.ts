@@ -36,18 +36,46 @@ interface PinAttempts {
   lockedUntil: number;
 }
 
-function readAttempts(): PinAttempts {
+function failClosedAttempts(now: number): PinAttempts {
+  const locked: PinAttempts = {
+    fails: PIN_MAX_FREE_ATTEMPTS,
+    lockedUntil: now + PIN_BASE_LOCKOUT_MS,
+  };
+  writeAttempts(locked);
+  return locked;
+}
+
+function readAttempts(now: number = Date.now()): PinAttempts {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(PIN_ATTEMPTS_KEY);
-    if (!raw) return { fails: 0, lockedUntil: 0 };
-    const parsed = JSON.parse(raw) as Partial<PinAttempts>;
-    return {
-      fails: typeof parsed.fails === 'number' ? parsed.fails : 0,
-      lockedUntil:
-        typeof parsed.lockedUntil === 'number' ? parsed.lockedUntil : 0,
-    };
+    raw = localStorage.getItem(PIN_ATTEMPTS_KEY);
   } catch {
     return { fails: 0, lockedUntil: 0 };
+  }
+  if (raw === null) return { fails: 0, lockedUntil: 0 };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return failClosedAttempts(now);
+    }
+    const { fails, lockedUntil } = parsed as Partial<PinAttempts>;
+    if (
+      typeof fails !== 'number' ||
+      !Number.isInteger(fails) ||
+      fails < 0 ||
+      typeof lockedUntil !== 'number' ||
+      !Number.isFinite(lockedUntil) ||
+      lockedUntil < 0
+    ) {
+      return failClosedAttempts(now);
+    }
+    return { fails, lockedUntil };
+  } catch {
+    return failClosedAttempts(now);
   }
 }
 
@@ -61,14 +89,14 @@ function writeAttempts(attempts: PinAttempts): void {
 
 /** Seconds the unlock screen must wait before another try (0 = now). */
 export function pinLockoutSeconds(now: number = Date.now()): number {
-  const { lockedUntil } = readAttempts();
+  const { lockedUntil } = readAttempts(now);
   return lockedUntil <= now
     ? 0
     : Math.max(1, Math.ceil((lockedUntil - now) / 1000));
 }
 
 function recordFailedAttempt(now: number = Date.now()): void {
-  const attempts = readAttempts();
+  const attempts = readAttempts(now);
   attempts.fails += 1;
   if (attempts.fails >= PIN_MAX_FREE_ATTEMPTS) {
     const over = attempts.fails - PIN_MAX_FREE_ATTEMPTS;
