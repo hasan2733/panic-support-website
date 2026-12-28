@@ -151,8 +151,8 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
             <caption className="report-sr-only">{bn ? 'ঘুমের মানের সারসংক্ষেপ' : 'Sleep quality summary'}</caption>
             <thead><tr><th scope="col">{bn ? 'বিভাগ' : 'Measure'}</th><th scope="col">{bn ? 'মান' : 'Value'}</th></tr></thead>
             <tbody>
-              {qualityCounts.map(([k, v]) => <tr key={k}><th scope="row">{bn ? 'ঘুমের মান' : 'Sleep quality'}: {sleepQualityLabel(k, lang)}</th><td>{v} {bn ? 'বার' : 'times'}</td></tr>)}
-              {d.sleepQualityMean != null && <tr><th scope="row">{bn ? 'ঘুমের মান (চেক-ইন গড়)' : 'Sleep quality (check-in average)'}</th><td>{round1(d.sleepQualityMean)}/10 ({d.sleepQualityDays} {bn ? 'দিন' : 'days'})</td></tr>}
+              {qualityCounts.map(([k, v]) => <tr key={k}><th scope="row">{bn ? 'ঘুমের মান' : 'Sleep quality'}: {sleepQualityLabel(k, lang)}</th><td data-label={bn ? 'মান' : 'Value'}>{v} {bn ? 'বার' : 'times'}</td></tr>)}
+              {d.sleepQualityMean != null && <tr><th scope="row">{bn ? 'ঘুমের মান (চেক-ইন গড়)' : 'Sleep quality (check-in average)'}</th><td data-label={bn ? 'মান' : 'Value'}>{round1(d.sleepQualityMean)}/10 ({d.sleepQualityDays} {bn ? 'দিন' : 'days'})</td></tr>}
             </tbody>
           </table>
         : <p>{bn ? 'ঘুমের মান লগ হয়নি এই সময়ে।' : 'Sleep quality was not logged this period.'}</p>}
@@ -165,7 +165,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
         <table>
           <caption className="report-sr-only">{bn ? 'সময়-বিন্যাসের দৈনিক গড়' : 'Average daily time structuring'}</caption>
           <thead><tr><th scope="col">{bn ? 'ধরন' : 'Mode'}</th><th scope="col">{bn ? 'দৈনিক গড়' : 'Daily average'}</th><th scope="col">{bn ? 'শতাংশ' : 'Share of waking hours'}</th></tr></thead>
-          <tbody>{TIME_MODES.map((m) => <tr key={m}><th scope="row">{t.modes[m]}</th><td>{round1(d.timeAvgHours[m]) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}/{bn ? 'দিন' : 'day'}</td><td>{round1(d.timePct[m]) ?? '–'}% {bn ? 'জেগে থাকা সময়' : 'waking'}</td></tr>)}</tbody>
+          <tbody>{TIME_MODES.map((m) => <tr key={m}><th scope="row">{t.modes[m]}</th><td data-label={bn ? 'দৈনিক গড়' : 'Daily average'}>{round1(d.timeAvgHours[m]) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}/{bn ? 'দিন' : 'day'}</td><td data-label={bn ? 'শতাংশ' : 'Share of waking hours'}>{round1(d.timePct[m]) ?? '–'}% {bn ? 'জেগে থাকা সময়' : 'waking'}</td></tr>)}</tbody>
         </table>
         <p>{bn ? `${d.timeDays} দিনের সময়-বিন্যাস থেকে গড়; সব-শূন্য (অসম্পূর্ণ) দিন বাদ দেওয়া হয়েছে।` : `Averages from ${d.timeDays} days with a time split; all-zero (unfilled) days are excluded.`}</p>
       </> : <p>{t.noData}</p>}
@@ -206,9 +206,9 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
         ? <table>
             <caption className="report-sr-only">{bn ? 'প্যানিক ও সম্পর্কিত এপিসোডের তালিকা' : 'Logged episodes summary'}</caption>
             <thead><tr><th scope="col">{bn ? 'তারিখ' : 'Date'}</th><th scope="col">{bn ? 'ধরন' : 'Class'}</th><th scope="col">{bn ? 'তীব্রতা' : 'Intensity'}</th><th scope="col">{bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}</th><th scope="col">{bn ? 'পরে' : 'Afterwards'}</th></tr></thead>
-            <tbody>{shownEpisodes.map((e, i) => <tr key={i}><th scope="row">{e.date}</th><td>{classificationLabel(e.classification, lang)}</td><td>{e.intensity ?? '–'}/10</td>
-              <td>{[...e.symptoms.map((x) => (bn ? symptomBn(x) : x)), e.context].filter(Boolean).join(', ') || '–'}{e.whatHelped ? ` · ${bn ? 'সাহায্য করেছে' : 'helped'}: ${e.whatHelped}` : ''}</td>
-              <td>{e.afterwards || '–'}{e.minutesToNormal != null ? ` · ${e.minutesToNormal} ${bn ? 'মিনিট' : 'min'}` : ''}</td></tr>)}</tbody>
+            <tbody>{shownEpisodes.map((e, i) => <tr key={i}><th scope="row">{e.date}</th><td data-label={bn ? 'ধরন' : 'Class'}>{classificationLabel(e.classification, lang)}</td><td data-label={bn ? 'তীব্রতা' : 'Intensity'}>{e.intensity ?? '–'}/10</td>
+              <td data-label={bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}>{[...e.symptoms.map((x) => (bn ? symptomBn(x) : x)), e.context].filter(Boolean).join(', ') || '–'}{e.whatHelped ? ` · ${bn ? 'সাহায্য করেছে' : 'helped'}: ${e.whatHelped}` : ''}</td>
+              <td data-label={bn ? 'পরে' : 'Afterwards'}>{e.afterwards || '–'}{e.minutesToNormal != null ? ` · ${e.minutesToNormal} ${bn ? 'মিনিট' : 'min'}` : ''}</td></tr>)}</tbody>
           </table>
         : <p>{t.noData}</p>}
       {unified.all.length > shownEpisodes.length && <p>{bn ? `সর্বশেষ ${shownEpisodes.length}টি দেখানো হয়েছে, মোট ${unified.all.length}টির মধ্যে।` : `Showing the latest ${shownEpisodes.length} of ${unified.all.length} episodes.`}</p>}
@@ -220,14 +220,14 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
           <table>
             <caption className="report-sr-only">{bn ? 'অনুশীলনের কৌশল অনুযায়ী সংখ্যা' : 'Practice sessions by technique'}</caption>
             <thead><tr><th scope="col">{bn ? 'কৌশল' : 'Technique'}</th><th scope="col">{bn ? 'বার' : 'Sessions'}</th></tr></thead>
-            <tbody>{topCounts(practice.map((p) => p.techniqueId), 8).map(([k, v]) => <tr key={k}><th scope="row">{techniqueLabel(k, lang)}</th><td>{v}×</td></tr>)}</tbody>
+            <tbody>{topCounts(practice.map((p) => p.techniqueId), 8).map(([k, v]) => <tr key={k}><th scope="row">{techniqueLabel(k, lang)}</th><td data-label={bn ? 'বার' : 'Sessions'}>{v}×</td></tr>)}</tbody>
           </table></>
         : <p>{bn ? 'এই সময়ে কোনো অনুশীলন সেশন লগ হয়নি।' : 'No practice sessions logged this period.'}</p>}
       {exposure.length
         ? <table>
             <caption className="report-sr-only">{bn ? 'এক্সপোজার ধাপ ও চেষ্টা' : 'Exposure ladder steps and attempts'}</caption>
             <thead><tr><th scope="col">{bn ? 'এক্সপোজার ধাপ' : 'Exposure step'}</th><th scope="col">{bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}</th><th scope="col">{bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}</th><th scope="col">{bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}</th></tr></thead>
-            <tbody>{exposure.map((s, i) => { const last = s.attempts[s.attempts.length - 1]; return <tr key={i}><th scope="row">{s.title}</th><td>{s.fear}/10</td><td>{s.attempts.length}{s.attemptsTotal !== s.attempts.length ? ` (${bn ? 'মোট' : 'total'} ${s.attemptsTotal})` : ''}</td><td>{last ? `${last.date}: ${last.before} → ${last.after}` : '–'}</td></tr>; })}</tbody>
+            <tbody>{exposure.map((s, i) => { const last = s.attempts[s.attempts.length - 1]; return <tr key={i}><th scope="row">{s.title}</th><td data-label={bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}>{s.fear}/10</td><td data-label={bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}>{s.attempts.length}{s.attemptsTotal !== s.attempts.length ? ` (${bn ? 'মোট' : 'total'} ${s.attemptsTotal})` : ''}</td><td data-label={bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}>{last ? `${last.date}: ${last.before} → ${last.after}` : '–'}</td></tr>; })}</tbody>
           </table>
         : <p>{bn ? 'কোনো এক্সপোজার ধাপ নেই।' : 'No exposure-ladder steps.'}</p>}
     </Sec>

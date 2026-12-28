@@ -169,6 +169,7 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
         </summary>
         <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
         <table
+          className="responsive-data-table"
           style={{
             borderCollapse: 'collapse',
             marginTop: 6,
@@ -205,8 +206,8 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
                   {b.start}
                   {b.end !== b.start ? `–${b.end}` : ''}
                 </th>
-                <td style={{ paddingRight: 8 }}>{b.count}</td>
-                <td style={{ overflowWrap: 'anywhere' }}>
+                <td data-label={bn ? 'এপিসোড' : 'Episodes'} style={{ paddingRight: 8 }}>{b.count}</td>
+                <td data-label={bn ? 'অবস্থা' : 'State'} style={{ overflowWrap: 'anywhere' }}>
                   {b.state === 'panic'
                     ? bn
                       ? 'প্যানিক লগ হয়েছে'

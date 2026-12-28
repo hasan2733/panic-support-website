@@ -259,8 +259,8 @@ export default function SleepLogCard({
         {loading ? (
           <p className="text-sm text-mist-500">{t('sleep.loading')}</p>
         ) : (
-          <div className="max-h-64 overflow-auto rounded-xl border border-night-700/70">
-            <table className="w-full border-collapse text-left text-xs">
+          <div className="max-h-64 overflow-y-auto overflow-x-hidden rounded-xl border border-night-700/70 sm:overflow-auto">
+            <table className="responsive-data-table w-full border-collapse text-left text-xs">
               <caption className="sr-only">
                 {t('sleep.caption', { days })}
               </caption>
@@ -282,7 +282,7 @@ export default function SleepLogCard({
                   <tr key={row.key}>
                     <th
                       scope="row"
-                      className="whitespace-nowrap px-3 py-2 font-normal"
+                      className="px-3 py-2 font-normal sm:whitespace-nowrap"
                     >
                       {row.date.toLocaleDateString(
                         language === 'bn' ? 'bn-BD' : undefined,
@@ -292,7 +292,7 @@ export default function SleepLogCard({
                         },
                       )}
                     </th>
-                    <td className="px-3 py-2">
+                    <td data-label={t('sleep.sleep')} className="px-3 py-2">
                       {row.sleep ? (
                         <span className="flex items-center gap-2">
                           <span
@@ -310,7 +310,7 @@ export default function SleepLogCard({
                         <span aria-label={t('sleep.noEntry')}>—</span>
                       )}
                     </td>
-                    <td className="px-3 py-2">
+                    <td data-label={t('sleep.moodThatDay')} className="px-3 py-2">
                       {row.mood ? (
                         t(
                           `dash.mood${row.mood[0].toUpperCase()}${row.mood.slice(1)}` as StringKey,

@@ -210,16 +210,16 @@ export function EgogramChart({
         </div>
       )}
       {recent.length > 0 && (
-        <div className="mt-5 overflow-x-auto">
+        <div className="mt-5">
           <p className="mb-2 text-xs font-semibold text-mist-500">
             {L(lang, 'Daily reflection dots (last 14 check-ins)', 'দৈনিক প্রতিফলন বিন্দু (শেষ ১৪টি চেক-ইন)')}
           </p>
-          <table className="w-full min-w-[420px] text-center text-xs text-mist-500">
+          <table className="w-full table-fixed text-center text-xs text-mist-500">
             <thead>
               <tr>
-                <th className="py-1 text-left font-semibold">{L(lang, 'Date', 'তারিখ')}</th>
+                <th className="w-14 py-1 text-left font-semibold">{L(lang, 'Date', 'তারিখ')}</th>
                 {EGO_STATES.map((s) => (
-                  <th key={s.id} className="py-1 font-semibold">{s.id}</th>
+                  <th key={s.id} className="px-0.5 py-1 font-semibold">{s.id}</th>
                 ))}
               </tr>
             </thead>
@@ -228,9 +228,9 @@ export function EgogramChart({
                 const m = dailyEgoMeans(c);
                 return (
                   <tr key={c.date} className="border-t border-night-800">
-                    <td className="py-1.5 text-left">{c.date.slice(5)}</td>
+                    <td className="py-1.5 text-left text-[11px]">{c.date.slice(5)}</td>
                     {EGO_STATES.map((s) => (
-                      <td key={s.id} className="py-1.5">
+                      <td key={s.id} className="px-0.5 py-1.5">
                         {typeof m[s.id] === 'number' ? (
                           <span
                             className="inline-block rounded-full"
@@ -274,28 +274,28 @@ export function CheckInTable({
   return (
     <Card>
       <SectionTitle>{L(lang, 'Your check-ins', 'আপনার চেক-ইন')}</SectionTitle>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-xs text-mist-500">
+      <div className="sm:overflow-x-auto">
+        <table className="responsive-data-table w-full text-left text-xs text-mist-500 sm:min-w-[640px]">
           <thead>
             <tr className="border-b border-night-800">
-              <th className="py-2 pr-2">{L(lang, 'Date', 'তারিখ')}</th>
-              <th className="py-2 pr-2">{L(lang, 'Sleep', 'ঘুম')}</th>
+              <th scope="col" className="py-2 pr-2">{L(lang, 'Date', 'তারিখ')}</th>
+              <th scope="col" className="py-2 pr-2">{L(lang, 'Sleep', 'ঘুম')}</th>
               {TIME_CATEGORIES.map((c) => (
-                <th key={c.id} className="py-2 pr-2">{c.name[lang]}</th>
+                <th key={c.id} scope="col" className="py-2 pr-2">{c.name[lang]}</th>
               ))}
-              <th className="py-2 pr-2">{L(lang, 'Mood', 'মেজাজ')}</th>
-              <th className="py-2">{L(lang, 'Anxiety', 'উদ্বেগ')}</th>
+              <th scope="col" className="py-2 pr-2">{L(lang, 'Mood', 'মেজাজ')}</th>
+              <th scope="col" className="py-2">{L(lang, 'Anxiety', 'উদ্বেগ')}</th>
             </tr>
           </thead>
           <tbody>
             {sorted.map((c) => (
-              <tr key={c.date} className="border-b border-night-800/60">
-                <td className="py-2 pr-2 font-semibold text-mist-300">{c.date}</td>
-                <td className="py-2 pr-2">
+              <tr key={c.date} className="sm:border-b sm:border-night-800/60">
+                <td data-row-header="true" className="py-2 pr-2 font-semibold text-mist-300">{c.date}</td>
+                <td data-label={L(lang, 'Sleep', 'ঘুম')} className="py-2 pr-2">
                   {L(lang, `${c.sleepHours}h`, `${c.sleepHours}ঘ`)}
                 </td>
                 {TIME_CATEGORIES.map((cat) => (
-                  <td key={cat.id} className="py-2 pr-2">
+                  <td key={cat.id} data-label={cat.name[lang]} className="py-2 pr-2">
                     {L(
                       lang,
                       `${c.time[cat.id] || 0}h`,
@@ -303,8 +303,8 @@ export function CheckInTable({
                     )}
                   </td>
                 ))}
-                <td className="py-2 pr-2">{c.mood ?? '—'}</td>
-                <td className="py-2">{c.anxietyAvg ?? '—'}</td>
+                <td data-label={L(lang, 'Mood', 'মেজাজ')} className="py-2 pr-2">{c.mood ?? '—'}</td>
+                <td data-label={L(lang, 'Anxiety', 'উদ্বেগ')} className="py-2">{c.anxietyAvg ?? '—'}</td>
               </tr>
             ))}
           </tbody>

@@ -277,21 +277,17 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         }
       />
       <LoadErrorNotice message={loadError} />
-      <p className="mb-6 text-sm leading-relaxed text-mist-500">
-        {language === 'bn' ? FAITH_INTRO_BN : FAITH_INTRO}
-      </p>
 
-      <SectionTitle
-        sub={tr(
-          'Islam, Hinduism, Christianity, or secular/agnostic reflection — equal options, nothing pre-selected, changeable or clearable at any time here or in Settings.',
-          'ইসলাম, হিন্দুধর্ম, খ্রিস্টধর্ম, বা ধর্মনিরপেক্ষ/অজ্ঞেয়বাদী ভাবনা — সমান বিকল্প, কিছুই আগে থেকে বেছে দেওয়া নয়, এখানে বা সেটিংসে যেকোনো সময় বদলানো বা মোছা যায়।',
-        )}
-      >
+      <SectionTitle>
         {tr('Faith & reflection choice', 'ধর্ম ও ভাবনার পছন্দ')}
       </SectionTitle>
-      <Card className="mb-8">
+      <Card className="mb-5 p-3.5 sm:mb-8 sm:p-6">
         <FaithChooser />
       </Card>
+
+      <p className="mb-5 text-sm leading-relaxed text-mist-500">
+        {language === 'bn' ? FAITH_INTRO_BN : FAITH_INTRO}
+      </p>
 
       {faithChoice === null && (
         <Card className="mb-8">

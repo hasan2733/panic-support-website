@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Episode, MoodLog } from '../types';
 import type { DailyCheckIn } from '../lib/checkin';
 import {
@@ -18,11 +18,32 @@ const TREND_WIDTH = 600;
 // dominated the dashboard. 180 + the max-width wrapper below keeps it
 // readable without taking over the card.
 const TREND_HEIGHT = 180;
+const MOBILE_TREND_WIDTH = 360;
+const MOBILE_TREND_HEIGHT = 200;
 const TREND_LEFT = 36;
 const TREND_RIGHT = 12;
 const TREND_TOP = 10;
 const TREND_BOTTOM = 28;
 const MIN_PERIOD_RECORDS = 3;
+
+function useIsNarrowChart(): boolean {
+  const [narrow, setNarrow] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 639px)').matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return undefined;
+    }
+    const mq = window.matchMedia('(max-width: 639px)');
+    const update = () => setNarrow(mq.matches);
+    update();
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
+  return narrow;
+}
 
 type TrendView = 'both' | 'moods' | 'episodes';
 
@@ -54,6 +75,9 @@ export default function ProgressTrendChart({
     placement: 'above' | 'below';
   } | null>(null);
   const [view, setView] = useState<TrendView>('both');
+  const isNarrow = useIsNarrowChart();
+  const chartWidth = isNarrow ? MOBILE_TREND_WIDTH : TREND_WIDTH;
+  const chartHeight = isNarrow ? MOBILE_TREND_HEIGHT : TREND_HEIGHT;
 
   const buckets = useMemo(() => {
     const today = new Date();
@@ -199,9 +223,9 @@ export default function ProgressTrendChart({
       ? null
       : ((10 - latestFifteenAverageIntensity) / 9) * 100;
 
-  const plotWidth = TREND_WIDTH - TREND_LEFT - TREND_RIGHT;
-  const plotHeight = TREND_HEIGHT - TREND_TOP - TREND_BOTTOM;
-  const chartBottom = TREND_HEIGHT - TREND_BOTTOM;
+  const plotWidth = chartWidth - TREND_LEFT - TREND_RIGHT;
+  const plotHeight = chartHeight - TREND_TOP - TREND_BOTTOM;
+  const chartBottom = chartHeight - TREND_BOTTOM;
   const maxValue = Math.max(
     1,
     ...buckets.map((bucket) =>
@@ -287,7 +311,7 @@ export default function ProgressTrendChart({
         <div
           role="group"
           aria-label={tr('Choose which progress trends to show', 'কোন অগ্রগতির ধারা দেখাবেন বেছে নিন')}
-          className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-night-700 bg-night-900/40 p-1 sm:inline-flex sm:w-auto sm:rounded-full"
+          className="flex w-full flex-wrap gap-1 rounded-2xl border border-night-700 bg-night-900/40 p-1 sm:inline-flex sm:w-auto sm:flex-nowrap sm:rounded-full"
         >
         {([
           ['both', 'All activity'],
@@ -310,17 +334,17 @@ export default function ProgressTrendChart({
               setView(id);
               setHoveredDay(null);
             }}
-            className={`flex min-h-11 min-w-0 items-center justify-center truncate rounded-xl px-1.5 py-1.5 text-xs font-medium transition-colors sm:rounded-full sm:px-3 ${
+            className={`flex min-h-11 flex-1 items-center justify-center rounded-xl px-2.5 py-2 text-center text-xs font-medium leading-tight whitespace-normal transition-colors sm:flex-none sm:whitespace-nowrap sm:rounded-full sm:px-3 ${
               view === id
                 ? 'bg-glow-400/15 text-glow-300 shadow-sm'
                 : 'text-mist-500 hover:bg-night-800 hover:text-mist-300'
             }`}
           >
             {id === 'moods' && (
-              <span className="mr-1.5 inline-block h-0.5 w-3 align-middle rounded-full bg-glow-400" />
+              <span className="mr-1.5 inline-block h-0.5 w-3 shrink-0 align-middle rounded-full bg-glow-400" />
             )}
             {id === 'episodes' && (
-              <span className="mr-1.5 inline-block h-2.5 w-2.5 align-middle rounded-sm bg-softblue-300" />
+              <span className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 align-middle rounded-sm bg-softblue-300" />
             )}
             {tr(label, { both: 'সব কার্যকলাপ', moods: 'মেজাজ চেক-ইন', episodes: 'এপিসোড' }[id])}
           </button>
@@ -423,14 +447,14 @@ export default function ProgressTrendChart({
 
       <div className="relative mx-auto w-full max-w-[760px]">
         <svg
-          viewBox={`0 0 ${TREND_WIDTH} ${TREND_HEIGHT}`}
+          viewBox={`0 0 ${chartWidth} ${chartHeight}`}
           className="h-auto w-full"
           role="img"
           aria-label={tr('30-day trend chart', '30 দিনের ধারার চার্ট')}
           aria-describedby="trend-summary"
           onPointerMove={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
-            const chartX = ((event.clientX - bounds.left) / bounds.width) * TREND_WIDTH;
+            const chartX = ((event.clientX - bounds.left) / bounds.width) * chartWidth;
             const pointerY = event.clientY - bounds.top;
             const placement = pointerY > 72 ? 'above' : 'below';
             const index = Math.max(
@@ -455,7 +479,7 @@ export default function ProgressTrendChart({
               <g key={tickValue}>
                 <line
                   x1={TREND_LEFT}
-                  x2={TREND_WIDTH - TREND_RIGHT}
+                  x2={chartWidth - TREND_RIGHT}
                   y1={yPosition}
                   y2={yPosition}
                   className="stroke-mist-500/20"
@@ -466,7 +490,7 @@ export default function ProgressTrendChart({
                   x={TREND_LEFT - 8}
                   y={yPosition + 3}
                   textAnchor="end"
-                  className="fill-mist-500 [font-size:20px] sm:[font-size:12px]"
+                  className="fill-mist-500 [font-size:14px] sm:[font-size:12px]"
                 >
                   {tickValue}
                 </text>
@@ -509,13 +533,13 @@ export default function ProgressTrendChart({
             />
           ))}
 
-          {[0, 7, 14, 21, 29].map((index) => (
+          {(isNarrow ? [0, 14, 29] : [0, 7, 14, 21, 29]).map((index) => (
             <text
               key={buckets[index].key}
               x={x(index)}
-              y={TREND_HEIGHT - 8}
+              y={chartHeight - 8}
               textAnchor={index === 29 ? 'end' : index === 0 ? 'start' : 'middle'}
-              className="fill-mist-500 [font-size:20px] sm:[font-size:12px]"
+              className="fill-mist-500 text-xs"
             >
               {buckets[index].date.toLocaleDateString(undefined, {
                 month: 'short',
@@ -552,8 +576,8 @@ export default function ProgressTrendChart({
           <summary className="w-fit cursor-pointer rounded text-xs font-medium text-mist-300 underline decoration-mist-500/50 underline-offset-4 hover:text-mist-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400">
             {tr('View daily data for the last 30 days', 'গত 30 দিনের প্রতিদিনের তথ্য দেখুন')}
           </summary>
-          <div className="mt-3 max-h-72 overflow-auto rounded-xl border border-night-700/70">
-            <table className="w-full border-collapse text-left text-xs">
+          <div className="mt-3 max-h-72 overflow-y-auto overflow-x-hidden rounded-xl border border-night-700/70 sm:overflow-auto">
+            <table className="responsive-data-table w-full border-collapse text-left text-xs">
               <caption className="sr-only">
                 {tr('Daily mood check-in and episode counts for the last 30 days', 'গত 30 দিনের প্রতিদিনের মেজাজ চেক-ইন ও এপিসোডের সংখ্যা')}
               </caption>
@@ -583,10 +607,10 @@ export default function ProgressTrendChart({
                       })}
                     </th>
                     {showMoods && (
-                      <td className="px-3 py-2 text-right">{bucket.moods}</td>
+                      <td data-label={tr('Mood check-ins', 'মেজাজ চেক-ইন')} className="px-3 py-2 text-right">{bucket.moods}</td>
                     )}
                     {showEpisodes && (
-                      <td className="px-3 py-2 text-right">{bucket.episodes}</td>
+                      <td data-label={tr('Episodes', 'এপিসোড')} className="px-3 py-2 text-right">{bucket.episodes}</td>
                     )}
                   </tr>
                 ))}

@@ -329,13 +329,13 @@ describe('P1 honesty: plurality, per-field tier, insufficient recurring', () => 
       episodePatterns(at([19, 19, 19, 8, 8, 13, 13, 2, 2])),
       'en',
     ).join(' ');
-    expect(plurality).toContain('The largest group was logged in the evening (6–12) (3 of 9');
+    expect(plurality).toContain('The largest group was logged in the evening (6pm–12am) (3 of 9');
     expect(plurality).not.toContain('Most were logged');
     const majority = episodePatternSummary(
       episodePatterns(at([19, 19, 19, 19, 19, 8, 8, 13, 2])),
       'en',
     ).join(' ');
-    expect(majority).toContain('Most were logged in the evening (6–12) (5 of 9');
+    expect(majority).toContain('Most were logged in the evening (6pm–12am) (5 of 9');
     const bnPlurality = episodePatternSummary(
       episodePatterns(at([19, 19, 19, 8, 8, 13, 13, 2, 2])),
       'bn',
@@ -384,6 +384,21 @@ describe('P1 honesty: plurality, per-field tier, insufficient recurring', () => 
     // Time answered 6 of 12: early tier wording, not clearer.
     expect(s).toContain('time recorded for 6 of 12 episodes');
     expect(s).toContain('An early picture');
+  });
+
+  it('English time-of-day labels use distinct, unambiguous 12-hour ranges', () => {
+    const labels = (['night', 'morning', 'afternoon', 'evening'] as const).map(
+      (id) => timeOfDayLabel(id, 'en'),
+    );
+    expect(labels).toEqual([
+      'Night (12am–6am)',
+      'Morning (6am–12pm)',
+      'Afternoon (12pm–6pm)',
+      'Evening (6pm–12am)',
+    ]);
+    expect(new Set(labels).size).toBe(4);
+    const ranges = labels.map((label) => label.match(/\(([^)]+)\)/)?.[1]);
+    expect(new Set(ranges).size).toBe(4);
   });
 
   it('Bangla time-of-day labels use distinct, unambiguous 24-hour ranges', () => {

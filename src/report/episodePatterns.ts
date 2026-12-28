@@ -398,10 +398,10 @@ export const timeOfDayLabel = (id: string, lang: Lang): string =>
       )[id] ?? id)
     : ((
         {
-          night: 'Night (12–6)',
-          morning: 'Morning (6–12)',
-          afternoon: 'Afternoon (12–6)',
-          evening: 'Evening (6–12)',
+          night: 'Night (12am–6am)',
+          morning: 'Morning (6am–12pm)',
+          afternoon: 'Afternoon (12pm–6pm)',
+          evening: 'Evening (6pm–12am)',
         } as Record<string, string>
       )[id] ?? id);
 

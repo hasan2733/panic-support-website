@@ -56,7 +56,7 @@ export default function FaithChooser() {
 
   return (
     <div>
-      <p className="mb-3 text-sm leading-relaxed text-mist-300">
+      <p className="mb-2 text-xs leading-snug text-mist-300 sm:mb-3 sm:text-sm sm:leading-relaxed">
         {tr(
           'Choose a faith or reflection path only if you want one. Nothing is selected for you, and we never guess your religion. You can change or clear this at any time.',
           'চাইলে তবেই একটি ধর্ম বা ভাবনার পথ বেছে নিন। আপনার জন্য কিছুই আগে থেকে বেছে দেওয়া হয় না, আর আমরা কখনও আপনার ধর্ম অনুমান করি না। যেকোনো সময় এটি বদলাতে বা মুছে দিতে পারেন।',
@@ -66,13 +66,13 @@ export default function FaithChooser() {
         <legend className="sr-only">
           {tr('Faith or reflection path', 'ধর্ম বা ভাবনার পথ')}
         </legend>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
           {OPTIONS.map((option) => {
             const selected = faithChoice === option.id;
             return (
               <label
                 key={option.id}
-                className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3 ${
+                className={`flex min-h-11 min-w-0 cursor-pointer items-start gap-2 rounded-2xl border px-2.5 py-2 sm:gap-3 sm:px-4 sm:py-3 ${
                   selected
                     ? 'border-glow-400/60 bg-glow-500/15'
                     : 'border-night-700/70 hover:border-glow-400/35'
@@ -84,13 +84,13 @@ export default function FaithChooser() {
                   value={option.id}
                   checked={selected}
                   onChange={() => setFaithChoice(option.id)}
-                  className="mt-1 h-4 w-4 shrink-0 accent-teal-300"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-teal-300 sm:mt-1"
                 />
-                <span>
-                  <span className="block text-sm font-semibold text-mist-50">
+                <span className="min-w-0">
+                  <span className="block wrap-anywhere text-xs font-semibold leading-snug text-mist-50 sm:text-sm">
                     {tr(option.labelEn, option.labelBn)}
                   </span>
-                  <span className="mt-0.5 block text-xs leading-relaxed text-mist-400">
+                  <span className="mt-0.5 block text-[11px] leading-snug text-mist-400 sm:text-xs sm:leading-relaxed">
                     {tr(option.hintEn, option.hintBn)}
                   </span>
                 </span>
@@ -99,7 +99,7 @@ export default function FaithChooser() {
           })}
         </div>
       </fieldset>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 sm:mt-3">
         <p role="status" className="text-xs leading-relaxed text-mist-400">
           {faithChoice === null
             ? tr(
