@@ -112,3 +112,8 @@ Local results are for debugging the flow (navigation, seeding,
 waits). A local pass/fail does not prove the CI result, and
 locally generated baselines must never be committed — use the
 label workflow above so the committed PNGs come from CI.
+
+The suite and config are typechecked by `tsconfig.visual.json`
+(DOM lib, because the suite seeds browser globals via
+`page.addInitScript`/`page.evaluate`); `tsconfig.node.json`
+excludes `tests/visual` so the Node-only project stays DOM-free.
