@@ -64,6 +64,7 @@ import {
   readCompanionEnabled,
 } from './lib/companionEnabled';
 import GuestSignInPrompt from './components/GuestSignInPrompt';
+import KeyboardShortcutHelp from './components/KeyboardShortcutHelp';
 import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
 
 // Heavier screens (including the signed-in Dashboard, which pulls in
@@ -1019,6 +1020,7 @@ function Shell() {
       />
 
       {!companionOpen && <OfflineNotice />}
+      <KeyboardShortcutHelp />
       <Suspense fallback={null}>
         <DataSaverSuggestion />
       </Suspense>
