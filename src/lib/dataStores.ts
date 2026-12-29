@@ -761,24 +761,6 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
-    // Comfort toggles (lib/comfortPrefs.ts, #195/#197): device-only
-    // preferences like appearance/language.
-    id: 'ambientBreathing',
-    kind: 'device-only',
-    key: () => 'psw_ambient_breathing',
-    exportable: true,
-    clearOnWipe: false,
-    clearOnLogout: false,
-  },
-  {
-    id: 'gentleVibration',
-    kind: 'device-only',
-    key: () => 'psw_gentle_vibration',
-    exportable: true,
-    clearOnWipe: false,
-    clearOnLogout: false,
-  },
-  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',
@@ -797,6 +779,18 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'panicIntent',
     kind: 'session-only',
     key: () => 'psw_panic_intent',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Stale-chunk recovery loop guard (pwa/staleChunkRecovery.ts,
+    // #332): sessionStorage timestamp of the one recovery reload.
+    // Transient device state, never exported; cleared on
+    // wipe/logout like panicIntent.
+    id: 'staleChunkReload',
+    kind: 'session-only',
+    key: () => 'psw_stale_chunk_reload_at',
     exportable: false,
     clearOnWipe: true,
     clearOnLogout: true,
