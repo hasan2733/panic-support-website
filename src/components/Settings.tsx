@@ -71,6 +71,7 @@ import PinLockSettings from './PinLockSettings';
 import EmergencyContacts from './EmergencyContacts';
 const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
 const E2eeSettings = lazy(() => import('./E2eeSettings'));
+const SecureExportCard = lazy(() => import('./SecureExportCard'));
 import ShareCards from './ShareCards';
 import {
   DEFAULT_REMINDER,
@@ -3022,6 +3023,10 @@ export default function Settings({
               )}
             </div>
           </Card>
+
+          <Suspense fallback={null}>
+            <SecureExportCard uid={uid} />
+          </Suspense>
 
           {/* Disclaimer + Account */}
           <Card>
