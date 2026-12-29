@@ -491,6 +491,16 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     many: 'safety plan',
     bn: 'সেফটি প্ল্যান',
   },
+  ambientBreathing: {
+    one: 'ambient breathing setting',
+    many: 'ambient breathing setting',
+    bn: 'পরিবেশগত শ্বাস সেটিং',
+  },
+  gentleVibration: {
+    one: 'gentle vibration setting',
+    many: 'gentle vibration setting',
+    bn: 'হালকা কম্পন সেটিং',
+  },
 };
 
 export const COLLECTION_LABEL_IDS = Object.keys(COLLECTION_LABELS);

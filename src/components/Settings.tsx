@@ -155,6 +155,8 @@ const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
   faithChoice: ['faith choice', 'বিশ্বাসের পছন্দ'],
   companionChoice: ['companion choice', 'সঙ্গীর পছন্দ'],
   companionPrefs: ['companion settings', 'সঙ্গীর সেটিংস'],
+  ambientBreathing: ['ambient breathing setting', 'পরিবেশগত শ্বাস সেটিং'],
+  gentleVibration: ['gentle vibration setting', 'হালকা কম্পন সেটিং'],
   backupTooLargeToRestore: [
     'a backup this large cannot be restored by the app yet — please keep this file safe and contact support before deleting anything',
     'এত বড় ব্যাকআপ অ্যাপ এখনো ফিরিয়ে আনতে পারে না — ফাইলটি নিরাপদে রাখুন এবং কিছু মোছার আগে সহায়তায় যোগাযোগ করুন',
