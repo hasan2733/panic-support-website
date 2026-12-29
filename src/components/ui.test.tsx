@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Chip, EmptyState, GhostButton, LogoMark, PrimaryButton, Switch, confirmDialog } from './ui';
+import { Chip, EmptyState, GhostButton, LogoMark, NewTabHint, PrimaryButton, Switch, confirmDialog } from './ui';
 import {
   IconBook,
   IconCalendarCheck,
@@ -286,3 +286,32 @@ describe('press feedback (#194)', () => {
   });
 });
 
+describe('NewTabHint (#485)', () => {
+  it('announces new tab in English by default', () => {
+    localStorage.removeItem('psw_language');
+    render(
+      <a href="https://example.com" target="_blank" rel="noopener noreferrer">
+        Example <NewTabHint />
+      </a>,
+    );
+    expect(
+      screen.getByRole('link', { name: 'Example (opens in a new tab)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('announces new tab in Bangla when Bangla is selected', () => {
+    localStorage.setItem('psw_language', 'bn');
+    try {
+      render(
+        <a href="https://example.com" target="_blank" rel="noopener noreferrer">
+          উদাহরণ <NewTabHint />
+        </a>,
+      );
+      expect(
+        screen.getByRole('link', { name: 'উদাহরণ (নতুন ট্যাবে খুলবে)' }),
+      ).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('psw_language');
+    }
+  });
+});

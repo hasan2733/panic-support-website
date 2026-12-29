@@ -358,3 +358,150 @@ for (const lang of ['en', 'bn'] as Lang[]) {
     });
   });
 }
+
+/*
+ * #210 scroll-shrink proof, reconciled with #626/#629/#647:
+ * scrolling the transcript shrinks the stage header and grows the
+ * sheet to transcript-open geometry on phone (avatar .36 / sheet
+ * .68, no middle gap, chips hidden), desktop side panel is a
+ * no-op, and scrolled+speaking keeps the #629 subtitle overlay
+ * (56dvh face plate, caption below the chin, footer-only panel)
+ * instead of the shrunk geometry. Exactly one visible tel:999,
+ * Kaan 09612-119911 and the composer stay reachable throughout;
+ * 200%-zoom emulation (half viewport) keeps them on screen.
+ * Synthetic spacer only — no real chat content in screenshots.
+ */
+for (const lang of ['en', 'bn'] as Lang[]) {
+  test.describe(`companion scroll shrink #210 ${lang}`, () => {
+    test.use({ locale: lang === 'bn' ? 'bn-BD' : 'en-US' });
+
+    test(`scroll shrinks stage, speaking overlay wins ${lang}`, async ({
+      page,
+    }, testInfo) => {
+      await openCompanion(page, lang);
+      await chooseCompanion(page, lang);
+      const avatar = page.locator('[data-avatar-state]').first();
+      // Greeting speaks first, then finishes so the sheet scrolls.
+      await expect(avatar).toHaveAttribute('data-avatar-state', 'speaking', {
+        timeout: 8_000,
+      });
+      await expect(avatar).toHaveAttribute('data-avatar-state', 'idle', {
+        timeout: 25_000,
+      });
+      const before = await layoutGeometry(page);
+      await page.evaluate(() => {
+        const log = document.querySelector('.cp-transcript') as HTMLElement;
+        const spacer = document.createElement('div');
+        spacer.style.height = '1600px';
+        spacer.textContent = 'Synthetic scroll spacer';
+        log.appendChild(spacer);
+        log.scrollTop = 320;
+        log.dispatchEvent(new Event('scroll', { bubbles: true }));
+      });
+      await expect(page.locator('.companion-root')).toHaveClass(/cp-scrolled/);
+      await page.waitForTimeout(350);
+      const g = await layoutGeometry(page);
+      expect(await visible999(page)).toBe(1);
+      expect(
+        await page.locator('a[href="tel:+8809612119911"]:visible').count(),
+      ).toBe(1);
+      const kaanText = await page
+        .locator('a[href="tel:+8809612119911"]:visible')
+        .first()
+        .innerText();
+      expect(kaanText).toContain('09612-119911');
+      expect(await hasHorizontalOverflow(page)).toBe(false);
+      const composer = page.locator('textarea:visible').first();
+      await expect(composer).toBeVisible();
+      expect(g.composer!.bottom).toBeLessThanOrEqual(g.vh + 1);
+      if (testInfo.project.name === 'mobile') {
+        // Shrunk phone geometry = transcript-open (.36 / .68).
+        expect(g.avatar!.height).toBeLessThan(before.avatar!.height);
+        expect(g.avatar!.height).toBeGreaterThanOrEqual(g.vh * 0.33);
+        expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * 0.39);
+        expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.64);
+        expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.72);
+        // No empty middle gap: sheet top overlaps the portrait.
+        expect(g.panel!.top).toBeLessThanOrEqual(g.avatar!.bottom);
+        // Chips band is hidden while scrolled.
+        expect(!g.chips || g.chips.height === 0).toBe(true);
+      } else {
+        // Desktop: side panel unchanged, no shrink.
+        expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.9);
+        expect(Math.abs(g.avatar!.height - before.avatar!.height)).toBeLessThan(
+          2,
+        );
+      }
+      await capture(page, testInfo, `companion-scroll-shrunk-${lang}`);
+
+      // Scrolled + speaking: replay the greeting; the #629 subtitle
+      // overlay must win over the shrunk geometry on phone. The
+      // fixed-date seed freezes the audio replay clock, so restore
+      // the real Date constructor (FakeDate's superclass) first.
+      await page.evaluate(() => {
+        (window as unknown as { Date: DateConstructor }).Date =
+          Object.getPrototypeOf(window.Date) as DateConstructor;
+      });
+      await page
+        .getByRole('button', {
+          name: lang === 'bn' ? 'আরও নিয়ন্ত্রণ' : 'More controls',
+        })
+        .click();
+      await page
+        .getByRole('button', {
+          name: lang === 'bn' ? 'শুভেচ্ছা শুনুন' : 'Hear greeting',
+        })
+        .click();
+      await expect(avatar).toHaveAttribute('data-avatar-state', 'speaking', {
+        timeout: 8_000,
+      });
+      await expect(page.locator('.companion-root')).toHaveClass(/cp-scrolled/);
+      await expect(page.locator('.companion-root')).toHaveClass(/cp-live/);
+      await page.waitForTimeout(350);
+      const live = await layoutGeometry(page);
+      expect(await visible999(page)).toBe(1);
+      await expect(composer).toBeVisible();
+      expect(live.composer!.bottom).toBeLessThanOrEqual(live.vh + 1);
+      if (testInfo.project.name === 'mobile') {
+        // Face plate back to 56dvh, panel footer-only, subtitle
+        // stack below the chin (upper 55% of plate clear).
+        expect(live.avatar!.height).toBeGreaterThanOrEqual(live.vh * 0.52);
+        expect(live.avatar!.height).toBeLessThanOrEqual(live.vh * 0.6);
+        expect(live.panel!.height).toBeLessThanOrEqual(live.vh * 0.27);
+        expect(live.caption).not.toBeNull();
+        expect(live.caption!.height).toBeGreaterThan(0);
+        expect(live.caption!.top).toBeGreaterThanOrEqual(
+          live.avatar!.top + live.avatar!.height * 0.55,
+        );
+        await expect(page.locator('.cp-caption-card:visible')).toHaveCount(1);
+      }
+      await capture(
+        page,
+        testInfo,
+        `companion-scroll-shrunk-speaking-${lang}`,
+      );
+
+      // After speaking, shrunk geometry returns; then 200% zoom
+      // emulation (half CSS viewport) keeps safety + composer.
+      await expect(avatar).toHaveAttribute('data-avatar-state', 'idle', {
+        timeout: 25_000,
+      });
+      await page.waitForTimeout(350);
+      if (testInfo.project.name === 'mobile') {
+        const back = await layoutGeometry(page);
+        expect(back.panel!.height).toBeGreaterThanOrEqual(back.vh * 0.64);
+        expect(back.panel!.height).toBeLessThanOrEqual(back.vh * 0.72);
+      }
+      const viewport = page.viewportSize()!;
+      await page.setViewportSize({
+        width: Math.round(viewport.width / 2),
+        height: Math.round(viewport.height / 2),
+      });
+      await page.waitForTimeout(300);
+      expect(await visible999(page)).toBe(1);
+      expect(await hasHorizontalOverflow(page)).toBe(false);
+      await expect(composer).toBeVisible();
+      await capture(page, testInfo, `companion-scroll-shrunk-zoom200-${lang}`);
+    });
+  });
+}

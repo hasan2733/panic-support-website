@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Card, PageHeader, PrimaryButton, Screen } from './ui';
+import { Card, PageHeader, PrimaryButton, Screen, NewTabHint } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import { IconGround } from './icons';
 import { HospitalMap } from './HospitalMap';
@@ -763,7 +763,7 @@ export function EmergencyMap() {
             rel="noopener noreferrer"
           >
             {tr('Or open a map search instead', 'অথবা বদলে মানচিত্র অনুসন্ধান খুলুন')}
-          </a>
+           <NewTabHint /></a>
         </Card>
       )}
 
@@ -880,7 +880,7 @@ export function EmergencyMap() {
               rel="noopener noreferrer"
             >
               {tr('Open map search for hospitals near me', 'আমার কাছের হাসপাতালের জন্য মানচিত্র অনুসন্ধান খুলুন')}
-            </a>
+             <NewTabHint /></a>
           </div>
         </Card>
       )}
@@ -1062,7 +1062,7 @@ export function EmergencyMap() {
             rel="noopener noreferrer"
           >
             {tr('Open map search for hospitals near me', 'আমার কাছের হাসপাতালের জন্য মানচিত্র অনুসন্ধান খুলুন')}
-          </a>
+           <NewTabHint /></a>
         </Card>
       )}
 
@@ -1119,7 +1119,7 @@ export function EmergencyMap() {
                 rel="noopener noreferrer"
               >
                 {tr('Open map search for hospitals near me', 'আমার কাছের হাসপাতালের জন্য মানচিত্র অনুসন্ধান খুলুন')}
-              </a>
+               <NewTabHint /></a>
             </Card>
           ) : (
             <div className="space-y-3">
@@ -1194,7 +1194,7 @@ export function EmergencyMap() {
                                 /^https?:\/\//,
                                 '',
                               )}
-                            </a>
+                             <NewTabHint /></a>
                           ) : (
                             <span>{hospital.phoneSourceDetail}</span>
                           )}
@@ -1235,7 +1235,7 @@ export function EmergencyMap() {
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          {tr('Directions', 'দিকনির্দেশ')}
+                          {tr('Directions', 'দিকনির্দেশ')} <NewTabHint />
                         </a>
                       )}
                       <a
@@ -1245,7 +1245,7 @@ export function EmergencyMap() {
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        {tr('Open map', 'মানচিত্র খুলুন')}
+                        {tr('Open map', 'মানচিত্র খুলুন')} <NewTabHint />
                       </a>
                       <CopyHospitalButton
                         text={hospitalCopyText(
