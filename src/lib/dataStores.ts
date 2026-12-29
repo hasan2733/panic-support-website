@@ -357,6 +357,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnWipe: true,
     clearOnLogout: true,
   })),
+  // Local-only Community prototype state: never synced or exported,
+  // cleared on delete-all and logout like other device-local prefs.
+  {
+    id: 'communityPrototype',
+    kind: 'json',
+    key: guestBase('psw_community_prototype_v1'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
   {
     id: 'checkinReminder',
     kind: 'json',

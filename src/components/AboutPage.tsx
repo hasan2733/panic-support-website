@@ -322,14 +322,22 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
         <Reveal>
           <h2 className="font-display text-mist-50 text-3xl font-semibold">{c.futureTitle}</h2>
           <p className="text-mist-300 mt-4 leading-loose">{c.future}</p>
-          <a
-            href="https://github.com/hasan2733/panic-support-website/issues/177"
-            target="_blank"
-            rel="noreferrer"
-            className="text-glow-300 mt-1 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
-          >
-            {tr('GitHub discussion #177 →', 'GitHub আলোচনা #177 →')}
-          </a>
+          <div className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1">
+            <a
+              href="https://github.com/hasan2733/panic-support-website/issues/177"
+              target="_blank"
+              rel="noreferrer"
+              className="text-glow-300 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+            >
+              {tr('GitHub discussion #177 →', 'GitHub আলোচনা #177 →')}
+            </a>
+            <a
+              href="/?community=1"
+              className="text-glow-300 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+            >
+              {tr('Community prototype (local demo) →', 'কমিউনিটি প্রোটোটাইপ (লোকাল ডেমো) →')}
+            </a>
+          </div>
         </Reveal>
       </section>
 
