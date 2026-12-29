@@ -1150,6 +1150,26 @@ export function summarizeReflections(
   };
 }
 
+/** Validate an unknown value as a reflection log (encrypted store parse). */
+export function parseReflections(value: unknown): ReflectionEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (e): e is ReflectionEntry =>
+      !!e &&
+      typeof e === 'object' &&
+      typeof (e as ReflectionEntry).date === 'string' &&
+      ['victim', 'persecutor', 'rescuer'].includes(
+        (e as ReflectionEntry).enteredAs,
+      ) &&
+      Array.isArray((e as ReflectionEntry).path),
+  );
+}
+
+/**
+ * Plaintext-storage helpers, kept for injected-storage tests and
+ * legacy reads. App code must use lib/dramaReflectionStore instead:
+ * reflections are AES-GCM encrypted at rest (#377).
+ */
 export function loadReflections(
   storage: Pick<Storage, 'getItem'> | undefined =
     typeof localStorage !== 'undefined' ? localStorage : undefined,
@@ -1159,16 +1179,7 @@ export function loadReflections(
   try {
     const raw = storage.getItem(reflectionStorageKey(scope));
     if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (e): e is ReflectionEntry =>
-        !!e &&
-        typeof e === 'object' &&
-        typeof (e as ReflectionEntry).date === 'string' &&
-        ['victim', 'persecutor', 'rescuer'].includes((e as ReflectionEntry).enteredAs) &&
-        Array.isArray((e as ReflectionEntry).path),
-    );
+    return parseReflections(JSON.parse(raw) as unknown);
   } catch {
     return [];
   }

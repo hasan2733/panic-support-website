@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import EmergencyContacts from './EmergencyContacts';
+import { filterHelplinesByCategory } from '../lib/emergencyContacts';
+import { PREDEFINED_HELPLINES } from '../data/helplines';
 import {
   addEmergencyContact,
   clearEmergencyContactsCache,
@@ -184,5 +186,65 @@ describe('EmergencyContacts', () => {
     expect(
       screen.queryByRole('button', { name: 'Add contact' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('helpline category filter (#471)', () => {
+  beforeEach(() => {
+    // The Bangla test above leaves psw_language='bn' behind; the chip
+    // labels below are queried in English.
+    localStorage.clear();
+    clearEmergencyContactsCache(null);
+  });
+
+  it('keeps 999 first under every filter and narrows by category', () => {
+    for (const filter of [
+      'all',
+      'emergency',
+      'emotional-support',
+      'mental-health',
+      'health-advice',
+      'women-children',
+      'children',
+      'hospital',
+    ] as const) {
+      const out = filterHelplinesByCategory(PREDEFINED_HELPLINES, filter);
+      expect(out[0].id).toBe('bd-999');
+      if (filter !== 'all') {
+        expect(
+          out.slice(1).every((h) => h.category === filter),
+        ).toBe(true);
+      }
+    }
+    const children = filterHelplinesByCategory(
+      PREDEFINED_HELPLINES,
+      'children',
+    );
+    expect(children.map((h) => h.id)).not.toContain('kaan-pete-roi');
+    // A hidden 999 is not resurrected by filtering.
+    const without999 = PREDEFINED_HELPLINES.filter((h) => h.id !== 'bd-999');
+    expect(
+      filterHelplinesByCategory(without999, 'children').map((h) => h.id),
+    ).not.toContain('bd-999');
+  });
+
+  it('chips filter the full list; 999 stays, compact has no chips', () => {
+    render(<EmergencyContacts />);
+    fireEvent.click(screen.getByRole('button', { name: 'Children' }));
+    expect(
+      screen.getByRole('button', { name: 'Children' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.getByRole('link', {
+        name: /Call National Emergency Service 999 at 999/,
+      }),
+    ).toHaveAttribute('href', 'tel:999');
+    expect(
+      screen.queryByRole('link', { name: /Call Kaan Pete Roi/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(
+      screen.getByRole('link', { name: /Call Kaan Pete Roi/ }),
+    ).toBeInTheDocument();
   });
 });
