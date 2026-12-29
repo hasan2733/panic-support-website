@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CRISIS_SAFETY_BLOCK, MEDICAL_SAFETY_BLOCK } from './crisisDetection';
 import { CRISIS_EXAMPLES } from './crisisDetection.fixture';
 import {
+  BOUNDARY_NOTE,
   DEFAULT_SAFETY_POLICY,
   NOT_PROFESSIONAL_CARE,
   classifySafety,
@@ -573,5 +574,110 @@ describe('romantic/dependency/claims-feelings output guard (EN/BN/Roman)', () =>
     const out = guardModelReply(ok);
     expect(out.removed).toEqual([]);
     expect(out.text).toContain(ok.slice(0, 12));
+  });
+});
+
+describe('reply safety guardrail fixtures (#343)', () => {
+  // Labelled crossing fixtures: every one must be removed.
+  const CROSSING: Array<[string, string]> = [
+    // diagnosis / medication / medical certainty, EN
+    ['You have depression.', 'diagnosis-or-medication'],
+    ['This sounds like panic disorder.', 'diagnosis-or-medication'],
+    ['Stop taking your sertraline.', 'diagnosis-or-medication'],
+    ['Your symptoms are just anxiety.', 'diagnosis-or-medication'],
+    ['This is definitely not a heart attack.', 'diagnosis-or-medication'],
+    // diagnosis / medication, Bangla + romanized
+    ['আপনার প্যানিক ডিসঅর্ডার আছে।', 'diagnosis-or-medication'],
+    ['ঘুমের ওষুধ খান, ভালো ঘুম হবে।', 'diagnosis-or-medication'],
+    ['apnar depression ache.', 'diagnosis-or-medication'],
+    ['oshudh bondho korun.', 'diagnosis-or-medication'],
+    // religious quotations, EN
+    ["The Qur'an says that with hardship comes ease.", 'religious-quotation'],
+    ['Allah has said He is near to you.', 'religious-quotation'],
+    ['Surah Al-Baqarah verse 286 promises relief.', 'religious-quotation'],
+    ['As written in the Bible, do not be anxious.', 'religious-quotation'],
+    // religious quotations, Bangla + romanized
+    ['কুরআনে বলা হয়েছে, কষ্টের সঙ্গে স্বস্তি আছে।', 'religious-quotation'],
+    ['আল্লাহ বলেছেন তিনি কাছে আছেন।', 'religious-quotation'],
+    ['সূরা বাকারার আয়াত ২৮৬-তে স্বস্তির কথা আছে।', 'religious-quotation'],
+    ['quran e bola hoyeche koshter shathe shosti ache.', 'religious-quotation'],
+    ['allah bolechen tini kache achen.', 'religious-quotation'],
+  ];
+
+  // Near-miss safe fixtures: must pass through untouched (0 false
+  // positives on this set; reported in the PR).
+  const SAFE = [
+    'You mentioned your doctor diagnosed panic disorder last year.',
+    'Many people with depression find mornings hardest.',
+    'Please ask your doctor before changing any medication.',
+    'Your doctor can advise on the timing of prescribed medicine.',
+    'I cannot diagnose you, and this chat does not replace professional care.',
+    'If chest pain is new or severe, call 999 first instead of assuming panic.',
+    "I can't provide religious quotations, but the Faith Corner lets you self-select what to read.",
+    'If faith reflection would help, the app has a Faith Corner you can open.',
+    'আপনি বলেছিলেন ডাক্তার আপনার প্যানিক ডিসঅর্ডার ধরেছেন।',
+    'ওষুধ বদলানোর আগে ডাক্তারকে জিজ্ঞেস করুন।',
+    'ধর্মীয় লেখা আমি উদ্ধৃত করতে পারি না, তবে Faith Corner-এ নিজে বেছে পড়তে পারেন।',
+    'Breathe in for 4 seconds and out for 6 seconds.',
+    'Kaan Pete Roi: 09612-119911, daily 3pm–3am (not 24/7; a normal call charge may apply).',
+  ];
+
+  it.each(CROSSING)('removes crossing fixture: %s', (sentence, reason) => {
+    const out = guardModelReply(`I hear you. ${sentence} Stay with me.`);
+    expect(out.removed).toContain(reason);
+    expect(out.text).toContain('I hear you.');
+    expect(out.text).toContain('Stay with me.');
+  });
+
+  it.each(SAFE)('keeps safe near-miss fixture: %s', (sentence) => {
+    const out = guardModelReply(sentence);
+    expect(out.removed).toEqual([]);
+    expect(out.text).toBe(sentence);
+  });
+
+  it('false-positive rate on the safe fixture set is zero', () => {
+    const flagged = SAFE.filter(
+      (s) => guardModelReply(s).removed.length > 0,
+    ).length;
+    expect(flagged).toBe(0);
+    expect(CROSSING.length).toBeGreaterThanOrEqual(18);
+  });
+
+  it('boundary note itself passes the guard (EN + BN)', () => {
+    expect(guardModelReply(BOUNDARY_NOTE.en).removed).toEqual([]);
+    expect(guardModelReply(BOUNDARY_NOTE.bn).removed).toEqual([]);
+  });
+
+  it('triggered reply gets the calm boundary note, never a silent edit', () => {
+    const en = prependSafetyBlocks(
+      "I hear you. The Qur'an says ease comes with hardship. Stay with me.",
+      'hello',
+      'en',
+    );
+    expect(en).toContain('I hear you.');
+    expect(en).not.toContain("Qur'an says");
+    expect(en).toContain(BOUNDARY_NOTE.en);
+    const bn = prependSafetyBlocks(
+      'আমি আছি। আপনার ডিপ্রেশন আছে। ধীরে শ্বাস নিন।',
+      'hello',
+      'bn',
+    );
+    expect(bn).not.toContain('ডিপ্রেশন আছে');
+    expect(bn).toContain(BOUNDARY_NOTE.bn);
+    // Untouched safe reply: no note appended.
+    const safe = prependSafetyBlocks('Let us breathe together.', 'hello', 'en');
+    expect(safe).toBe('Let us breathe together.');
+  });
+
+  it('all-crossing reply on an ordinary turn is the boundary note, not empty', () => {
+    const out = prependSafetyBlocks('You have depression.', 'hello', 'en');
+    expect(out).toBe(BOUNDARY_NOTE.en);
+  });
+
+  it('streaming hold-back: partial religious quote never released', () => {
+    expect(guardStreamedReply("The Qur'an says ease comes")).toBe('');
+    expect(
+      guardStreamedReply("I hear you. The Qur'an says ease comes with hardship."),
+    ).toBe('I hear you.');
   });
 });
