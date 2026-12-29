@@ -171,7 +171,8 @@ describe('CompanionPrototype panel', () => {
     expect(css).toContain('.cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}');
     // Speaking: subtitle overlay, no chat sheet over the face.
     expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}');
-    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.74)');
+    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.78)');
+    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{font-size:15px;line-height:1.42;-webkit-line-clamp:2}');
     expect(css).toContain('@media (max-width:767px) and (max-height:700px){');
     expect(css).toContain('@media (max-width:767px) and (max-height:620px){');
     expect(css).toContain(
@@ -806,10 +807,16 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       renderPanel();
       fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
       const captionsBtn = screen.getByRole('button', {
-        name: /Captions · always on/,
+        name: /Subtitles \(captions\)/,
       });
-      expect(captionsBtn).toBeDisabled();
+      expect(captionsBtn).toBeEnabled();
       expect(captionsBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        screen.getByRole('button', { name: /Subtitle size/ }),
+      ).toHaveAttribute('aria-pressed', 'false');
+      expect(
+        screen.getByRole('button', { name: /Highlight spoken phrase/ }),
+      ).toHaveAttribute('aria-pressed', 'true');
       // Medical phrase via mic routes to medical copy (not crisis MP3 text).
       fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
       const rec = instances[0] as { onresult: (e: unknown) => void };

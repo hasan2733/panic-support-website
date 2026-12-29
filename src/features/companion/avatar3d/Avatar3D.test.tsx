@@ -115,8 +115,8 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     });
     expect(closed.viseme_PP).toBeGreaterThan(0.85);
     expect(closed.jawOpen).toBe(0);
-    expect(closed.mouthSmileLeft).toBeLessThan(0.2); // attenuated
-    expect(closed.cheekSquintLeft).toBeGreaterThan(0.1); // survives
+    expect(closed.mouthSmileLeft).toBeLessThan(0.1); // damped subtle warmth
+    expect(closed.cheekSquintLeft).toBeGreaterThan(0.05); // survives softly
     const open = composeFaceTargets({
       expression: 'smile',
       mode: 'speaking',
@@ -193,7 +193,10 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     expect(w.browInnerUp).toBeGreaterThan(0.4);
     expect(w.eyeWideLeft ?? 0).toBe(0);
     expect(expressionMorphWeights('smile', false).mouthSmile).toBeGreaterThan(
-      0.45,
+      0.2,
+    );
+    expect(expressionMorphWeights('smile', false).mouthSmile).toBeLessThan(
+      0.35,
     );
   });
 
