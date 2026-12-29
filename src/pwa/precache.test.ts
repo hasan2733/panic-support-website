@@ -122,6 +122,31 @@ describe('PWA precache selection', () => {
     expect(assets).toContain('/assets/PanicMode-bbb.js');
     expect(assets).toContain('/assets/shared-ccc.js');
   });
+  it('never precaches the lazy Community prototype chunk', () => {
+    const withCommunity: Record<string, BundleEntryLike> = {
+      ...bundle,
+      'assets/index-aaa.js': {
+        ...bundle['assets/index-aaa.js'],
+        imports: ['assets/shared-ccc.js', 'assets/CommunityHost-zzz.js'],
+      },
+      'assets/CommunityHost-zzz.js': {
+        type: 'chunk', fileName: 'assets/CommunityHost-zzz.js',
+        facadeModuleId: '/src/features/community/CommunityHost.tsx',
+        imports: ['assets/shared-ccc.js'],
+      },
+    };
+    expect(() => selectPrecacheAssets(withCommunity)).toThrow(/statically pulls in community/);
+    const lazy = {
+      ...withCommunity,
+      'assets/index-aaa.js': {
+        ...bundle['assets/index-aaa.js'],
+        imports: ['assets/shared-ccc.js'],
+        dynamicImports: ['assets/CommunityHost-zzz.js'],
+      },
+    };
+    const assets = selectPrecacheAssets(lazy);
+    expect(assets.join(' ')).not.toMatch(/community/i);
+  });
   it('fails the build without a PanicMode chunk', () => {
     const { ['assets/PanicMode-bbb.js']: _omit, ...rest } = bundle;
     expect(() => selectPrecacheAssets(rest)).toThrow(/PanicMode/);

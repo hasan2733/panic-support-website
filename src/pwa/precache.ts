@@ -92,20 +92,31 @@ export function selectPrecacheAssets(
     ) ||
     /(^|\/)[Cc]ompanion[^/]*\.(js|css)$/.test(e.fileName) ||
     /(^|\/)companion\//.test(e.fileName);
+  const isCommunity = (e: BundleEntryLike) =>
+    (e.facadeModuleId ?? '').replace(/\\/g, '/').includes('/src/features/community/') ||
+    (e.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').includes('/src/features/community/'),
+    ) ||
+    /(^|\/)[Cc]ommunity[^/]*\.(js|css)$/.test(e.fileName) ||
+    /(^|\/)community\//.test(e.fileName);
   const seeds = entries.filter(
     (e) =>
       e.type === 'chunk' &&
       !isCompanion(e) &&
+      !isCommunity(e) &&
       (e.isEntry || isPanic(e) || isPanicChild(e)),
   );
   if (!seeds.some(isPanic)) {
     throw new Error('PWA precache: PanicMode chunk not found in bundle');
   }
   // Loud contamination guard: a shell seed that statically imports
-  // (or has merged in) companion code is a build error, not a
-  // silent skip — the companion must stay lazy and unprecached.
+  // (or has merged in) companion or community code is a build error,
+  // not a silent skip — both must stay lazy and unprecached.
   const companionFiles = new Set(
     entries.filter(isCompanion).map((e) => e.fileName),
+  );
+  const communityFiles = new Set(
+    entries.filter(isCommunity).map((e) => e.fileName),
   );
   for (const seed of entries.filter(
     (e) => e.type === 'chunk' && (e.isEntry || isPanic(e) || isPanicChild(e)),
@@ -119,12 +130,21 @@ export function selectPrecacheAssets(
         `PWA precache: shell chunk ${seed.fileName} statically pulls in companion code; keep the companion lazy`,
       );
     }
+    const mergedCommunity = (seed.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').includes('/src/features/community/'),
+    );
+    const importedCommunity = (seed.imports ?? []).some((f) => communityFiles.has(f));
+    if (mergedCommunity || importedCommunity) {
+      throw new Error(
+        `PWA precache: shell chunk ${seed.fileName} statically pulls in community code; keep community lazy`,
+      );
+    }
   }
   const picked = new Set<string>();
   const queue = [...seeds];
   while (queue.length) {
     const entry = queue.pop()!;
-    if (picked.has(entry.fileName) || isCompanion(entry)) continue;
+    if (picked.has(entry.fileName) || isCompanion(entry) || isCommunity(entry)) continue;
     picked.add(entry.fileName);
     for (const dep of entry.imports ?? []) {
       const depEntry = bundle[dep];
@@ -144,7 +164,7 @@ export function selectPrecacheAssets(
   }
   for (const e of entries) {
     if (e.type !== 'asset' || !e.fileName.endsWith('.css')) continue;
-    if (isCompanion(e)) continue;
+    if (isCompanion(e) || isCommunity(e)) continue;
     if (importedCss.size === 0 || importedCss.has(e.fileName)) {
       picked.add(e.fileName);
     }

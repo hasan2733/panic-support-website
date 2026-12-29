@@ -43,6 +43,20 @@ export function wantsCompanionDeepLink(
   }
 }
 
+/**
+ * Community prototype deep link (/?community=1): device-local demo,
+ * lazy-loaded and excluded from the SW precache.
+ */
+export function wantsCommunityDeepLink(
+  loc: Pick<Location, 'search'> = window.location,
+): boolean {
+  try {
+    return new URLSearchParams(loc.search).get('community') === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** True when the URL is handled by one of the app's top-level routes. */
 export function isKnownAppRoute(url: URL): boolean {
   const loc = { pathname: url.pathname, hash: url.hash, search: url.search };
@@ -51,5 +65,6 @@ export function isKnownAppRoute(url: URL): boolean {
   }
   if (wantsPanicDeepLink(loc)) return true;
   if (wantsCompanionDeepLink(loc)) return true;
+  if (wantsCommunityDeepLink(loc)) return true;
   return url.pathname === '/' && url.hash === '' && url.search === '';
 }

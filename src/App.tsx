@@ -51,6 +51,7 @@ import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
 import {
   isShareLocation,
+  wantsCommunityDeepLink,
   wantsCompanionDeepLink,
   wantsPanicDeepLink,
 } from './lib/appRoutes';
@@ -96,6 +97,14 @@ const DataSaverSuggestion = lazy(() =>
 const CompanionHost = lazy(
   () => import('./features/companion/CompanionHost'),
 );
+// Community local-only prototype (/?community=1): lazy-loaded and
+// excluded from the SW precache (see src/pwa/precache.ts guard).
+const CommunityHost = lazy(
+  () => import('./features/community/CommunityHost'),
+);
+
+/** Single rollback flag for the local Community prototype route. */
+export const COMMUNITY_ENABLED = true;
 
 /**
  * Single rollback flag for the companion: set to false and every
@@ -191,6 +200,9 @@ function Shell() {
   const [companionRoute, setCompanionRoute] = useState(() =>
     wantsCompanionDeepLink(),
   );
+  const [communityRoute, setCommunityRoute] = useState(() =>
+    wantsCommunityDeepLink(),
+  );
   // Optional device PIN lock (#80): locked on fresh load until unlocked
   // for this tab session. Guest calm tools stay reachable while locked.
   const [pinLocked, setPinLocked] = useState(
@@ -261,6 +273,7 @@ function Shell() {
       setAboutRoute(isAboutLocation());
       setShareRoute(isShareLocation());
       setCompanionRoute(wantsCompanionDeepLink());
+      setCommunityRoute(wantsCommunityDeepLink());
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -606,6 +619,26 @@ function Shell() {
     };
     // No OfflineNotice: companion crisis bar is the single tel:999.
     return <>{companionScreen(exitCompanion, false, exitKind)}</>;
+  }
+
+  // Local-only Community prototype (/?community=1): guest-accessible,
+  // PIN-lock gated like CompanionHost. No OfflineNotice because
+  // CommunityHost keeps the single visible tel:999 pill in its header.
+  if (COMMUNITY_ENABLED && !(user && pinLocked) && communityRoute) {
+    const exitCommunity = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('community');
+      window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      setCommunityRoute(false);
+      window.scrollTo({ top: 0 });
+    };
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<CrisisFallback />}>
+          <CommunityHost onClose={exitCommunity} />
+        </Suspense>
+      </ErrorBoundary>
+    );
   }
 
   if (adminRoute) {
