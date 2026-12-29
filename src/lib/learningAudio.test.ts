@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { ReaderDocument } from '../data/learning';
+import {
+  BOOK_RECS,
+  LEARNING_RESOURCES,
+  bookToReaderDocument,
+  resourceToReaderDocument,
+  type ReaderDocument,
+} from '../data/learning';
+import { bnLearningAudioSrc } from '../data/bnAudio';
 import { buildAudioQueue, findChunkIndex, voiceForChunk } from './learningAudio';
 import { MAX_UTTERANCE_CHARS } from './speech';
 
@@ -85,5 +92,62 @@ describe('voiceForChunk', () => {
     const picked = voiceForChunk([], 'en');
     expect(picked.ok).toBe(true);
     if (picked.ok) expect(picked.utteranceLang).toBe('en-US');
+  });
+});
+
+describe('Learn chapter audio order (#414)', () => {
+  const realDocs = [
+    ...LEARNING_RESOURCES.map(resourceToReaderDocument),
+    ...BOOK_RECS.map(bookToReaderDocument),
+  ];
+
+  const paragraphSequence = (queue: ReturnType<typeof buildAudioQueue>) => {
+    const seen = new Set<string>();
+    const sequence: string[] = [];
+    for (const chunk of queue) {
+      const key = `${chunk.sectionId}:${chunk.paragraphIndex}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        sequence.push(key);
+      }
+    }
+    return sequence;
+  };
+
+  it('EN and BN queues visit every real chapter and paragraph in the same order', () => {
+    expect(realDocs.length).toBeGreaterThan(0);
+    for (const realDoc of realDocs) {
+      const expected = realDoc.sections.flatMap((section) => [
+        `${section.id}:-1`,
+        ...section.paragraphsEn.map((_, index) => `${section.id}:${index}`),
+      ]);
+      expect(paragraphSequence(buildAudioQueue(realDoc, 'en')), realDoc.id).toEqual(expected);
+      expect(paragraphSequence(buildAudioQueue(realDoc, 'bn')), realDoc.id).toEqual(expected);
+    }
+  });
+
+  it('BN MP3 paths follow the BN chapter and paragraph sequence', () => {
+    for (const realDoc of realDocs) {
+      const bnQueue = buildAudioQueue(realDoc, 'bn').filter((chunk) => chunk.lang === 'bn');
+      const paths: string[] = [];
+      const seen = new Set<string>();
+      for (const chunk of bnQueue) {
+        const key = `${chunk.sectionId}:${chunk.paragraphIndex}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          paths.push(bnLearningAudioSrc(realDoc.id, chunk.sectionId, chunk.paragraphIndex));
+        }
+      }
+      const expected = realDoc.sections
+        .filter((section) => section.paragraphsBn.length > 0)
+        .flatMap((section) => [
+          bnLearningAudioSrc(realDoc.id, section.id, -1),
+          ...section.paragraphsBn.map((_, index) =>
+            bnLearningAudioSrc(realDoc.id, section.id, index),
+          ),
+        ]);
+      expect(paths, realDoc.id).toEqual(expected);
+      expect(new Set(paths).size, realDoc.id).toBe(paths.length);
+    }
   });
 });
