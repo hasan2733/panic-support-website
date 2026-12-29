@@ -18,13 +18,21 @@ function isTypingTarget(target: EventTarget | null): boolean {
  * field opens a small modal; useModalDialog supplies Escape-to-close,
  * the Tab trap, scroll lock, and focus restore to the opener.
  */
-export default function KeyboardShortcutHelp() {
+export default function KeyboardShortcutHelp({
+  onOpenCheckIn,
+}: {
+  /** Opens Daily Check-in; bound to the C key (#294). */
+  onOpenCheckIn?: () => void;
+} = {}) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const wantsHelp = event.key === '?';
+      const wantsCheckIn =
+        (event.key === 'c' || event.key === 'C') && Boolean(onOpenCheckIn);
       if (
-        event.key !== '?' ||
+        (!wantsHelp && !wantsCheckIn) ||
         event.repeat ||
         event.isComposing ||
         event.metaKey ||
@@ -35,7 +43,8 @@ export default function KeyboardShortcutHelp() {
         return;
       }
       // Never stack over Panic Mode, crisis, companion, or another
-      // modal: ? is a help affordance, not an interruption.
+      // modal: ? is a help affordance, not an interruption, and C
+      // must never navigate away from an open dialog either.
       if (
         document.querySelector(
           '[role="dialog"], [role="alertdialog"]',
@@ -44,11 +53,12 @@ export default function KeyboardShortcutHelp() {
         return;
       }
       event.preventDefault();
-      setOpen(true);
+      if (wantsCheckIn) onOpenCheckIn?.();
+      else setOpen(true);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [onOpenCheckIn]);
 
   if (!open) return null;
   return <ShortcutHelpDialog onClose={() => setOpen(false)} />;
@@ -62,6 +72,7 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
 
   const shortcuts: Array<[string, string]> = [
     ['?', t('shortcuts.openHelp')],
+    ['C', t('shortcuts.openCheckIn')],
     ['Esc', t('shortcuts.closeDialog')],
     ['Tab / Shift+Tab', t('shortcuts.moveFocus')],
     ['1–7', t('shortcuts.soundGarden')],
