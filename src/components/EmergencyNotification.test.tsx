@@ -117,7 +117,7 @@ describe('EmergencyNotification contact link names (accessibility P0-4)', () => 
         await screen.findByRole('link', { name: `Call now — ${name}` }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole('link', { name: `WhatsApp — ${name}` }),
+        screen.getByRole('link', { name: `WhatsApp — ${name} (opens in a new tab)` }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole('link', { name: `SMS — ${name}` }),
