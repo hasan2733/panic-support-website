@@ -1,10 +1,27 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CalmGames from './CalmGames';
+import { LANGUAGE_STORAGE_KEY } from '../i18n/LanguageContext';
 
 describe('CalmGames', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+  });
+
+  it('renders Bangla tab labels, breath instruction and match feedback (#347)', () => {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, 'bn');
+    render(<CalmGames />);
+    expect(screen.getByRole('tab', { name: 'শান্ত ঢেউ' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'শ্বাসের গোলক' }));
+    expect(
+      screen.getByText('শ্বাস নিতে গোলকটি চেপে ধরে রাখুন, শ্বাস ছাড়তে ছেড়ে দিন'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'স্মৃতি মেলানো' }));
+    // The feedback line also carries the pair counter, so match a substring.
+    expect(
+      screen.getByText(/শুরু করতে যেকোনো কার্ডে ট্যাপ করুন।/),
+    ).toBeInTheDocument();
   });
 
   it('supports Calm Ripples orb interaction and sound toggle', () => {
