@@ -1,0 +1,59 @@
+# Documentation index
+
+Every guide in `docs/` is listed exactly once below, grouped by audience.
+**Living guides** describe how the app works now and should be kept in step
+with `main`. **Dated audits and snapshots** record what was true on their
+date/baseline — they may be stale, so verify against current `main` before
+acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
+09612-119911, daily 3pm–3am.
+
+## Start here (contributors)
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — living: browser SPA, Firebase Auth/Firestore/Hosting, trust boundaries.
+- [TEST_PLAN.md](TEST_PLAN.md) — living: test commands and coverage areas (baseline counts inside are dated).
+- [VISUAL_REGRESSION.md](VISUAL_REGRESSION.md) — living: Playwright screenshot tests for Bangla, night theme, mobile widths.
+- [FLOATING_OVERLAP_REGRESSION.md](FLOATING_OVERLAP_REGRESSION.md) — living checklist: floating chrome must never cover inputs or primary actions.
+- [design-tokens.md](design-tokens.md) — living: colour/radius/shadow/spacing/motion tokens in `src/index.css`.
+- [RTL_READINESS.md](RTL_READINESS.md) — living: i18n architecture, ICU subset, RTL-readiness audit notes.
+- [PDF_ACCESSIBILITY_CHECK.md](PDF_ACCESSIBILITY_CHECK.md) — living: accessible, Bangla-safe clinician PDF export checks.
+- [SCREENSHOTS.md](SCREENSHOTS.md) — snapshot: README screenshots captured 2026-12-28, guest mode, no personal data.
+- [screenshots/](screenshots/) — the captured README images (dashboard, panic mode, practice studio).
+
+## Maintainers and operations
+
+- [OPERATIONS_RUNBOOK.md](OPERATIONS_RUNBOOK.md) — living: deploy flow, incidents, backups, budget alerts.
+- [DATA_DICTIONARY.md](DATA_DICTIONARY.md) — living: Firestore private/shared trees and on-device stores.
+- [SESSION_AND_ROLE_POLICY.md](SESSION_AND_ROLE_POLICY.md) — living: current session/role behaviour and phased targets.
+- [DATA_SAVER_CRISIS.md](DATA_SAVER_CRISIS.md) — living: standalone text-first crisis page for weak connections.
+- [HELPLINE_REVERIFICATION.md](HELPLINE_REVERIFICATION.md) — living: helpline re-verification interval and expiry behaviour.
+- [AUDIO-LICENSING.md](AUDIO-LICENSING.md) — living inventory: audio provenance status; do not assume the MIT licence covers audio.
+- [companion-rollback-rehearsal.md](companion-rollback-rehearsal.md) — living checklist: companion flag-flip rollback steps.
+
+## Safety and privacy
+
+- [SECURITY_RULES_MATRIX.md](SECURITY_RULES_MATRIX.md) — living: Firestore rules read/create/update/delete matrix.
+- [THREAT_MODEL.md](THREAT_MODEL.md) — living: assets, threats/mitigations, residual risks.
+- [BD_MENTAL_HEALTH_DIRECTORY_RESEARCH.md](BD_MENTAL_HEALTH_DIRECTORY_RESEARCH.md) — research dated 2026-12-28: professional-directory sources, consent, re-check cadence.
+- [BETA_FEEDBACK_AGGREGATE.md](BETA_FEEDBACK_AGGREGATE.md) — living: companion beta feedback reduced to counts/medians only, never a person profile.
+
+## Design notes
+
+- [design/122-emergency-email.md](design/122-emergency-email.md) — design note: reliable emergency email alerts and their status.
+- [design/124-funding-transparency.md](design/124-funding-transparency.md) — design note: funding transparency; blocked on maintainer, no sponsor link invented.
+- [design/127-prayer-aware-support.md](design/127-prayer-aware-support.md) — design proposal awaiting maintainer approval; no code yet.
+- [design/331-e2ee-cloud-sync.md](design/331-e2ee-cloud-sync.md) — design only: opt-in end-to-end encrypted cloud sync, maintainer review required.
+
+## Companion (beta, opt-in)
+
+- [COMPANION_DEVICE_QA.md](COMPANION_DEVICE_QA.md) — living: real-device keyboard/mic QA matrix for the companion.
+- [companion-3d-avatar.md](companion-3d-avatar.md) — status dated 2026-12-29: opt-in 3D avatar beta, default off.
+- [COMMUNITY_DESIGN.md](COMMUNITY_DESIGN.md) — design/spec: community prototype status and production backend notes.
+- [qa/companion/2026-12-28/](qa/companion/2026-12-28/) — dated QA screenshots (phone widths, EN/BN, keyboard states).
+
+## Dated audits and snapshots (may be stale — verify against current main)
+
+- [PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md) — snapshot: baseline `main` `e86ae06`, evidence dated 2026-12-27.
+- [PRODUCTION_READINESS_REPORT.md](PRODUCTION_READINESS_REPORT.md) — snapshot: readiness verdict and residual risks at its baseline.
+- [COMPANION_PRODUCTION_REPORT.md](COMPANION_PRODUCTION_REPORT.md) — snapshot dated 2026-12-29: companion production audit at `main` `cf17844`.
+- [COMPANION_EVAL_REPORT.md](COMPANION_EVAL_REPORT.md) — snapshot: companion reply eval harness and CI gate status.
+- [TIER1_RETRIEVAL_EVAL.md](TIER1_RETRIEVAL_EVAL.md) — snapshot: Tier-1 embedding retrieval evaluation; recommendation was not to adopt.

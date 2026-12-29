@@ -16,7 +16,7 @@ import { round1, type ReportData } from './aggregate';
 import { unifyEpisodes, type UnifiedEpisodes } from './episodes';
 import { cardText, patternCards } from './insights';
 import { TIME_MODES, type DailyCheckin, type Lang, type TimeMode } from './types';
-import { dramaRoleLabel, labelCounts, moodLabel, practiceKindLabel, sleepQualityLabel } from './labels';
+import { dramaRoleLabel, formatReportDate, labelCounts, moodLabel, practiceKindLabel, sleepQualityLabel } from './labels';
 import { symptomBn } from '../data/symptoms';
 
 export interface SummaryInput {
@@ -128,8 +128,8 @@ export function buildNarrative(input: SummaryInput, lang: Lang): Narrative {
 
   if (d.bestDay && d.worstDay && d.bestDay.date !== d.worstDay.date) {
     overview.push(bn
-      ? `সবচেয়ে ভালো দিন ছিল ${d.bestDay.date} (মেজাজ ${d.bestDay.mood}/10), সবচেয়ে কঠিন দিন ${d.worstDay.date} (মেজাজ ${d.worstDay.mood}/10)। একটা দিন দিয়ে নিজেকে বিচার করবেন না — ধারাটাই আসল।`
-      : `Best day was ${d.bestDay.date} (mood ${d.bestDay.mood}/10), hardest was ${d.worstDay.date} (mood ${d.worstDay.mood}/10). One day does not define you — the trend matters more.`);
+      ? `সবচেয়ে ভালো দিন ছিল ${formatReportDate(d.bestDay.date, lang)} (মেজাজ ${d.bestDay.mood}/10), সবচেয়ে কঠিন দিন ${formatReportDate(d.worstDay.date, lang)} (মেজাজ ${d.worstDay.mood}/10)। একটা দিন দিয়ে নিজেকে বিচার করবেন না — ধারাটাই আসল।`
+      : `Best day was ${formatReportDate(d.bestDay.date, lang)} (mood ${d.bestDay.mood}/10), hardest was ${formatReportDate(d.worstDay.date, lang)} (mood ${d.worstDay.mood}/10). One day does not define you — the trend matters more.`);
   }
 
   if (ep.panic > 0 || ep.unsure > 0 || ep.notPanic > 0) {

@@ -22,7 +22,9 @@ import {
   rankTechniquesByFeedback,
   type CopingEntry,
   type CopingKind,
+  type CopingWindow,
   type HelpfulAnswer,
+  type LegacyCounts,
   type TechniqueFeedbackSummary,
 } from '../lib/copingEffectiveness';
 import {
@@ -424,7 +426,14 @@ export function CopingCapturePrompt({
 /* Dashboard                                                           */
 /* ------------------------------------------------------------------ */
 
-function SummaryRow({ summary }: { summary: TechniqueFeedbackSummary }) {
+function SummaryRow({
+  summary,
+  windowed = false,
+}: {
+  summary: TechniqueFeedbackSummary;
+  /** True in 30/90-day views: gate wording names the period (#479). */
+  windowed?: boolean;
+}) {
   const { tr, language } = useLanguage();
   const s = summary;
   const name = copingName(s.techniqueId, s.kind, language);
@@ -504,10 +513,15 @@ function SummaryRow({ summary }: { summary: TechniqueFeedbackSummary }) {
       )}
       {!s.sufficient && (
         <p className="mt-1 text-xs font-medium text-glow-300">
-          {tr(
-            `Not enough ratings yet to compare — ${s.nRatedAnswered} of ${MIN_RATED_FOR_RANKING} ratings with both a paired before/after and a helpful answer.`,
-            `তুলনা করার মতো যথেষ্ট রেটিং এখনও নেই — আগে/পরের জোড়া রেটিং ও সহায়ক উত্তর দুটোই আছে এমন রেটিং ${MIN_RATED_FOR_RANKING}টির মধ্যে ${s.nRatedAnswered}টি।`,
-          )}
+          {windowed
+            ? tr(
+                `Not enough ratings in this period yet to compare — n=${s.nRatedAnswered} of ${MIN_RATED_FOR_RANKING} ratings with both a paired before/after and a helpful answer.`,
+                `এই সময়ে তুলনা করার মতো যথেষ্ট রেটিং এখনও নেই — আগে/পরের জোড়া রেটিং ও সহায়ক উত্তর দুটোই আছে এমন রেটিং n=${s.nRatedAnswered}/${MIN_RATED_FOR_RANKING}।`,
+              )
+            : tr(
+                `Not enough ratings yet to compare — ${s.nRatedAnswered} of ${MIN_RATED_FOR_RANKING} ratings with both a paired before/after and a helpful answer.`,
+                `তুলনা করার মতো যথেষ্ট রেটিং এখনও নেই — আগে/পরের জোড়া রেটিং ও সহায়ক উত্তর দুটোই আছে এমন রেটিং ${MIN_RATED_FOR_RANKING}টির মধ্যে ${s.nRatedAnswered}টি।`,
+              )}
         </p>
       )}
     </li>
@@ -517,6 +531,9 @@ function SummaryRow({ summary }: { summary: TechniqueFeedbackSummary }) {
 export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
   const { tr, language } = useLanguage();
   const [entries, setEntries] = useState<CopingEntry[]>([]);
+  const [legacyCounts, setLegacyCounts] = useState<LegacyCounts>({});
+  /** View-only period filter; never persisted as health data (#479). */
+  const [copingWindow, setCopingWindow] = useState<CopingWindow>('all');
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
   // Manual log form state.
@@ -527,8 +544,13 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
   const [saving, setSaving] = useState(false);
 
   const refresh = useCallback(() => {
-    const { entries: next, pending: isPending } = readCopingFeedback(scope);
+    const {
+      entries: next,
+      legacyCounts: legacy,
+      pending: isPending,
+    } = readCopingFeedback(scope);
     setEntries(next);
+    setLegacyCounts(legacy);
     setPending(isPending);
   }, [scope]);
 
@@ -538,8 +560,11 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
   }, [refresh]);
 
   const { ranked, insufficient } = useMemo(
-    () => rankTechniquesByFeedback(entries),
-    [entries],
+    () => rankTechniquesByFeedback(entries, { window: copingWindow }),
+    [entries, copingWindow],
+  );
+  const legacyRows = Object.entries(legacyCounts).filter(
+    ([, c]) => c.helped + c.notHelped > 0,
   );
   const recent = useMemo(
     () => [...entries].sort((a, b) => b.createdAt - a.createdAt).slice(0, 10),
@@ -673,6 +698,57 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
         </Card>
       ) : (
         <div className="grid gap-6">
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="group"
+            aria-label={tr('Time period', 'সময়কাল')}
+          >
+            {(
+              [
+                ['30d', 'Last 30 days', 'গত ৩০ দিন'],
+                ['90d', 'Last 90 days', 'গত ৯০ দিন'],
+                ['all', 'All time', 'সব সময়'],
+              ] as const
+            ).map(([value, en, bn]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={copingWindow === value}
+                onClick={() => setCopingWindow(value)}
+                className={`inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium ${
+                  copingWindow === value
+                    ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+                    : 'border-night-700/70 text-mist-300 hover:bg-night-850 hover:text-mist-100'
+                }`}
+              >
+                {tr(en, bn)}
+              </button>
+            ))}
+          </div>
+          {copingWindow !== 'all' &&
+            ranked.length === 0 &&
+            insufficient.length === 0 && (
+              <p className="text-sm leading-relaxed text-mist-400">
+                {tr(
+                  'No ratings in this period yet. Choose All time to see everything you have recorded.',
+                  'এই সময়ে এখনও কোনো রেটিং নেই। সব দেখতে “সব সময়” বাছুন।',
+                )}
+              </p>
+            )}
+          {copingWindow === 'all' && legacyRows.length > 0 && (
+            <p className="text-sm leading-relaxed text-mist-400">
+              {tr(
+                'Older undated counts (no dates recorded, shown only in All time): ',
+                'পুরনো তারিখহীন হিসাব (তারিখ লেখা নেই, শুধু “সব সময়”-এ দেখানো হয়): ',
+              )}
+              {legacyRows
+                .map(
+                  ([id, c]) =>
+                    `${copingName(id, 'technique', language)} — ${tr(`helped ${c.helped} · not helped ${c.notHelped}`, `সাহায্য করেছে ${c.helped} · করেনি ${c.notHelped}`)}`,
+                )
+                .join('; ')}
+            </p>
+          )}
           {ranked.length > 0 && (
             <section
               aria-label={tr(
@@ -688,7 +764,7 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
               </h3>
               <ul className="grid gap-3">
                 {ranked.map((s) => (
-                  <SummaryRow key={`${s.kind}:${s.techniqueId}`} summary={s} />
+                  <SummaryRow key={`${s.kind}:${s.techniqueId}`} summary={s} windowed={copingWindow !== 'all'} />
                 ))}
               </ul>
             </section>
@@ -702,7 +778,7 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
               </h3>
               <ul className="grid gap-3">
                 {insufficient.map((s) => (
-                  <SummaryRow key={`${s.kind}:${s.techniqueId}`} summary={s} />
+                  <SummaryRow key={`${s.kind}:${s.techniqueId}`} summary={s} windowed={copingWindow !== 'all'} />
                 ))}
               </ul>
             </section>

@@ -10,6 +10,7 @@ import {
   readerPlainText,
   resourceToReaderDocument,
   searchReaderDocument,
+  estimateSectionTime,
 } from './learning';
 import { MOTIVATIONAL_WEB_NOTES, SHEIKH_WEB_NOTES } from './webNotes';
 
@@ -286,5 +287,42 @@ describe('MCQ rounds', () => {
     for (const q of questions) {
       expect(abstract).toContain(q.options[q.correctIndex]);
     }
+  });
+});
+
+describe('estimateSectionTime (#476)', () => {
+  const section = (en: string[], bn: string[] = []) => ({
+    id: 's',
+    titleEn: 'S',
+    titleBn: 'S',
+    paragraphsEn: en,
+    paragraphsBn: bn,
+  });
+  it('empty chapter is zero; very short chapter shows minimum 1', () => {
+    expect(estimateSectionTime(section([]), 'en')).toEqual({
+      words: 0,
+      readMinutes: 0,
+      listenMinutes: 0,
+    });
+    const short = estimateSectionTime(section(['Breathe slowly now.']), 'en');
+    expect(short.words).toBe(3);
+    expect(short.readMinutes).toBe(1);
+    expect(short.listenMinutes).toBe(1);
+  });
+  it('uses per-language text and rates, EN fallback without Bangla', () => {
+    const en360 = section([Array(360).fill('word').join(' ')]);
+    expect(estimateSectionTime(en360, 'en').readMinutes).toBe(2);
+    expect(estimateSectionTime(en360, 'en').listenMinutes).toBe(2);
+    // No Bangla paragraphs: falls back to EN text, BN rates.
+    expect(estimateSectionTime(en360, 'bn').words).toBe(360);
+    const bn280 = section(['ignored'], [Array(280).fill('শব্দ').join(' ')]);
+    expect(estimateSectionTime(bn280, 'bn').readMinutes).toBe(2);
+    expect(estimateSectionTime(bn280, 'bn').listenMinutes).toBe(2);
+  });
+  it('listening estimate accounts for playback rate', () => {
+    const s = section([Array(600).fill('word').join(' ')]);
+    expect(estimateSectionTime(s, 'en', 1).listenMinutes).toBe(4);
+    expect(estimateSectionTime(s, 'en', 2).listenMinutes).toBe(2);
+    expect(estimateSectionTime(s, 'en', 0).listenMinutes).toBe(4);
   });
 });
