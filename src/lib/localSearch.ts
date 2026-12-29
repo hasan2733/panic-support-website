@@ -280,6 +280,82 @@ export function buildLocalSearchIndex(
   };
 }
 
+export interface IndexBuildProgress {
+  done: number;
+  total: number;
+}
+
+/**
+ * Chunked async index build (#441): yields to the event loop between
+ * chunks so a large journal never freezes the panel, reports progress,
+ * and honours AbortSignal (returns null when cancelled — the caller
+ * keeps the previous index). Result is identical to the sync builder.
+ */
+export async function buildLocalSearchIndexAsync(
+  docs: readonly SearchDoc[],
+  options: {
+    chunkSize?: number;
+    onProgress?: (progress: IndexBuildProgress) => void;
+    signal?: AbortSignal;
+  } = {},
+): Promise<LocalSearchIndex | null> {
+  const chunkSize = Math.max(1, options.chunkSize ?? 250);
+  const merged: LocalSearchIndex = {
+    docs: new Map(),
+    exact: new Map(),
+    phonetic: new Map(),
+    synonym: new Map(),
+    allTokens: [],
+  };
+  const mergeSets = (
+    into: Map<string, Set<string>>,
+    from: Map<string, Set<string>>,
+  ) => {
+    for (const [key, ids] of from) {
+      let set = into.get(key);
+      if (!set) {
+        set = new Set();
+        into.set(key, set);
+      }
+      for (const id of ids) set.add(id);
+    }
+  };
+  for (let start = 0; start < docs.length; start += chunkSize) {
+    if (options.signal?.aborted) return null;
+    const part = buildLocalSearchIndex(docs.slice(start, start + chunkSize));
+    for (const [id, doc] of part.docs) merged.docs.set(id, doc);
+    for (const [token, postings] of part.exact) {
+      let into = merged.exact.get(token);
+      if (!into) {
+        into = new Map();
+        merged.exact.set(token, into);
+      }
+      for (const [docId, posting] of postings) {
+        const prev = into.get(docId);
+        if (prev) {
+          prev.tf += posting.tf;
+          prev.inTitle = prev.inTitle || posting.inTitle;
+        } else {
+          into.set(docId, { ...posting });
+        }
+      }
+    }
+    mergeSets(merged.phonetic, part.phonetic);
+    mergeSets(merged.synonym, part.synonym);
+    options.onProgress?.({
+      done: Math.min(start + chunkSize, docs.length),
+      total: docs.length,
+    });
+    if (start + chunkSize < docs.length) {
+      // Yield so progress paints and Cancel can be tapped.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+  if (options.signal?.aborted) return null;
+  merged.allTokens = [...merged.exact.keys()];
+  return merged;
+}
+
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

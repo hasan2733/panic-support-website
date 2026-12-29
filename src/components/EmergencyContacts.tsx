@@ -67,6 +67,50 @@ function useEmergencyContactsState(
   return state;
 }
 
+/**
+ * Copy-number button (#423): clipboard with honest feedback. Never
+ * replaces the Call link; on failure it says so instead of faking
+ * success. Works for helpline and own-contact cards.
+ */
+function CopyNumberButton({ phone, name }: { phone: string; name: string }) {
+  const { tr } = useLanguage();
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(phone);
+      setState('copied');
+    } catch {
+      setState('failed');
+    }
+  };
+  return (
+    <span className="inline-flex flex-col items-stretch gap-1">
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={tr(
+          `Copy number ${phone} for ${name}`,
+          `${name}-এর নম্বর ${phone} কপি করুন`,
+        )}
+        className={smallButtonClass}
+      >
+        {state === 'copied'
+          ? tr('Copied', 'কপি হয়েছে')
+          : tr('Copy number', 'নম্বর কপি করুন')}
+      </button>
+      <span role="status" aria-live="polite" className="text-center text-xs text-mist-400">
+        {state === 'failed'
+          ? tr(
+              'Copy did not work — the number is shown above.',
+              'কপি হয়নি — নম্বরটি ওপরে দেখানো আছে।',
+            )
+          : ''}
+      </span>
+    </span>
+  );
+}
+
 function HelplineRow({
   helpline,
   compact,
@@ -121,16 +165,19 @@ function HelplineRow({
             </p>
           )}
         </div>
-        <a
-          href={telHref(helpline.tel)}
-          aria-label={tr(
-            `Call ${name} at ${helpline.phone}`,
-            `${name} — ${helpline.phone} নম্বরে কল করুন`,
-          )}
-          className={callLinkClass}
-        >
-          {tr('Call', 'কল করুন')}
-        </a>
+        <span className="flex w-full shrink-0 flex-col gap-2 sm:w-auto">
+          <a
+            href={telHref(helpline.tel)}
+            aria-label={tr(
+              `Call ${name} at ${helpline.phone}`,
+              `${name} — ${helpline.phone} নম্বরে কল করুন`,
+            )}
+            className={callLinkClass}
+          >
+            {tr('Call', 'কল করুন')}
+          </a>
+          <CopyNumberButton phone={helpline.phone} name={name} />
+        </span>
       </div>
       {!compact && onHide && (
         <button
@@ -173,16 +220,19 @@ function OwnContactRow({
             </p>
           )}
         </div>
-        <a
-          href={telHref(contact.phone)}
-          aria-label={tr(
-            `Call ${contact.name} at ${contact.phone}`,
-            `${contact.name} — ${contact.phone} নম্বরে কল করুন`,
-          )}
-          className={callLinkClass}
-        >
-          {tr('Call', 'কল করুন')}
-        </a>
+        <span className="flex w-full shrink-0 flex-col gap-2 sm:w-auto">
+          <a
+            href={telHref(contact.phone)}
+            aria-label={tr(
+              `Call ${contact.name} at ${contact.phone}`,
+              `${contact.name} — ${contact.phone} নম্বরে কল করুন`,
+            )}
+            className={callLinkClass}
+          >
+            {tr('Call', 'কল করুন')}
+          </a>
+          <CopyNumberButton phone={contact.phone} name={contact.name} />
+        </span>
       </div>
       {!compact && onEdit && onDelete && (
         <div className="mt-3 flex flex-wrap gap-2">
@@ -491,6 +541,20 @@ export default function EmergencyContacts({
               </GhostButton>
             </div>
           </div>
+        )}
+        {/* Directory footer (#424): newest verification date across
+            the listed helplines, so staleness is visible at a glance. */}
+        {visibleAll.length > 0 && (
+          <p className="mt-4 text-xs leading-relaxed text-mist-500">
+            {tr(
+              `Helpline directory last verified ${[...visibleAll.map((h) => h.verifiedOn)].sort()[
+                visibleAll.length - 1
+              ]}. Hours and charges can change — if a line is closed or unanswered, call 999.`,
+              `হেল্পলাইন তালিকা সর্বশেষ যাচাই ${[...visibleAll.map((h) => h.verifiedOn)].sort()[
+                visibleAll.length - 1
+              ]}। সময় ও চার্জ বদলাতে পারে — কোনো লাইন বন্ধ থাকলে বা না ধরলে 999-এ কল করুন।`,
+            )}
+          </p>
         )}
       </div>
 

@@ -6,7 +6,7 @@
  * Queries and index are NEVER written to storage, synced, or exported.
  * Respects PIN lock (`PIN_LOCK_EVENT`) and scope changes immediately.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -16,6 +16,8 @@ import { DATA_SCOPE_CHANGED_EVENT } from '../lib/dataStores';
 import { PIN_LOCK_EVENT } from '../lib/pinLock';
 import {
   buildLocalSearchIndex,
+  buildLocalSearchIndexAsync,
+  type LocalSearchIndex,
   checkInsToSearchDocs,
   episodesToSearchDocs,
   faithNotesToSearchDocs,
@@ -128,7 +130,48 @@ export default function LocalSearchPanel({
     ];
   }, [pinLocked, thoughtRecords, faithItems, reflectionItems, episodeItems, checkIns]);
 
-  const index = useMemo(() => buildLocalSearchIndex(docs), [docs]);
+  // Rebuild progress + cancel (#441): chunked async build; the
+  // previous index keeps serving results until the new one lands,
+  // and Cancel keeps it too. Small sets build instantly.
+  const [index, setIndex] = useState<LocalSearchIndex>(() =>
+    buildLocalSearchIndex([]),
+  );
+  const [buildProgress, setBuildProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const buildAbortRef = useRef<AbortController | null>(null);
+  // Content key, not array identity: collection hooks may hand back
+  // a fresh array with identical docs on every render, which must
+  // not restart (or loop) the rebuild.
+  const docsKey = useMemo(() => JSON.stringify(docs), [docs]);
+  useEffect(() => {
+    const docs = JSON.parse(docsKey) as Parameters<typeof buildLocalSearchIndexAsync>[0];
+    if (pinLocked) {
+      buildAbortRef.current?.abort();
+      setIndex(buildLocalSearchIndex([]));
+      setBuildProgress(null);
+      return;
+    }
+    const controller = new AbortController();
+    buildAbortRef.current = controller;
+    let active = true;
+    setBuildProgress(docs.length > 250 ? { done: 0, total: docs.length } : null);
+    void buildLocalSearchIndexAsync(docs, {
+      signal: controller.signal,
+      onProgress: (p) => {
+        if (active && p.total > 250) setBuildProgress(p);
+      },
+    }).then((built) => {
+      if (!active) return;
+      setBuildProgress(null);
+      if (built) setIndex(built);
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [docsKey, pinLocked]);
 
   const results = useMemo(() => {
     if (pinLocked || !query.trim()) return [];
@@ -223,6 +266,43 @@ export default function LocalSearchPanel({
             'শুধু এই ডিভাইসে খোঁজা হয়। খোঁজার শব্দ বা সূচক কখনো সংরক্ষিত, সিঙ্ক বা এক্সপোর্ট হয় না।',
           )}
         </p>
+
+        {buildProgress && (
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              role="progressbar"
+              aria-label={tr(
+                'Preparing search on this device',
+                'এই ডিভাইসে খোঁজা প্রস্তুত হচ্ছে',
+              )}
+              aria-valuemin={0}
+              aria-valuemax={buildProgress.total}
+              aria-valuenow={buildProgress.done}
+              className="h-2 min-w-32 flex-1 overflow-hidden rounded-full bg-night-800"
+            >
+              <div
+                className="h-full bg-glow-400 transition-[width]"
+                style={{
+                  width: `${buildProgress.total ? Math.round((buildProgress.done / buildProgress.total) * 100) : 100}%`,
+                }}
+              />
+            </div>
+            <span role="status" className="text-xs text-mist-400">
+              {tr(
+                `Preparing search… ${buildProgress.done}/${buildProgress.total}`,
+                `খোঁজা প্রস্তুত হচ্ছে… ${buildProgress.done}/${buildProgress.total}`,
+              )}
+            </span>
+            <GhostButton
+              onClick={() => {
+                buildAbortRef.current?.abort();
+                setBuildProgress(null);
+              }}
+            >
+              {tr('Cancel', 'বাতিল করুন')}
+            </GhostButton>
+          </div>
+        )}
 
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {query.trim()

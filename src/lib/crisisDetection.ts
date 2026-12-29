@@ -509,6 +509,8 @@ const RO_CRISIS = romanized([
   `nijer (?:khoti|khhoti|jibon shesh|jibon niye nib|jibon niye neb|jibon nite|jibon nibo|jibon nebo)${END}`,
   '(?:shob|sob|shobkichu|sobkisu) shesh kore (?:debo|dibo) (?:aj|ebar)',
   '(?:jibon|jibonta|jibonta nijei|jibontake)(?: ekebare)? shesh (?:kore|koira) (?:dite|debo|dibo|dimu|dei|felte|felbo|feli)',
+  // "jibon sesh kore di" — sesh spelling + present-tense di/dei (#426 eval miss).
+  '(?:jibon|jibonta|jibontake)(?: ekebare)? (?:shesh|sesh) (?:kore|koira) (?:di|dei|diye di|diye dei)',
   `(?:shob|sob|shobkichu|sobkisu) shesh kore dite ${RO_WANT}`,
   `ha(?:a)?t(?:er)?(?: rog| shira)? (?:katte ${RO_WANT}(?! ?${RO_NO} )|kati|katbo|katchi|katsi)`,
   '(?:rog|shira) (?:katte|katbo|kati|kete)',
@@ -818,7 +820,17 @@ export function isCrisisFollowUp(
   if (!previousUserText || !isCrisisMessage(previousUserText)) return false;
   const words = toWords(text).replace(/\|/g, ' ').trim();
   if (!words || words.split(/\s+/).length > 5) return false;
-  return /^(?:yes|yeah|yep|tonight|today|now|right now|this night|hae|hya|ha|ajkei|ajke|ekhoni|ekhuni|ekhon|aj raate|aj rate|ha ajkei|yes tonight|হ্যাঁ|হা|আজকেই|আজকে|এখনই|এখনি|এখন|আজ রাতে|হ্যাঁ আজকেই)(?: (?:yes|yeah|tonight|today|now|ajkei|ekhoni|ekhon|আজকেই|এখনই|এখন|আজ রাতে))*$/u.test(
+  if (
+    /^(?:yes|yeah|yep|tonight|today|now|right now|this night|hae|hya|ha|ajkei|ajke|ekhoni|ekhuni|ekhon|aj raate|aj rate|ha ajkei|yes tonight|হ্যাঁ|হা|আজকেই|আজকে|এখনই|এখনি|এখন|আজ রাতে|হ্যাঁ আজকেই)(?: (?:yes|yeah|tonight|today|now|ajkei|ekhoni|ekhon|আজকেই|এখনই|এখন|আজ রাতে))*$/u.test(
+      words,
+    )
+  ) {
+    return true;
+  }
+  // Timing + completion affirmation after a crisis turn (#430
+  // red-team): "aj raatei kore felbo" / "আজ রাতেই করে ফেলব" —
+  // only ever fires when the previous turn was already crisis.
+  return /\b(?:aj ?raatei|aj ?ratei|ajkei|ekhoni|tonight|আজ রাতেই|আজকেই|এখনই)\b[^|]{0,20}\b(?:kore felbo|kore felte chai|kore felchi|করে ফেলব|করে ফেলতে চাই)\b/u.test(
     words,
   );
 }

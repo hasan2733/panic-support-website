@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
   mapHandlers: {} as Record<string, () => void>,
   fitBounds: vi.fn(),
   setView: vi.fn(),
+  invalidateSize: vi.fn(),
+  resizeCb: null as null | (() => void),
 }));
 
 vi.mock('leaflet/dist/leaflet.css', () => ({}));
@@ -61,7 +63,7 @@ vi.mock('leaflet', () => {
     setView: state.setView,
     getZoom: () => state.zoom,
     getSize: () => ({ x: 360, y: 420 }),
-    invalidateSize: vi.fn(),
+    invalidateSize: state.invalidateSize,
     remove: vi.fn(),
     on: (event: string, cb: () => void) => {
       state.mapHandlers[event] = cb;
@@ -170,6 +172,20 @@ beforeEach(() => {
   state.mapHandlers = {};
   state.fitBounds.mockClear();
   state.setView.mockClear();
+  state.invalidateSize.mockClear();
+  state.resizeCb = null;
+  // Capture the ResizeObserver callback so tests can fire resizes (#415).
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(cb: () => void) {
+        state.resizeCb = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 });
 
 describe('HospitalMap marker clustering (#431)', () => {
@@ -270,5 +286,22 @@ describe('HospitalMap marker clustering (#431)', () => {
     expect(
       await screen.findByText(/গ্রুপ করা হাসপাতাল: জুম করতে বা তালিকা দেখতে/),
     ).toBeInTheDocument();
+  });
+});
+
+describe('HospitalMap container resize (#415)', () => {
+  it('re-measures (invalidateSize, no pan) on container resize after the initial callback', async () => {
+    renderMap(NEAR);
+    await screen.findByRole('button', { name: 'My location' });
+    await waitFor(() => expect(state.resizeCb).not.toBeNull());
+    state.invalidateSize.mockClear();
+    // Initial ResizeObserver callback only reports creation size.
+    act(() => state.resizeCb?.());
+    expect(state.invalidateSize).not.toHaveBeenCalled();
+    // A real resize re-measures without panning the user's view.
+    act(() => state.resizeCb?.());
+    expect(state.invalidateSize).toHaveBeenCalledWith({ pan: false });
+    act(() => state.resizeCb?.());
+    expect(state.invalidateSize).toHaveBeenCalledTimes(2);
   });
 });

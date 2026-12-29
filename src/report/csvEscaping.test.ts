@@ -369,6 +369,7 @@ describe('CSV quoting and escaping of free text (#292)', () => {
         'drama_practice',
         'practice_sessions',
         'exposure_attempts',
+        'pattern_intelligence_denominators_and_missingness',
         'chat_counts_only_no_content',
       ]);
       expect(sections.checkins.rows.map((r) => r.note)).toEqual(texts);
@@ -379,5 +380,30 @@ describe('CSV quoting and escaping of free text (#292)', () => {
       expect(sections.sleep_logs.rows).toEqual([]);
       expect(sections.drama_practice.rows).toEqual([]);
     });
+  });
+});
+
+describe('pattern intelligence CSV (#432)', () => {
+  it('rows carry denominator, answered, missing, share and tier', async () => {
+    const { patternIntelligenceToCsv } = await import('./csv');
+    const { episodePatterns } = await import('./episodePatterns');
+    const eps = Array.from({ length: 6 }, (_, i) => ({
+      date: `2026-12-2${i}`,
+      hour: 19,
+      classification: 'yes',
+      intensity: i < 4 ? 7 : null,
+      minutesToNormal: 15,
+      context: 'On the bus',
+      symptoms: ['Racing heart'],
+      whatHelped: 'Slow breathing',
+    }));
+    const csv = patternIntelligenceToCsv(
+      episodePatterns(eps, { start: '2026-12-20', end: '2026-12-26' }),
+    );
+    expect(csv).toContain(
+      'field,label,count,denominator,answered,missing,share_of_answered,recurring,total_panic_episodes,uncertainty_tier',
+    );
+    expect(csv).toMatch(/context,On the bus,6,6,6,0,1\.000,yes,6,/);
+    expect(csv).toMatch(/intensity_band,[^,]+,\d+,4,4,2,/);
   });
 });

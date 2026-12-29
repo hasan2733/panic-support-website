@@ -26,5 +26,9 @@
   "companionJsCss": {
     "limitBytes": 95000,
     "reason": "Companion JS+CSS gzip only, portraits excluded. True incremental first paint including portraits measured 2026-12-29: chooser 110.5-129.4 kB, panel+ambient 116.6-123.4 kB at 480w, 139.4-141.8 kB at 720w. TTFA and weak-3G timing are unmeasured and not claimed."
+  },
+  "adaptivePanic": {
+    "limitBytes": 9000,
+    "reason": "AdaptivePanic lazy chunk is precached for offline Calm space, so its growth directly grows the offline download. Measured 6.9 kB gzip on 2026-12-29; budget 9 kB with a WARN alert at 90% so growth is caught before it fails. Keep the adaptive engine dependency-free; load anything heavy lazily outside the precache."
   }
 }
