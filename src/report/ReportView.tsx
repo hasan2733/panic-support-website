@@ -98,6 +98,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   const moodCounts = topCounts(extra.moodLogs.map((x) => x.mood), 5);
   const keywords = noteKeywords(extra.notes);
   const practice = extra.practice ?? [];
+  const games = extra.games ?? [];
   const exposure = extra.exposure ?? [];
   const chatDays = extra.chatDays ?? [];
   const chatTotal = chatDays.reduce((a, c) => a + c.user + c.assistant, 0);
@@ -224,6 +225,9 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
             <tbody>{topCounts(practice.map((p) => p.techniqueId), 8).map(([k, v]) => <tr key={k}><th scope="row">{techniqueLabel(k, lang)}</th><td data-label={bn ? 'বার' : 'Sessions'}>{v}×</td></tr>)}</tbody>
           </table></>
         : <p>{bn ? 'এই সময়ে কোনো অনুশীলন সেশন লগ হয়নি।' : 'No practice sessions logged this period.'}</p>}
+      {games.length
+        ? <p>{bn ? 'শান্ত করার খেলা' : 'Calm games'}: {games.length} {bn ? 'সেশন' : 'sessions'} · {labelCounts(topCounts(games.map((g) => g.gameId)), (k) => techniqueLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
+        : null}
       {exposure.length
         ? <table>
             <caption className="report-sr-only">{bn ? 'এক্সপোজার ধাপ ও চেষ্টা' : 'Exposure ladder steps and attempts'}</caption>
@@ -253,7 +257,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
 
     <Sec n={14} title={t.s[13]}>
       <div className="sources-box">
-        <p>{bn ? 'উৎস' : 'Sources'}: {bn ? 'চেক-ইন' : 'check-ins'} {d.daysLogged}/{daysInPeriod} · CBT {extra.notes.filter((x) => x.kind === 'cbt').length} · {bn ? 'ছোট নোট' : 'quick'} {extra.notes.filter((x) => x.kind === 'quick').length} · {bn ? 'অন্যান্য নোট' : 'other notes'} {extra.notes.filter((x) => x.kind !== 'cbt' && x.kind !== 'quick').length} · {bn ? 'ট্র্যাকার এপিসোড' : 'tracker episodes'} {extra.trackerEpisodes.length} · {bn ? 'ঘুম লগ' : 'sleep logs'} {extra.sleepLogs.length} · {bn ? 'মেজাজ লগ' : 'mood logs'} {extra.moodLogs.length} · Drama {extra.drama.length} · {bn ? 'অনুশীলন' : 'practice'} {practice.length} · {bn ? 'এক্সপোজার ধাপ' : 'exposure steps'} {exposure.length} · {bn ? 'চ্যাট বার্তা (শুধু সংখ্যা)' : 'chat messages (count only)'} {chatTotal}</p>
+        <p>{bn ? 'উৎস' : 'Sources'}: {bn ? 'চেক-ইন' : 'check-ins'} {d.daysLogged}/{daysInPeriod} · CBT {extra.notes.filter((x) => x.kind === 'cbt').length} · {bn ? 'ছোট নোট' : 'quick'} {extra.notes.filter((x) => x.kind === 'quick').length} · {bn ? 'অন্যান্য নোট' : 'other notes'} {extra.notes.filter((x) => x.kind !== 'cbt' && x.kind !== 'quick').length} · {bn ? 'ট্র্যাকার এপিসোড' : 'tracker episodes'} {extra.trackerEpisodes.length} · {bn ? 'ঘুম লগ' : 'sleep logs'} {extra.sleepLogs.length} · {bn ? 'মেজাজ লগ' : 'mood logs'} {extra.moodLogs.length} · Drama {extra.drama.length} · {bn ? 'অনুশীলন' : 'practice'} {practice.length} · {bn ? 'শান্ত করার খেলা' : 'calm games'} {games.length} · {bn ? 'এক্সপোজার ধাপ' : 'exposure steps'} {exposure.length} · {bn ? 'চ্যাট বার্তা (শুধু সংখ্যা)' : 'chat messages (count only)'} {chatTotal}</p>
         <p>{t.chatDisclosure}</p>
         <p>{bn
           ? `বাদ দেওয়া হয়েছে: এই সময়ের বাইরের তথ্য; অসম্পূর্ণ ডিফল্ট (ঘুম ৭ ঘণ্টা / সব-শূন্য সময়) প্রকৃত তথ্য হিসেবে গোনা হয়নি; "নিশ্চিত নয়"/"প্যানিক নয়" এপিসোড প্যানিক হিসেবে গোনা হয়নি; একই এপিসোডের ডুপ্লিকেট রেকর্ড একবার গোনা হয়েছে (${unified.duplicatesMerged}টি মিলানো হয়েছে)। কোনো একক স্কোর বা স্ট্রিক নেই।`
