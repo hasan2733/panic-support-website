@@ -12,6 +12,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [ARCHITECTURE.md](ARCHITECTURE.md) — living: browser SPA, Firebase Auth/Firestore/Hosting, trust boundaries.
 - [TEST_PLAN.md](TEST_PLAN.md) — living: test commands and coverage areas (baseline counts inside are dated).
 - [VISUAL_REGRESSION.md](VISUAL_REGRESSION.md) — living: Playwright screenshot tests for Bangla, night theme, mobile widths.
+- [ACCESSIBILITY_CI.md](ACCESSIBILITY_CI.md) — living: axe accessibility gate for guest screens, EN/BN, day/night, mobile widths.
 - [FLOATING_OVERLAP_REGRESSION.md](FLOATING_OVERLAP_REGRESSION.md) — living checklist: floating chrome must never cover inputs or primary actions.
 - [design-tokens.md](design-tokens.md) — living: colour/radius/shadow/spacing/motion tokens in `src/index.css`.
 - [RTL_READINESS.md](RTL_READINESS.md) — living: i18n architecture, ICU subset, RTL-readiness audit notes.

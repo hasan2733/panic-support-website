@@ -259,7 +259,12 @@ export default function SleepLogCard({
         {loading ? (
           <p className="text-sm text-mist-500">{t('sleep.loading')}</p>
         ) : (
-          <div className="max-h-64 overflow-y-auto overflow-x-hidden rounded-xl border border-night-700/70 sm:overflow-auto">
+          <div
+            role="region"
+            aria-label={t('sleep.caption', { days })}
+            tabIndex={0}
+            className="max-h-64 overflow-y-auto overflow-x-hidden rounded-xl border border-night-700/70 focus-visible:outline-2 focus-visible:outline-glow-400 sm:overflow-auto"
+          >
             <table className="responsive-data-table w-full border-collapse text-left text-xs">
               <caption className="sr-only">
                 {t('sleep.caption', { days })}

@@ -10,7 +10,15 @@
  * Strict provider separation: user's OpenRouter key is never sent to
  * keyless providers, and prompts always travel in POST JSON bodies.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import {
@@ -19,6 +27,11 @@ import {
   useSyncedSettings,
 } from '../hooks/useSyncedSettings';
 import { addItem, clearUserCollection } from '../lib/db';
+import {
+  fetchOlderChatPage,
+  mergeChatHistory,
+  type PagedChatMessage,
+} from '../lib/chatHistoryPaging';
 import {
   KEYLESS_MODELS,
   fetchLiveKeylessModels,
@@ -108,7 +121,10 @@ import {
 } from '../lib/rateLimit';
 import { useLanguage } from '../i18n/LanguageContext';
 import { copySensitiveText } from '../lib/sensitiveClipboard';
-import { formatDateTime as formatAppDateTime } from '../i18n/format';
+import {
+  formatDateTime as formatAppDateTime,
+  formatNumber,
+} from '../i18n/format';
 import type { Language } from '../i18n/LanguageContext';
 import type { ChatMessage, TrustedContact } from '../types';
 import {
@@ -139,9 +155,10 @@ import {
 import { Call999Pill, KaanPeteRoiPill } from './CrisisPills';
 
 /**
- * Signed-in history load cap (#518): only the most recent this many
- * messages are loaded. When exactly this many load, the transcript
- * says so honestly instead of silently truncating.
+ * Signed-in history live-window cap (#518): only the most recent
+ * this many messages are subscribed live. Older history loads page
+ * by page on demand with a cursor (#520); when exactly this many
+ * load, the transcript offers that instead of silently truncating.
  */
 export const CHAT_HISTORY_LIMIT = 300;
 
@@ -460,8 +477,8 @@ export function PanicShortcutBar({
               onClick={onEmergency ?? onSettings}
               aria-label={
                 onEmergency
-                  ? tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')
-                  : tr('Add emergency contact', 'জরুরি যোগাযোগ যোগ করুন')
+                  ? tr('Reach out to someone', 'যোগাযোগ করুন — কারো সঙ্গে')
+                  : tr('Add contact — emergency contact', 'যোগাযোগ যোগ করুন — জরুরি যোগাযোগ')
               }
               className={`${chip} min-w-0 flex-1 basis-0 border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
             >
@@ -476,8 +493,8 @@ export function PanicShortcutBar({
               </span>
               <span className="hidden min-w-0 truncate sm:inline">
                 {onEmergency
-                  ? tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')
-                  : tr('Add emergency contact', 'জরুরি যোগাযোগ যোগ করুন')}
+                  ? tr('Reach out to someone', 'যোগাযোগ করুন — কারো সঙ্গে')
+                  : tr('Add contact — emergency contact', 'যোগাযোগ যোগ করুন — জরুরি যোগাযোগ')}
               </span>
             </button>
           )}
@@ -749,7 +766,42 @@ export default function AIChat({
   const [guestMessages, setGuestMessages] = useState<
     (StoredChatMessage & { id: string })[]
   >([]);
-  const visibleMessages = uid ? messages : guestMessages;
+  // Older signed-in history paged in on demand (#520), scoped to the
+  // account it was fetched for so a logout/account switch can never
+  // show another account's messages. Guests never page: their chat
+  // stays session-only. The generation counter invalidates any
+  // in-flight page when history is cleared, so older messages
+  // cannot resurrect after clear-chat/delete-all.
+  const [olderHistory, setOlderHistory] = useState<{
+    uid: string | null;
+    messages: PagedChatMessage[];
+    exhausted: boolean;
+    loading: boolean;
+    failed: boolean;
+  }>({ uid: null, messages: [], exhausted: false, loading: false, failed: false });
+  const pagingGenerationRef = useRef(0);
+  const prependAnchorRef = useRef<{
+    scrollHeight: number;
+    scrollTop: number;
+  } | null>(null);
+  const suppressPrependScrollRef = useRef(false);
+  const olderForUid =
+    olderHistory.uid === uid
+      ? olderHistory
+      : {
+          uid,
+          messages: [] as PagedChatMessage[],
+          exhausted: false,
+          loading: false,
+          failed: false,
+        };
+  const visibleMessages = useMemo(
+    () =>
+      uid ? mergeChatHistory(messages, olderForUid.messages) : guestMessages,
+    // olderForUid is derived from olderHistory + uid each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [uid, messages, guestMessages, olderHistory],
+  );
 
   const [provider, setProvider] = useState<ChatProvider>(() =>
     getChatProvider(),
@@ -1136,6 +1188,23 @@ export default function AIChat({
     // Re-observe when the rendered window changes.
   }, [scrollWindow, sortedMessages.length]);
 
+  // Restore the reader's scroll anchor after older history is
+  // prepended (#520): everything above grew by the height delta, so
+  // shift scrollTop by exactly that delta before paint. The virtual
+  // window is anchored by message id, so the same bubbles stay
+  // rendered; this keeps them at the same viewport position.
+  useLayoutEffect(() => {
+    // The loading render also changes state; only consume the
+    // anchor once the page itself has been applied.
+    if (olderHistory.loading) return;
+    const anchor = prependAnchorRef.current;
+    const el = transcriptRef.current;
+    if (!anchor || !el) return;
+    prependAnchorRef.current = null;
+    const delta = el.scrollHeight - anchor.scrollHeight;
+    if (delta !== 0) el.scrollTop = anchor.scrollTop + delta;
+  }, [olderHistory.messages, olderHistory.loading]);
+
   // Transcript scrolling: only the container scrolls (never the page —
   // scrollIntoView scrolls every ancestor and yanks the page up on
   // mobile with the keyboard open). Own message always comes into view;
@@ -1147,6 +1216,17 @@ export default function AIChat({
     const count = sortedMessages.length;
     const grew = count > prevMessageCountRef.current;
     prevMessageCountRef.current = count;
+
+    // Older history was just prepended (#520): the reader is reading
+    // history, not waiting at the bottom. Never yank them down or
+    // raise the new-message pill for a page they asked for; the
+    // layout effect below restores their exact scroll anchor. The
+    // load button is disabled while sending, so this cannot mask a
+    // streaming/crisis reply arriving in the same render.
+    if (suppressPrependScrollRef.current) {
+      suppressPrependScrollRef.current = false;
+      return;
+    }
 
     // A tall crisis reply anchors to its TOP, not the bottom: the
     // 999 / Kaan Pete Roi lead is the first line, and bottom-
@@ -2508,6 +2588,55 @@ export default function AIChat({
     }
   };
 
+  // Load the next older page (#520). Cursor = oldest loaded
+  // document; bounded read; scroll anchor captured before the
+  // prepend and restored by the layout effect, so the message the
+  // reader was looking at stays exactly where it was.
+  const loadOlderHistory = async () => {
+    if (!uid || olderForUid.loading || olderForUid.exhausted || sending)
+      return;
+    const oldestId = olderForUid.messages[0]?.id ?? messages[0]?.id;
+    if (!oldestId) return;
+    const generation = pagingGenerationRef.current;
+    const forUid = uid;
+    const el = transcriptRef.current;
+    if (el) {
+      prependAnchorRef.current = {
+        scrollHeight: el.scrollHeight,
+        scrollTop: el.scrollTop,
+      };
+    }
+    setOlderHistory((cur) => ({
+      uid: forUid,
+      messages: cur.uid === forUid ? cur.messages : [],
+      exhausted: cur.uid === forUid ? cur.exhausted : false,
+      loading: true,
+      failed: false,
+    }));
+    try {
+      const page = await fetchOlderChatPage(forUid, oldestId);
+      // Cleared / account changed while fetching: discard the page.
+      if (pagingGenerationRef.current !== generation) return;
+      suppressPrependScrollRef.current = page.messages.length > 0;
+      setOlderHistory((cur) => {
+        if (cur.uid !== forUid) return cur;
+        return {
+          uid: forUid,
+          messages: mergeChatHistory(cur.messages, page.messages),
+          exhausted: page.exhausted,
+          loading: false,
+          failed: false,
+        };
+      });
+    } catch {
+      if (pagingGenerationRef.current !== generation) return;
+      prependAnchorRef.current = null;
+      setOlderHistory((cur) =>
+        cur.uid === forUid ? { ...cur, loading: false, failed: true } : cur,
+      );
+    }
+  };
+
   const clearChat = async () => {
     if (
       !(await confirmDialog(
@@ -2525,6 +2654,16 @@ export default function AIChat({
     clearChatMemory(memoryScope);
     setMemoryOverride(null);
     setMemoryDraft('');
+    // Drop paged-in older history and invalidate any in-flight page
+    // so cleared messages cannot resurrect (#520).
+    pagingGenerationRef.current += 1;
+    setOlderHistory({
+      uid,
+      messages: [],
+      exhausted: false,
+      loading: false,
+      failed: false,
+    });
     if (!uid) {
       setGuestMessages([]);
       return;
@@ -2593,7 +2732,7 @@ export default function AIChat({
                   type="button"
                   onClick={() => chooseProvider('keyless')}
                   aria-pressed={provider === 'keyless'}
-                  aria-label={tr('Keyless AI', 'কী-লেস AI')}
+                  aria-label={tr('Keyless AI', 'Keyless — কী-লেস AI')}
                   title={tr('Keyless AI', 'কী-লেস AI')}
                   className={`min-h-11 rounded-full px-2 text-[13px] font-semibold transition-colors ${
                     provider === 'keyless'
@@ -2607,7 +2746,7 @@ export default function AIChat({
                   type="button"
                   onClick={() => chooseProvider('own-key')}
                   aria-pressed={provider === 'own-key'}
-                  aria-label={tr('My API key', 'আমার API কী')}
+                  aria-label={tr('My key (my API key)', 'আমার কী (আমার API কী)')}
                   title={tr('My API key', 'আমার API কী')}
                   className={`min-h-11 rounded-full px-2 text-[13px] font-semibold transition-colors ${
                     provider === 'own-key'
@@ -2881,24 +3020,68 @@ export default function AIChat({
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:-outline-offset-2! sm:px-6 sm:py-3"
             >
               <div className="mx-auto w-full max-w-[56rem] space-y-3">
-                {uid && messages.length === CHAT_HISTORY_LIMIT && (
-                  // Honest cap notice (#518): exactly the load limit
-                  // arrived, so older messages may exist but are not
-                  // loaded here. Plain note (no live region) so screen
-                  // readers can reach it without repeated announcements;
-                  // inside the scrolling transcript, so it never pushes
-                  // the crisis bar or composer off-screen.
-                  <p
-                    role="note"
-                    data-testid="chat-history-cap-notice"
-                    className="rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-center text-[13px] leading-relaxed text-mist-300"
-                  >
-                    {tr(
-                      'Showing your most recent 300 messages here. Older messages are not loaded on this screen.',
-                      'এখানে আপনার সাম্প্রতিক ৩০০টি বার্তা দেখানো হচ্ছে। আগের বার্তাগুলো এই স্ক্রিনে লোড করা হয়নি।',
-                    )}
-                  </p>
-                )}
+                {uid &&
+                  (messages.length === CHAT_HISTORY_LIMIT ||
+                    olderForUid.messages.length > 0 ||
+                    olderForUid.exhausted) && (
+                    // Older-history paging (#518 cap honesty + #520
+                    // cursor pages): exactly the live limit arrived,
+                    // so older messages may exist. Offer bounded
+                    // page loads at the top of the transcript, and
+                    // say honestly when the start is reached. Inside
+                    // the scrolling transcript, so it never pushes
+                    // the crisis bar or composer off-screen; the
+                    // 999/Kaan shortcut bar stays reachable below.
+                    <div
+                      role="note"
+                      data-testid="chat-history-cap-notice"
+                      className="rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-center text-[13px] leading-relaxed text-mist-300"
+                    >
+                      <p>
+                        {olderForUid.exhausted
+                          ? tr(
+                              'You have reached the start of your saved chat history.',
+                              'আপনি আপনার সংরক্ষিত চ্যাট ইতিহাসের শুরুতে পৌঁছেছেন।',
+                            )
+                          : olderForUid.messages.length > 0
+                            ? tr(
+                                `Showing ${formatNumber(sortedMessages.length, language)} messages, including older history you loaded.`,
+                                `${formatNumber(sortedMessages.length, language)}টি বার্তা দেখানো হচ্ছে, আপনার লোড করা আগের ইতিহাসসহ।`,
+                              )
+                            : tr(
+                                'Showing your most recent 300 messages here. Older messages can be loaded a page at a time.',
+                                'এখানে আপনার সাম্প্রতিক ৩০০টি বার্তা দেখানো হচ্ছে। আগের বার্তাগুলো এক পৃষ্ঠা করে লোড করা যাবে।',
+                              )}
+                      </p>
+                      {olderForUid.failed && (
+                        <p role="status" className="mt-1">
+                          {tr(
+                            'Older messages could not be loaded. Please check your connection and try again.',
+                            'আগের বার্তাগুলো লোড করা যায়নি। সংযোগ যাচাই করে আবার চেষ্টা করুন।',
+                          )}
+                        </p>
+                      )}
+                      {!olderForUid.exhausted && (
+                        <button
+                          type="button"
+                          data-testid="chat-load-older"
+                          onClick={() => void loadOlderHistory()}
+                          disabled={olderForUid.loading || sending}
+                          className="mt-2 min-h-11 max-w-full rounded-full border border-glow-400/40 bg-glow-500/15 px-4 py-2 font-semibold text-glow-300 hover:bg-glow-500/25 disabled:opacity-50"
+                        >
+                          {olderForUid.loading
+                            ? tr(
+                                'Loading older messages…',
+                                'আগের বার্তা লোড হচ্ছে…',
+                              )
+                            : tr(
+                                'Load older messages',
+                                'আগের বার্তা লোড করুন',
+                              )}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 {sortedMessages.length === 0 && !loading && (
                   <div className="py-2 text-center">
                     <EmptyState

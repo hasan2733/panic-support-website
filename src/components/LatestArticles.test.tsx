@@ -196,7 +196,7 @@ describe('LatestArticles (#384)', () => {
       expect(
         screen.getAllByText(/গবেষণায় দেখা গেছে, কাঠামোবদ্ধ থেরাপি/).length,
       ).toBe(
-        screen.getAllByRole('link', { name: /মূল প্রবন্ধটি পড়ুন/ }).length,
+        screen.getAllByRole('link', { name: /মূল প্রবন্ধ ↗/ }).length,
       ),
     );
     expect(runLearningAiMock.mock.calls.length).toBeGreaterThan(1);
@@ -212,7 +212,7 @@ describe('LatestArticles (#384)', () => {
       screen.getAllByText(/Journal of Anxiety Disorders/).length,
     ).toBeGreaterThan(0);
     expect(
-      screen.getAllByRole('link', { name: /মূল প্রবন্ধটি পড়ুন/ }).length,
+      screen.getAllByRole('link', { name: /মূল প্রবন্ধ ↗/ }).length,
     ).toBeGreaterThan(0);
     expect(
       screen.getAllByText(/panic severity over 12 weeks/).length,
@@ -269,7 +269,7 @@ describe('LatestArticles (#384)', () => {
       screen.getAllByText(/panic severity over 12 weeks/).length,
     ).toBeGreaterThan(0);
     expect(
-      screen.getAllByRole('link', { name: /মূল প্রবন্ধটি পড়ুন/ }).length,
+      screen.getAllByRole('link', { name: /মূল প্রবন্ধ ↗/ }).length,
     ).toBeGreaterThan(0);
     expect(localStorage.getItem('psw_latest_articles_bn_v1')).toBeNull();
   });

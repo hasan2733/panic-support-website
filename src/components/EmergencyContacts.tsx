@@ -91,7 +91,7 @@ function CopyNumberButton({ phone, name }: { phone: string; name: string }) {
         onClick={() => void copy()}
         aria-label={tr(
           `Copy number ${phone} for ${name}`,
-          `${name}-এর নম্বর ${phone} কপি করুন`,
+          `নম্বর কপি করুন: ${name} ${phone}`,
         )}
         className={smallButtonClass}
       >
@@ -183,7 +183,10 @@ function HelplineRow({
         <button
           type="button"
           onClick={() => onHide(helpline.id)}
-          aria-label={tr(`Hide ${name}`, `${name} লুকান`)}
+          aria-label={tr(
+            `Hide from my list: ${name}`,
+            `আমার তালিকা থেকে লুকান: ${name}`,
+          )}
           className={`${smallButtonClass} mt-3`}
         >
           {tr('Hide from my list', 'আমার তালিকা থেকে লুকান')}

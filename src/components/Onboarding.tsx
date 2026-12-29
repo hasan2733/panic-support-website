@@ -110,7 +110,7 @@ export default function Onboarding({
     `min-h-11 rounded-full px-4 text-sm font-medium motion-safe:transition-colors ${
       selected
         ? 'border-2 border-glow-400 bg-glow-500/12 text-mist-50'
-        : 'border border-night-600/70 bg-night-950/50 text-mist-200 hover:border-glow-400/40'
+        : 'border border-night-600/70 bg-night-950/50 text-mist-100 hover:border-glow-400/40'
     }`;
 
   return (
@@ -169,7 +169,7 @@ export default function Onboarding({
             <h2 className="font-display text-3xl text-mist-50">
               {tr('A calm space, in your pocket', 'আপনার পকেটে একটি শান্ত জায়গা')}
             </h2>
-            <p className="mt-4 leading-relaxed text-mist-200">
+            <p className="mt-4 leading-relaxed text-mist-100">
               {tr(
                 'This app offers breathing and grounding exercises, gentle learning, and a place to note how you feel — in Bangla or English, with or without an account.',
                 'এই অ্যাপে আছে শ্বাস ও গ্রাউন্ডিং অনুশীলন, সহজ শেখা, আর নিজের অনুভূতি লিখে রাখার জায়গা — বাংলা বা ইংরেজিতে, অ্যাকাউন্ট ছাড়াও।',

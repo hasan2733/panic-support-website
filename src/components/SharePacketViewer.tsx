@@ -167,7 +167,7 @@ export default function SharePacketViewer({ onExit }: { onExit: () => void }) {
                   {tr('None recorded in this range.', 'এই সময়ে কিছু লগ নেই।')}
                 </p>
               ) : (
-                <ul className="mt-2 space-y-2 text-sm text-mist-200">
+                <ul className="mt-2 space-y-2 text-sm text-mist-100">
                   {result.payload.data.checkIns.map((c) => (
                     <li
                       key={c.date}
@@ -195,7 +195,7 @@ export default function SharePacketViewer({ onExit }: { onExit: () => void }) {
                   {tr('None recorded in this range.', 'এই সময়ে কিছু লগ নেই।')}
                 </p>
               ) : (
-                <ul className="mt-2 space-y-2 text-sm text-mist-200">
+                <ul className="mt-2 space-y-2 text-sm text-mist-100">
                   {result.payload.data.episodes.map((ep, idx) => (
                     <li
                       key={idx}
@@ -227,7 +227,7 @@ export default function SharePacketViewer({ onExit }: { onExit: () => void }) {
                   {tr('None saved.', 'কিছু সংরক্ষিত নেই।')}
                 </p>
               ) : (
-                <ul className="mt-2 space-y-1.5 text-sm text-mist-200">
+                <ul className="mt-2 space-y-1.5 text-sm text-mist-100">
                   {result.payload.data.routine.map((r, idx) => (
                     <li key={idx}>
                       <strong>{r.name}</strong> ({r.type}) — {r.times.join(', ')}

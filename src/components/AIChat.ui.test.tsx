@@ -252,7 +252,7 @@ describe('AIChat transcript and model selector', () => {
       screen.getByText(/automatically\s+tries the other keyless models/),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'My API key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'My key (my API key)' }));
     expect(
       screen.queryByRole('combobox', { name: 'Choose keyless AI model' }),
     ).toBeNull();
@@ -375,7 +375,7 @@ describe('AIChat transcript and model selector', () => {
     // Narrow-phone visible label is short ("Reach out") so the
     // 360px crisis row never truncates; aria-label stays full.
     expect(within(bar).getByText('Reach out')).toBeInTheDocument();
-    fireEvent.click(within(bar).getByRole('button', { name: 'Reach someone' }));
+    fireEvent.click(within(bar).getByRole('button', { name: 'Reach out to someone' }));
     expect(onEmergency).toHaveBeenCalledTimes(1);
     expect(
       within(bar).getByRole('button', { name: /Breathe & ground/ }),
