@@ -18,6 +18,20 @@ const OWNER = 'hasan2733';
 
 const avatarFor = (login: string) => `https://github.com/${login}.png?size=64`;
 
+/**
+ * Live avatars render in 24px chips (#513): request a 48px (2x) image
+ * instead of GitHub's full-size default, preserving other query params.
+ */
+function sizedAvatarUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set('s', '48');
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 /** Snapshot of known contributors (display names the API does not give). */
 export const FALLBACK_CONTRIBUTORS: Contributor[] = [
   ['Abid Hasan', 'hasan2733'],
@@ -68,7 +82,7 @@ export function normalizeContributors(raw: unknown): Contributor[] {
       name: KNOWN_NAMES.get(key) ?? login,
       avatarUrl:
         typeof avatarUrl === 'string' && avatarUrl.startsWith('https://')
-          ? avatarUrl
+          ? sizedAvatarUrl(avatarUrl)
           : avatarFor(login),
       contributions: count,
     });
