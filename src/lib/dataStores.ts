@@ -479,6 +479,18 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Calm Skills Path 14-day progress (features/skillsPath): guest
+    // stays device-local under psw_calm_skills_path_guest; signed-in
+    // syncs to users/{uid}/settings/calmSkillsPath. Cleared on logout
+    // so reflections never leak on a shared device.
+    id: 'calmSkillsPath',
+    kind: 'json',
+    key: always('psw_calm_skills_path'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'chatProvider',
     kind: 'string',
     key: guestBase('psw_chat_provider'),
@@ -1946,6 +1958,22 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
         const v = value as Record<string, unknown>;
         if (v.docs !== undefined && !isPlainObject(v.docs)) bad();
       }
+      if (store.id === 'calmSkillsPath') {
+        const v = value as Record<string, unknown>;
+        if (v.v !== undefined && v.v !== 1) bad();
+        if (v.completedDays !== undefined) {
+          if (!isPlainObject(v.completedDays)) bad();
+          for (const [dayKey, entry] of Object.entries(
+            v.completedDays as Record<string, unknown>,
+          )) {
+            const n = Number(dayKey);
+            if (!Number.isInteger(n) || n < 1 || n > 14 || !isPlainObject(entry)) {
+              bad();
+            }
+          }
+        }
+        if (v.reflections !== undefined && !isPlainObject(v.reflections)) bad();
+      }
       if (
         store.id === 'companionPrefs' &&
         Object.values(value as Record<string, unknown>).some(
@@ -2635,7 +2663,47 @@ export async function importLocalData(
         break;
       }
       case 'json': {
-        if (id === 'learningProgress' && isRecord(value)) {
+        if (id === 'calmSkillsPath' && isRecord(value)) {
+          // Union-merge completed days so backup imports never drop progress.
+          const raw = readRaw(store.key(scope));
+          let existing: Record<string, unknown> = {};
+          try {
+            const parsed: unknown = raw ? JSON.parse(raw) : {};
+            if (isRecord(parsed)) existing = parsed;
+          } catch {
+            /* start fresh */
+          }
+          const completedDays: Record<string, unknown> = {
+            ...(isRecord(existing.completedDays) ? existing.completedDays : {}),
+          };
+          const incomingCompleted = isRecord(value.completedDays)
+            ? value.completedDays
+            : {};
+          const existingUpdatedAt =
+            typeof existing.updatedAt === 'number' ? existing.updatedAt : 0;
+          const incomingUpdatedAt =
+            typeof value.updatedAt === 'number' ? value.updatedAt : 0;
+          for (const [k, entry] of Object.entries(incomingCompleted)) {
+            const cur = completedDays[k];
+            if (!cur || incomingUpdatedAt >= existingUpdatedAt) {
+              completedDays[k] = entry;
+            }
+          }
+          const reflections: Record<string, unknown> = {
+            ...(isRecord(existing.reflections) ? existing.reflections : {}),
+            ...(isRecord(value.reflections) ? value.reflections : {}),
+          };
+          writeRaw(
+            store.key(scope),
+            JSON.stringify({
+              v: 1,
+              completedDays,
+              reflections,
+              updatedAt: Math.max(existingUpdatedAt, incomingUpdatedAt),
+              lastOpenedDay: value.lastOpenedDay ?? existing.lastOpenedDay ?? null,
+            }),
+          );
+        } else if (id === 'learningProgress' && isRecord(value)) {
           // Merge per-document progress; newer updatedAt wins per doc.
           const raw = readRaw(store.key(scope));
           let existing: Record<string, unknown> = {};
