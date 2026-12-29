@@ -1,5 +1,5 @@
 // @ts-expect-error node builtins have no types in this project
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 // @ts-expect-error node builtins have no types in this project
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -152,7 +152,11 @@ describe('voice picking scoring (VP-01..24)', () => {
       'en',
       [
         { name: 'Microsoft Zira Desktop', lang: 'en-US' },
-        { name: 'Microsoft Aria Online (Natural)', lang: 'en-US', localService: true },
+        {
+          name: 'Microsoft Aria Online (Natural)',
+          lang: 'en-US',
+          localService: true,
+        },
       ],
       'Microsoft Aria Online (Natural)',
     ],
@@ -338,7 +342,11 @@ describe('voice picking scoring (VP-01..24)', () => {
     const cancel = vi.fn();
     vi.stubGlobal('speechSynthesis', {
       getVoices: () => [
-        { name: 'Microsoft Aria Online (Natural)', lang: 'en-US', localService: true },
+        {
+          name: 'Microsoft Aria Online (Natural)',
+          lang: 'en-US',
+          localService: true,
+        },
       ],
       speak: (u: {
         rate: number;
@@ -421,7 +429,12 @@ describe('provider routing (natural voice, honest fallback)', () => {
       'none',
     ]);
     expect(
-      planDynamicRoute({ lang: 'bn', hasDeviceVoice: false, config: optIn, lowData: true }),
+      planDynamicRoute({
+        lang: 'bn',
+        hasDeviceVoice: false,
+        config: optIn,
+        lowData: true,
+      }),
     ).toEqual(['none']);
   });
 
@@ -491,10 +504,25 @@ describe('provider routing (natural voice, honest fallback)', () => {
     );
     const cap = detectVoiceCapability([nabanita], 'joya', 'bn', {
       userAgent: 'Edg/143.0',
+      allowOnlineVoice: true,
     });
     expect(cap.approvedNeural).toBe(true);
     expect(cap.edgeBrowser).toBe(true);
     expect(cap.plan[0]).toBe('device');
+    // Fail-closed: without explicit online consent an online-only
+    // voice (localService not true) is not a device voice and no
+    // cloud route is planned.
+    const gated = detectVoiceCapability([nabanita], 'joya', 'bn', {
+      userAgent: 'Edg/143.0',
+    });
+    expect(gated.deviceVoice).toBeNull();
+    expect(gated.plan).toEqual(['none']);
+    const crisis = detectVoiceCapability([nabanita], 'joya', 'bn', {
+      allowOnlineVoice: true,
+      pace: 'crisis',
+    });
+    expect(crisis.deviceVoice).toBeNull();
+    expect(crisis.plan).toEqual(['none']);
   });
 
   it('google URL carries tl=bn and the exact chunk text', () => {
@@ -653,7 +681,11 @@ describe('speakDynamic routing in a browser-like stub', () => {
 
   it('EN multi-sentence reply chunks into sequential utterances; stop cancels instantly', () => {
     const utterances = stubBrowser([
-      { name: 'Microsoft Aria Online (Natural)', lang: 'en-US', localService: true },
+      {
+        name: 'Microsoft Aria Online (Natural)',
+        lang: 'en-US',
+        localService: true,
+      },
     ]);
     try {
       const { outcome, handle } = speakDynamic(
@@ -680,7 +712,9 @@ describe('speakDynamic routing in a browser-like stub', () => {
     try {
       const onError = vi.fn();
       const onEnd = vi.fn();
-      speakDynamic('আমি পাশে আছি।', 'joy', 'bn', { onError, onEnd }, 'normal', { allowOnlineVoice: true });
+      speakDynamic('আমি পাশে আছি।', 'joy', 'bn', { onError, onEnd }, 'normal', {
+        allowOnlineVoice: true,
+      });
       await vi.waitFor(() => expect(FakeAudio.instances.length).toBe(1));
       // Joy over the single Google voice: pitch-lowered playback.
       expect(FakeAudio.instances[0].preservesPitch).toBe(false);
@@ -707,11 +741,19 @@ describe('speakDynamic routing in a browser-like stub', () => {
     });
     configureVoiceProviders({ edgeProxyUrl: 'https://proxy.example/tts' });
     try {
-      const { plan } = speakDynamic('আমি পাশে আছি।', 'joy', 'bn', {}, 'normal', { allowOnlineVoice: true });
+      const { plan } = speakDynamic(
+        'আমি পাশে আছি।',
+        'joy',
+        'bn',
+        {},
+        'normal',
+        { allowOnlineVoice: true },
+      );
       expect(plan[0]).toBe('edge-proxy');
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
       const body = JSON.parse(
-        ((fetchMock.mock.calls as unknown as [string, { body: string }][])[0][1]).body,
+        (fetchMock.mock.calls as unknown as [string, { body: string }][])[0][1]
+          .body,
       );
       expect(body.voice).toBe('bn-BD-PradeepNeural');
       expect(body.text).toBe('আমি পাশে আছি।');
@@ -737,5 +779,441 @@ describe('speakDynamic routing in a browser-like stub', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+import {
+  LIVE_MIC_CONSTRAINTS,
+  clearSpeechDedupe,
+  createSpeechOwner,
+  introSpeechKey,
+  liveMicVadGate,
+  playFixedLine,
+  playScriptLine,
+  resolveVoiceAutoOn,
+  startLiveMic,
+} from './voice';
+import { afterEach } from 'vitest';
+
+describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
+  class FakeAudio2 {
+    static instances: FakeAudio2[] = [];
+    preload = '';
+    playbackRate = 1;
+    preservesPitch = true;
+    volume = 1;
+    duration = 2;
+    currentTime = 0;
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(public src: string) {
+      FakeAudio2.instances.push(this);
+    }
+    play() {
+      return Promise.resolve();
+    }
+    pause() {}
+    removeAttribute() {}
+  }
+
+  const stub = (
+    voices: { name: string; lang: string; localService?: boolean }[],
+    order?: string[],
+  ) => {
+    FakeAudio2.instances = [];
+    clearSpeechDedupe();
+    configureVoiceProviders({
+      allowGoogleTranslate: true,
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+    });
+    const utterances: { text: string }[] = [];
+    vi.stubGlobal('Audio', FakeAudio2);
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => voices,
+      speak: (u: { text: string }) => {
+        order?.push('speak');
+        utterances.push(u);
+      },
+      cancel: vi.fn(),
+      resume: vi.fn(),
+      paused: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        rate = 1;
+        pitch = 1;
+        lang = '';
+        voice: unknown = null;
+        onstart: unknown = null;
+        onend: unknown = null;
+        onerror: unknown = null;
+        onboundary: unknown = null;
+        constructor(public text: string) {}
+      },
+    );
+    return utterances;
+  };
+
+  afterEach(() => {
+    configureVoiceProviders({
+      allowGoogleTranslate: false,
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+    });
+    clearSpeechDedupe();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('firebase sends no-referrer (Google BN route 404s with a Referer) and allows translate media', () => {
+    const firebase = readFileSync('firebase.json', 'utf8');
+    expect(firebase).toContain('"value": "no-referrer"');
+    expect(firebase).toContain('https://translate.google.com');
+    expect(firebase).toContain('microphone=(self)');
+  });
+
+  it('auto-on: stored prefs never flipped; first-run choice is the consent', () => {
+    expect(
+      resolveVoiceAutoOn({
+        storedPrefs: { muted: true, onlineVoice: false },
+        choice: 'start-with-voice',
+      }),
+    ).toEqual({
+      onlineVoice: false,
+      muted: true,
+      speakGreeting: false,
+      consentRecorded: true,
+    });
+    expect(
+      resolveVoiceAutoOn({ storedPrefs: null, choice: 'start-with-voice' }),
+    ).toEqual({
+      onlineVoice: true,
+      muted: false,
+      speakGreeting: true,
+      consentRecorded: true,
+    });
+    expect(
+      resolveVoiceAutoOn({ storedPrefs: null, choice: 'device-only' }),
+    ).toEqual({
+      onlineVoice: false,
+      muted: false,
+      speakGreeting: true,
+      consentRecorded: true,
+    });
+    expect(resolveVoiceAutoOn({ storedPrefs: null, choice: null })).toEqual({
+      onlineVoice: false,
+      muted: false,
+      speakGreeting: false,
+      consentRecorded: false,
+    });
+  });
+
+  it('pickVoice: local bn-BD right-gender beats online bn-IN; device-only pool is strict', () => {
+    const voices = [
+      {
+        name: 'Microsoft Tanishaa Online (Natural)',
+        lang: 'bn-IN',
+        localService: false,
+      },
+      { name: 'Bengali Female', lang: 'bn-BD', localService: true },
+    ];
+    expect(
+      pickVoice(voices, 'joya', 'bn', { allowOnlineVoice: true })?.lang,
+    ).toBe('bn-BD');
+    expect(
+      pickVoice(voices, 'joya', 'bn', { allowOnlineVoice: false })?.lang,
+    ).toBe('bn-BD');
+    expect(
+      pickVoice([voices[0]], 'joya', 'bn', { allowOnlineVoice: false }),
+    ).toBeNull();
+    // localService undefined is not local (fail-closed).
+    expect(
+      pickVoice([{ name: 'Bengali', lang: 'bn-BD' }], 'joya', 'bn', {
+        allowOnlineVoice: false,
+      }),
+    ).toBeNull();
+  });
+
+  it('VAD: candidate fires for ducking; two coughs cannot combine into barge-in', () => {
+    const events: string[] = [];
+    const vad = new VadDetector({
+      threshold: 0.02,
+      confirmMs: 400,
+      onCandidate: () => events.push('candidate'),
+      onSpeechStart: () => events.push('start'),
+    });
+    vad.feed(0.1, 0); // cough 1
+    vad.feed(0.001, 200); // quiet gap >120ms resets candidate
+    vad.feed(0.1, 600); // cough 2
+    vad.feed(0.001, 800);
+    expect(events).toEqual(['candidate', 'candidate']);
+    // Sustained speech confirms; stricter live gate via updateOptions.
+    vad.updateOptions(liveMicVadGate('speaking'));
+    vad.feed(0.1, 1000);
+    expect(vad.feed(0.1, 1300)).toBeNull(); // 300ms < 400ms confirm
+    expect(vad.feed(0.1, 1450)).toBe('speech-start');
+    expect(events).toContain('start');
+  });
+
+  it('speech owner: duplicate intro dropped, switch stops previous, stale seq guarded', () => {
+    const owner = createSpeechOwner();
+    const stops: string[] = [];
+    const start = (label: string) => () => ({
+      stop: () => stops.push(label),
+    });
+    const key1 = introSpeechKey('greeting', 'joya', 'en', 1);
+    const first = owner.speak(key1, start('greeting'));
+    const dup = owner.speak(key1, start('greeting-again'));
+    expect(first.started).toBe(true);
+    expect(dup.started).toBe(false);
+    expect(stops).toEqual([]);
+    const sw = owner.speak(
+      introSpeechKey('switch-companion', 'joy', 'en', 2),
+      start('switch'),
+    );
+    expect(sw.started).toBe(true);
+    expect(stops).toEqual(['greeting']); // only the switch line audible
+    expect(owner.isCurrent(first.seq)).toBe(false);
+    expect(owner.isCurrent(sw.seq)).toBe(true);
+    owner.stop();
+    expect(stops).toEqual(['greeting', 'switch']);
+    // Explicit stop clears dedupe so a restart can speak again.
+    expect(owner.speak(key1, start('greeting')).started).toBe(true);
+  });
+
+  it('live mic constraints request AEC; speaking gate is stricter than listening', () => {
+    const audio = LIVE_MIC_CONSTRAINTS.audio as MediaTrackConstraints;
+    expect(audio.echoCancellation).toEqual({ ideal: true });
+    expect(audio.autoGainControl).toEqual({ ideal: false });
+    expect(liveMicVadGate('speaking').confirmMs).toBeGreaterThan(
+      liveMicVadGate('listening').confirmMs,
+    );
+    expect(liveMicVadGate('thinking').threshold).toBeGreaterThan(
+      liveMicVadGate('listening').threshold,
+    );
+  });
+
+  it('live mic: permission denial maps to not-allowed, nothing held open', async () => {
+    const onError = vi.fn();
+    const handle = await startLiveMic(
+      { onError },
+      {
+        getUserMedia: async () => {
+          throw Object.assign(new Error('denied'), {
+            name: 'NotAllowedError',
+          });
+        },
+      },
+    );
+    expect(onError).toHaveBeenCalledWith('not-allowed');
+    expect(handle.live).toBe(false);
+  });
+
+  it('live mic: no analyser = vad-unavailable and tracks released', async () => {
+    const track = { stop: vi.fn(), getSettings: () => ({}) };
+    const stream = {
+      getTracks: () => [track],
+      getAudioTracks: () => [track],
+    } as unknown as MediaStream;
+    const onError = vi.fn();
+    // jsdom has no AudioContext unless a previous stub leaked one.
+    vi.stubGlobal('AudioContext', undefined);
+    const handle = await startLiveMic(
+      { onError },
+      { getUserMedia: async () => stream },
+    );
+    expect(onError).toHaveBeenCalledWith('vad-unavailable');
+    expect(track.stop).toHaveBeenCalled();
+    expect(handle.live).toBe(false);
+  });
+
+  it('live mic: session runs, mode switches gate, crisis stop releases mic', async () => {
+    const track = {
+      stop: vi.fn(),
+      getSettings: () => ({ echoCancellation: true }),
+    };
+    const stream = {
+      getTracks: () => [track],
+      getAudioTracks: () => [track],
+    } as unknown as MediaStream;
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'running';
+        resume = async () => undefined;
+        close = async () => undefined;
+        createMediaStreamSource = () => ({ connect: vi.fn() });
+        createAnalyser = () => ({
+          fftSize: 512,
+          frequencyBinCount: 256,
+          getByteTimeDomainData: (a: Uint8Array) => a.fill(128),
+        });
+      },
+    );
+    const states: boolean[] = [];
+    const onSettings = vi.fn();
+    const onStop = vi.fn();
+    const handle = await startLiveMic(
+      {
+        onStateChange: (live) => states.push(live),
+        onSettings,
+        onStop,
+      },
+      { getUserMedia: async () => stream, sessionCapMs: 60_000 },
+    );
+    expect(handle.live).toBe(true);
+    expect(onSettings).toHaveBeenCalledWith({ echoCancellation: true });
+    handle.setMode('speaking');
+    expect(handle.mode).toBe('speaking');
+    handle.stop('crisis');
+    expect(handle.live).toBe(false);
+    expect(track.stop).toHaveBeenCalled();
+    expect(states).toEqual([true, false]);
+    expect(onStop).toHaveBeenCalledWith('crisis');
+  });
+
+  it('device-online route is disclosed before the utterance is spoken', () => {
+    const order: string[] = [];
+    stub(
+      [
+        {
+          name: 'Microsoft Aria Online (Natural)',
+          lang: 'en-US',
+          localService: false,
+        },
+      ],
+      order,
+    );
+    const { handle } = speakDynamic(
+      'I am here with you.',
+      'joya',
+      'en',
+      { onRoute: (r) => order.push(`route:${r}`) },
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    expect(order).toEqual(['route:device-online', 'speak']);
+    handle.stop();
+  });
+
+  it('crisis/low-data/default-off never construct a Google URL or use an online voice', () => {
+    const utterances = stub([
+      {
+        name: 'Microsoft Nabanita Online (Natural)',
+        lang: 'bn-BD',
+        localService: false,
+      },
+    ]);
+    const crisis = speakDynamic(
+      'নিরাপদ না লাগলে ৯৯৯।',
+      'joya',
+      'bn',
+      {},
+      'crisis',
+      {
+        allowOnlineVoice: true,
+      },
+    );
+    expect(crisis.outcome).toBe('no-bangla-voice');
+    const lowData = speakDynamic('আমি পাশে আছি।', 'joya', 'bn', {}, 'normal', {
+      allowOnlineVoice: true,
+      lowData: true,
+    });
+    expect(lowData.outcome).toBe('no-bangla-voice');
+    const defaultOff = speakDynamic('আমি পাশে আছি।', 'joya', 'bn');
+    expect(defaultOff.outcome).toBe('no-bangla-voice');
+    expect(FakeAudio2.instances).toHaveLength(0);
+    expect(utterances).toHaveLength(0);
+  });
+
+  it('Google route disclosed before preload; preloaded chunk reused, ducking works', async () => {
+    stub([{ name: 'Google US English', lang: 'en-US', localService: true }]);
+    let instancesAtRoute = -1;
+    const { handle } = speakDynamic(
+      'আমি আপনার পাশে আছি। ধীরে শ্বাস নিন।',
+      'joya',
+      'bn',
+      {
+        onRoute: (r) => {
+          if (r === 'google-translate')
+            instancesAtRoute = FakeAudio2.instances.length;
+        },
+      },
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    // Disclosure fired before preload/current Audio were created.
+    expect(instancesAtRoute).toBe(0);
+    await vi.waitFor(() => expect(FakeAudio2.instances.length).toBe(2));
+    const [preloadedNext, current] = FakeAudio2.instances;
+    expect(decodeURIComponent(preloadedNext.src.split('&q=')[1])).toContain(
+      'ধীরে',
+    );
+    handle.setVolume?.(0.3);
+    expect(current.volume).toBe(0.3);
+    current.onended?.();
+    // Chunk 2 plays the preloaded element: no third Audio, so the
+    // chunk text was sent to Google exactly once.
+    expect(FakeAudio2.instances).toHaveLength(2);
+    handle.stop();
+  });
+
+  it('watchdog: device utterance that never starts falls through to Google', () => {
+    vi.useFakeTimers();
+    stub([
+      { name: 'Microsoft Aria Desktop', lang: 'en-US', localService: true },
+    ]);
+    const { plan } = speakDynamic(
+      'I am here with you.',
+      'joya',
+      'en',
+      {},
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    expect(plan).toEqual(['device', 'google-translate']);
+    expect(FakeAudio2.instances).toHaveLength(0);
+    vi.advanceTimersByTime(3001);
+    expect(FakeAudio2.instances.length).toBeGreaterThan(0);
+    expect(FakeAudio2.instances[0].src).toContain('tl=en');
+  });
+
+  it('duplicate switch/greeting speech dropped at engine; crisis never deduped', () => {
+    stub([]);
+    const switchLine = SCRIPT_LINES.find(
+      (l) => l.audioId === 'switch_to_joya',
+    )!;
+    const a = playScriptLine('joya', 'en', switchLine);
+    const b = playScriptLine('joya', 'en', switchLine);
+    expect(FakeAudio2.instances).toHaveLength(1);
+    expect(b.handle).toBe(a.handle);
+    const g1 = playFixedLine('joy', 'en', 'greeting');
+    const g2 = playFixedLine('joy', 'en', 'greeting');
+    expect(g2).toBe(g1);
+    const before = FakeAudio2.instances.length;
+    playFixedLine('joy', 'en', 'crisis');
+    playFixedLine('joy', 'en', 'crisis');
+    expect(FakeAudio2.instances.length).toBe(before + 2);
+    a.handle.stop();
+    g1.stop();
+  });
+
+  it('streaming speaker passes consent opts through (online BN can speak)', async () => {
+    stub([{ name: 'Google US English', lang: 'en-US', localService: true }]);
+    const optOut = createStreamingSpeaker('joya', 'bn');
+    optOut.push('আমি পাশে আছি।');
+    expect(FakeAudio2.instances).toHaveLength(0);
+    optOut.stop();
+    const optIn = createStreamingSpeaker('joya', 'bn', {}, 'normal', {
+      allowOnlineVoice: true,
+    });
+    optIn.push('আমি পাশে আছি।');
+    await vi.waitFor(() => expect(FakeAudio2.instances.length).toBe(1));
+    expect(FakeAudio2.instances[0].src).toContain('tl=bn');
+    optIn.stop();
   });
 });

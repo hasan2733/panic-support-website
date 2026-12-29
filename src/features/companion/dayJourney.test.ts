@@ -372,3 +372,17 @@ describe('day journey view model (minimal UI surface)', () => {
     );
   });
 });
+
+describe('day journey chat context (privacy-safe subset)', () => {
+  it('exposes ids/flags only, never scores or dates', async () => {
+    const { dayJourneyChatContext, startDayJourney, recordDayCheckIn, setDayHomeworkDone } =
+      await import('./dayJourney');
+    expect(dayJourneyChatContext(emptyDayJourneyProgress())).toBeNull();
+    let progress = startDayJourney(emptyDayJourneyProgress(), '2026-12-29');
+    progress = recordDayCheckIn(progress, 1, { mood: 3, tension: 8, sleep: 2 }, '2026-12-29');
+    progress = setDayHomeworkDone(progress, 1, true, '2026-12-29');
+    const ctx = dayJourneyChatContext(progress);
+    expect(ctx).toMatchObject({ day: 1, checkInDone: true, homeworkDone: true, paused: false });
+    expect(JSON.stringify(ctx)).not.toMatch(/mood|tension|sleep|2026/);
+  });
+});

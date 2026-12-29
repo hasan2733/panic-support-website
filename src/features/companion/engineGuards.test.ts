@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  conversationalReplyText,
+  deriveCbtStage,
   deriveSessionContext,
+  detectReplyLanguage,
   fixBnRegister,
   isCopingPlanRequest,
   isRomanBangla,
   replyLanguageOk,
+  replyTooSimilar,
+  resuggestsBannedStep,
 } from './turnEngine';
 import { configureVoiceProviders, speakDynamic } from './voice';
 
@@ -70,5 +75,61 @@ describe('voice onlineOk gate', () => {
       vi.unstubAllGlobals();
       configureVoiceProviders({ allowGoogleTranslate: false });
     }
+  });
+});
+
+describe('reply language policy (mirror, sticky, preference)', () => {
+  it('mirrors user language over UI, sticky on short turns', () => {
+    expect(detectReplyLanguage({ text: 'amar khub bhoy lagche', language: 'en', history: [] })).toBe('rb');
+    expect(detectReplyLanguage({ text: 'amar khub bhoy lagche', language: 'bn', history: [] })).toBe('rb');
+    expect(detectReplyLanguage({ text: 'আমার খুব ভয় লাগছে', language: 'en', history: [] })).toBe('bn');
+    expect(detectReplyLanguage({ text: 'I feel anxious today', language: 'bn', history: [] })).toBe('en');
+    expect(detectReplyLanguage({ text: 'ok', language: 'en', history: [{ role: 'user', content: 'amar mon kharap' }] })).toBe('rb');
+    expect(detectReplyLanguage({ text: 'tarpor?', language: 'bn', history: [{ role: 'user', content: 'I feel anxious today' }] })).toBe('en');
+    expect(detectReplyLanguage({ text: 'amar bhoy lagche', language: 'en', history: [], replyLanguagePreference: 'bn' })).toBe('bn');
+  });
+  it('short Roman turns detected, English loanword sentence not', () => {
+    for (const t of ['mon kharap', 'ghum ashe na', 'matha betha kore', 'buk dhorfor kore'])
+      expect(isRomanBangla(t), t).toBe(true);
+    expect(isRomanBangla('I would like some chai please')).toBe(false);
+  });
+  it('BN loanwords accepted, English tail and present-tense tumi rejected/fixed', () => {
+    expect(replyLanguageOk('আপনি doctor বা hospital-এ গিয়ে exam নিয়ে কথা বলতে পারেন, phone-এও বলতে পারেন।', 'bn')).toBe(true);
+    expect(replyLanguageOk('আপনি শান্ত থাকুন please call your doctor right now today', 'bn')).toBe(false);
+    expect(fixBnRegister('আপনি এটা করছো, আপনি আছো তো?')).toContain('করছেন');
+    expect(replyLanguageOk('আপনি এটা করছো।', 'bn')).toBe(false);
+    expect(replyLanguageOk('Apni ekhon boshun, ami pashe achi, kotha bolun.', 'rb')).toBe(true);
+    expect(replyLanguageOk('Tumi ekhon bosho, tomar pashe achi.', 'rb')).toBe(false);
+  });
+  it('CBT stages and conversational shapes', () => {
+    const base = { language: 'en' as const, companionName: 'Joya', history: [], faithChoice: null };
+    expect(deriveCbtStage({ text: 'bus e uthlei mone hoy oggan hoye jabo, class miss kori', history: [] })).toBe('thought-check');
+    expect(deriveCbtStage({ text: 'breathing e kaj hoy nai', history: [] })).toBe('review');
+    expect(deriveCbtStage({ text: 'ajke ki korbo bujhtesi na', history: [] })).toBe('plan');
+    expect(deriveCbtStage({ text: 'why does panic make my heart race?', history: [] })).toBe('info');
+    const plan = conversationalReplyText({ ...base, text: 'ajke ki korbo' }, 'rb', 'plan');
+    expect(plan).toContain('Ekhon:');
+    expect(plan).toContain('Ei shoptahe:');
+    const review = conversationalReplyText(
+      { ...base, text: 'breathing e aro bhoy lage' }, 'rb', 'review',
+      deriveSessionContext({ text: 'breathing e aro bhoy lage', history: [] } as never),
+    );
+    expect(review).toContain('ar bolbo na');
+  });
+  it('third-person and recovery clauses do not label the user', () => {
+    const c = deriveSessionContext({ text: 'amar bhai er panic hoy, buk dhorfor kore', history: [] } as never);
+    expect(c.sensations).toEqual([]);
+    const c2 = deriveSessionContext({ text: 'ami ar pulse check kori na', history: [] } as never);
+    expect(c2.safetyBehaviours).toEqual([]);
+    const c3 = deriveSessionContext({ text: 'breathing e aro bhoy lage', history: [] } as never);
+    expect(c3.tried).toContainEqual({ strategy: 'slow breathing', outcome: 'did-not-help' });
+  });
+  it('anti-repeat and banned-step checks', () => {
+    expect(replyTooSimilar('Grounding names five things you can see now.', [
+      { role: 'assistant', content: 'Grounding names five things you can see.' },
+    ])).toBe(true);
+    const ctx = deriveSessionContext({ text: "slow breathing didn't help", history: [] } as never);
+    expect(resuggestsBannedStep('Try slow breathing again now.', ctx)).toBe(true);
+    expect(resuggestsBannedStep('Slow breathing did not help, I will not suggest that again.', ctx)).toBe(false);
   });
 });

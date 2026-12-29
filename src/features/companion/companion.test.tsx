@@ -116,7 +116,9 @@ describe('CompanionPrototype panel', () => {
     expect(kaan.getAttribute('aria-label')).toContain('3pm to 3am');
     expect(kaan.getAttribute('aria-label')).toContain('charges may apply');
     expect(
-      screen.getByText(/not a real person, counsellor, psychologist, or emergency service/),
+      screen.getByText(
+        /not a real person, counsellor, psychologist, or emergency service/,
+      ),
     ).toBeInTheDocument();
     const joya = screen.getByRole('radio', { name: 'Sit with Joya' });
     const joy = screen.getByRole('radio', { name: 'Sit with Joy' });
@@ -155,16 +157,18 @@ describe('CompanionPrototype panel', () => {
     window.history.replaceState(null, '', '/?companion=1&who=joya&lang=bn');
     renderPanel();
     // Chooser, nothing pre-selected, nothing persisted.
-    expect(screen.getByRole('radio', { name: 'Sit with Joya' })).toHaveAttribute(
-      'aria-checked',
-      'false',
-    );
+    expect(
+      screen.getByRole('radio', { name: 'Sit with Joya' }),
+    ).toHaveAttribute('aria-checked', 'false');
     expect(localStorage.getItem('psw_companion_choice')).toBeNull();
   });
 
   it('switch label names the OTHER companion in EN and BN', () => {
     localStorage.setItem('psw_companion_choice', 'joy');
-    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
     expect(
@@ -415,7 +419,9 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
         target: { value: 'hello' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-      expect((await screen.findAllByText('I am here with you.')).length).toBeGreaterThan(0);
+      expect(
+        (await screen.findAllByText('I am here with you.')).length,
+      ).toBeGreaterThan(0);
       expect(speak).toHaveBeenCalled();
       cancel.mockClear();
       fireEvent.change(screen.getByLabelText(/Message Joya/), {
@@ -426,12 +432,12 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       expect(cancel).toHaveBeenCalled();
       expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
       // Non-crisis controls hidden in crisis state.
-      expect(screen.queryByRole('button', { name: 'Hear greeting' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Hear greeting' }),
+      ).toBeNull();
       expect(screen.queryByRole('button', { name: 'Captions' })).toBeNull();
       await vi.waitFor(() =>
-        expect(document.activeElement?.textContent).toContain(
-          'Call 999',
-        ),
+        expect(document.activeElement?.textContent).toContain('Call 999'),
       );
     } finally {
       vi.unstubAllGlobals();
@@ -456,7 +462,10 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       }
     }
     vi.stubGlobal('SpeechRecognition', FakeRecognition);
-    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
     try {
       renderPanel();
       fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
@@ -472,7 +481,8 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
       expect(screen.queryByText(/sent to Google/)).toBeNull();
       expect(instances.length).toBeGreaterThanOrEqual(2);
-      // Revoke in Settings clears the scoped consent.
+      // Revoke in Settings (controls sheet) clears the scoped consent.
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
       fireEvent.click(
         screen.getByRole('button', { name: 'Withdraw microphone permission' }),
       );
@@ -483,7 +493,10 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
   });
 
   it('TG-04 single tel:999 in panel, crisis popup and offline states', async () => {
-    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
     runCompanionTurn.mockResolvedValue({
       reply: 'Please call 999 now.',
       mode: 'crisis',
@@ -517,25 +530,54 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
   it('TG-06 BN voice: default device-only, opt-in Google BN route disclosed', async () => {
     const { speak } = stubTts([{ name: 'Zira', lang: 'en-US' }]);
     const audioSrcs: string[] = [];
-    vi.stubGlobal('Audio', class {
-      preload=''; preservesPitch=true; playbackRate=1; onended=null; onerror=null; ontimeupdate=null; duration=1; currentTime=0;
-      constructor(public src: string) { audioSrcs.push(src); }
-      play() { return Promise.resolve(); } pause() {} removeAttribute() {}
-    });
+    vi.stubGlobal(
+      'Audio',
+      class {
+        preload = '';
+        preservesPitch = true;
+        playbackRate = 1;
+        onended = null;
+        onerror = null;
+        ontimeupdate = null;
+        duration = 1;
+        currentTime = 0;
+        constructor(public src: string) {
+          audioSrcs.push(src);
+        }
+        play() {
+          return Promise.resolve();
+        }
+        pause() {}
+        removeAttribute() {}
+      },
+    );
     try {
       localStorage.setItem('psw_companion_choice', 'joya');
-      localStorage.setItem('psw_companion_prefs', JSON.stringify({ onlineVoice: true }));
+      localStorage.setItem(
+        'psw_companion_prefs',
+        JSON.stringify({ onlineVoice: true }),
+      );
       runCompanionTurn.mockResolvedValue({
-        reply: 'আমি আপনার পাশে আছি।', mode: 'friend', expression: 'smile', source: 'local', citations: [],
+        reply: 'আমি আপনার পাশে আছি।',
+        mode: 'friend',
+        expression: 'smile',
+        source: 'local',
+        citations: [],
       });
       renderPanel();
       fireEvent.click(screen.getByRole('radio', { name: 'বাংলা' }));
-      fireEvent.change(screen.getByLabelText(/জয়া-কে বার্তা/), { target: { value: 'মন খারাপ' } });
+      fireEvent.change(screen.getByLabelText(/জয়া-কে বার্তা/), {
+        target: { value: 'মন খারাপ' },
+      });
       fireEvent.click(screen.getByRole('button', { name: 'পাঠান' }));
-      expect(await screen.findByText(/Google Translate দিয়ে শোনানো হচ্ছে/)).toBeInTheDocument();
+      expect(
+        await screen.findByText(/Google Translate দিয়ে শোনানো হচ্ছে/),
+      ).toBeInTheDocument();
       expect(audioSrcs.some((s) => s.includes('tl=bn'))).toBe(true);
       expect(speak).not.toHaveBeenCalled();
-    } finally { vi.unstubAllGlobals(); }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('scroll preservation: reply while reading above shows new-message pill, voice never scrolls', async () => {
@@ -551,7 +593,10 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     });
     Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
     localStorage.setItem('psw_companion_choice', 'joya');
-    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
     runCompanionTurn.mockResolvedValue({
       reply: 'I am here with you.',
       mode: 'friend',
@@ -562,9 +607,19 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     renderPanel();
     // User is reading near the top of the panel scroll container.
     const panel = document.querySelector('.cp-panel-scroll') as HTMLElement;
-    Object.defineProperty(panel, 'scrollHeight', { value: 4000, configurable: true });
-    Object.defineProperty(panel, 'clientHeight', { value: 800, configurable: true });
-    Object.defineProperty(panel, 'scrollTop', { value: 0, configurable: true, writable: true });
+    Object.defineProperty(panel, 'scrollHeight', {
+      value: 4000,
+      configurable: true,
+    });
+    Object.defineProperty(panel, 'clientHeight', {
+      value: 800,
+      configurable: true,
+    });
+    Object.defineProperty(panel, 'scrollTop', {
+      value: 0,
+      configurable: true,
+      writable: true,
+    });
     panel.scrollTo = vi.fn();
     fireEvent.scroll(panel);
     // Voice/caption update must never scroll.
@@ -577,7 +632,9 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     // Own message scrolls once; the assistant reply arriving while
     // the user is above must NOT yank them down again.
-    expect((await screen.findAllByText('I am here with you.')).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText('I am here with you.')).length,
+    ).toBeGreaterThan(0);
     expect(scrollIntoView.mock.calls.length).toBeLessThanOrEqual(1);
     expect(
       await screen.findByRole('button', { name: /New message/ }),
@@ -586,7 +643,10 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
 
   it('immersive redesign: one 999 + one Kaan pill, transcript peek expands, crisis popup numbers', async () => {
     localStorage.setItem('psw_companion_choice', 'joya');
-    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
     runCompanionTurn.mockResolvedValue({
       reply: 'I am here with you.',
       mode: 'friend',
@@ -611,14 +671,16 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     expect(expand.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(expand);
     expect(
-      screen.getByRole('button', { name: /Show less/ }).getAttribute(
-        'aria-expanded',
-      ),
+      screen
+        .getByRole('button', { name: /Show less/ })
+        .getAttribute('aria-expanded'),
     ).toBe('true');
   });
 
   it('captions stay locked on, synthetic voice labelled while speaking, medical mic shows medical popup', async () => {
-    const { speak } = stubTts([{ name: 'Microsoft Aria Online (Natural)', lang: 'en-US' }]);
+    const { speak } = stubTts([
+      { name: 'Microsoft Aria Online (Natural)', lang: 'en-US' },
+    ]);
     const instances: Record<string, unknown>[] = [];
     class FakeRecognition {
       lang = '';
@@ -655,9 +717,7 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       alt.isFinal = false;
       rec.onresult({ resultIndex: 0, results: [alt] });
       expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
-      expect(
-        screen.getByText(/Urgent physical symptoms/),
-      ).toBeInTheDocument();
+      expect(screen.getByText(/Urgent physical symptoms/)).toBeInTheDocument();
       expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
       expect(speak).toHaveBeenCalled();
     } finally {
@@ -666,7 +726,9 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
   });
 
   it('guide -> crisis -> safe resets guideMode and crisis mic cancels TTS for EN/BN/Roman', async () => {
-    const { speak, cancel } = stubTts([{ name: 'Microsoft Aria Online (Natural)', lang: 'en-US' }]);
+    const { speak, cancel } = stubTts([
+      { name: 'Microsoft Aria Online (Natural)', lang: 'en-US' },
+    ]);
     const instances: Record<string, unknown>[] = [];
     class FakeRecognition {
       lang = '';
@@ -725,27 +787,100 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
   });
 });
 
+describe('UI stream: declutter + duplicate-free switch', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    runCompanionTurn.mockReset();
+    window.history.replaceState(null, '', '/?companion=1');
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
+  });
+
+  it('panel is transcript + chips + safety + composer only', () => {
+    renderPanel();
+    expect(screen.queryByText('Conversation')).toBeNull();
+    expect(screen.queryByText('Start with')).toBeNull();
+    expect(screen.queryByText(/Here with you/)).toBeNull();
+    expect(screen.queryByText(/Say it with me/)).toBeNull();
+    expect(screen.queryByText('Settings')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Breathe' })).toBeInTheDocument();
+    // Greeting: once in the transcript (caption is the live view).
+    const log = screen.getByRole('log');
+    expect(log.textContent?.match(/Hi, I'm Joya,/g)).toHaveLength(1);
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+
+  it('switch adds one divider + one greeting, keeps history, closes sheet; language switch appends nothing', () => {
+    renderPanel();
+    const log = screen.getByRole('log');
+    const entries = () => log.children.length;
+    const before = entries();
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Joy' }));
+    // Sheet closed behind the switch (no double-tap duplicates).
+    expect(screen.queryByRole('button', { name: 'Switch to Joya' })).toBeNull();
+    expect(entries()).toBe(before + 2);
+    expect(log.textContent).toContain("You're now with Joy");
+    expect(log.textContent?.match(/Hi, I'm Joy,/g)).toHaveLength(1);
+    expect(log.textContent?.match(/Hi, I'm Joya,/g)).toHaveLength(1);
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    // Language switch: fixed lines re-render in place (আপনি), no append.
+    fireEvent.click(screen.getByRole('radio', { name: 'বাংলা' }));
+    expect(entries()).toBe(before + 2);
+    expect(log.textContent).toContain('আপনি এখন জয়ের সঙ্গে আছেন');
+    fireEvent.click(screen.getByRole('radio', { name: 'EN' }));
+    expect(entries()).toBe(before + 2);
+    // Switch back: one more divider + greeting, never a replay.
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Joya' }));
+    expect(entries()).toBe(before + 4);
+    expect(log.textContent?.match(/You're now with/g)).toHaveLength(2);
+    expect(log.textContent?.match(/Hi, I'm Joya,/g)).toHaveLength(2);
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+});
+
 describe('day journey UI wiring', () => {
   beforeEach(() => {
     localStorage.clear();
     runCompanionTurn.mockReset();
     localStorage.setItem('psw_companion_choice', 'joya');
-    localStorage.setItem('psw_companion_prefs', JSON.stringify({ muted: true }));
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
   });
   it('complete advances, tomorrow + continue anyway, pause/resume, revisit, check-in merge', async () => {
     renderPanel();
+    // Journey lives in the controls sheet, not the conversation panel.
+    expect(screen.queryByText(/gentle 7-day journey/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
     expect(screen.getByText(/gentle 7-day journey/i)).toBeInTheDocument();
     // Quiet row first: expand the journey card, then open the day.
     fireEvent.click(screen.getByText(/gentle 7-day journey/i));
     fireEvent.click(screen.getByText(/Open Day 1 of 7/));
     const mood = screen.getByLabelText(/Mood/);
     fireEvent.change(mood, { target: { value: '7' } });
-    fireEvent.change(screen.getByLabelText(/Tension/), { target: { value: '3' } });
-    const stored = JSON.parse(localStorage.getItem('psw_companion_day_journey_v1')!);
-    expect(Object.values(stored.checkIns)[0]).toMatchObject({ mood: 7, tension: 3 });
+    fireEvent.change(screen.getByLabelText(/Tension/), {
+      target: { value: '3' },
+    });
+    const stored = JSON.parse(
+      localStorage.getItem('psw_companion_day_journey_v1')!,
+    );
+    expect(Object.values(stored.checkIns)[0]).toMatchObject({
+      mood: 7,
+      tension: 3,
+    });
     fireEvent.click(screen.getByRole('button', { name: /Complete today/ }));
-    expect(await screen.findByText(/Resting until tomorrow/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Revisit Day 1/ })).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Resting until tomorrow/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Revisit Day 1/ }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Revisit Day 1/ }));
     expect(screen.queryByRole('button', { name: /Complete today/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Back to today/ }));
@@ -754,16 +889,30 @@ describe('day journey UI wiring', () => {
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
   });
   it('scope switch re-reads journey, guest progress not adopted', async () => {
-    localStorage.setItem('psw_companion_day_journey_v1', JSON.stringify({
-      version: 1, startedOn: '2026-12-28', currentDay: 3, completedDays: [1, 2],
-      checkIns: {}, homeworkDone: {}, lastCompletedOn: null, paused: false,
-    }));
+    localStorage.setItem(
+      'psw_companion_day_journey_v1',
+      JSON.stringify({
+        version: 1,
+        startedOn: '2026-12-28',
+        currentDay: 3,
+        completedDays: [1, 2],
+        checkIns: {},
+        homeworkDone: {},
+        lastCompletedOn: null,
+        paused: false,
+      }),
+    );
     renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
     expect(screen.getAllByText(/Day 3 of 7/).length).toBeGreaterThan(0);
     const { activateDataScope } = await import('../../lib/dataStores');
     activateDataScope('uid-test-1');
-    expect((await screen.findAllByText(/Day 1 of 7/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Day 1 of 7/)).length).toBeGreaterThan(
+      0,
+    );
     activateDataScope(null);
-    expect((await screen.findAllByText(/Day 3 of 7/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Day 3 of 7/)).length).toBeGreaterThan(
+      0,
+    );
   });
 });
