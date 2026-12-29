@@ -12,11 +12,13 @@ import {
 import {
   Timestamp,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   query,
   setDoc,
+  updateDoc,
   where,
   type Firestore,
 } from 'firebase/firestore';
@@ -28,21 +30,42 @@ import type {
   ModerationActionLog,
 } from '../src/features/community/communityTypes';
 import {
+  addModerationNote,
   createCommunityComment,
   createCommunityPost,
   createCommunityReport,
   deleteCommunityComment,
   deleteCommunityPost,
+  editCommunityComment,
+  editCommunityPost,
+  fetchMyRestriction,
+  fetchPublicCommunitySettings,
   moderateCommunityComment,
   moderateCommunityPost,
   resolveCommunityReport,
+  reviewCommunityAppeal,
+  reviewDoctorVerificationRequest,
+  revokeCommunityRestriction,
+  saveCommunityPost,
+  setCommunityRestriction,
   setCommunityVote,
+  submitCommunityAppeal,
+  submitDoctorVerificationRequest,
   subscribeCommunityComments,
   subscribeCommunityPosts,
+  subscribeCommunitySaves,
   subscribeDoctorBadges,
   subscribeModerationLogs,
+  subscribeModerationNotes,
+  subscribeModerationQueue,
+  triageCommunityReport,
+  unsaveCommunityPost,
+  updateCommunitySettings,
   upsertCommunityDoctorBadge,
+  type CommunitySave,
+  type ModerationNote,
   type CommunityViewer,
+  type ModerationQueue,
 } from '../src/features/community/communityFirestore';
 
 const ADMIN_UID = 'admin-1';
@@ -55,16 +78,32 @@ const DOC_UID = 'doctor-1';
 const DOC_EMAIL = 'doctor@example.com';
 const FUTURE = new Date(2100, 0, 1);
 
-const MEMBER: CommunityViewer = { uid: 'member-1', role: 'member', canWrite: true };
-const OTHER: CommunityViewer = { uid: 'member-2', role: 'member', canWrite: true };
+const MEMBER: CommunityViewer = {
+  uid: 'member-1',
+  role: 'member',
+  canWrite: true,
+};
+const OTHER: CommunityViewer = {
+  uid: 'member-2',
+  role: 'member',
+  canWrite: true,
+};
 const DOCTOR: CommunityViewer = {
   uid: DOC_UID,
   role: 'verified_doctor',
   canWrite: true,
   isVerifiedDoctor: true,
 };
-const MOD: CommunityViewer = { uid: MOD_UID, role: 'moderator', canWrite: true };
-const ADMIN: CommunityViewer = { uid: ADMIN_UID, role: 'admin', canWrite: true };
+const MOD: CommunityViewer = {
+  uid: MOD_UID,
+  role: 'moderator',
+  canWrite: true,
+};
+const ADMIN: CommunityViewer = {
+  uid: ADMIN_UID,
+  role: 'admin',
+  canWrite: true,
+};
 
 const CALM_POST = {
   topic: 'coping' as const,
@@ -83,7 +122,10 @@ let testEnv: RulesTestEnvironment;
 
 function memberDb(uid = 'member-1'): Firestore {
   return testEnv
-    .authenticatedContext(uid, { email: `${uid}@example.com`, email_verified: true })
+    .authenticatedContext(uid, {
+      email: `${uid}@example.com`,
+      email_verified: true,
+    })
     .firestore() as unknown as Firestore;
 }
 
@@ -105,7 +147,10 @@ function modDb(uid = MOD_UID, email = MOD_EMAIL): Firestore {
 
 function adminDb(): Firestore {
   return testEnv
-    .authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true })
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
     .firestore() as unknown as Firestore;
 }
 
@@ -264,7 +309,11 @@ describe('community post writes', () => {
       canWrite: true,
       isVerifiedDoctor: false,
     };
-    const claimOnlyPost = await createCommunityPost(claimOnlyDb, claimOnly, CALM_POST);
+    const claimOnlyPost = await createCommunityPost(
+      claimOnlyDb,
+      claimOnly,
+      CALM_POST,
+    );
     const claimOnlySnap = await getDoc(
       doc(claimOnlyDb, 'communityPosts', claimOnlyPost.id),
     );
@@ -276,10 +325,15 @@ describe('community comment writes', () => {
   it('publishes calm comments and holds crisis comments with a report', async () => {
     const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
 
-    const comment = await createCommunityComment(memberDb('member-2'), OTHER, post.id, {
-      body: 'This helped me too.',
-      authorHandle: 'OtherPeer',
-    });
+    const comment = await createCommunityComment(
+      memberDb('member-2'),
+      OTHER,
+      post.id,
+      {
+        body: 'This helped me too.',
+        authorHandle: 'OtherPeer',
+      },
+    );
     expect(comment.held).toBe(false);
     await assertSucceeds(
       getDoc(doc(guestDb(), 'communityPosts', post.id, 'comments', comment.id)),
@@ -309,7 +363,15 @@ describe('community votes', () => {
     const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
     const voterDb = memberDb('member-2');
 
-    await setCommunityVote(voterDb, OTHER, 'post', post.id, post.id, 1, undefined);
+    await setCommunityVote(
+      voterDb,
+      OTHER,
+      'post',
+      post.id,
+      post.id,
+      1,
+      undefined,
+    );
     const vote = await getDoc(
       doc(voterDb, 'communityVotes', `post_${post.id}_${OTHER.uid}`),
     );
@@ -320,12 +382,23 @@ describe('community votes', () => {
 
     await setCommunityVote(voterDb, OTHER, 'post', post.id, post.id, 1, 1);
     const cleared = await getDocs(
-      query(collection(voterDb, 'communityVotes'), where('uid', '==', OTHER.uid)),
+      query(
+        collection(voterDb, 'communityVotes'),
+        where('uid', '==', OTHER.uid),
+      ),
     );
     expect(cleared.empty).toBe(true);
 
     await expect(
-      setCommunityVote(memberDb(), MEMBER, 'post', post.id, post.id, 1, undefined),
+      setCommunityVote(
+        memberDb(),
+        MEMBER,
+        'post',
+        post.id,
+        post.id,
+        1,
+        undefined,
+      ),
     ).rejects.toThrow();
   });
 
@@ -333,27 +406,59 @@ describe('community votes', () => {
     const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
     const voterDb = memberDb('member-2');
 
-    await setCommunityVote(voterDb, OTHER, 'post', post.id, post.id, 1, undefined);
+    await setCommunityVote(
+      voterDb,
+      OTHER,
+      'post',
+      post.id,
+      post.id,
+      1,
+      undefined,
+    );
     let snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
-    expect(snap.data()).toMatchObject({ upvotes: 1, downvotes: 0, voteScore: 1 });
+    expect(snap.data()).toMatchObject({
+      upvotes: 1,
+      downvotes: 0,
+      voteScore: 1,
+    });
 
     await setCommunityVote(voterDb, OTHER, 'post', post.id, post.id, -1, 1);
     snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
-    expect(snap.data()).toMatchObject({ upvotes: 0, downvotes: 1, voteScore: -1 });
+    expect(snap.data()).toMatchObject({
+      upvotes: 0,
+      downvotes: 1,
+      voteScore: -1,
+    });
 
     await setCommunityVote(voterDb, OTHER, 'post', post.id, post.id, -1, -1);
     snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
-    expect(snap.data()).toMatchObject({ upvotes: 0, downvotes: 0, voteScore: 0 });
+    expect(snap.data()).toMatchObject({
+      upvotes: 0,
+      downvotes: 0,
+      voteScore: 0,
+    });
 
     const comment = await createCommunityComment(memberDb(), MEMBER, post.id, {
       body: 'A calm reply.',
       authorHandle: 'CalmPeer',
     });
-    await setCommunityVote(voterDb, OTHER, 'comment', post.id, comment.id, 1, undefined);
+    await setCommunityVote(
+      voterDb,
+      OTHER,
+      'comment',
+      post.id,
+      comment.id,
+      1,
+      undefined,
+    );
     const commentSnap = await getDoc(
       doc(memberDb(), 'communityPosts', post.id, 'comments', comment.id),
     );
-    expect(commentSnap.data()).toMatchObject({ upvotes: 1, downvotes: 0, voteScore: 1 });
+    expect(commentSnap.data()).toMatchObject({
+      upvotes: 1,
+      downvotes: 0,
+      voteScore: 1,
+    });
   });
 });
 
@@ -384,7 +489,9 @@ describe('community reports', () => {
     expect(second.duplicate).toBe(true);
 
     await assertFails(
-      getDoc(doc(memberDb(), 'communityReports', `post_${post.id}_${OTHER.uid}`)),
+      getDoc(
+        doc(memberDb(), 'communityReports', `post_${post.id}_${OTHER.uid}`),
+      ),
     );
     await seedModerator();
     await assertSucceeds(
@@ -419,7 +526,13 @@ describe('community moderation', () => {
     expect(post.held).toBe(true);
 
     await assertSucceeds(getDoc(doc(modDb(), 'communityPosts', post.id)));
-    await moderateCommunityPost(modDb(), MOD, post.id, 'approve', 'Reviewed and safe');
+    await moderateCommunityPost(
+      modDb(),
+      MOD,
+      post.id,
+      'approve',
+      'Reviewed and safe',
+    );
     await assertSucceeds(getDoc(doc(guestDb(), 'communityPosts', post.id)));
 
     const logs = await getDocs(
@@ -439,10 +552,18 @@ describe('community moderation', () => {
 
     await seedModerator(MOD2_UID, MOD2_EMAIL);
     await assertFails(
-      getDoc(doc(modDb(MOD2_UID, MOD2_EMAIL), 'moderationLogs', logs.docs[0].id)),
+      getDoc(
+        doc(modDb(MOD2_UID, MOD2_EMAIL), 'moderationLogs', logs.docs[0].id),
+      ),
     );
 
-    await moderateCommunityPost(adminDb(), ADMIN, post.id, 'hide', 'Admin hide');
+    await moderateCommunityPost(
+      adminDb(),
+      ADMIN,
+      post.id,
+      'hide',
+      'Admin hide',
+    );
     await assertFails(getDoc(doc(guestDb(), 'communityPosts', post.id)));
 
     await expect(
@@ -531,25 +652,60 @@ describe('community doctor badges', () => {
 });
 
 describe('community deletes', () => {
-  it('lets authors delete their own post/comment but not other members', async () => {
+  it('hard delete is moderator/admin-only and always audited', async () => {
+    await seedModerator();
     const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
-    await deleteCommunityPost(memberDb(), MEMBER, post.id);
+    // Author and other members cannot hard-delete live content.
+    await expect(
+      deleteCommunityPost(memberDb(), MEMBER, post.id),
+    ).rejects.toThrow();
+    await expect(
+      deleteCommunityPost(memberDb('member-2'), OTHER, post.id),
+    ).rejects.toThrow();
+    // Even a moderator cannot delete without the paired log doc.
+    await assertFails(deleteDoc(doc(modDb(), 'communityPosts', post.id)));
+    // Moderator delete via the API writes the deterministic log.
+    await deleteCommunityPost(modDb(), MOD, post.id, 'spam cleanup');
     await assertFails(getDoc(doc(guestDb(), 'communityPosts', post.id)));
+    const log = await getDoc(
+      doc(adminDb(), 'moderationLogs', `delete_post_${post.id}_${MOD_UID}`),
+    );
+    expect(log.data()).toMatchObject({
+      actorUid: MOD_UID,
+      action: 'delete',
+      targetType: 'post',
+      targetId: post.id,
+      nextStatus: 'deleted',
+      reason: 'spam cleanup',
+    });
 
     await resetRateLimits(MEMBER.uid);
     const post2 = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
-    await expect(
-      deleteCommunityPost(memberDb('member-2'), OTHER, post2.id),
-    ).rejects.toThrow();
-
     const comment = await createCommunityComment(memberDb(), MEMBER, post2.id, {
       body: 'A calm reply.',
       authorHandle: 'CalmPeer',
     });
-    await deleteCommunityComment(memberDb(), MEMBER, post2.id, comment.id);
+    await expect(
+      deleteCommunityComment(memberDb(), MEMBER, post2.id, comment.id),
+    ).rejects.toThrow();
+    await deleteCommunityComment(adminDb(), ADMIN, post2.id, comment.id);
     await assertFails(
-      getDoc(doc(guestDb(), 'communityPosts', post2.id, 'comments', comment.id)),
+      getDoc(
+        doc(guestDb(), 'communityPosts', post2.id, 'comments', comment.id),
+      ),
     );
+    const commentLog = await getDoc(
+      doc(
+        adminDb(),
+        'moderationLogs',
+        `delete_comment_${comment.id}_${ADMIN_UID}`,
+      ),
+    );
+    expect(commentLog.data()).toMatchObject({
+      action: 'delete',
+      targetType: 'comment',
+      targetId: comment.id,
+    });
   });
 });
 
@@ -574,10 +730,15 @@ describe('community hardening', () => {
       }),
     ).rejects.toMatchObject({ code: 'rate-limited' });
     await resetRateLimits(MEMBER.uid);
-    const comment2 = await createCommunityComment(memberDb(), MEMBER, post2.id, {
-      body: 'A third calm reply.',
-      authorHandle: 'CalmPeer',
-    });
+    const comment2 = await createCommunityComment(
+      memberDb(),
+      MEMBER,
+      post2.id,
+      {
+        body: 'A third calm reply.',
+        authorHandle: 'CalmPeer',
+      },
+    );
     expect(comment2.id).not.toBe(comment.id);
 
     const reporterDb = memberDb('member-2');
@@ -592,7 +753,15 @@ describe('community hardening', () => {
     );
     expect(firstReport.duplicate).toBe(false);
     await expect(
-      createCommunityReport(reporterDb, OTHER, 'post', post.id, post.id, 'spam', ''),
+      createCommunityReport(
+        reporterDb,
+        OTHER,
+        'post',
+        post.id,
+        post.id,
+        'spam',
+        '',
+      ),
     ).rejects.toMatchObject({ code: 'rate-limited' });
     await resetRateLimits(OTHER.uid);
     const secondReport = await createCommunityReport(
@@ -618,7 +787,8 @@ describe('community hardening', () => {
     snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
     expect(snap.data()?.commentCount).toBe(1);
     expect(snap.data()?.lastCommentId).toBe(comment.id);
-    await deleteCommunityComment(memberDb(), MEMBER, post.id, comment.id);
+    await seedModerator();
+    await deleteCommunityComment(modDb(), MOD, post.id, comment.id);
     snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
     expect(snap.data()?.commentCount).toBe(0);
   });
@@ -636,28 +806,82 @@ describe('community hardening', () => {
     await expect(
       moderateCommunityPost(modDb(), MOD, post.id, 'approve', 'No'),
     ).rejects.toThrow();
-    await moderateCommunityPost(adminDb(), ADMIN, post.id, 'approve', 'Admin restore');
+    await moderateCommunityPost(
+      adminDb(),
+      ADMIN,
+      post.id,
+      'approve',
+      'Admin restore',
+    );
 
     const comment = await createCommunityComment(memberDb(), MEMBER, post.id, {
       body: 'ami morte chai right now',
       authorHandle: 'CalmPeer',
     });
     expect(comment.held).toBe(true);
-    await moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'approve', 'Reviewed');
-    await moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'hide', 'Hide');
-    await moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'approve', 'Restore');
-    await moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'remove', 'Remove');
+    await moderateCommunityComment(
+      modDb(),
+      MOD,
+      post.id,
+      comment.id,
+      'approve',
+      'Reviewed',
+    );
+    await moderateCommunityComment(
+      modDb(),
+      MOD,
+      post.id,
+      comment.id,
+      'hide',
+      'Hide',
+    );
+    await moderateCommunityComment(
+      modDb(),
+      MOD,
+      post.id,
+      comment.id,
+      'approve',
+      'Restore',
+    );
+    await moderateCommunityComment(
+      modDb(),
+      MOD,
+      post.id,
+      comment.id,
+      'remove',
+      'Remove',
+    );
     await expect(
-      moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'approve', 'No'),
+      moderateCommunityComment(
+        modDb(),
+        MOD,
+        post.id,
+        comment.id,
+        'approve',
+        'No',
+      ),
     ).rejects.toThrow();
-    await moderateCommunityComment(adminDb(), ADMIN, post.id, comment.id, 'approve', 'Admin restore');
+    await moderateCommunityComment(
+      adminDb(),
+      ADMIN,
+      post.id,
+      comment.id,
+      'approve',
+      'Admin restore',
+    );
 
     const postLogs = await getDocs(
-      query(collection(adminDb(), 'moderationLogs'), where('targetId', '==', post.id)),
+      query(
+        collection(adminDb(), 'moderationLogs'),
+        where('targetId', '==', post.id),
+      ),
     );
     expect(postLogs.size).toBeGreaterThanOrEqual(7);
     const commentLogs = await getDocs(
-      query(collection(adminDb(), 'moderationLogs'), where('targetId', '==', comment.id)),
+      query(
+        collection(adminDb(), 'moderationLogs'),
+        where('targetId', '==', comment.id),
+      ),
     );
     expect(commentLogs.size).toBeGreaterThanOrEqual(5);
   });
@@ -685,12 +909,18 @@ describe('community subscriptions', () => {
 
   it('streams comments, doctor badges, and moderator audit logs', async () => {
     const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
-    const comment = await createCommunityComment(memberDb('member-2'), OTHER, post.id, {
-      body: 'Thanks for sharing.',
-      authorHandle: 'OtherPeer',
-    });
+    const comment = await createCommunityComment(
+      memberDb('member-2'),
+      OTHER,
+      post.id,
+      {
+        body: 'Thanks for sharing.',
+        authorHandle: 'OtherPeer',
+      },
+    );
     const comments = await waitFor<CommunityComment[]>(
-      (cb) => subscribeCommunityComments(memberDb('member-2'), OTHER, post.id, cb),
+      (cb) =>
+        subscribeCommunityComments(memberDb('member-2'), OTHER, post.id, cb),
       (list) => list.some((item) => item.id === comment.id),
     );
     expect(comments).toHaveLength(1);
@@ -710,6 +940,409 @@ describe('community subscriptions', () => {
       (cb) => subscribeModerationLogs(modDb(), MOD, cb),
       (list) => list.some((log) => log.targetId === pending.id),
     );
-    expect(logs.find((log) => log.targetId === pending.id)?.action).toBe('approve');
+    expect(logs.find((log) => log.targetId === pending.id)?.action).toBe(
+      'approve',
+    );
+  });
+});
+
+describe('community slice C client APIs', () => {
+  it('admin settings pause posting and pre-moderate; banner is guest-readable', async () => {
+    await seedModerator();
+    await updateCommunitySettings(adminDb(), ADMIN, {
+      postingPaused: true,
+      preModeration: false,
+      autoHideThreshold: 3,
+    });
+    expect(await fetchPublicCommunitySettings(guestDb())).toMatchObject({
+      postingPaused: true,
+    });
+    await expect(
+      createCommunityPost(memberDb(), MEMBER, CALM_POST),
+    ).rejects.toMatchObject({
+      code: 'posting-paused',
+    });
+    const modPost = await createCommunityPost(modDb(), MOD, CALM_POST);
+    expect(modPost.held).toBe(false);
+    await expect(
+      updateCommunitySettings(modDb(), MOD, {
+        postingPaused: false,
+        preModeration: false,
+        autoHideThreshold: 3,
+      }),
+    ).rejects.toThrow();
+    await updateCommunitySettings(adminDb(), ADMIN, {
+      postingPaused: false,
+      preModeration: true,
+      autoHideThreshold: 3,
+    });
+    const queued = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    expect(queued.preModerated).toBe(true);
+    expect(queued.held).toBe(false);
+    await assertFails(getDoc(doc(guestDb(), 'communityPosts', queued.id)));
+    await assertSucceeds(getDoc(doc(modDb(), 'communityPosts', queued.id)));
+  });
+
+  it('restriction blocks writes, appeal approval revokes it', async () => {
+    await setCommunityRestriction(adminDb(), ADMIN, {
+      uid: MEMBER.uid,
+      kind: 'banned',
+      reason: 'repeated spam',
+      expiresAt: 0,
+    });
+    expect(await fetchMyRestriction(memberDb(), MEMBER)).toMatchObject({
+      kind: 'banned',
+      status: 'active',
+    });
+    await expect(
+      createCommunityPost(memberDb(), MEMBER, CALM_POST),
+    ).rejects.toMatchObject({
+      code: 'banned',
+    });
+    await expect(
+      setCommunityRestriction(modDb(), MOD, {
+        uid: OTHER.uid,
+        kind: 'muted',
+        reason: 'x',
+        expiresAt: 0,
+      }),
+    ).rejects.toThrow();
+    await submitCommunityAppeal(
+      memberDb(),
+      MEMBER,
+      'banned',
+      'Please review, I will follow the rules now.',
+    );
+    await reviewCommunityAppeal(adminDb(), ADMIN, MEMBER.uid, 'approved', 'ok');
+    expect(await fetchMyRestriction(memberDb(), MEMBER)).toMatchObject({
+      status: 'revoked',
+    });
+    const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    expect(post.id).toBeTruthy();
+    await setCommunityRestriction(adminDb(), ADMIN, {
+      uid: OTHER.uid,
+      kind: 'muted',
+      reason: 'spam',
+      expiresAt: 0,
+    });
+    await revokeCommunityRestriction(adminDb(), ADMIN, OTHER.uid, 'served');
+    expect(await fetchMyRestriction(memberDb('member-2'), OTHER)).toMatchObject(
+      {
+        status: 'revoked',
+      },
+    );
+  });
+
+  it('doctor request approval grants the badge; moderator cannot review', async () => {
+    await seedModerator();
+    await submitDoctorVerificationRequest(memberDb(), MEMBER, {
+      displayName: 'Dr. Member',
+      specialty: 'Psychiatry',
+      registryLabel: 'BMDC-42',
+      note: 'Registry details shared offline.',
+    });
+    await expect(
+      reviewDoctorVerificationRequest(
+        modDb(),
+        MOD,
+        MEMBER.uid,
+        'approved',
+        '',
+        {
+          displayName: 'Dr. Member',
+          specialty: 'Psychiatry',
+          registryLabel: 'BMDC-42',
+          expiresAt: FUTURE,
+          auditNote: 'checked',
+        },
+      ),
+    ).rejects.toThrow();
+    await reviewDoctorVerificationRequest(
+      adminDb(),
+      ADMIN,
+      MEMBER.uid,
+      'approved',
+      'ok',
+      {
+        displayName: 'Dr. Member',
+        specialty: 'Psychiatry',
+        registryLabel: 'BMDC-42',
+        expiresAt: FUTURE,
+        auditNote: 'checked',
+      },
+    );
+    const badge = await getDoc(doc(guestDb(), 'doctorBadges', MEMBER.uid));
+    expect(badge.data()).toMatchObject({ status: 'verified' });
+    const request = await getDoc(
+      doc(adminDb(), 'doctorVerificationRequests', MEMBER.uid),
+    );
+    expect(request.data()).toMatchObject({ status: 'approved' });
+  });
+
+  it('saves, author edits and pin work through the client APIs', async () => {
+    await seedModerator();
+    const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    const comment = await createCommunityComment(memberDb(), MEMBER, post.id, {
+      body: 'A calm reply to edit later.',
+      authorHandle: 'CalmPeer',
+    });
+    await saveCommunityPost(memberDb('member-2'), OTHER, post.id);
+    const saves = await waitFor<CommunitySave[]>(
+      (cb) => subscribeCommunitySaves(memberDb('member-2'), OTHER, cb),
+      (list) => list.some((save) => save.postId === post.id),
+    );
+    expect(saves).toHaveLength(1);
+    await unsaveCommunityPost(memberDb('member-2'), OTHER, post.id);
+    await editCommunityPost(memberDb(), MEMBER, post.id, {
+      topic: 'coping',
+      title: 'Evening walk helped, edited',
+      body: 'Walking slowly for ten minutes after tea eased my restlessness.',
+    });
+    await editCommunityComment(
+      memberDb(),
+      MEMBER,
+      post.id,
+      comment.id,
+      'Edited calm reply.',
+    );
+    const edited = await getDoc(doc(guestDb(), 'communityPosts', post.id));
+    expect(edited.data()).toMatchObject({
+      title: 'Evening walk helped, edited',
+    });
+    expect(Number(edited.data()?.editedAt)).toBeGreaterThan(0);
+    await expect(
+      editCommunityPost(memberDb('member-2'), OTHER, post.id, {
+        topic: 'coping',
+        title: 'Hijack attempt title',
+        body: 'Hijack attempt body with enough length.',
+      }),
+    ).rejects.toThrow();
+    await moderateCommunityPost(modDb(), MOD, post.id, 'pin', 'Helpful thread');
+    const pinned = await getDoc(doc(guestDb(), 'communityPosts', post.id));
+    expect(pinned.data()).toMatchObject({ pinned: true });
+    await moderateCommunityPost(modDb(), MOD, post.id, 'unpin', 'Done');
+    const unpinned = await getDoc(doc(guestDb(), 'communityPosts', post.id));
+    expect(unpinned.data()).toMatchObject({ pinned: false, pinnedAt: 0 });
+  });
+
+  it('distinct reports count up, triage stamps, and threshold auto-hides', async () => {
+    await seedModerator();
+    const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    const reporters: CommunityViewer[] = [
+      OTHER,
+      { uid: 'member-3', role: 'member', canWrite: true },
+      { uid: 'member-4', role: 'member', canWrite: true },
+    ];
+    for (const reporter of reporters) {
+      const result = await createCommunityReport(
+        memberDb(reporter.uid),
+        reporter,
+        'post',
+        post.id,
+        post.id,
+        'spam',
+        'spam',
+      );
+      expect(result.duplicate).toBe(false);
+    }
+    // Third distinct report reached the default threshold: auto-hidden.
+    await assertFails(getDoc(doc(guestDb(), 'communityPosts', post.id)));
+    const hidden = await getDoc(doc(modDb(), 'communityPosts', post.id));
+    expect(hidden.data()).toMatchObject({ status: 'hidden', reportCount: 3 });
+    const reportId = `post_${post.id}_${OTHER.uid}`;
+    await triageCommunityReport(modDb(), MOD, reportId, 'triaged', 'looking');
+    const triaged = await getDoc(doc(modDb(), 'communityReports', reportId));
+    expect(triaged.data()).toMatchObject({
+      status: 'triaged',
+      triagedBy: MOD.uid,
+      resolutionNote: 'looking',
+    });
+    await triageCommunityReport(
+      modDb(),
+      MOD,
+      reportId,
+      'dismissed',
+      'not spam',
+    );
+    const dismissed = await getDoc(doc(modDb(), 'communityReports', reportId));
+    expect(dismissed.data()?.status).toBe('dismissed');
+  });
+
+  it('moderation queue streams pending, crisis-hold and reported items to mods', async () => {
+    await seedModerator();
+    const crisis = await createCommunityPost(memberDb(), MEMBER, CRISIS_POST);
+    const calm = await createCommunityPost(
+      memberDb('member-2'),
+      OTHER,
+      CALM_POST,
+    );
+    await createCommunityReport(
+      memberDb(),
+      MEMBER,
+      'post',
+      calm.id,
+      calm.id,
+      'spam',
+      'spam',
+    );
+    const queue = await waitFor<ModerationQueue>(
+      (cb) => subscribeModerationQueue(modDb(), MOD, cb),
+      (next) =>
+        next.crisisHoldPosts.some((post) => post.id === crisis.id) &&
+        next.reportedPosts.some((post) => post.id === calm.id) &&
+        next.openReports.length >= 2,
+    );
+    expect(queue.pendingPosts.some((post) => post.id === crisis.id)).toBe(true);
+    expect(
+      queue.reportedPosts.find((post) => post.id === calm.id)?.reportCount,
+    ).toBe(1);
+  });
+});
+
+describe('community integration wiring (CW, threading, notes)', () => {
+  it('persists contentWarning on create/edit and denies smuggled fields', async () => {
+    const post = await createCommunityPost(memberDb(), MEMBER, {
+      ...CALM_POST,
+      contentWarning: 'Panic attack details',
+    });
+    expect(post.contentWarning).toBe('Panic attack details');
+    let snap = await getDoc(doc(guestDb(), 'communityPosts', post.id));
+    expect(snap.data()?.contentWarning).toBe('Panic attack details');
+
+    await editCommunityPost(memberDb(), MEMBER, post.id, {
+      topic: 'coping',
+      title: CALM_POST.title,
+      body: CALM_POST.body,
+      contentWarning: 'Hospital visit',
+    });
+    snap = await getDoc(doc(guestDb(), 'communityPosts', post.id));
+    expect(snap.data()?.contentWarning).toBe('Hospital visit');
+
+    await editCommunityPost(memberDb(), MEMBER, post.id, {
+      topic: 'coping',
+      title: CALM_POST.title,
+      body: CALM_POST.body,
+      contentWarning: null,
+    });
+    snap = await getDoc(doc(guestDb(), 'communityPosts', post.id));
+    expect(snap.data()?.contentWarning).toBeNull();
+
+    // Over-long warning and unknown-field smuggling are denied by rules.
+    await assertFails(
+      updateDoc(doc(memberDb(), 'communityPosts', post.id), {
+        contentWarning: 'x'.repeat(121),
+        editedAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(memberDb(), 'communityPosts', post.id), {
+        contentWarning: 'ok',
+        pinned: true,
+        editedAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+  });
+
+  it('persists parentCommentId, rejects unknown parents, keeps it immutable', async () => {
+    const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    const parent = await createCommunityComment(memberDb(), MEMBER, post.id, {
+      body: 'A calm parent reply.',
+      authorHandle: 'CalmPeer',
+    });
+    await resetRateLimits(OTHER.uid);
+    const reply = await createCommunityComment(
+      memberDb('member-2'),
+      OTHER,
+      post.id,
+      {
+        body: 'A threaded reply here.',
+        authorHandle: 'OtherPeer',
+        parentCommentId: parent.id,
+      },
+    );
+    expect(reply.parentCommentId).toBe(parent.id);
+    const snap = await getDoc(
+      doc(guestDb(), 'communityPosts', post.id, 'comments', reply.id),
+    );
+    expect(snap.data()?.parentCommentId).toBe(parent.id);
+
+    await resetRateLimits(OTHER.uid);
+    await expect(
+      createCommunityComment(memberDb('member-2'), OTHER, post.id, {
+        body: 'Reply to a missing parent.',
+        authorHandle: 'OtherPeer',
+        parentCommentId: 'does-not-exist',
+      }),
+    ).rejects.toThrow();
+
+    // Author edit cannot move the reply to another parent.
+    await assertFails(
+      updateDoc(
+        doc(
+          memberDb('member-2'),
+          'communityPosts',
+          post.id,
+          'comments',
+          reply.id,
+        ),
+        {
+          body: 'Edited threaded reply.',
+          safetyFlags: [],
+          editedAt: Date.now(),
+          parentCommentId: null,
+        },
+      ),
+    );
+  });
+
+  it('moderator notes are mod/admin-only, actor-stamped and append-only', async () => {
+    await seedModerator();
+    const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    const note = await addModerationNote(modDb(), MOD, {
+      targetType: 'post',
+      targetId: post.id,
+      postId: post.id,
+      body: 'Watch this thread tonight.',
+    });
+    expect(note.authorUid).toBe(MOD_UID);
+    expect(note.authorRole).toBe('moderator');
+
+    const notes = await waitFor<ModerationNote[]>(
+      (cb) => subscribeModerationNotes(modDb(), MOD, cb),
+      (list) => list.some((n) => n.id === note.id),
+    );
+    expect(notes).toHaveLength(1);
+
+    // Members cannot read or create notes; nobody updates/deletes them.
+    await assertFails(getDoc(doc(memberDb(), 'moderationNotes', note.id)));
+    await assertFails(
+      setDoc(doc(memberDb(), 'moderationNotes', 'member-note'), {
+        targetType: 'post',
+        targetId: post.id,
+        postId: post.id,
+        authorUid: MEMBER.uid,
+        authorRole: 'moderator',
+        body: 'forged',
+        createdAt: Date.now(),
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(modDb(), 'moderationNotes', note.id), { body: 'edited' }),
+    );
+    await assertFails(deleteDoc(doc(adminDb(), 'moderationNotes', note.id)));
+    // Actor stamp cannot be forged by a moderator either.
+    await assertFails(
+      setDoc(doc(modDb(), 'moderationNotes', 'forged-note'), {
+        targetType: 'post',
+        targetId: post.id,
+        postId: post.id,
+        authorUid: ADMIN_UID,
+        authorRole: 'admin',
+        body: 'forged',
+        createdAt: Date.now(),
+      }),
+    );
   });
 });

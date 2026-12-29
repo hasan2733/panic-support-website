@@ -114,6 +114,38 @@ export function canViewUserDirectory(role: AdminRole): boolean {
   return role === 'admin';
 }
 
+/**
+ * Community moderation queue (pending/reported posts AND comments,
+ * crisis holds, hide/restore/lock/pin, report triage, mod notes):
+ * owner admin and appointed moderators. Matches `isModerator()` /
+ * `isAdmin()` in `firestore.rules` — note the current grant scope is
+ * still `content`, so a content-scoped moderator also moderates the
+ * community; a separate community scope needs a rules change.
+ */
+export function canModerateCommunity(role: AdminRole): boolean {
+  return role === 'admin' || role === 'moderator';
+}
+
+/** Community settings (posting pause/coverage, pre-moderation, auto-hide): owner only. */
+export function canManageCommunitySettings(role: AdminRole): boolean {
+  return role === 'admin';
+}
+
+/** Doctor badge grant/revoke and verification-request decisions: owner only. */
+export function canGrantDoctorBadge(role: AdminRole): boolean {
+  return role === 'admin';
+}
+
+/** Mute/timeout/ban and lifting them: owner only (mods hide/lock instead). */
+export function canSanctionCommunityUser(role: AdminRole): boolean {
+  return role === 'admin';
+}
+
+/** Appeal uphold/overturn decisions: owner only. */
+export function canReviewAppeals(role: AdminRole): boolean {
+  return role === 'admin';
+}
+
 /** The only moderator scope that exists today: edit curated site notes. */
 export const MODERATOR_SCOPE_CONTENT = 'content';
 /** Default lifetime of a new moderator grant. */

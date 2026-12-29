@@ -19,18 +19,26 @@ export function AdminAuditTab({
 }) {
   const { language, tr } = useLanguage();
   const [targetFilter, setTargetFilter] = useState<'all' | AuditTargetType>('all');
+  const [actorFilter, setActorFilter] = useState<'all' | 'admin' | 'moderator'>('all');
+  const [actionFilter, setActionFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const actions = useMemo(
+    () => [...new Set(entries.map((e) => e.action))].sort(),
+    [entries],
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return entries.filter((entry) => {
       if (targetFilter !== 'all' && entry.targetType !== targetFilter) return false;
+      if (actorFilter !== 'all' && entry.actorRole !== actorFilter) return false;
+      if (actionFilter !== 'all' && entry.action !== actionFilter) return false;
       if (!q) return true;
       return `${entry.action} ${entry.targetLabel} ${entry.targetId} ${entry.actorEmailHash}`
         .toLowerCase()
         .includes(q);
     });
-  }, [entries, search, targetFilter]);
+  }, [entries, search, targetFilter, actorFilter, actionFilter]);
 
   return (
     <div className="space-y-4">
@@ -57,7 +65,7 @@ export function AdminAuditTab({
           </span>
         </div>
 
-        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto_auto_auto]">
           <label className="relative block">
             <span className="sr-only">{tr('Search audit log', 'অডিট লগ খুঁজুন')}</span>
             <input
@@ -83,6 +91,29 @@ export function AdminAuditTab({
             <option value="directoryReview">
               {tr('Directory review', 'ডিরেক্টরি যাচাই')}
             </option>
+          </select>
+          <select
+            value={actorFilter}
+            onChange={(e) => setActorFilter(e.target.value as typeof actorFilter)}
+            aria-label={tr('Filter audit actor', 'অ্যাক্টর অনুযায়ী অডিট ছাঁকুন')}
+            className="min-h-11"
+          >
+            <option value="all">{tr('All actors', 'সব অ্যাক্টর')}</option>
+            <option value="admin">{tr('Admin', 'অ্যাডমিন')}</option>
+            <option value="moderator">{tr('Moderators', 'মডারেটর')}</option>
+          </select>
+          <select
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            aria-label={tr('Filter audit action', 'কাজ অনুযায়ী অডিট ছাঁকুন')}
+            className="min-h-11"
+          >
+            <option value="all">{tr('All action types', 'সব কাজের ধরন')}</option>
+            {actions.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
           </select>
         </div>
       </Card>

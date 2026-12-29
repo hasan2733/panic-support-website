@@ -47,6 +47,14 @@ import {
 import { AUDIT_FIELD_LABELS, computeContentDiff, toSiteContentSnapshot } from '../lib/adminAudit';
 import { AdminAuditTab } from './AdminAuditTab';
 import { AdminDirectoryReviewTab } from './AdminDirectoryReviewTab';
+import { ModerationQueueTab } from './ModerationQueueTab';
+import { CommunityAdminTab } from './CommunityAdminTab';
+import { canModerateCommunity } from '../lib/admin';
+import type {
+  CommunitySettings,
+  ModerationAdapter,
+  QueueSnapshot,
+} from '../lib/moderation';
 import type {
   AdminAuditEntry,
   AdminUserDirectoryEntry,
@@ -70,7 +78,15 @@ import {
 } from './ui';
 import { IconCheck, IconSearch } from './icons';
 
-type AdminTab = 'overview' | 'users' | 'content' | 'moderators' | 'audit' | 'directory';
+type AdminTab =
+  | 'overview'
+  | 'users'
+  | 'content'
+  | 'community'
+  | 'community-admin'
+  | 'moderators'
+  | 'audit'
+  | 'directory';
 type UserSort = 'recent' | 'name';
 type ContentStatusFilter = 'all' | 'published' | 'draft';
 
@@ -78,7 +94,14 @@ function isAlreadyModeratorError(err: unknown): boolean {
   return err instanceof Error && err.message === 'already-moderator';
 }
 
-export default function AdminConsole({ onExit }: { onExit: () => void }) {
+export default function AdminConsole({
+  onExit,
+  moderationAdapter: injectedAdapter,
+}: {
+  onExit: () => void;
+  /** Test seam; production lazily loads the Firestore adapter. */
+  moderationAdapter?: ModerationAdapter;
+}) {
   const {
     user,
     authError,
@@ -183,6 +206,51 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [reviewStatus, setReviewStatus] = useState('');
+
+  // Community moderation (queue for admin+moderator; settings/badges/
+  // bans/appeals owner-only). Adapter loads lazily on first opening a
+  // community tab so the console's other tabs never pull community
+  // subscriptions, and no demo/self-assign role switcher exists here:
+  // role comes only from resolveAdminRole above.
+  const [moderationAdapter, setModerationAdapter] =
+    useState<ModerationAdapter | null>(injectedAdapter ?? null);
+  const [queueSnapshot, setQueueSnapshot] = useState<QueueSnapshot | null>(null);
+  const [communitySettings, setCommunitySettings] =
+    useState<CommunitySettings | null>(null);
+  const [communityLoadError, setCommunityLoadError] = useState('');
+  const communityTabOpen =
+    activeTab === 'community' || activeTab === 'community-admin';
+  useEffect(() => {
+    if (!communityTabOpen || !authorized || !user || moderationAdapter) return;
+    let cancelled = false;
+    import('../lib/moderationFirestore')
+      .then(({ createFirestoreModerationAdapter }) => {
+        if (cancelled) return;
+        setModerationAdapter(
+          createFirestoreModerationAdapter({
+            uid: user.uid,
+            role: effectiveRole === 'admin' ? 'admin' : 'moderator',
+          }),
+        );
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setCommunityLoadError(err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [communityTabOpen, authorized, user, moderationAdapter, effectiveRole]);
+  useEffect(() => {
+    if (!moderationAdapter || !communityTabOpen) return;
+    const unsub = moderationAdapter.subscribeQueue(setQueueSnapshot);
+    moderationAdapter
+      .loadSettings()
+      .then(setCommunitySettings)
+      .catch(() => undefined);
+    return unsub;
+  }, [moderationAdapter, communityTabOpen]);
 
   // Resolve admin/moderator role. The sync owner-admin check above already
   // grants the full console, so a permission-denied moderator lookup (new
@@ -1113,6 +1181,25 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                 ? [{ id: 'users' as const, label: `Users (${overview.totalUsers})` }]
                 : []),
               { id: 'content', label: `Notes & updates (${content.length})` },
+              ...(canModerateCommunity(effectiveRole)
+                ? [
+                    {
+                      id: 'community' as const,
+                      label: tr(
+                        `Community queue${queueSnapshot ? ` (${queueSnapshot.stats.pending + queueSnapshot.stats.openReports})` : ''}`,
+                        `কমিউনিটি কিউ${queueSnapshot ? ` (${queueSnapshot.stats.pending + queueSnapshot.stats.openReports})` : ''}`,
+                      ),
+                    },
+                  ]
+                : []),
+              ...(mayManageModerators
+                ? [
+                    {
+                      id: 'community-admin' as const,
+                      label: tr('Community admin', 'কমিউনিটি অ্যাডমিন'),
+                    },
+                  ]
+                : []),
               {
                 id: 'directory',
                 label: tr(
@@ -1933,6 +2020,53 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
           entries={auditEntries}
           isModeratorOnly={effectiveRole === 'moderator'}
         />
+      )}
+
+      {/* Community moderation queue (admin + moderator) */}
+      {activeTab === 'community' && canModerateCommunity(effectiveRole) && user && (
+        communityLoadError ? (
+          <Card>
+            <p role="alert" className="text-sm text-rosesoft-300">
+              {communityLoadError}
+            </p>
+          </Card>
+        ) : moderationAdapter ? (
+          <ModerationQueueTab
+            adapter={moderationAdapter}
+            actor={{
+              uid: user.uid,
+              role: effectiveRole === 'admin' ? 'admin' : 'moderator',
+            }}
+            snapshot={queueSnapshot}
+            settings={communitySettings}
+          />
+        ) : (
+          <Card>
+            <p role="status" className="text-sm text-mist-400">
+              {tr('Loading community queue…', 'কমিউনিটি কিউ লোড হচ্ছে…')}
+            </p>
+          </Card>
+        )
+      )}
+
+      {/* Community admin controls (owner only; never rendered for mods) */}
+      {activeTab === 'community-admin' && mayManageModerators && user && (
+        moderationAdapter ? (
+          <CommunityAdminTab
+            adapter={moderationAdapter}
+            actor={{ uid: user.uid, role: 'admin' }}
+            role={effectiveRole}
+            snapshot={queueSnapshot}
+            settings={communitySettings}
+            onSettingsSaved={setCommunitySettings}
+          />
+        ) : (
+          <Card>
+            <p role="status" className="text-sm text-mist-400">
+              {tr('Loading community admin…', 'কমিউনিটি অ্যাডমিন লোড হচ্ছে…')}
+            </p>
+          </Card>
+        )
       )}
 
       {/* TAB 4: Moderators (admin-managed; moderators see the note only) */}

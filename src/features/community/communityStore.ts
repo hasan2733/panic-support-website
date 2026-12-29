@@ -4,15 +4,17 @@
  * preview states never collide. Never syncs to Firestore.
  */
 import { getActiveDataScope, scopedKey, type DataScope } from '../../lib/dataStores';
-import { assessCommunityText, voteTotals } from './communitySafety';
+import { assessCommunityText, hasCrisisFlag, voteTotals } from './communitySafety';
 import { createInitialCommunityState } from './communitySeed';
 import type {
   CommunityComment,
   CommunityPost,
+  CommunityRestriction,
   CommunityRole,
   CommunitySort,
   CommunityState,
   CommunityTopic,
+  HoldReason,
   ModerationAction,
   ModerationReason,
   ModerationStatus,
@@ -28,7 +30,14 @@ export {
   POST_TITLE_MAX,
   POST_TITLE_MIN,
 } from './communityLimits';
-import { COMMENT_BODY_MAX, POST_BODY_MAX, POST_TITLE_MAX } from './communityLimits';
+import {
+  AUTO_HIDE_REPORT_THRESHOLD,
+  COMMENT_BODY_MAX,
+  CONTENT_WARNING_MAX,
+  POST_BODY_MAX,
+  POST_TITLE_MAX,
+} from './communityLimits';
+export { AUTO_HIDE_REPORT_THRESHOLD } from './communityLimits';
 
 export function communityStorageKey(scope: DataScope = getActiveDataScope()): string {
   return scopedKey(COMMUNITY_STORAGE_KEY, scope);
@@ -36,6 +45,53 @@ export function communityStorageKey(scope: DataScope = getActiveDataScope()): st
 
 let idCounter = 1;
 const nextId = (prefix: string) => `${prefix}-${Date.now()}-${idCounter++}`;
+
+/** Active ban/mute for a user, or null (expired restrictions lift themselves). */
+export function getRestriction(
+  state: CommunityState,
+  userId: string,
+  now: number = Date.now(),
+): CommunityRestriction | null {
+  const r = state.restrictions?.[userId];
+  if (!r) return null;
+  if (r.until != null && r.until <= now) return null;
+  return r;
+}
+
+export function isPostingPaused(state: CommunityState): boolean {
+  return Boolean(state.settings?.postingPaused);
+}
+
+export function isCommentsLocked(post: CommunityPost): boolean {
+  return Boolean(post.locked || post.lockedComments);
+}
+
+/** Crisis-flagged content is never votable and never vote-ranked. */
+export function isCrisisContent(item: { safetyFlags?: CommunityPost['safetyFlags'] }): boolean {
+  return hasCrisisFlag(item.safetyFlags);
+}
+
+function holdStatusFor(flags: CommunityPost['safetyFlags']): {
+  status: ModerationStatus;
+  holdReason: HoldReason;
+} {
+  return hasCrisisFlag(flags)
+    ? { status: 'crisis_hold', holdReason: 'crisis' }
+    : { status: 'pending', holdReason: 'safety' };
+}
+
+export type WriteBlock = 'posting-paused' | 'restricted';
+
+function writeBlock(
+  state: CommunityState,
+  authorId: string,
+  authorRole: CommunityRole,
+  now: number,
+): WriteBlock | null {
+  if (getRestriction(state, authorId, now)) return 'restricted';
+  if (isPostingPaused(state) && !canModerate(authorRole)) return 'posting-paused';
+  return null;
+}
 
 export function loadCommunityState(
   scope: DataScope = getActiveDataScope(),
@@ -53,7 +109,13 @@ export function loadCommunityState(
     ) {
       return createInitialCommunityState();
     }
-    return parsed as CommunityState;
+    const state = parsed as CommunityState;
+    return {
+      ...state,
+      savedPostIds: Array.isArray(state.savedPostIds) ? state.savedPostIds : [],
+      settings: state.settings ?? {},
+      restrictions: state.restrictions ?? {},
+    };
   } catch {
     return createInitialCommunityState();
   }
@@ -85,18 +147,47 @@ export interface CreatePostInput {
   topic: CommunityTopic;
   title: string;
   body: string;
+  /** Optional content-warning label; body blurs until revealed. */
+  contentWarning?: string | null;
   now?: number;
 }
 
 export function createPost(
   state: CommunityState,
   input: CreatePostInput,
-): { state: CommunityState; post: CommunityPost; held: boolean; flags: CommunityPost['safetyFlags']; hasPii: boolean } {
+): {
+  state: CommunityState;
+  post: CommunityPost | null;
+  held: boolean;
+  holdReason: HoldReason | null;
+  blocked: WriteBlock | null;
+  flags: CommunityPost['safetyFlags'];
+  hasPii: boolean;
+} {
+  const now = input.now ?? Date.now();
+  const blocked = writeBlock(state, input.authorId, input.authorRole, now);
+  if (blocked) {
+    return { state, post: null, held: false, holdReason: null, blocked, flags: [], hasPii: false };
+  }
   const title = input.title.trim().slice(0, POST_TITLE_MAX);
   const body = input.body.trim().slice(0, POST_BODY_MAX);
   const safety = assessCommunityText(`${title}\n${body}`);
-  const now = input.now ?? Date.now();
-  const status: ModerationStatus = safety.autoHold ? 'pending' : 'approved';
+  // Safe defaults: crisis phrases go to crisis_hold, other unsafe content to
+  // pending, and a member's first post is pre-moderated before publishing.
+  const hasPriorApproved = state.posts.some(
+    (p) => p.authorId === input.authorId && p.status === 'approved',
+  );
+  const firstPostHold =
+    !safety.autoHold &&
+    state.settings?.preModerateFirstPost !== false &&
+    !canModerate(input.authorRole) &&
+    !hasPriorApproved;
+  const held = safety.autoHold || firstPostHold;
+  const { status, holdReason } = safety.autoHold
+    ? holdStatusFor(safety.flags)
+    : firstPostHold
+      ? { status: 'pending' as ModerationStatus, holdReason: 'first-post' as HoldReason }
+      : { status: 'approved' as ModerationStatus, holdReason: null };
   const postRole: 'member' | 'verified_doctor' =
     input.authorRole === 'verified_doctor' &&
     state.doctorBadges[input.authorId]?.status === 'verified'
@@ -112,8 +203,17 @@ export function createPost(
     body,
     status,
     locked: false,
+    lockedComments: false,
+    pinned: false,
+    contentWarning:
+      input.contentWarning?.trim().slice(0, CONTENT_WARNING_MAX) || null,
+    editedAt: null,
+    reportCount: 0,
     safetyFlags: safety.flags,
     votes: {},
+    upvotes: 0,
+    downvotes: 0,
+    score: 0,
     comments: [],
     createdAt: now,
   };
@@ -138,7 +238,9 @@ export function createPost(
   return {
     state: { ...state, posts: [post, ...state.posts], reports },
     post,
-    held: safety.autoHold,
+    held,
+    holdReason,
+    blocked: null,
     flags: safety.flags,
     hasPii: safety.hasPii,
   };
@@ -174,15 +276,29 @@ export interface AddCommentInput {
 export function addComment(
   state: CommunityState,
   input: AddCommentInput,
-): { state: CommunityState; comment: CommunityComment | null; held: boolean; flags: CommunityComment['safetyFlags']; hasPii: boolean } {
+): {
+  state: CommunityState;
+  comment: CommunityComment | null;
+  held: boolean;
+  holdReason: HoldReason | null;
+  blocked: WriteBlock | null;
+  flags: CommunityComment['safetyFlags'];
+  hasPii: boolean;
+} {
   const post = state.posts.find((p) => p.id === input.postId);
-  if (!post || post.locked || post.status === 'removed') {
-    return { state, comment: null, held: false, flags: [], hasPii: false };
+  if (!post || isCommentsLocked(post) || post.status !== 'approved') {
+    return { state, comment: null, held: false, holdReason: null, blocked: null, flags: [], hasPii: false };
+  }
+  const now = input.now ?? Date.now();
+  const blocked = writeBlock(state, input.authorId, input.authorRole, now);
+  if (blocked) {
+    return { state, comment: null, held: false, holdReason: null, blocked, flags: [], hasPii: false };
   }
   const body = input.body.trim().slice(0, COMMENT_BODY_MAX);
   const safety = assessCommunityText(body);
-  const now = input.now ?? Date.now();
-  const status: ModerationStatus = safety.autoHold ? 'pending' : 'approved';
+  const { status, holdReason } = safety.autoHold
+    ? holdStatusFor(safety.flags)
+    : { status: 'approved' as ModerationStatus, holdReason: null };
   const commentRole: 'member' | 'verified_doctor' =
     input.authorRole === 'verified_doctor' &&
     state.doctorBadges[input.authorId]?.status === 'verified'
@@ -204,6 +320,11 @@ export function addComment(
     status,
     safetyFlags: safety.flags,
     votes: {},
+    upvotes: 0,
+    downvotes: 0,
+    score: 0,
+    editedAt: null,
+    reportCount: 0,
     createdAt: now,
   };
   const posts = state.posts.map((p) =>
@@ -231,6 +352,8 @@ export function addComment(
     state: { ...state, posts, reports },
     comment,
     held: safety.autoHold,
+    holdReason,
+    blocked: null,
     flags: safety.flags,
     hasPii: safety.hasPii,
   };
@@ -276,7 +399,11 @@ export function deleteComment(
   };
 }
 
-/** Toggles upvote (1) / downvote (-1); clicking same value clears vote. */
+/**
+ * Toggles upvote (1) / downvote (-1); clicking same value clears vote.
+ * No self-votes, no votes on crisis content, restricted users cannot vote.
+ * Aggregate counters are kept in sync with the votes map.
+ */
 export function toggleVote(
   state: CommunityState,
   targetType: 'post' | 'comment',
@@ -285,28 +412,174 @@ export function toggleVote(
   userId: string,
   value: VoteValue,
 ): CommunityState {
+  if (!userId || getRestriction(state, userId)) return state;
+  const post = state.posts.find((p) => p.id === postId);
+  if (!post) return state;
+  const target =
+    targetType === 'post' ? post : post.comments.find((c) => c.id === targetId);
+  if (!target || target.authorId === userId || isCrisisContent(target)) {
+    return state;
+  }
   const flip = (votes: Record<string, VoteValue>): Record<string, VoteValue> => {
     const next = { ...votes };
     if (next[userId] === value) delete next[userId];
     else next[userId] = value;
     return next;
   };
+  const withCounters = <T extends { votes: Record<string, VoteValue> }>(item: T): T => {
+    const votes = flip(item.votes);
+    return { ...item, votes, ...voteTotals(votes) };
+  };
   return {
     ...state,
     posts: state.posts.map((p) => {
       if (p.id !== postId) return p;
-      if (targetType === 'post') return { ...p, votes: flip(p.votes) };
+      if (targetType === 'post') return withCounters(p);
       return {
         ...p,
-        comments: p.comments.map((c) =>
-          c.id === targetId ? { ...c, votes: flip(c.votes) } : c,
-        ),
+        comments: p.comments.map((c) => (c.id === targetId ? withCounters(c) : c)),
       };
     }),
   };
 }
 
-/** Dedupes reports per reporterId + targetType + targetId. */
+/** Bookmark / unbookmark a post for the viewer (device-local list). */
+export function toggleSavedPost(
+  state: CommunityState,
+  postId: string,
+): { state: CommunityState; saved: boolean } {
+  const saved = state.savedPostIds ?? [];
+  const isSaved = saved.includes(postId);
+  return {
+    state: {
+      ...state,
+      savedPostIds: isSaved
+        ? saved.filter((id) => id !== postId)
+        : [postId, ...saved],
+    },
+    saved: !isSaved,
+  };
+}
+
+/**
+ * Author edits own post. Re-screened: editing into crisis/medical content
+ * re-holds it (crisis_hold / pending) instead of publishing automatically.
+ */
+export function editPost(
+  state: CommunityState,
+  input: {
+    postId: string;
+    actorId: string;
+    title: string;
+    body: string;
+    topic?: CommunityTopic;
+    contentWarning?: string | null;
+    now?: number;
+  },
+): {
+  state: CommunityState;
+  post: CommunityPost | null;
+  held: boolean;
+  holdReason: HoldReason | null;
+  flags: CommunityPost['safetyFlags'];
+} {
+  const target = state.posts.find((p) => p.id === input.postId);
+  if (!target || target.authorId !== input.actorId || target.status === 'removed') {
+    return { state, post: null, held: false, holdReason: null, flags: [] };
+  }
+  const now = input.now ?? Date.now();
+  const title = input.title.trim().slice(0, POST_TITLE_MAX);
+  const body = input.body.trim().slice(0, POST_BODY_MAX);
+  const safety = assessCommunityText(`${title}\n${body}`);
+  let status: ModerationStatus = target.status;
+  let holdReason: HoldReason | null = null;
+  if (safety.autoHold) {
+    ({ status, holdReason } = holdStatusFor(safety.flags));
+  } else if (status === 'crisis_hold') {
+    // Crisis wording removed by the author: still needs a moderator look.
+    status = 'pending';
+    holdReason = 'safety';
+  }
+  const updated: CommunityPost = {
+    ...target,
+    title,
+    body,
+    topic: input.topic ?? target.topic,
+    contentWarning:
+      input.contentWarning === undefined
+        ? target.contentWarning ?? null
+        : input.contentWarning?.trim().slice(0, CONTENT_WARNING_MAX) || null,
+    status,
+    safetyFlags: safety.flags,
+    editedAt: now,
+  };
+  return {
+    state: {
+      ...state,
+      posts: state.posts.map((p) => (p.id === input.postId ? updated : p)),
+    },
+    post: updated,
+    held: status === 'pending' || status === 'crisis_hold',
+    holdReason,
+    flags: safety.flags,
+  };
+}
+
+/** Author edits own comment; same re-screening rule as editPost. */
+export function editComment(
+  state: CommunityState,
+  input: { postId: string; commentId: string; actorId: string; body: string; now?: number },
+): {
+  state: CommunityState;
+  comment: CommunityComment | null;
+  held: boolean;
+  holdReason: HoldReason | null;
+  flags: CommunityComment['safetyFlags'];
+} {
+  const post = state.posts.find((p) => p.id === input.postId);
+  const target = post?.comments.find((c) => c.id === input.commentId);
+  if (!post || !target || target.authorId !== input.actorId || target.status === 'removed') {
+    return { state, comment: null, held: false, holdReason: null, flags: [] };
+  }
+  const now = input.now ?? Date.now();
+  const body = input.body.trim().slice(0, COMMENT_BODY_MAX);
+  const safety = assessCommunityText(body);
+  let status: ModerationStatus = target.status;
+  let holdReason: HoldReason | null = null;
+  if (safety.autoHold) {
+    ({ status, holdReason } = holdStatusFor(safety.flags));
+  } else if (status === 'crisis_hold') {
+    status = 'pending';
+    holdReason = 'safety';
+  }
+  const updated: CommunityComment = {
+    ...target,
+    body,
+    status,
+    safetyFlags: safety.flags,
+    editedAt: now,
+  };
+  return {
+    state: {
+      ...state,
+      posts: state.posts.map((p) =>
+        p.id === input.postId
+          ? { ...p, comments: p.comments.map((c) => (c.id === input.commentId ? updated : c)) }
+          : p,
+      ),
+    },
+    comment: updated,
+    held: status === 'pending' || status === 'crisis_hold',
+    holdReason,
+    flags: safety.flags,
+  };
+}
+
+/**
+ * Dedupes reports per reporterId + targetType + targetId. When distinct
+ * reporters reach AUTO_HIDE_REPORT_THRESHOLD, approved content auto-hides
+ * for moderator review (author still sees it with an honest notice).
+ */
 export function reportContent(
   state: CommunityState,
   input: {
@@ -318,7 +591,7 @@ export function reportContent(
     note?: string;
     now?: number;
   },
-): { state: CommunityState; duplicate: boolean } {
+): { state: CommunityState; duplicate: boolean; autoHidden: boolean; reportCount: number } {
   const already = state.reports.some(
     (r) =>
       r.status === 'open' &&
@@ -326,7 +599,21 @@ export function reportContent(
       r.targetType === input.targetType &&
       r.targetId === input.targetId,
   );
-  if (already) return { state, duplicate: true };
+  const distinctReporters = (reports: CommunityState['reports']) =>
+    new Set(
+      reports
+        .filter(
+          (r) =>
+            r.status === 'open' &&
+            r.targetType === input.targetType &&
+            r.targetId === input.targetId &&
+            r.reporterId !== 'system-safety',
+        )
+        .map((r) => r.reporterId),
+    ).size;
+  if (already) {
+    return { state, duplicate: true, autoHidden: false, reportCount: distinctReporters(state.reports) };
+  }
   const report = {
     id: nextId('rep'),
     targetType: input.targetType,
@@ -338,10 +625,27 @@ export function reportContent(
     status: 'open' as const,
     createdAt: input.now ?? Date.now(),
   };
-  return {
-    state: { ...state, reports: [report, ...state.reports] },
-    duplicate: false,
-  };
+  const reports = [report, ...state.reports];
+  const reportCount = distinctReporters(reports);
+  let autoHidden = false;
+  const posts = state.posts.map((post) => {
+    if (post.id !== input.postId) return post;
+    if (input.targetType === 'post') {
+      const hide = post.status === 'approved' && reportCount >= AUTO_HIDE_REPORT_THRESHOLD;
+      if (hide) autoHidden = true;
+      return { ...post, reportCount, status: hide ? ('hidden' as ModerationStatus) : post.status };
+    }
+    return {
+      ...post,
+      comments: post.comments.map((c) => {
+        if (c.id !== input.targetId) return c;
+        const hide = c.status === 'approved' && reportCount >= AUTO_HIDE_REPORT_THRESHOLD;
+        if (hide) autoHidden = true;
+        return { ...c, reportCount, status: hide ? ('hidden' as ModerationStatus) : c.status };
+      }),
+    };
+  });
+  return { state: { ...state, posts, reports }, duplicate: false, autoHidden, reportCount };
 }
 
 export function canModerate(role: CommunityRole): boolean {
@@ -356,7 +660,10 @@ export function moderateItem(
     targetType: 'post' | 'comment';
     postId: string;
     targetId: string;
-    action: Extract<ModerationAction, 'approve' | 'hide' | 'remove' | 'lock' | 'unlock'>;
+    action: Extract<
+      ModerationAction,
+      'approve' | 'hide' | 'remove' | 'lock' | 'unlock' | 'pin' | 'unpin'
+    >;
     reason: string;
     now?: number;
   },
@@ -373,15 +680,25 @@ export function moderateItem(
     if (input.targetType === 'post') {
       previousStatus =
         input.action === 'lock' || input.action === 'unlock'
-          ? String(p.locked)
-          : p.status;
+          ? String(isCommentsLocked(p))
+          : input.action === 'pin' || input.action === 'unpin'
+            ? String(Boolean(p.pinned))
+            : p.status;
       if (input.action === 'lock') {
         nextStatus = 'true';
-        return { ...p, locked: true };
+        return { ...p, locked: true, lockedComments: true };
       }
       if (input.action === 'unlock') {
         nextStatus = 'false';
-        return { ...p, locked: false };
+        return { ...p, locked: false, lockedComments: false };
+      }
+      if (input.action === 'pin') {
+        nextStatus = 'true';
+        return { ...p, pinned: true };
+      }
+      if (input.action === 'unpin') {
+        nextStatus = 'false';
+        return { ...p, pinned: false };
       }
       nextStatus =
         input.action === 'approve'
@@ -483,8 +800,9 @@ export function isPostVisibleTo(
 ): boolean {
   if (canModerate(viewerRole)) return true;
   if (post.status === 'approved') return true;
-  if (post.status === 'pending' && post.authorId === viewerId) return true;
-  return false;
+  // Authors always see their own post (pending / crisis_hold / hidden /
+  // removed) so the UI can explain its state honestly.
+  return post.authorId === viewerId;
 }
 
 export function isCommentVisibleTo(
@@ -494,8 +812,7 @@ export function isCommentVisibleTo(
 ): boolean {
   if (canModerate(viewerRole)) return true;
   if (comment.status === 'approved') return true;
-  if (comment.status === 'pending' && comment.authorId === viewerId) return true;
-  return false;
+  return comment.authorId === viewerId;
 }
 
 export const TOPIC_SEARCH_TERMS: Record<CommunityTopic, string> = {
@@ -506,6 +823,16 @@ export const TOPIC_SEARCH_TERMS: Record<CommunityTopic, string> = {
   support: 'support care সহায়তা',
 };
 
+function postScore(post: CommunityPost): number {
+  return post.score ?? voteTotals(post.votes).score;
+}
+
+/** Reddit-style hot rank: score decays with age. Crisis posts never rank. */
+export function hotRank(post: CommunityPost, now: number = Date.now()): number {
+  const ageHours = Math.max(0, (now - post.createdAt) / 3_600_000);
+  return postScore(post) / Math.pow(ageHours + 2, 1.5);
+}
+
 export function filterAndSortPosts(
   state: CommunityState,
   opts: {
@@ -514,38 +841,79 @@ export function filterAndSortPosts(
     viewerId: string;
     viewerRole: CommunityRole;
     query?: string;
+    savedOnly?: boolean;
+    now?: number;
   },
 ): CommunityPost[] {
   const q = (opts.query ?? '').trim().normalize('NFC').toLowerCase();
+  const saved = new Set(state.savedPostIds ?? []);
   const visible = state.posts.filter((p) => {
     if (!isPostVisibleTo(p, opts.viewerId, opts.viewerRole)) return false;
+    if (opts.savedOnly && !saved.has(p.id)) return false;
     if (opts.topic !== 'all' && p.topic !== opts.topic) return false;
     if (!q) return true;
     const commentText = p.comments
       .filter((c) => isCommentVisibleTo(c, opts.viewerId, opts.viewerRole))
       .map((c) => `${c.authorHandle} ${c.body}`)
       .join(' ');
-    const haystack = `${p.title} ${p.body} ${p.authorHandle} ${p.topic} ${TOPIC_SEARCH_TERMS[p.topic] ?? ''} ${commentText}`
+    // A content-warning body is not searchable by other readers: searching
+    // must not surface text the reader has not chosen to reveal.
+    const bodyText =
+      p.contentWarning && p.authorId !== opts.viewerId && !canModerate(opts.viewerRole)
+        ? ''
+        : p.body;
+    const haystack = `${p.title} ${bodyText} ${p.authorHandle} ${p.topic} ${p.contentWarning ?? ''} ${TOPIC_SEARCH_TERMS[p.topic] ?? ''} ${commentText}`
       .normalize('NFC')
       .toLowerCase();
     return haystack.includes(q);
   });
-  if (opts.sort === 'top') {
-    return [...visible].sort(
-      (a, b) =>
-        (b.score ?? voteTotals(b.votes).score) -
-          (a.score ?? voteTotals(a.votes).score) ||
-        b.createdAt - a.createdAt,
-    );
-  }
-  return [...visible].sort((a, b) => b.createdAt - a.createdAt);
+  const now = opts.now ?? Date.now();
+  const byRecent = (a: CommunityPost, b: CommunityPost) => b.createdAt - a.createdAt;
+  const ranked = (list: CommunityPost[]) => {
+    if (opts.sort === 'top') {
+      return [...list].sort((a, b) => postScore(b) - postScore(a) || byRecent(a, b));
+    }
+    if (opts.sort === 'hot') {
+      return [...list].sort((a, b) => hotRank(b, now) - hotRank(a, now) || byRecent(a, b));
+    }
+    return [...list].sort(byRecent);
+  };
+  // Moderator-pinned first; then ranked posts; crisis posts are excluded
+  // from Top/Hot ranking and follow in recency order (still reachable).
+  const pinned = ranked(visible.filter((p) => p.pinned));
+  const rest = visible.filter((p) => !p.pinned);
+  if (opts.sort === 'recent') return [...pinned, ...ranked(rest)];
+  const crisis = rest.filter((p) => isCrisisContent(p)).sort(byRecent);
+  const normal = ranked(rest.filter((p) => !isCrisisContent(p)));
+  return [...pinned, ...normal, ...crisis];
+}
+
+/**
+ * Best comment order: verified-doctor answers pinned above vote-ranked
+ * comments; the rest by score, oldest first on ties. Crisis comments are
+ * not vote-ranked and follow the ranked ones in recency order.
+ */
+export function sortCommentsBest(comments: CommunityComment[]): CommunityComment[] {
+  const score = (c: CommunityComment) => c.score ?? voteTotals(c.votes).score;
+  const doctors = comments
+    .filter((c) => c.authorRole === 'verified_doctor' && !isCrisisContent(c))
+    .sort((a, b) => score(b) - score(a) || a.createdAt - b.createdAt);
+  const crisis = comments
+    .filter((c) => isCrisisContent(c))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const rest = comments
+    .filter((c) => c.authorRole !== 'verified_doctor' && !isCrisisContent(c))
+    .sort((a, b) => score(b) - score(a) || a.createdAt - b.createdAt);
+  return [...doctors, ...rest, ...crisis];
 }
 
 export function openModerationCount(state: CommunityState): number {
   const openReports = state.reports.filter((r) => r.status === 'open').length;
-  const pendingPosts = state.posts.filter((p) => p.status === 'pending').length;
+  const held = (status: ModerationStatus) =>
+    status === 'pending' || status === 'crisis_hold';
+  const pendingPosts = state.posts.filter((p) => held(p.status)).length;
   const pendingComments = state.posts.reduce(
-    (sum, p) => sum + p.comments.filter((c) => c.status === 'pending').length,
+    (sum, p) => sum + p.comments.filter((c) => held(c.status)).length,
     0,
   );
   return openReports + pendingPosts + pendingComments;

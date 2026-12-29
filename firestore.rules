@@ -812,6 +812,7 @@ service cloud.firestore {
     //   communityReports/{targetType}_{targetId}_{reporterUid}
     //   doctorBadges/{uid}       (admin / trusted server write only)
     //   moderationLogs/{logId}   (append-only audit trail)
+    //   moderationNotes/{noteId} (append-only private mod/admin notes)
     //
     // Invariants:
     //   * Guests read approved content only; an author reads their own
@@ -829,7 +830,14 @@ service cloud.firestore {
     //     voteScore/upvotes/downvotes/commentCount are server-owned
     //     aggregates; clients can never write them.
     //   * Moderation queue: status changes follow a one-way transition
-    //     matrix; only admins may revive `removed` content.
+    //     matrix; only admins may revive `removed` content. Pending,
+    //     crisis-hold (pending + crisis flag) and reported content is
+    //     readable only by its author and moderator/admin.
+    //   * Settings/restrictions/appeals/doctor-requests/saves: see the
+    //     Slice C block at the end. Admin writes settings and
+    //     restrictions and reviews appeals/doctor requests; moderators
+    //     triage reports, pin/lock/hide/remove, and read the queue,
+    //     but cannot ban, appoint, grant badges, or read private data.
     //   * Audit log: moderationLogs is append-only and actor-bound;
     //     moderators read only their own entries.
     //
@@ -857,6 +865,67 @@ service cloud.firestore {
     }
     function communityRateLimitPath(uid) {
       return /databases/$(database)/documents/communityRateLimits/$(uid);
+    }
+    function communitySettingsPath(id) {
+      return /databases/$(database)/documents/communitySettings/$(id);
+    }
+    function communityRestrictionPath(uid) {
+      return /databases/$(database)/documents/communityRestrictions/$(uid);
+    }
+    function moderationLogPath(logId) {
+      return /databases/$(database)/documents/moderationLogs/$(logId);
+    }
+    // Optional content-warning label: absent, null, or 1-120 chars.
+    function validContentWarning(data) {
+      return !('contentWarning' in data)
+        || data.contentWarning == null
+        || (data.contentWarning is string
+          && data.contentWarning.size() >= 1
+          && data.contentWarning.size() <= 120);
+    }
+    // Optional threaded-reply parent: absent, null, or the id of an
+    // existing comment on the same post.
+    function validParentCommentId(postId, data) {
+      return !('parentCommentId' in data)
+        || data.parentCommentId == null
+        || (data.parentCommentId is string
+          && data.parentCommentId.size() >= 1
+          && data.parentCommentId.size() <= 128
+          && exists(communityCommentPath(postId, data.parentCommentId)));
+    }
+    // Settings defaults when the admin has never written the doc:
+    // posting open, no pre-moderation, auto-hide at 3 distinct reports.
+    function communityConfig() {
+      return exists(communitySettingsPath('config'))
+        ? get(communitySettingsPath('config')).data : {};
+    }
+    function autoHideThreshold() {
+      return communityConfig().get('autoHideThreshold', 3);
+    }
+    // Active, unexpired restriction for the caller ('' when none).
+    // expiresAt is epoch millis; 0 means permanent until revoked.
+    function myRestrictionKind() {
+      let path = communityRestrictionPath(request.auth.uid);
+      return exists(path)
+          && get(path).data.get('status', '') == 'active'
+          && (get(path).data.get('expiresAt', 0) == 0
+            || get(path).data.get('expiresAt', 0) > request.time.toMillis())
+        ? get(path).data.get('kind', '') : '';
+    }
+    function isRestricted() {
+      return myRestrictionKind() in ['muted', 'banned'];
+    }
+    function isBanned() {
+      return myRestrictionKind() == 'banned';
+    }
+    // Members obey posting-paused / pre-moderation; moderators and the
+    // admin may still post (e.g. an announcement while paused).
+    function postingAllowed(status) {
+      let config = communityConfig();
+      return (config.get('postingPaused', false) != true
+          && (config.get('preModeration', false) != true
+            || status == 'pending'))
+        || isAdmin() || isModerator();
     }
     function rateLimitDocValid(uid, data) {
       return data.keys().hasOnly([
@@ -1012,7 +1081,7 @@ service cloud.firestore {
           || (data.commentCount == (old.commentCount > 0 ? old.commentCount - 1 : 0)
             && exists(path)
             && !existsAfter(path)
-            && (get(path).data.authorUid == request.auth.uid || isAdmin()))
+            && (isModerator() || isAdmin()))
         );
     }
     function validCommunityPostCounterUpdate(postId, old, data) {
@@ -1062,8 +1131,10 @@ service cloud.firestore {
       return postId.size() <= 128
         && data.keys().hasOnly([
           'authorUid', 'authorHandle', 'authorRoleSnapshot', 'doctorBadgeId',
-          'topic', 'title', 'body', 'status', 'locked', 'safetyFlags',
+          'topic', 'title', 'body', 'contentWarning', 'status', 'locked',
+          'safetyFlags',
           'voteScore', 'upvotes', 'downvotes', 'commentCount',
+          'pinned', 'pinnedAt', 'editedAt', 'reportCount',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
@@ -1073,6 +1144,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && validCommunityAuthorFields(data)
+        && validContentWarning(data)
         && data.topic in ['coping', 'panic-story', 'question', 'sleep-routine', 'support']
         && data.title is string && data.title.size() >= 4 && data.title.size() <= 120
         && data.body is string && data.body.size() >= 10 && data.body.size() <= 2000
@@ -1082,10 +1154,16 @@ service cloud.firestore {
         && (data.status == 'pending' || !hasCommunityHoldFlag(data.safetyFlags))
         && data.voteScore == 0 && data.upvotes == 0
         && data.downvotes == 0 && data.commentCount == 0
+        && data.get('pinned', false) == false
+        && data.get('pinnedAt', 0) == 0
+        && data.get('editedAt', 0) == 0
+        && data.get('reportCount', 0) == 0
         && data.createdAt is number && data.createdAt > 0
         && data.updatedAt is number && data.updatedAt >= data.createdAt
         && (!hasCommunityHoldFlag(data.safetyFlags)
           || existsAfter(communityPostReportPath(postId, request.auth.uid)))
+        && !isRestricted()
+        && postingAllowed(data.status)
         && postRateLimitOk();
     }
     function validCommunityPostStatusChange(from, to) {
@@ -1097,10 +1175,13 @@ service cloud.firestore {
     function validCommunityPostModeration(old, data) {
       return data.keys().hasOnly([
           'authorUid', 'authorHandle', 'authorRoleSnapshot', 'doctorBadgeId',
-          'topic', 'title', 'body', 'status', 'locked', 'safetyFlags',
+          'topic', 'title', 'body', 'contentWarning', 'status', 'locked',
+          'safetyFlags',
           'voteScore', 'upvotes', 'downvotes', 'commentCount',
+          'pinned', 'pinnedAt', 'editedAt', 'reportCount',
           'lastCommentId', 'createdAt', 'updatedAt'
         ])
+        && data.get('contentWarning', null) == old.get('contentWarning', null)
         && data.keys().hasAll([
           'authorUid', 'authorHandle', 'authorRoleSnapshot',
           'topic', 'title', 'body', 'status', 'locked', 'safetyFlags',
@@ -1124,6 +1205,11 @@ service cloud.firestore {
         && data.upvotes == old.upvotes
         && data.downvotes == old.downvotes
         && data.commentCount == old.commentCount
+        && data.get('reportCount', 0) == old.get('reportCount', 0)
+        && data.get('editedAt', 0) == old.get('editedAt', 0)
+        && data.get('pinned', false) is bool
+        && data.get('pinnedAt', 0) is number
+        && data.get('pinnedAt', 0) >= 0
         && data.createdAt == old.createdAt
         && data.updatedAt >= old.updatedAt
         && data.locked is bool
@@ -1135,8 +1221,9 @@ service cloud.firestore {
       return postId.size() <= 128 && commentId.size() <= 128
         && data.keys().hasOnly([
           'authorUid', 'authorHandle', 'authorRoleSnapshot', 'doctorBadgeId',
-          'body', 'status', 'safetyFlags', 'voteScore', 'upvotes',
-          'downvotes', 'createdAt'
+          'parentCommentId', 'body', 'status', 'safetyFlags', 'voteScore',
+          'upvotes',
+          'downvotes', 'editedAt', 'reportCount', 'createdAt'
         ])
         && data.keys().hasAll([
           'authorUid', 'authorHandle', 'authorRoleSnapshot',
@@ -1144,12 +1231,17 @@ service cloud.firestore {
           'downvotes', 'createdAt'
         ])
         && validCommunityAuthorFields(data)
+        && validParentCommentId(postId, data)
         && data.body is string && data.body.size() >= 2 && data.body.size() <= 1000
         && data.status in ['approved', 'pending']
         && validCommunityFlags(data.safetyFlags)
         && (data.status == 'pending' || !hasCommunityHoldFlag(data.safetyFlags))
         && data.voteScore == 0 && data.upvotes == 0 && data.downvotes == 0
+        && data.get('editedAt', 0) == 0
+        && data.get('reportCount', 0) == 0
         && data.createdAt is number && data.createdAt > 0
+        && !isRestricted()
+        && postingAllowed(data.status)
         && exists(communityPostPath(postId))
         && get(communityPostPath(postId)).data.status == 'approved'
         && get(communityPostPath(postId)).data.locked == false
@@ -1167,14 +1259,19 @@ service cloud.firestore {
     function validCommunityCommentModeration(old, data) {
       return data.keys().hasOnly([
           'authorUid', 'authorHandle', 'authorRoleSnapshot', 'doctorBadgeId',
-          'body', 'status', 'safetyFlags', 'voteScore', 'upvotes',
-          'downvotes', 'createdAt'
+          'parentCommentId', 'body', 'status', 'safetyFlags', 'voteScore',
+          'upvotes',
+          'downvotes', 'editedAt', 'reportCount', 'createdAt'
         ])
         && data.keys().hasAll([
           'authorUid', 'authorHandle', 'authorRoleSnapshot',
           'body', 'status', 'safetyFlags', 'voteScore', 'upvotes',
           'downvotes', 'createdAt'
         ])
+        && data.get('parentCommentId', null)
+          == old.get('parentCommentId', null)
+        && data.get('reportCount', 0) == old.get('reportCount', 0)
+        && data.get('editedAt', 0) == old.get('editedAt', 0)
         && data.authorUid == old.authorUid
         && data.authorHandle == old.authorHandle
         && data.authorRoleSnapshot == old.authorRoleSnapshot
@@ -1192,14 +1289,19 @@ service cloud.firestore {
         && (data.status == old.status
           || validCommunityCommentStatusChange(old.status, data.status));
     }
+    // No self-votes, no votes on non-approved content, and no votes on
+    // crisis-flagged content even after a moderator approves it: a
+    // crisis post must never become a popularity contest.
     function validCommunityVoteTarget(data) {
       return data.targetType == 'post'
         ? (data.postId == data.targetId
           && exists(communityPostPath(data.postId))
           && get(communityPostPath(data.postId)).data.status == 'approved'
+          && !('crisis' in get(communityPostPath(data.postId)).data.safetyFlags)
           && get(communityPostPath(data.postId)).data.authorUid != request.auth.uid)
         : (exists(communityCommentPath(data.postId, data.targetId))
           && get(communityCommentPath(data.postId, data.targetId)).data.status == 'approved'
+          && !('crisis' in get(communityCommentPath(data.postId, data.targetId)).data.safetyFlags)
           && get(communityPostPath(data.postId)).data.status == 'approved'
           && get(communityCommentPath(data.postId, data.targetId)).data.authorUid != request.auth.uid);
     }
@@ -1217,6 +1319,7 @@ service cloud.firestore {
         && data.value in [-1, 1]
         && data.updatedAt is number && data.updatedAt > 0
         && voteId == data.targetType + '_' + data.targetId + '_' + request.auth.uid
+        && !isRestricted()
         && validCommunityVoteTarget(data)
         && validCommunityVoteCounterWrite(data.targetType, data.targetId, data.postId, data.value);
     }
@@ -1233,6 +1336,7 @@ service cloud.firestore {
         && data.uid == old.uid && data.uid == request.auth.uid
         && data.value in [-1, 1]
         && data.updatedAt is number && data.updatedAt > 0
+        && !isRestricted()
         && validCommunityVoteCounterWrite(data.targetType, data.targetId, data.postId, data.value);
     }
     function validCommunityReportTarget(data) {
@@ -1266,6 +1370,98 @@ service cloud.firestore {
             && hasCommunityHoldFlag(
               getAfter(communityCommentPath(data.postId, data.targetId)).data.safetyFlags)));
     }
+    // Distinct-reporter counting: the deterministic report id already
+    // allows one report per reporter per target; a report on someone
+    // else's approved content must also bump reportCount by exactly 1
+    // in the same batch, so the count cannot be forged or skipped.
+    // Self-reports (including the auto-hold safety report) never count.
+    function reportCounterOk(data) {
+      let targetPath = data.targetType == 'post'
+        ? communityPostPath(data.postId)
+        : communityCommentPath(data.postId, data.targetId);
+      return getAfter(targetPath).data.authorUid == request.auth.uid
+        || (exists(targetPath)
+          && getAfter(targetPath).data.get('reportCount', 0)
+            == get(targetPath).data.get('reportCount', 0) + 1
+          && getAfter(targetPath).data.status == get(targetPath).data.status);
+    }
+    function validCommunityPostReportCountUpdate(postId, old, data) {
+      let reportPath = communityPostReportPath(postId, request.auth.uid);
+      return data.diff(old).affectedKeys().hasOnly(['reportCount', 'updatedAt'])
+        && old.status == 'approved'
+        && old.authorUid != request.auth.uid
+        && !isBanned()
+        && data.reportCount == old.get('reportCount', 0) + 1
+        && data.updatedAt is number && data.updatedAt >= old.updatedAt
+        && !exists(reportPath) && existsAfter(reportPath);
+    }
+    function validCommunityCommentReportCountUpdate(postId, commentId, old, data) {
+      let reportPath = communityCommentReportPath(postId, commentId, request.auth.uid);
+      return data.diff(old).affectedKeys().hasOnly(['reportCount'])
+        && old.status == 'approved'
+        && old.authorUid != request.auth.uid
+        && !isBanned()
+        && data.reportCount == old.get('reportCount', 0) + 1
+        && !exists(reportPath) && existsAfter(reportPath);
+    }
+    // Auto-hide: once distinct reports reach the admin threshold
+    // (default 3), any reporter of that target may flip it
+    // approved -> hidden. Nothing else may change in that write, and
+    // a moderator can always re-approve from the queue.
+    function validCommunityPostAutoHide(postId, old, data) {
+      return data.diff(old).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && old.status == 'approved' && data.status == 'hidden'
+        && old.get('reportCount', 0) >= autoHideThreshold()
+        && old.authorUid != request.auth.uid
+        && exists(communityPostReportPath(postId, request.auth.uid))
+        && data.updatedAt is number && data.updatedAt >= old.updatedAt;
+    }
+    function validCommunityCommentAutoHide(postId, commentId, old, data) {
+      return data.diff(old).affectedKeys().hasOnly(['status'])
+        && old.status == 'approved' && data.status == 'hidden'
+        && old.get('reportCount', 0) >= autoHideThreshold()
+        && old.authorUid != request.auth.uid
+        && exists(communityCommentReportPath(postId, commentId, request.auth.uid));
+    }
+    // Author edits: own approved/pending, unlocked content only.
+    // Status, counters, pin/lock and identity can never change here;
+    // an edit that introduces a hold flag cannot stay approved (the
+    // honest client blocks it and tells the author to contact a mod).
+    function validCommunityPostEdit(old, data) {
+      return old.authorUid == request.auth.uid
+        && !isRestricted()
+        && old.status in ['approved', 'pending']
+        && old.locked == false
+        && data.diff(old).affectedKeys().hasOnly([
+          'title', 'body', 'topic', 'contentWarning', 'safetyFlags',
+          'editedAt', 'updatedAt'
+        ])
+        && validContentWarning(data)
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 2000
+        && data.topic in ['coping', 'panic-story', 'question', 'sleep-routine', 'support']
+        && validCommunityFlags(data.safetyFlags)
+        && (old.status == 'pending' || !hasCommunityHoldFlag(data.safetyFlags))
+        && data.editedAt is number && data.editedAt >= old.createdAt
+        && data.updatedAt is number && data.updatedAt >= old.updatedAt;
+    }
+    // parentCommentId is immutable on edit: it is not in the
+    // affectedKeys allowlist below, so any change is denied.
+    function validCommunityCommentEdit(postId, old, data) {
+      return old.authorUid == request.auth.uid
+        && !isRestricted()
+        && old.status in ['approved', 'pending']
+        && exists(communityPostPath(postId))
+        && get(communityPostPath(postId)).data.status == 'approved'
+        && get(communityPostPath(postId)).data.locked == false
+        && data.diff(old).affectedKeys().hasOnly([
+          'body', 'safetyFlags', 'editedAt'
+        ])
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 1000
+        && validCommunityFlags(data.safetyFlags)
+        && (old.status == 'pending' || !hasCommunityHoldFlag(data.safetyFlags))
+        && data.editedAt is number && data.editedAt >= old.createdAt;
+    }
     function validCommunityReportCreate(reportId, data) {
       return data.keys().hasOnly([
           'targetType', 'targetId', 'postId', 'reporterUid', 'reason',
@@ -1287,21 +1483,32 @@ service cloud.firestore {
         && data.status == 'open'
         && data.createdAt is number && data.createdAt > 0
         && reportId == data.targetType + '_' + data.targetId + '_' + request.auth.uid
+        && !isBanned()
         && validCommunityReportTarget(data)
         && validCommunityReportReason(data)
+        && reportCounterOk(data)
         && (isAutoHoldReport(data) || reportRateLimitOk());
     }
-    function validCommunityReportResolve(old, data) {
+    // Triage: open -> triaged -> resolved|dismissed (open may also go
+    // straight to resolved/dismissed). Terminal states never reopen;
+    // the triaging moderator/admin stamps themselves on the report.
+    function validCommunityReportTriage(old, data) {
       return data.keys().hasOnly([
           'targetType', 'targetId', 'postId', 'reporterUid', 'reason',
-          'note', 'status', 'createdAt'
+          'note', 'status', 'createdAt',
+          'triagedBy', 'triagedAt', 'resolutionNote'
         ])
         && data.keys().hasAll([
           'targetType', 'targetId', 'postId', 'reporterUid', 'reason',
-          'note', 'status', 'createdAt'
+          'note', 'status', 'createdAt', 'triagedBy', 'triagedAt'
         ])
-        && old.status == 'open'
-        && data.status == 'resolved'
+        && old.status in ['open', 'triaged']
+        && data.status in ['triaged', 'resolved', 'dismissed']
+        && data.status != old.status
+        && data.triagedBy == request.auth.uid
+        && data.triagedAt is number && data.triagedAt > 0
+        && (!('resolutionNote' in data)
+          || (data.resolutionNote is string && data.resolutionNote.size() <= 300))
         && data.targetType == old.targetType
         && data.targetId == old.targetId
         && data.postId == old.postId
@@ -1345,19 +1552,30 @@ service cloud.firestore {
         && data.actorUid is string && data.actorUid == request.auth.uid
         && ((isAdmin() && data.actorRole == 'admin')
           || (!isAdmin() && isModerator() && data.actorRole == 'moderator'))
-        && data.targetType in ['post', 'comment', 'doctor-badge']
+        && data.targetType in [
+          'post', 'comment', 'doctor-badge', 'user', 'settings',
+          'report', 'appeal', 'doctor-request'
+        ]
         && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 200
         && data.action in [
-          'approve', 'hide', 'remove', 'lock', 'unlock',
-          'verify-doctor', 'revoke-doctor'
+          'approve', 'hide', 'remove', 'lock', 'unlock', 'pin', 'unpin',
+          'delete',
+          'verify-doctor', 'revoke-doctor', 'restrict', 'revoke-restriction',
+          'settings-update', 'report-triage', 'appeal-approve',
+          'appeal-reject', 'doctor-request-approve', 'doctor-request-reject'
         ]
         && data.previousStatus is string && data.previousStatus.size() <= 40
         && data.nextStatus is string && data.nextStatus.size() <= 40
         && data.reason is string && data.reason.size() <= 300
         && data.createdAt is number && data.createdAt > 0
         && (isAdmin()
-          || (data.targetType != 'doctor-badge'
-            && !(data.action in ['verify-doctor', 'revoke-doctor'])));
+          || (!(data.targetType in ['doctor-badge', 'user', 'settings', 'appeal', 'doctor-request'])
+            && !(data.action in [
+              'verify-doctor', 'revoke-doctor', 'restrict',
+              'revoke-restriction', 'settings-update', 'appeal-approve',
+              'appeal-reject', 'doctor-request-approve',
+              'doctor-request-reject'
+            ])));
     }
 
     match /communityRateLimits/{uid} {
@@ -1380,9 +1598,17 @@ service cloud.firestore {
       allow update: if ((isModerator() || isAdmin())
           && validCommunityPostModeration(resource.data, request.resource.data))
         || (isVerifiedUser()
-          && validCommunityPostCounterUpdate(postId, resource.data, request.resource.data));
+          && (validCommunityPostCounterUpdate(postId, resource.data, request.resource.data)
+            || validCommunityPostEdit(resource.data, request.resource.data)
+            || validCommunityPostReportCountUpdate(postId, resource.data, request.resource.data)
+            || validCommunityPostAutoHide(postId, resource.data, request.resource.data)));
+      // Hard delete: moderator/admin only, and only with the matching
+      // deterministic moderation log in the same batch, so no live
+      // content can be deleted unaudited. Authors use edit/hide flows.
       allow delete: if resource != null
-        && (isOwner(resource.data.authorUid) || isAdmin());
+        && (isModerator() || isAdmin())
+        && existsAfter(moderationLogPath(
+          'delete_post_' + postId + '_' + request.auth.uid));
 
       match /comments/{commentId} {
         allow read: if resource != null
@@ -1395,9 +1621,14 @@ service cloud.firestore {
         allow update: if ((isModerator() || isAdmin())
             && validCommunityCommentModeration(resource.data, request.resource.data))
           || (isVerifiedUser()
-            && validCommunityCommentVoteCounterUpdate(postId, commentId, resource.data, request.resource.data));
+            && (validCommunityCommentVoteCounterUpdate(postId, commentId, resource.data, request.resource.data)
+              || validCommunityCommentEdit(postId, resource.data, request.resource.data)
+              || validCommunityCommentReportCountUpdate(postId, commentId, resource.data, request.resource.data)
+              || validCommunityCommentAutoHide(postId, commentId, resource.data, request.resource.data)));
         allow delete: if resource != null
-          && (isOwner(resource.data.authorUid) || isAdmin())
+          && (isModerator() || isAdmin())
+          && existsAfter(moderationLogPath(
+            'delete_comment_' + commentId + '_' + request.auth.uid))
           && validCommunityCommentDeleteCounter(postId, commentId);
       }
     }
@@ -1424,7 +1655,7 @@ service cloud.firestore {
       allow create: if isVerifiedUser()
         && validCommunityReportCreate(reportId, request.resource.data);
       allow update: if (isModerator() || isAdmin())
-        && validCommunityReportResolve(resource.data, request.resource.data);
+        && validCommunityReportTriage(resource.data, request.resource.data);
       allow delete: if isAdmin();
     }
 
@@ -1443,6 +1674,277 @@ service cloud.firestore {
       allow create: if (isAdmin() || isModerator())
         && isValidModerationLog(request.resource.data);
       allow update, delete: if false;
+    }
+
+    function isValidModerationNote(data) {
+      return data.keys().hasOnly([
+          'targetType', 'targetId', 'postId', 'authorUid', 'authorRole',
+          'body', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'targetType', 'targetId', 'postId', 'authorUid', 'authorRole',
+          'body', 'createdAt'
+        ])
+        && data.targetType in ['post', 'comment']
+        && data.targetId is string && data.targetId.size() >= 1
+        && data.targetId.size() <= 200
+        && data.postId is string && data.postId.size() >= 1
+        && data.postId.size() <= 200
+        && data.authorUid is string && data.authorUid == request.auth.uid
+        && ((isAdmin() && data.authorRole == 'admin')
+          || (!isAdmin() && isModerator() && data.authorRole == 'moderator'))
+        && data.body is string && data.body.size() >= 1
+        && data.body.size() <= 1000
+        && data.createdAt is number && data.createdAt > 0;
+    }
+
+    match /moderationNotes/{noteId} {
+      // Private moderator/admin notes. Members (including the content
+      // author) can never read them; append-only, actor-stamped.
+      allow read: if isModerator() || isAdmin();
+      allow create: if (isModerator() || isAdmin())
+        && isValidModerationNote(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // ============================================================
+    // Slice C: settings, restrictions, appeals, doctor requests,
+    // saves. Free Spark tier: every invariant below is enforced by
+    // rules + deterministic ids, no Cloud Functions involved.
+    // ============================================================
+    function isValidCommunitySettingsConfig(data) {
+      return data.keys().hasOnly([
+          'postingPaused', 'preModeration', 'autoHideThreshold',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'postingPaused', 'preModeration', 'autoHideThreshold',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.postingPaused is bool
+        && data.preModeration is bool
+        && data.autoHideThreshold is int
+        && data.autoHideThreshold >= 1 && data.autoHideThreshold <= 20
+        && data.updatedAt is number && data.updatedAt > 0
+        && data.updatedBy == request.auth.uid;
+    }
+    function isValidCommunitySettingsPublic(data) {
+      return data.keys().hasOnly([
+          'postingPaused', 'preModeration', 'updatedAt'
+        ])
+        && data.keys().hasAll(['postingPaused', 'preModeration', 'updatedAt'])
+        && data.postingPaused is bool
+        && data.preModeration is bool
+        && data.updatedAt is number && data.updatedAt > 0;
+    }
+    // The public banner doc and the mod/admin config must agree on the
+    // two public booleans in the same batch; the auto-hide threshold
+    // stays in config only so it cannot be gamed from the banner.
+    function settingsPairAgrees(data) {
+      let publicPath = communitySettingsPath('public');
+      let configPath = communitySettingsPath('config');
+      return existsAfter(publicPath) && existsAfter(configPath)
+        && getAfter(publicPath).data.postingPaused
+          == getAfter(configPath).data.postingPaused
+        && getAfter(publicPath).data.preModeration
+          == getAfter(configPath).data.preModeration
+        && data.postingPaused == getAfter(configPath).data.postingPaused;
+    }
+
+    match /communitySettings/{settingsId} {
+      // public: posting-paused / pre-moderation banner, safe for guests.
+      // config: full settings incl. threshold, moderator+admin read.
+      allow read: if settingsId == 'public'
+        || (settingsId == 'config' && (isModerator() || isAdmin()));
+      allow create, update: if isAdmin()
+        && ((settingsId == 'config'
+            && isValidCommunitySettingsConfig(request.resource.data))
+          || (settingsId == 'public'
+            && isValidCommunitySettingsPublic(request.resource.data)))
+        && settingsPairAgrees(request.resource.data);
+      allow delete: if false;
+    }
+
+    function isValidCommunityRestriction(uid, data) {
+      return data.keys().hasOnly([
+          'uid', 'kind', 'status', 'reason', 'createdBy',
+          'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && data.keys().hasAll([
+          'uid', 'kind', 'status', 'reason', 'createdBy',
+          'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && data.uid == uid
+        && data.uid != request.auth.uid
+        && data.kind in ['muted', 'banned']
+        && data.status in ['active', 'revoked']
+        && data.reason is string && data.reason.size() >= 1
+        && data.reason.size() <= 300
+        && data.createdBy is string && data.createdBy.size() <= 128
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt
+        && data.expiresAt is number && data.expiresAt >= 0;
+    }
+
+    match /communityRestrictions/{uid} {
+      // The restricted user reads their own restriction (so the UI can
+      // explain it and offer the appeal); moderators/admin read all
+      // for triage. Only the admin creates, extends or revokes one:
+      // moderators cannot ban, and nobody deletes the record.
+      allow read: if isOwner(uid) || isModerator() || isAdmin();
+      allow create: if isAdmin()
+        && isValidCommunityRestriction(uid, request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'active';
+      allow update: if isAdmin()
+        && isValidCommunityRestriction(uid, request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt >= resource.data.updatedAt;
+      allow delete: if false;
+    }
+
+    function isValidCommunityAppeal(uid, data) {
+      return data.keys().hasOnly([
+          'uid', 'restrictionKind', 'message', 'status', 'createdAt',
+          'updatedAt', 'reviewedBy', 'reviewedAt', 'reviewNote'
+        ])
+        && data.keys().hasAll([
+          'uid', 'restrictionKind', 'message', 'status', 'createdAt',
+          'updatedAt', 'reviewedBy', 'reviewedAt', 'reviewNote'
+        ])
+        && data.uid == uid
+        && data.restrictionKind in ['muted', 'banned', 'none']
+        && data.message is string && data.message.size() >= 10
+        && data.message.size() <= 1000
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt
+        && data.reviewedBy is string && data.reviewedBy.size() <= 128
+        && data.reviewedAt is number && data.reviewedAt >= 0
+        && data.reviewNote is string && data.reviewNote.size() <= 300;
+    }
+
+    match /communityAppeals/{uid} {
+      // One appeal doc per user. A restricted (even banned) verified
+      // user may appeal; only the admin reviews. Moderators get no
+      // read here: appeals can carry private context.
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) && isVerifiedUser()
+        && isValidCommunityAppeal(uid, request.resource.data)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.reviewedBy == ''
+        && request.resource.data.reviewedAt == 0
+        && request.resource.data.reviewNote == '';
+      allow update: if isValidCommunityAppeal(uid, request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && ((isOwner(uid) && isVerifiedUser()
+            && resource.data.status == 'rejected'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.reviewedBy == ''
+            && request.resource.data.reviewedAt == 0
+            && request.resource.data.reviewNote == '')
+          || (isAdmin()
+            && resource.data.status == 'pending'
+            && request.resource.data.status in ['approved', 'rejected']
+            && request.resource.data.message == resource.data.message
+            && request.resource.data.restrictionKind
+              == resource.data.restrictionKind
+            && request.resource.data.reviewedBy == request.auth.uid
+            && request.resource.data.reviewedAt > 0));
+      allow delete: if false;
+    }
+
+    function isValidDoctorVerificationRequest(uid, data) {
+      return data.keys().hasOnly([
+          'uid', 'displayName', 'specialty', 'registryLabel', 'note',
+          'status', 'createdAt', 'updatedAt',
+          'reviewedBy', 'reviewedAt', 'reviewNote'
+        ])
+        && data.keys().hasAll([
+          'uid', 'displayName', 'specialty', 'registryLabel', 'note',
+          'status', 'createdAt', 'updatedAt',
+          'reviewedBy', 'reviewedAt', 'reviewNote'
+        ])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 2
+        && data.displayName.size() <= 120
+        && data.specialty is string && data.specialty.size() >= 2
+        && data.specialty.size() <= 120
+        && data.registryLabel is string && data.registryLabel.size() >= 2
+        && data.registryLabel.size() <= 40
+        && data.note is string && data.note.size() <= 500
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt
+        && data.reviewedBy is string && data.reviewedBy.size() <= 128
+        && data.reviewedAt is number && data.reviewedAt >= 0
+        && data.reviewNote is string && data.reviewNote.size() <= 300;
+    }
+
+    match /doctorVerificationRequests/{uid} {
+      // Self-service request; approval (badge grant) stays admin-only
+      // via doctorBadges above. Moderators cannot read or review.
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) && isVerifiedUser() && !isBanned()
+        && isValidDoctorVerificationRequest(uid, request.resource.data)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.reviewedBy == ''
+        && request.resource.data.reviewedAt == 0
+        && request.resource.data.reviewNote == '';
+      allow update: if isValidDoctorVerificationRequest(uid, request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && ((isOwner(uid) && isVerifiedUser() && !isBanned()
+            && resource.data.status == 'rejected'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.reviewedBy == ''
+            && request.resource.data.reviewedAt == 0
+            && request.resource.data.reviewNote == '')
+          || (isAdmin()
+            && resource.data.status == 'pending'
+            && request.resource.data.status in ['approved', 'rejected']
+            && request.resource.data.displayName == resource.data.displayName
+            && request.resource.data.specialty == resource.data.specialty
+            && request.resource.data.registryLabel
+              == resource.data.registryLabel
+            && request.resource.data.note == resource.data.note
+            && request.resource.data.reviewedBy == request.auth.uid
+            && request.resource.data.reviewedAt > 0));
+      allow delete: if false;
+    }
+
+    match /communitySaves/{saveId} {
+      // Owner-only bookmarks. `resource == null` lets the owner check
+      // for an absent save inside a transaction (same pattern as
+      // votes); it exposes no one else's existing save.
+      allow read: if isAuthenticated()
+        && (resource == null || resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser() && !isBanned()
+        && request.resource.data.keys().hasOnly(['uid', 'postId', 'createdAt'])
+        && request.resource.data.keys().hasAll(['uid', 'postId', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.postId is string
+        && request.resource.data.postId.size() >= 1
+        && request.resource.data.postId.size() <= 128
+        && request.resource.data.createdAt is number
+        && request.resource.data.createdAt > 0
+        && saveId == request.auth.uid + '_' + request.resource.data.postId
+        && exists(communityPostPath(request.resource.data.postId))
+        && (get(communityPostPath(request.resource.data.postId)).data.status == 'approved'
+          || get(communityPostPath(request.resource.data.postId)).data.authorUid
+            == request.auth.uid);
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource != null
+        && resource.data.uid == request.auth.uid;
+    }
+
+    // Moderation queue: collection-group reads over every post's
+    // comments (pending / crisis-hold / reported), moderator+admin
+    // only. Writes still go through the nested match above.
+    match /{path=**}/comments/{commentId} {
+      allow read: if isModerator() || isAdmin();
     }
   }
 }

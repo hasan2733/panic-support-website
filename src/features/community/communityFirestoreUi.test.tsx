@@ -20,6 +20,22 @@ type HookValue = {
   state: CommunityState;
   loading: boolean;
   error: string | null;
+  publicSettings?: {
+    postingPaused: boolean;
+    preModeration: boolean;
+    updatedAt: number;
+  };
+  myRestriction?: {
+    uid: string;
+    kind: 'muted' | 'banned';
+    status: 'active' | 'revoked';
+    reason: string;
+    createdBy: string;
+    createdAt: number;
+    updatedAt: number;
+    expiresAt: number;
+  } | null;
+  saves?: { id: string; uid: string; postId: string; createdAt: number }[];
   actions: Record<string, Mock>;
 };
 
@@ -98,6 +114,13 @@ function makeHook(overrides: Partial<HookValue> = {}): HookValue {
     state: stateWith(),
     loading: false,
     error: null,
+    publicSettings: {
+      postingPaused: false,
+      preModeration: false,
+      updatedAt: 0,
+    },
+    myRestriction: null,
+    saves: [],
     actions: {
       createPost: vi.fn().mockResolvedValue({ id: 'new-post', held: false }),
       addComment: vi.fn().mockResolvedValue({ id: 'new-comment', held: false }),
@@ -107,6 +130,24 @@ function makeHook(overrides: Partial<HookValue> = {}): HookValue {
       moderateComment: vi.fn().mockResolvedValue(undefined),
       deletePost: vi.fn().mockResolvedValue(undefined),
       deleteComment: vi.fn().mockResolvedValue(undefined),
+      editPost: vi
+        .fn()
+        .mockResolvedValue({
+          flags: [],
+          hasPii: false,
+          held: false,
+          holdReason: null,
+        }),
+      editComment: vi
+        .fn()
+        .mockResolvedValue({
+          flags: [],
+          hasPii: false,
+          held: false,
+          holdReason: null,
+        }),
+      savePost: vi.fn().mockResolvedValue(undefined),
+      unsavePost: vi.fn().mockResolvedValue(undefined),
       resolveReport: vi.fn().mockResolvedValue(undefined),
       setDoctorBadge: vi.fn().mockResolvedValue(undefined),
     },
@@ -155,13 +196,15 @@ describe('CommunityHost live Firestore wiring', () => {
       }),
     });
 
-    expect(screen.getByText('Live community')).toBeInTheDocument();
+    expect(screen.getByText(/Live community · signed in/)).toBeInTheDocument();
     expect(screen.getByText('Verified Dr')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Moderation/i }));
     expect(screen.getByText('ami morte chai right now')).toBeInTheDocument();
     expect(screen.getByText(/1 open reports/)).toBeInTheDocument();
-    expect(screen.getByText(/crisis-risk — held for review/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/crisis-risk — held for review/),
+    ).toBeInTheDocument();
   });
 
   it('routes approve and resolve actions through the live data layer', () => {
@@ -234,7 +277,9 @@ describe('CommunityHost live Firestore wiring', () => {
     fireEvent.change(screen.getByLabelText('Registry label'), {
       target: { value: 'BMDC-9' },
     });
-    const verifyButtons = screen.getAllByRole('button', { name: 'Verify badge' });
+    const verifyButtons = screen.getAllByRole('button', {
+      name: 'Verify badge',
+    });
     fireEvent.click(verifyButtons[verifyButtons.length - 1]);
 
     expect(hook.actions.setDoctorBadge).toHaveBeenCalledWith(
@@ -273,5 +318,125 @@ describe('CommunityHost live Firestore wiring', () => {
   it('shows a loading banner while the first snapshot arrives', () => {
     renderLive({ loading: true });
     expect(screen.getByText(/Loading the live community/i)).toBeInTheDocument();
+  });
+});
+
+describe('CommunityHost live adapter wiring (integration)', () => {
+  it('never shows the preview role switcher in live mode', () => {
+    renderLive({ role: 'member', isModerator: false, uid: 'member-1' });
+    expect(screen.queryByText(/Preview role/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Switch to Moderator preview/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Switch to Admin preview/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows the live restriction banner from myRestriction', () => {
+    renderLive({
+      role: 'member',
+      isModerator: false,
+      uid: 'member-1',
+      myRestriction: {
+        uid: 'member-1',
+        kind: 'muted',
+        status: 'active',
+        reason: 'spam links',
+        createdBy: 'admin-1',
+        createdAt: 1,
+        updatedAt: 1,
+        expiresAt: 0,
+      },
+    });
+    expect(
+      screen.getByText('Your community account is muted.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/spam links/)).toBeInTheDocument();
+  });
+
+  it('ignores expired or revoked restrictions', () => {
+    renderLive({
+      role: 'member',
+      isModerator: false,
+      uid: 'member-1',
+      myRestriction: {
+        uid: 'member-1',
+        kind: 'banned',
+        status: 'active',
+        reason: 'old',
+        createdBy: 'admin-1',
+        createdAt: 1,
+        updatedAt: 1,
+        expiresAt: Date.now() - 1000,
+      },
+    });
+    expect(
+      screen.queryByText('Your community account is banned.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows posting-paused from public settings', () => {
+    renderLive({
+      role: 'member',
+      isModerator: false,
+      uid: 'member-1',
+      publicSettings: {
+        postingPaused: true,
+        preModeration: false,
+        updatedAt: 1,
+      },
+    });
+    expect(
+      screen.getByText(/Posting is paused by the moderators right now/),
+    ).toBeInTheDocument();
+  });
+
+  it('toggles saved posts through save/unsave based on live saves', () => {
+    const hook = renderLive({
+      role: 'member',
+      isModerator: false,
+      uid: 'member-2',
+      saves: [],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(hook.actions.savePost).toHaveBeenCalledWith('post-1');
+    expect(hook.actions.unsavePost).not.toHaveBeenCalled();
+  });
+
+  it('unsaves when the post is already in live saves', () => {
+    const hook = renderLive({
+      role: 'member',
+      isModerator: false,
+      uid: 'member-2',
+      saves: [
+        {
+          id: 'member-2_post-1',
+          uid: 'member-2',
+          postId: 'post-1',
+          createdAt: 1,
+        },
+      ],
+    });
+    expect(screen.getByText(/Saved \(1\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Saved' }));
+    expect(hook.actions.unsavePost).toHaveBeenCalledWith('post-1');
+  });
+
+  it('only moderators see live hard-delete; authors do not', () => {
+    renderLive({
+      role: 'member',
+      isModerator: false,
+      uid: 'member-1',
+      state: stateWith({ posts: [post({ authorId: 'member-1' })] }),
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Delete' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('moderators see live hard-delete', () => {
+    renderLive({ role: 'moderator', isModerator: true, uid: 'mod-1' });
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
   });
 });

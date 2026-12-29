@@ -13,3 +13,9 @@ export const COMMENT_BODY_MAX = 1000;
 export const POST_COOLDOWN_MS = 60_000;
 export const COMMENT_COOLDOWN_MS = 15_000;
 export const REPORT_COOLDOWN_MS = 30_000;
+
+/** Distinct reporters needed before approved content auto-hides for review. */
+export const AUTO_HIDE_REPORT_THRESHOLD = 3;
+
+/** Content-warning label length cap. */
+export const CONTENT_WARNING_MAX = 80;
