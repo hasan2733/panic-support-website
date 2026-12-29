@@ -95,8 +95,8 @@ export function TimeStackedBars({
           const c = byDate.get(date);
           const total = c ? timeTotal(c.time) : 0;
           return (
-            <div key={date} className="flex items-center gap-2">
-              <span className="w-16 shrink-0 text-[11px] text-mist-500">{date.slice(5)}</span>
+            <div key={date} className={`flex items-center gap-2 rounded-lg px-1 py-0.5 ${date === today ? 'bg-glow-500/10 ring-1 ring-glow-400/30' : ''}`}>
+              <span className="w-16 shrink-0 text-[11px] text-mist-500">{date === today ? L(lang, 'Today', 'আজ') : date.slice(5)}</span>
               {c && total > 0 ? (
                 <div
                   className="flex h-5 flex-1 overflow-hidden rounded-md"
@@ -123,7 +123,10 @@ export function TimeStackedBars({
                           `${cat.name.en}: ${c.time[cat.id]}h`,
                           `${cat.name.bn}: ${c.time[cat.id]}ঘ`,
                         )}
-                      />
+                        className="flex items-center justify-center overflow-hidden text-[10px] font-bold text-[var(--chart-bar-ink)]"
+                      >
+                        {c.time[cat.id] / total >= 0.18 ? `${Math.round((c.time[cat.id] / total) * 100)}%` : ''}
+                      </div>
                     ) : null,
                   )}
                 </div>
@@ -187,7 +190,10 @@ export function EgogramChart({
                 <span className="w-28 shrink-0 text-xs font-semibold text-mist-300">
                   {s.id} · {s.name[lang].replace(/\s*\(.*\)/, '')}
                 </span>
-                <div className="h-6 flex-1 rounded-md bg-night-800/60">
+                <div className="relative h-6 flex-1 rounded-md bg-night-800/60">
+                  {[1, 2, 3].map((g) => (
+                    <span key={g} aria-hidden="true" className="absolute inset-y-0 w-px bg-mist-500/25" style={{ left: `${g * 25}%` }} />
+                  ))}
                   {typeof v === 'number' && (
                     <div
                       className="flex h-full items-center justify-end rounded-md pr-2 text-[11px] font-bold text-[var(--chart-bar-ink)]"
