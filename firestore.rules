@@ -515,53 +515,65 @@ service cloud.firestore {
     // Compat: clients predating deterministic ids (random audit ids)
     // will be denied once these rules publish — ship the client
     // first, publish rules after, per the PR migration note.
+    // Each paired doc is fetched ONCE and bound with let: repeated
+    // getAfter() calls count against Firestore's per-request
+    // document-access limit and would deny legitimate batches.
+    // Missing paired docs read as {} so every check below simply
+    // fails (deny) instead of erroring.
     function pairedContentWrite(contentId, data) {
-      let versionPath = /databases/$(database)/documents/siteContent/$(contentId)/versions/$(('v' + string(data.version)));
-      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('content-' + contentId + '-v' + string(data.version)));
+      let versionPath = /databases/$(database)/documents/siteContent/$(contentId)/versions/$(('v' + string(data.get('version', 0))));
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('content-' + contentId + '-v' + string(data.get('version', 0))));
+      let version = existsAfter(versionPath)
+        ? getAfter(versionPath).data : {};
+      let audit = existsAfter(auditPath) ? getAfter(auditPath).data : {};
+      let snap = version.get('snapshot', {}) is map
+        ? version.get('snapshot', {}) : {};
       return 'version' in data
-        && existsAfter(versionPath)
-        && getAfter(versionPath).data.version == data.version
-        && getAfter(versionPath).data.savedBy == request.auth.uid
-        && getAfter(versionPath).data.snapshot.title == data.title
-        && getAfter(versionPath).data.snapshot.body == data.body
-        && getAfter(versionPath).data.snapshot.published == data.published
-        && existsAfter(auditPath)
-        && getAfter(auditPath).data.actorUid == request.auth.uid
-        && getAfter(auditPath).data.targetType == 'siteContent'
-        && getAfter(auditPath).data.targetId == contentId
-        && getAfter(auditPath).data.version == data.version
-        && getAfter(auditPath).data.action in [
+        && version.get('version', 0) == data.version
+        && version.get('savedBy', '') == request.auth.uid
+        && snap.get('title', '') == data.title
+        && snap.get('body', '') == data.body
+        && snap.get('published', false) == data.published
+        && audit.get('actorUid', '') == request.auth.uid
+        && audit.get('targetType', '') == 'siteContent'
+        && audit.get('targetId', '') == contentId
+        && audit.get('version', 0) == data.version
+        && audit.get('action', '') in [
           'content.create', 'content.update', 'content.publish',
           'content.unpublish', 'content.rollback'
         ];
     }
     function pairedContentDelete(contentId, old) {
-      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('content-' + contentId + '-delete-' + string(old.updatedAt)));
-      return existsAfter(auditPath)
-        && getAfter(auditPath).data.actorUid == request.auth.uid
-        && getAfter(auditPath).data.action == 'content.delete'
-        && getAfter(auditPath).data.targetType == 'siteContent'
-        && getAfter(auditPath).data.targetId == contentId;
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('content-' + contentId + '-delete-' + string(old.get('updatedAt', 0))));
+      let audit = existsAfter(auditPath) ? getAfter(auditPath).data : {};
+      return audit.get('actorUid', '') == request.auth.uid
+        && audit.get('action', '') == 'content.delete'
+        && audit.get('targetType', '') == 'siteContent'
+        && audit.get('targetId', '') == contentId;
     }
     function pairedDirectoryOverride(entryKey, data) {
-      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('directory-override-' + entryKey + '-' + string(data.updatedAt)));
-      return existsAfter(auditPath)
-        && getAfter(auditPath).data.actorUid == request.auth.uid
-        && getAfter(auditPath).data.action == 'directory.review_approve'
-        && getAfter(auditPath).data.targetType == 'directoryReview'
-        && existsAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId))
-        && getAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId)).data.status == 'approved'
-        && getAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId)).data.entryKind == data.entryKind
-        && getAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId)).data.entryId == data.entryId
-        && getAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId)).data.proposedSnapshot.phone == data.phone;
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('directory-override-' + entryKey + '-' + string(data.get('updatedAt', 0))));
+      let audit = existsAfter(auditPath) ? getAfter(auditPath).data : {};
+      let reviewPath = /databases/$(database)/documents/directoryReviews/$(audit.get('targetId', '__none__'));
+      let review = existsAfter(reviewPath)
+        ? getAfter(reviewPath).data : {};
+      let proposed = review.get('proposedSnapshot', {}) is map
+        ? review.get('proposedSnapshot', {}) : {};
+      return audit.get('actorUid', '') == request.auth.uid
+        && audit.get('action', '') == 'directory.review_approve'
+        && audit.get('targetType', '') == 'directoryReview'
+        && review.get('status', '') == 'approved'
+        && review.get('entryKind', '') == data.entryKind
+        && review.get('entryId', '') == data.entryId
+        && proposed.get('phone', '') == data.phone;
     }
     function pairedDirectoryOverrideDelete(entryKey, old) {
-      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('directory-override-' + entryKey + '-delete-' + string(old.updatedAt)));
-      return existsAfter(auditPath)
-        && getAfter(auditPath).data.actorUid == request.auth.uid
-        && getAfter(auditPath).data.action == 'directory.override_delete'
-        && getAfter(auditPath).data.targetType == 'directoryReview'
-        && getAfter(auditPath).data.targetId == entryKey;
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('directory-override-' + entryKey + '-delete-' + string(old.get('updatedAt', 0))));
+      let audit = existsAfter(auditPath) ? getAfter(auditPath).data : {};
+      return audit.get('actorUid', '') == request.auth.uid
+        && audit.get('action', '') == 'directory.override_delete'
+        && audit.get('targetType', '') == 'directoryReview'
+        && audit.get('targetId', '') == entryKey;
     }
 
     match /siteContent/{contentId} {
