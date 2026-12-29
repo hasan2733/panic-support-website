@@ -7,7 +7,7 @@
  * lib/canonicalData), and tracker episodes show as a derived summary
  * without fabricating a check-in.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -272,6 +272,7 @@ function DailyCheckInScope() {
   const [draft, setDraft] = useState<CheckIn>(() => blankCheckIn(today));
   const [savedMsg, setSavedMsg] = useState('');
   const [showHelp, setShowHelp] = useState<string | null>(null);
+  const egogramHelpIdPrefix = useId().replace(/:/g, '');
   const [period, setPeriod] = useState<ReportPeriod>('week');
   useEffect(() => {
     setDramaTick((x) => x + 1);
@@ -1605,6 +1606,8 @@ function DailyCheckInScope() {
               {items.map((item) => {
                 const state = EGO_STATES.find((s) => s.id === item.state);
                 const val = draft.egogram[item.id];
+                const helpId = `${egogramHelpIdPrefix}-egogram-help-${item.id}`;
+                const helpOpen = showHelp === item.id;
                 return (
                   <div key={item.id}>
                     <p className="text-sm font-medium text-mist-100">
@@ -1612,15 +1615,21 @@ function DailyCheckInScope() {
                       <button
                         type="button"
                         className="text-xs text-glow-300"
+                        aria-expanded={helpOpen}
+                        aria-controls={state ? helpId : undefined}
                         onClick={() =>
-                          setShowHelp(showHelp === item.id ? null : item.id)
+                          setShowHelp(helpOpen ? null : item.id)
                         }
                       >
                         ({state?.id} ?)
                       </button>
                     </p>
-                    {showHelp === item.id && state && (
-                      <p className="mt-1 text-sm text-mist-500">
+                    {state && (
+                      <p
+                        id={helpId}
+                        hidden={!helpOpen}
+                        className="mt-1 text-sm text-mist-500"
+                      >
                         {state.plain[lang]}
                       </p>
                     )}
@@ -1628,6 +1637,7 @@ function DailyCheckInScope() {
                       className="mt-2 flex flex-wrap gap-1.5"
                       role="radiogroup"
                       aria-label={item.text[lang]}
+                      aria-describedby={state ? helpId : undefined}
                     >
                       {SCALE_LABELS.map((s, i) => (
                         <button
