@@ -155,15 +155,25 @@ describe('CompanionPrototype panel', () => {
   it('phone geometry keeps the face clear; desktop geometry unchanged', () => {
     renderPanel();
     const css = document.querySelector('style')?.textContent ?? '';
-    // Phone-only (<=767px): shorter sheet, portrait in the clear band
-    // below the topbar, compact caption stack.
+    // Phone-only (<=767px): three filled bands, face first — wider
+    // portrait plate (larger face), chips/caption middle band,
+    // shorter sheet; short-height guards trade plate/sheet height.
     expect(css).toContain('@media (max-width:767px){');
     expect(css).toContain(
-      '.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.52)}',
+      '.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.36)}',
     );
     expect(css).toContain(
-      '.cp-stage-avatar>div{top:64px;height:calc(var(--visual-viewport-height,100dvh)*.34)',
+      '.cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.47);width:min(132vw,calc(var(--visual-viewport-height,100dvh)*.60))',
     );
+    // Idle middle band: chips sit above the sheet; live hides them.
+    expect(css).toContain('.cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px)');
+    expect(css).toContain('.cp-live .cp-chips');
+    expect(css).toContain('.cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}');
+    // Speaking: subtitle overlay, no chat sheet over the face.
+    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}');
+    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.74)');
+    expect(css).toContain('@media (max-width:767px) and (max-height:700px){');
+    expect(css).toContain('@media (max-width:767px) and (max-height:620px){');
     expect(css).toContain(
       '.cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}',
     );
