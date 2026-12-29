@@ -801,6 +801,18 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnWipe: true,
     clearOnLogout: true,
   },
+  {
+    // Stale-chunk recovery loop guard (pwa/staleChunkRecovery.ts,
+    // #332): sessionStorage timestamp of the one recovery reload.
+    // Transient device state, never exported; cleared on
+    // wipe/logout like panicIntent.
+    id: 'staleChunkReload',
+    kind: 'session-only',
+    key: () => 'psw_stale_chunk_reload_at',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
 ];
 
 /** Legacy/plaintext keys that must never survive a wipe or logout. */

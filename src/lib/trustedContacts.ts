@@ -7,6 +7,7 @@
  * unavailable, contacts are kept in memory for the session only.
  */
 import { registerEncryptionKeyReset } from './encryptionKeys';
+import { fromBengaliDigits } from '../i18n/digits';
 import type { TrustedContact } from '../types';
 // ./db (Firestore) is imported dynamically in the sync functions below
 // so the emergency-contact UI in the entry chunk does not pull the
@@ -423,7 +424,7 @@ export async function saveTrustedContacts(
 
 export function cleanTelNumber(phone?: string): string {
   if (!phone) return '';
-  const cleaned = phone.trim().replace(/[^\d+]/g, '');
+  const cleaned = fromBengaliDigits(phone).trim().replace(/[^\d+]/g, '');
   return cleaned.replace(/\D/g, '').length >= 5 ? cleaned : '';
 }
 

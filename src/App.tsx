@@ -982,6 +982,7 @@ function Shell() {
             onPanic={openPanic}
             onEmergency={() => setShowEmergencyAlert(true)}
             onOpenCompanion={openCompanion}
+            sidebarExpanded={navExpanded}
           />
         );
       case 'more':

@@ -499,7 +499,7 @@ export default function Dashboard({
       label: t('dash.weekSleepAvg'),
       value:
         summary.avgSleep7 !== null
-          ? tr(`${summary.avgSleep7}h`, `${summary.avgSleep7} ঘণ্টা`)
+          ? `${tr(`${summary.avgSleep7}h`, `${summary.avgSleep7} ঘণ্টা`)} · ${t('dash.sleepNights', { n: summary.sleepNights7 })}`
           : '—',
     },
   ];
@@ -887,10 +887,48 @@ export default function Dashboard({
                             {day.checkin
                               ? `, ${t('dash.todayCheckin')} ${t('dash.done')}`
                               : ''}
+                            {[
+                              day.mood ? t('dash.todayMood') : null,
+                              day.sleepHours !== null
+                                ? `${t('dash.todaySleep')} ${tr(`${day.sleepHours}h`, `${day.sleepHours} ঘণ্টা`)}`
+                                : null,
+                              day.practices > 0
+                                ? `${t('dash.todayPractice')} ${day.practices}`
+                                : null,
+                              day.episodes > 0
+                                ? `${t('dash.legendEpisodes')} ${day.episodes}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .map((part) => `, ${part}`)
+                              .join('')}
                           </span>
                         </li>
                       ))}
                     </ol>
+                    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-mist-300">
+                      <li className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 rounded-full bg-glow-400 ring-2 ring-glow-400/35"
+                        />
+                        {t('dash.legendCheckin')}
+                      </li>
+                      <li className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 rounded-full bg-glow-400/70"
+                        />
+                        {t('dash.legendActive')}
+                      </li>
+                      <li className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 rounded-full bg-night-700"
+                        />
+                        {t('dash.legendNone')}
+                      </li>
+                    </ul>
                   </Card>
                   {(moods.length > 0 || episodes.length > 0) && (
                     <ProgressTrendChart

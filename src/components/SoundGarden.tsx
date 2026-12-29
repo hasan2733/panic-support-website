@@ -5,11 +5,12 @@
  * pentatonic tone, or press Listen and let a slow sequence play. There is no score,
  * no timer and no way to fail — every combination sounds calm.
  *
- * Audio is generated with WebAudio (no audio files). The AudioContext
- * is created lazily on the first tap / Listen press (browser autoplay
- * rules) and closed on unmount. The mute choice persists in
- * localStorage under 'panic-sound-garden-muted'; every 12 stone plays
- * report one count-only session to the parent (#345).
+ * Audio is generated with WebAudio (no audio files) through the shared
+ * calm-audio engine (lib/calmAudio, #346): one lazily-created
+ * AudioContext and one persisted mute/volume preference for every
+ * game, created only on the first tap / Listen press (browser
+ * autoplay rules). Every 12 stone plays report one count-only
+ * session to the parent (#345).
  *
  * Glow uses an inline transition, so no new CSS is required; the
  * global prefers-reduced-motion rule in index.css already collapses
@@ -21,11 +22,19 @@ import {
   GAME_SESSION_THRESHOLDS,
   reachedGameThreshold,
 } from '../lib/gameSessions';
+import {
+  acquireCalmAudio,
+  ensureCalmAudioContext,
+  playCalmTone,
+  releaseCalmAudio,
+  useCalmSoundPreference,
+} from '../lib/calmAudio';
 
-export const SOUND_GARDEN_MUTED_KEY = 'panic-sound-garden-muted';
-export const SOUND_GARDEN_VOLUME_KEY = 'panic-sound-garden-volume';
-/** 100 keeps the pre-#323 loudness (MASTER_GAIN) for existing users. */
-export const SOUND_GARDEN_DEFAULT_VOLUME = 100;
+export {
+  SOUND_GARDEN_MUTED_KEY,
+  SOUND_GARDEN_VOLUME_KEY,
+  SOUND_GARDEN_DEFAULT_VOLUME,
+} from '../lib/calmAudio';
 
 /** C-major pentatonic: C4 D4 E4 G4 A4 C5 E5 — no dissonant pairs. */
 const STONES = [
@@ -53,8 +62,6 @@ const STONE_CLASSES = [
 const LISTEN_PATTERN = [0, 2, 4, 3, 5, 4, 6, 4, 2, 1] as const;
 const LISTEN_STEP_MS = 1600;
 const GLOW_MS = 900;
-/** Keep the master level low: this sits next to a panic tool. */
-const MASTER_GAIN = 0.12;
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -65,27 +72,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
         '[contenteditable=""], [contenteditable="plaintext-only"]',
     ) !== null
   );
-}
-
-function readMuted(): boolean {
-  try {
-    return localStorage.getItem(SOUND_GARDEN_MUTED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-/** Stored volume clamped to 0-100; anything unreadable falls back. */
-function readVolume(): number {
-  try {
-    const raw = localStorage.getItem(SOUND_GARDEN_VOLUME_KEY);
-    if (raw === null) return SOUND_GARDEN_DEFAULT_VOLUME;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) return SOUND_GARDEN_DEFAULT_VOLUME;
-    return Math.min(100, Math.max(0, Math.round(parsed)));
-  } catch {
-    return SOUND_GARDEN_DEFAULT_VOLUME;
-  }
 }
 
 /** Bangla digits for the aria-valuetext / percent readout in BN mode. */
@@ -100,42 +86,16 @@ export default function SoundGarden({
   onSessionComplete?: (count: number) => void;
 } = {}) {
   const { t, tr } = useLanguage();
-  const [muted, setMuted] = useState<boolean>(readMuted);
-  const [volume, setVolume] = useState<number>(readVolume);
+  const { muted, volume, setMuted, setVolume } = useCalmSoundPreference();
   const [listening, setListening] = useState(false);
   const [activeStone, setActiveStone] = useState<number | null>(null);
   const [announce, setAnnounce] = useState('');
 
-  const audioRef = useRef<AudioContext | null>(null);
-  const masterRef = useRef<GainNode | null>(null);
   const listenTimerRef = useRef<number | null>(null);
   const glowTimerRef = useRef<number | null>(null);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
-  const volumeRef = useRef(volume);
-  volumeRef.current = volume;
   const playsRef = useRef(0);
-
-  const ensureContext = (): AudioContext | null => {
-    if (typeof window === 'undefined') return null;
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!Ctor) return null;
-    if (!audioRef.current) {
-      const ctx = new Ctor();
-      const master = ctx.createGain();
-      master.gain.value = MASTER_GAIN * (volumeRef.current / 100);
-      master.connect(ctx.destination);
-      audioRef.current = ctx;
-      masterRef.current = master;
-    }
-    if (audioRef.current.state === 'suspended') {
-      void audioRef.current.resume().catch(() => undefined);
-    }
-    return audioRef.current;
-  };
 
   const glow = (index: number) => {
     setActiveStone(index);
@@ -161,25 +121,16 @@ export default function SoundGarden({
     }
     // Muted: still glow and announce, but never create/resume audio.
     if (mutedRef.current) return;
-    const ctx = ensureContext();
-    const master = masterRef.current;
-    if (!ctx || !master) return;
-
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(STONES[index].frequency, now);
-
-    // Soft attack, long gentle decay — like a struck singing bowl.
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.9, now + 0.04);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
-
-    osc.connect(gain);
-    gain.connect(master);
-    osc.start(now);
-    osc.stop(now + 2.5);
+    // Soft attack, long gentle decay — like a struck singing bowl,
+    // through the shared master gain (volume preference applied there).
+    playCalmTone(STONES[index].frequency, {
+      duration: 2.4,
+      peak: 0.9,
+      overtone: false,
+      attack: 0.04,
+      throughMaster: true,
+      stopAfter: 2.5,
+    });
   };
 
   const playStoneRef = useRef(playStone);
@@ -212,7 +163,7 @@ export default function SoundGarden({
   const startListening = () => {
     // Create/resume audio inside the click handler (autoplay policy),
     // unless muted — then Listen is a silent, visual-only sequence.
-    if (!mutedRef.current) ensureContext();
+    if (!mutedRef.current) ensureCalmAudioContext();
     setListening(true);
     setAnnounce(t('garden.listening'));
     let step = 0;
@@ -225,34 +176,27 @@ export default function SoundGarden({
 
   const toggleMuted = () => {
     const next = !muted;
-    setMuted(next);
     mutedRef.current = next;
-    try {
-      localStorage.setItem(SOUND_GARDEN_MUTED_KEY, String(next));
-    } catch {
-      // Storage unavailable: the choice still applies this session.
-    }
+    setMuted(next);
     setAnnounce(t(next ? 'garden.muted' : 'garden.unmuted'));
   };
 
   const changeVolume = (next: number) => {
+    // Live-updates the shared master gain for every game. Deliberately
+    // independent of mute: adjusting while muted stays muted, and
+    // volume 0 is not the same state as muted.
     const clamped = Math.min(100, Math.max(0, Math.round(next)));
     setVolume(clamped);
-    volumeRef.current = clamped;
-    // Live-update every stone (they all route through the master gain).
-    // Deliberately independent of mute: adjusting while muted stays
-    // muted, and volume 0 is not the same state as muted.
-    if (masterRef.current) {
-      masterRef.current.gain.value = MASTER_GAIN * (clamped / 100);
-    }
-    try {
-      localStorage.setItem(SOUND_GARDEN_VOLUME_KEY, String(clamped));
-    } catch {
-      // Storage unavailable: the choice still applies this session.
-    }
   };
 
-  // Stop Listen mode, pending glow and all audio when leaving the page.
+  // Hold the shared engine while mounted; the last game to unmount
+  // closes its AudioContext (#346).
+  useEffect(() => {
+    acquireCalmAudio();
+    return releaseCalmAudio;
+  }, []);
+
+  // Stop Listen mode and pending glow when leaving the page.
   useEffect(() => {
     return () => {
       if (listenTimerRef.current !== null) {
@@ -262,12 +206,6 @@ export default function SoundGarden({
       if (glowTimerRef.current !== null) {
         window.clearTimeout(glowTimerRef.current);
         glowTimerRef.current = null;
-      }
-      const ctx = audioRef.current;
-      audioRef.current = null;
-      masterRef.current = null;
-      if (ctx && ctx.state !== 'closed') {
-        void ctx.close().catch(() => undefined);
       }
     };
   }, []);
