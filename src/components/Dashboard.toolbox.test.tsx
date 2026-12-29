@@ -258,3 +258,27 @@ describe('Dashboard', () => {
     expect(screen.queryByText('Welcome — start small')).toBeNull();
   });
 });
+
+describe('Dashboard My Calm Card entry (#213)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, 'en');
+    state.user = { uid: 'u1', displayName: 'Sam', email: 'sam@example.com' };
+    state.collections = {};
+    state.loading = false;
+    state.checkins = [];
+  });
+
+  it('hero My Calm Card is one tap to the calm plan for signed-in and guest', () => {
+    const onMore = vi.fn();
+    const { unmount } = renderDashboard({ onMore });
+    fireEvent.click(screen.getByRole('button', { name: /My Calm Card/ }));
+    expect(onMore).toHaveBeenCalledWith('calm-plan');
+    unmount();
+    state.user = null;
+    const onMoreGuest = vi.fn();
+    renderDashboard({ onMore: onMoreGuest });
+    fireEvent.click(screen.getByRole('button', { name: /My Calm Card/ }));
+    expect(onMoreGuest).toHaveBeenCalledWith('calm-plan');
+  });
+});

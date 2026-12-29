@@ -36,6 +36,43 @@ import {
 import { IconJournal } from './icons';
 import LocalSearchPanel from './LocalSearchPanel';
 
+/**
+ * Gentle character count for the quick-note composer (#316). No hard
+ * limit — the count only reassures. It updates visually as the person
+ * types; the polite live announcement is debounced so screen readers
+ * are not interrupted on every keystroke.
+ */
+function QuickNoteCharCount({
+  count,
+  language,
+  tr,
+}: {
+  count: number;
+  language: 'en' | 'bn';
+  tr: (en: string, bn: string) => string;
+}) {
+  const [announced, setAnnounced] = useState(count);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAnnounced(count), 800);
+    return () => window.clearTimeout(timer);
+  }, [count]);
+  const fmt = (n: number) =>
+    new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en-GB').format(n);
+  const label = (n: number) =>
+    tr(
+      `${fmt(n)} character${n === 1 ? '' : 's'} in this quick note`,
+      `এই ছোট নোটে ${fmt(n)}টি অক্ষর`,
+    );
+  return (
+    <p className="mb-4 text-right text-xs text-mist-500">
+      <span aria-hidden="true">{label(count)}</span>
+      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {label(announced)}
+      </span>
+    </p>
+  );
+}
+
 // [English, Bangla] pairs: English is the stored value, Bangla the label
 // shown in Bangla mode (also for entries saved earlier in English).
 const FEELING_OPTIONS: [string, string][] = [
@@ -192,7 +229,7 @@ export default function ThoughtJournal() {
 
 function ThoughtJournalScope() {
   const { user } = useAuth();
-  const { t, tr } = useLanguage();
+  const { t, tr, language } = useLanguage();
   // Display label for a stored English option value (history chips).
   const storedLabel = (options: [string, string][], value: string) => {
     const pair = options.find(([en]) => en === value);
@@ -373,7 +410,7 @@ function ThoughtJournalScope() {
         setSavedNotice(tr('Note saved.', 'নোট সংরক্ষিত হয়েছে।'));
       }
       reset();
-      window.setTimeout(() => setSavedNotice(''), 3000);
+      window.setTimeout(() => setSavedNotice(''), 6000);
     } catch {
       setError(
         tr(
@@ -414,8 +451,11 @@ function ThoughtJournalScope() {
     )
       return;
     setError(null);
+    setSavedNotice('');
     try {
       await deleteItem(uid, 'thoughtRecords', id);
+      setSavedNotice(tr('Note deleted.', 'নোট মুছে ফেলা হয়েছে।'));
+      window.setTimeout(() => setSavedNotice(''), 6000);
     } catch {
       setError(
         tr(
@@ -740,6 +780,17 @@ function ThoughtJournalScope() {
                 </div>
               )}
 
+              {mode === 'quick' && (
+                <QuickNoteCharCount
+                  count={
+                    form.situation.length +
+                    form.automaticThought.length +
+                    form.nextAction.length
+                  }
+                  language={language}
+                  tr={tr}
+                />
+              )}
               <CrisisTextBanner text={Object.values(form)} />
               {error && (
                 <p
@@ -749,14 +800,18 @@ function ThoughtJournalScope() {
                   {error}
                 </p>
               )}
-              {savedNotice && (
-                <p
-                  role="status"
-                  className="mb-3 text-xs font-semibold text-glow-300"
-                >
-                  {savedNotice}
-                </p>
-              )}
+              <p
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className={
+                  savedNotice
+                    ? 'mb-3 text-xs font-semibold text-glow-300'
+                    : 'sr-only'
+                }
+              >
+                {savedNotice}
+              </p>
 
               <div className="flex gap-2">
                 {editingId && (
@@ -834,7 +889,7 @@ function ThoughtJournalScope() {
           )}
 
           {loading ? (
-            <p className="text-sm text-mist-600">
+            <p role="status" className="text-sm text-mist-600">
               {tr('Loading…', 'লোড হচ্ছে…')}
             </p>
           ) : items.length === 0 && !loadError ? (

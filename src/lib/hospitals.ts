@@ -831,3 +831,47 @@ export async function rankHospitalsByRoute(
       : 'straight-line',
   };
 }
+
+/**
+ * Plain text copied from a hospital card (#473): only data already
+ * shown on the card — name, address/phone if listed (with directory
+ * source/last-verified wording kept), and the distance/route summary
+ * as displayed. Never user GPS coordinates.
+ */
+export function hospitalCopyText(
+  hospital: Hospital,
+  distanceLabel: string,
+  tr: (en: string, bn: string) => string,
+): string {
+  const lines = [
+    hospital.name === 'Hospital (name unavailable)'
+      ? tr('Hospital (name unavailable)', 'হাসপাতাল (নাম পাওয়া যায়নি)')
+      : hospital.name,
+  ];
+  if (hospital.address) lines.push(hospital.address);
+  if (hospital.phone) {
+    let phoneLine = tr(`Phone: ${hospital.phone}`, `ফোন: ${hospital.phone}`);
+    if (hospital.phoneSource === 'directory') {
+      phoneLine += tr(
+        ' (number from official listing',
+        ' (অফিসিয়াল তালিকা থেকে নম্বর',
+      );
+      if (hospital.phoneVerifiedOn) {
+        phoneLine += tr(
+          `, last verified ${hospital.phoneVerifiedOn}`,
+          `, সর্বশেষ যাচাই ${hospital.phoneVerifiedOn}`,
+        );
+      }
+      phoneLine += ')';
+    } else if (hospital.phoneSource === 'osm') {
+      phoneLine += tr(
+        ' (number from the OpenStreetMap listing — not verified; may be out of date)',
+        ' (নম্বরটি OpenStreetMap তালিকা থেকে — যাচাই করা নয়; পুরনো হতে পারে)',
+      );
+    }
+    lines.push(phoneLine);
+  }
+  if (distanceLabel) lines.push(distanceLabel);
+  return lines.join('\n');
+}
+

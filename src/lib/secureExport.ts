@@ -422,7 +422,27 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
   keylessModel: { one: 'chat model', many: 'chat model', bn: 'চ্যাট মডেল' },
   openrouterModel: { one: 'chat model', many: 'chat model', bn: 'চ্যাট মডেল' },
   appearance: { one: 'appearance', many: 'appearance', bn: 'অ্যাপিয়ারেন্স' },
+  onboardingSeen: {
+    one: 'welcome introduction',
+    many: 'welcome introduction',
+    bn: 'স্বাগতম পরিচিতি',
+  },
+  onboardingCopingTool: {
+    one: 'first coping tool',
+    many: 'first coping tool',
+    bn: 'প্রথম শান্ত হওয়ার উপায়',
+  },
   language: { one: 'language', many: 'language', bn: 'ভাষা' },
+  voiceLanguage: {
+    one: 'voice language',
+    many: 'voice language',
+    bn: 'ভয়েসের ভাষা',
+  },
+  voiceAutoSend: {
+    one: 'voice auto-send setting',
+    many: 'voice auto-send setting',
+    bn: 'ভয়েস অটো-সেন্ড সেটিং',
+  },
   summaryLanguage: {
     one: 'summary language',
     many: 'summary language',
@@ -432,6 +452,11 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     one: 'sound setting',
     many: 'sound setting',
     bn: 'শব্দ সেটিং',
+  },
+  soundGardenVolume: {
+    one: 'sound volume setting',
+    many: 'sound volume setting',
+    bn: 'শব্দের মাত্রার সেটিং',
   },
   calmSetup: { one: 'calm setup', many: 'calm setup', bn: 'শান্ত সেটআপ' },
   calmSkillsPath: {
@@ -465,6 +490,16 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     many: 'faith setting',
     bn: 'বিশ্বাসের সেটিং',
   },
+  ambientBreathing: {
+    one: 'ambient breathing setting',
+    many: 'ambient breathing setting',
+    bn: 'পরিবেশগত শ্বাস সেটিং',
+  },
+  gentleVibration: {
+    one: 'gentle vibration setting',
+    many: 'gentle vibration setting',
+    bn: 'হালকা কম্পন সেটিং',
+  },
   guestMotivationalNotes: {
     one: 'motivational notes',
     many: 'motivational notes',
@@ -490,6 +525,11 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     one: 'safety plan',
     many: 'safety plan',
     bn: 'সেফটি প্ল্যান',
+  },
+  guestGameSessions: {
+    one: 'calm-game history',
+    many: 'calm-game history',
+    bn: 'শান্ত করার খেলার ইতিহাস',
   },
 };
 

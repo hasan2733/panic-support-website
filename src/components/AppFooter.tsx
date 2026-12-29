@@ -20,6 +20,10 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           href="https://github.com/hasan2733/panic-support-website"
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={tr(
+            'GitHub (opens in a new tab)',
+            'GitHub (নতুন ট্যাবে খুলবে)',
+          )}
           className={linkClass}
         >
           GitHub
@@ -28,6 +32,10 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           href="https://abidhasan27.me"
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={tr(
+            'Portfolio (opens in a new tab)',
+            'পোর্টফোলিও (নতুন ট্যাবে খুলবে)',
+          )}
           className={linkClass}
         >
           {tr('Portfolio', 'পোর্টফোলিও')}
@@ -39,6 +47,10 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           href="https://abidhasan27.me"
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={tr(
+            'Abid Hasan (opens in a new tab)',
+            'Abid Hasan (নতুন ট্যাবে খুলবে)',
+          )}
           className="inline-flex min-h-11 items-center px-1 text-glow-300 font-medium underline-offset-4 hover:underline"
         >
           Abid Hasan

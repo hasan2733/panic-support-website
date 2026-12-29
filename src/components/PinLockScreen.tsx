@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { fromBengaliDigits } from '../i18n/digits';
 import { pinLockoutSeconds, verifyPin } from '../lib/pinLock';
 import { Card, Field, LogoMark, PrimaryButton, SafetyNote } from './ui';
 
@@ -100,7 +101,7 @@ export default function PinLockScreen({
                 required
                 value={pin}
                 onChange={(e) =>
-                  setPin(e.target.value.replace(/\D/g, '').slice(0, 6))
+                  setPin(fromBengaliDigits(e.target.value).replace(/\D/g, '').slice(0, 6))
                 }
                 placeholder="••••"
                 aria-describedby={error ? 'pin-lock-error' : undefined}

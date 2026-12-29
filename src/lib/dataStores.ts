@@ -147,6 +147,7 @@ export type LocalStoreKind =
   | 'encrypted-coping-feedback'
   | 'encrypted-guest-safety-plan'
   | 'encrypted-calm-setup'
+  | 'encrypted-drama-reflections'
   | 'pending-sync'
   | 'json'
   | 'string'
@@ -221,9 +222,10 @@ export const LOCAL_STORES: readonly LocalStore[] = [
   },
   {
     id: 'dramaReflections',
-    kind: 'json',
-    // Drama guest copy keeps the historical base key; uid copies are
-    // `<base>:<uid>` (see dramaTriangle.scopedStorageKey).
+    kind: 'encrypted-drama-reflections',
+    // AES-GCM encrypted envelope (#377) under the historical key:
+    // guest base, uid copies `<base>:<uid>` (dramaTriangle.
+    // scopedStorageKey); legacy plaintext migrates on read.
     key: (scope) =>
       scope
         ? `psw_drama_triangle_reflections_v1:${encodeURIComponent(scope)}`
@@ -302,6 +304,18 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'learningProgress',
     kind: 'json',
     key: guestBase('psw_learning_progress_v1'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Guest calm-game sessions (#345, lib/gameSessions.ts): game id,
+    // day, timestamp, action count only — never typed text. Guest
+    // scope only; signed-in sessions sync via practiceSessions, so a
+    // signed-in wipe/logout never touches the guest record.
+    id: 'guestGameSessions',
+    kind: 'json',
+    key: (scope) => (scope ? null : 'psw_game_sessions_v1'),
     exportable: true,
     clearOnWipe: true,
     clearOnLogout: true,
@@ -401,6 +415,17 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'routineFiredLedger',
     kind: 'device-only',
     key: always('psw_routine_fired_v1'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Offline last hospital search (#477, lib/hospitalCache.ts):
+    // result list + timestamp + coarse area only, never coordinates,
+    // never exported or synced; cleared on wipe and logout.
+    id: 'lastHospitalSearch',
+    kind: 'device-only',
+    key: guestBase('psw_last_hospital_search_v1'),
     exportable: false,
     clearOnWipe: true,
     clearOnLogout: true,
@@ -567,6 +592,24 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Voice conversation preferences (#344): recognition-language
+    // override + auto-send opt-in, device-only like appearance.
+    id: 'voiceLanguage',
+    kind: 'device-only',
+    key: () => 'psw_voice_lang',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    id: 'voiceAutoSend',
+    kind: 'device-only',
+    key: () => 'psw_voice_autosend',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'summaryLanguage',
     kind: 'device-only',
     key: () => 'psw_summary_lang',
@@ -575,9 +618,37 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // First-run onboarding (#202): seen flag + first coping tool.
+    // Device-only like appearance/language; cleared on delete-all
+    // so a wiped device starts fresh, kept across logout.
+    id: 'onboardingSeen',
+    kind: 'device-only',
+    key: () => 'psw_onboarding_seen_v1',
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    id: 'onboardingCopingTool',
+    kind: 'device-only',
+    key: () => 'psw_onboarding_coping_tool_v1',
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
     id: 'soundGardenMuted',
     kind: 'device-only',
     key: () => 'panic-sound-garden-muted',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    // Sound Garden volume 0-100 (#323), independent of the mute flag.
+    id: 'soundGardenVolume',
+    kind: 'device-only',
+    key: () => 'panic-sound-garden-volume',
     exportable: true,
     clearOnWipe: false,
     clearOnLogout: false,
@@ -703,6 +774,24 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Comfort toggles (lib/comfortPrefs.ts, #195/#197): device-only
+    // preferences like appearance/language.
+    id: 'ambientBreathing',
+    kind: 'device-only',
+    key: () => 'psw_ambient_breathing',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    id: 'gentleVibration',
+    kind: 'device-only',
+    key: () => 'psw_gentle_vibration',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',
@@ -721,6 +810,18 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'panicIntent',
     kind: 'session-only',
     key: () => 'psw_panic_intent',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Stale-chunk recovery loop guard (pwa/staleChunkRecovery.ts,
+    // #332): sessionStorage timestamp of the one recovery reload.
+    // Transient device state, never exported; cleared on
+    // wipe/logout like panicIntent.
+    id: 'staleChunkReload',
+    kind: 'session-only',
+    key: () => 'psw_stale_chunk_reload_at',
     exportable: false,
     clearOnWipe: true,
     clearOnLogout: true,
@@ -813,6 +914,9 @@ export async function clearMemoryCaches(
     ),
     import('./journalDraft').then((m) => m.clearJournalDraftCache(scope)),
     import('./calmSetup').then((m) => m.clearCalmSetupCache(scope)),
+    import('./dramaReflectionStore').then((m) =>
+      m.clearDramaReflectionCache(scope),
+    ),
     // Coping feedback is retained on logout (clearOnLogout: false);
     // clearing its cache then would bump the write generation and
     // could drop an in-flight encrypted write. Wipe only.
@@ -1204,8 +1308,12 @@ const COLLECTION_SCHEMAS: Record<
   practiceSessions: {
     required: { techniqueId: { type: 'string' } },
     optional: {
-      kind: { type: 'string', enum: ['technique', 'meditation', 'small-step'] },
+      kind: {
+        type: 'string',
+        enum: ['technique', 'meditation', 'small-step', 'game'],
+      },
       minutes: { type: 'number', min: 0, max: 10000 },
+      count: { type: 'number', min: 0, max: 100000 },
       practicedOn: { type: 'string' },
     },
   },
@@ -1739,6 +1847,12 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       ) {
         bad();
       }
+      if (store.id === 'soundGardenVolume') {
+        const volume = Number(value);
+        if (!/^\d{1,3}$/.test(value as string) || volume < 0 || volume > 100) {
+          bad();
+        }
+      }
       if (store.id === 'appearance') {
         try {
           if (!isPlainObject(JSON.parse(value as string))) bad();
@@ -1952,6 +2066,13 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       }
       return;
     }
+    case 'encrypted-drama-reflections': {
+      if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
+      for (const row of value as unknown[]) {
+        if (!isPlainObject(row) || typeof row.id !== 'string') bad();
+      }
+      return;
+    }
     case 'json': {
       if (store.id === 'toolbox' || store.id === 'dramaRecent') {
         if (
@@ -1963,10 +2084,37 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
         }
         return;
       }
-      if (store.id === 'dramaReflections') {
-        if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
+      if (store.id === 'guestGameSessions') {
+        // Array of count-only calm-game records (#345): game id, day,
+        // timestamp, optional action count. Any extra field (e.g.
+        // typed text) makes the backup malformed.
+        if (!Array.isArray(value) || value.length > 2000) bad();
+        const gameIds = [
+          'reset', 'ripples', 'breath', 'match', 'grid', 'garden',
+          'worry', 'dot', 'colour', 'countback', 'drama',
+        ];
         for (const row of value as unknown[]) {
-          if (!isPlainObject(row) || typeof row.id !== 'string') bad();
+          if (!isPlainObject(row)) bad();
+          const r = row as Record<string, unknown>;
+          if (
+            Object.keys(r).some(
+              (k) => !['gameId', 'practicedOn', 'createdAt', 'count'].includes(k),
+            ) ||
+            typeof r.gameId !== 'string' ||
+            !gameIds.includes(r.gameId) ||
+            typeof r.practicedOn !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(r.practicedOn) ||
+            typeof r.createdAt !== 'number' ||
+            !Number.isFinite(r.createdAt) ||
+            r.createdAt <= 0 ||
+            (r.count !== undefined &&
+              (typeof r.count !== 'number' ||
+                !Number.isFinite(r.count) ||
+                r.count < 0 ||
+                r.count > 100000))
+          ) {
+            bad();
+          }
         }
         return;
       }
@@ -2332,6 +2480,22 @@ export async function exportLocalDataWithReport(
             failedStores.push(store.id);
           break;
         }
+        case 'encrypted-drama-reflections': {
+          const {
+            readDramaReflectionsAsync,
+            decryptDramaReflections,
+          } = await import('./dramaReflectionStore');
+          const entries = await readDramaReflectionsAsync(scope);
+          if (entries.length) out[store.id] = entries;
+          else if (
+            !(await isReadable(
+              readRaw(store.key(scope)),
+              decryptDramaReflections,
+            ))
+          )
+            failedStores.push(store.id);
+          break;
+        }
         case 'active-slot': {
           // Model lives in the active slot while this scope is active,
           // otherwise in its per-scope stash.
@@ -2679,6 +2843,25 @@ export async function importLocalData(
           await import('./calmSetup');
         saveCalmSetup(value as never, scope);
         await flushCalmSetupWrites(scope);
+        applied.push(id);
+        break;
+      }
+      case 'encrypted-drama-reflections': {
+        if (!Array.isArray(value))
+          fail('Drama reflections in the backup are malformed.');
+        // Merge by id through the encrypted store, never raw JSON,
+        // so imported reflections are never plaintext at rest and
+        // re-import creates no duplicates.
+        const drama = await import('./dramaReflectionStore');
+        const existing = await drama.readDramaReflectionsAsync(scope);
+        const merged = new Map(existing.map((e) => [e.id, e]));
+        for (const row of value as Record<string, unknown>[]) {
+          if (isRecord(row) && typeof row.id === 'string') {
+            merged.set(row.id, row as never);
+          }
+        }
+        drama.writeDramaReflections([...merged.values()], scope);
+        await drama.flushDramaReflectionWrites(scope);
         applied.push(id);
         break;
       }

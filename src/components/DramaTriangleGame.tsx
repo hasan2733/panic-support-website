@@ -16,14 +16,11 @@ import {
   QUIZ,
   ROLES,
   SCENARIOS,
-  clearReflections,
   dayKey,
   exitedTriangle,
   loadRecentScenarioIds,
-  loadReflections,
   pickNextScenario,
   recordPlayedScenario,
-  saveReflection,
   shuffledChoices,
   summarizeReflections,
   type Choice,
@@ -34,6 +31,12 @@ import {
   type Scenario,
   type SceneKind,
 } from '../lib/dramaTriangle';
+import {
+  appendDramaReflection,
+  clearDramaReflections,
+  readDramaReflections,
+  subscribeDramaReflections,
+} from '../lib/dramaReflectionStore';
 
 type Mode = 'learn' | 'practice' | 'quiz' | 'reflect';
 
@@ -128,13 +131,19 @@ function Triangle({ position, lang }: { position: Position; lang: 'en' | 'bn' })
   );
 }
 
-export default function DramaTriangleGame() {
+export default function DramaTriangleGame({
+  onSessionComplete,
+}: {
+  /** Called once when a practice reflection is saved (no content passed). */
+  onSessionComplete?: () => void;
+} = {}) {
   const { language } = useLanguage();
   const { user } = useAuth();
   // Reflection log + played-round are account-scoped on this device:
   // signed-in uid gets its own storage, guests share the guest scope,
   // and nothing is read across accounts.
   const scope = user?.uid ?? 'guest';
+  const dataScope = user?.uid ?? null;
   const lang = language === 'bn' ? 'bn' : 'en';
   const L = (en: string, bn: string) => (lang === 'bn' ? bn : en);
 
@@ -152,8 +161,10 @@ export default function DramaTriangleGame() {
   const [path, setPath] = useState<Position[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
-  const [entries, setEntries] = useState<ReflectionEntry[]>(() =>
-    loadReflections(undefined, scope),
+  // Encrypted at rest (#377): sync read may be pending while the
+  // envelope decrypts; the subscription below lands the real log.
+  const [entries, setEntries] = useState<ReflectionEntry[]>(
+    () => readDramaReflections(dataScope).entries,
   );
   const [quizIdx, setQuizIdx] = useState(0);
   const [quizPick, setQuizPick] = useState<Role | null>(null);
@@ -180,9 +191,19 @@ export default function DramaTriangleGame() {
     scopeRef.current = scope;
     const recent = loadRecentScenarioIds(undefined, scope);
     setRecentIds(recent);
-    setEntries(loadReflections(undefined, scope));
+    setEntries(readDramaReflections(user?.uid ?? null).entries);
     resetPractice(pickNextScenario(recent));
   }, [scope]);
+
+  // Decrypted log lands async on first read (and after import/wipe
+  // elsewhere): refresh entries for the current scope.
+  useEffect(
+    () =>
+      subscribeDramaReflections(() =>
+        setEntries(readDramaReflections(dataScope).entries),
+      ),
+    [dataScope],
+  );
 
   /** Surprise me: a fresh scenario, avoiding this round's played ones. */
   const surpriseScenario = () => {
@@ -213,8 +234,11 @@ export default function DramaTriangleGame() {
         exited: exitedTriangle(nextPath),
         trigger: scenario.trigger[lang],
       };
-      setEntries(saveReflection(entry, undefined, scope));
+      // Append waits for decryption, so it can never overwrite the
+      // stored log with a pending empty read (#377).
+      void appendDramaReflection(entry, dataScope).then(setEntries);
       setRecentIds(recordPlayedScenario(scenario.id, undefined, scope));
+      onSessionComplete?.();
       setFinished(true);
     } else {
       setStep(step + 1);
@@ -230,7 +254,7 @@ export default function DramaTriangleGame() {
       L('Delete', 'মুছে ফেলুন'),
     );
     if (!ok) return;
-    setEntries(clearReflections(undefined, scope));
+    setEntries(clearDramaReflections(dataScope));
   };
 
   const tabs: { id: Mode; label: string }[] = [
@@ -344,8 +368,10 @@ export default function DramaTriangleGame() {
                     }`}
                   >
                     <span className="block text-sm font-medium">{s.title[lang]}</span>
-                    <span className="mt-0.5 block">
+                    <span className="mt-1 inline-block rounded-full border border-glow-400/35 bg-glow-500/10 px-2 py-0.5 text-[11px] font-semibold text-glow-300">
                       {KIND_LABEL[s.kind][lang]}
+                    </span>
+                    <span className="mt-0.5 block">
                       {played
                         ? ` · ${L('played this round', 'এই রাউন্ডে খেলা হয়েছে')}`
                         : ''}
@@ -371,7 +397,13 @@ export default function DramaTriangleGame() {
               : L('The white dot shows where you are on the triangle.', 'সাদা বিন্দুটা দেখায় আপনি ত্রিভুজের কোথায় আছেন।')}
           </p>
 
-          <h3 className="mt-4 font-semibold">{scenario.title[lang]}</h3>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold">{scenario.title[lang]}</h3>
+            {/* #281: scenario category chip, visible before playing. */}
+            <span className="inline-block rounded-full border border-glow-400/35 bg-glow-500/10 px-2 py-0.5 text-[11px] font-semibold text-glow-300">
+              {KIND_LABEL[scenario.kind][lang]}
+            </span>
+          </div>
           <p className="mt-1 text-sm leading-relaxed text-mist-300">{scenario.setup[lang]}</p>
 
           {!enteredAs && (
@@ -381,7 +413,11 @@ export default function DramaTriangleGame() {
               </p>
               <div className="mt-2 grid gap-2 sm:grid-cols-3">
                 {(Object.keys(ROLES) as Role[]).map((role) => (
-                  <GhostButton key={role} onClick={() => startAs(role)}>
+                  <GhostButton
+                    key={role}
+                    onClick={() => startAs(role)}
+                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400"
+                  >
                     {ROLES[role].name[lang]}
                   </GhostButton>
                 ))}
@@ -402,7 +438,11 @@ export default function DramaTriangleGame() {
               <p className="text-sm font-medium">{scenario.steps[step].prompt[lang]}</p>
               <div className="mt-2 grid gap-2">
                 {shuffledChoices(scenario, step).map((choice) => (
-                  <GhostButton key={choice.position} onClick={() => choose(choice)}>
+                  <GhostButton
+                    key={choice.position}
+                    onClick={() => choose(choice)}
+                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400"
+                  >
                     {choice.text[lang]}
                   </GhostButton>
                 ))}

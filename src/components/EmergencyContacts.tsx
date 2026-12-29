@@ -29,11 +29,14 @@ import {
   telHref,
   updateEmergencyContact,
   visiblePredefinedHelplines,
+  filterHelplinesByCategory,
+  HELPLINE_FILTERS,
+  type HelplineFilter,
   type EmergencyContact,
   type EmergencyContactError,
   type EmergencyContactsState,
 } from '../lib/emergencyContacts';
-import { Card, Field, GhostButton, PrimaryButton, SectionTitle } from './ui';
+import { Card, Field, GhostButton, PrimaryButton, SectionTitle, NewTabHint } from './ui';
 
 const callLinkClass =
   'inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-glow-400 px-5 py-3 font-semibold text-on-accent hover:bg-glow-300 active:scale-[0.99] transition-transform sm:w-auto';
@@ -103,7 +106,7 @@ function HelplineRow({
                   className="inline-flex min-h-11 items-center break-words underline decoration-mist-500 underline-offset-2 hover:text-mist-100"
                 >
                   {helpline.sourceName[language]}
-                </a>
+                 <NewTabHint /></a>
                 {isHelplineStale(helpline.verifiedOn) &&
                   tr(
                     ' · This listing may be out of date — if it does not work, call 999.',
@@ -275,7 +278,12 @@ export default function EmergencyContacts({
 }) {
   const { language, tr } = useLanguage();
   const state = useEmergencyContactsState(!hidePersonalContacts);
-  const visible = visiblePredefinedHelplines(state);
+  const [categoryFilter, setCategoryFilter] =
+    useState<HelplineFilter>('all');
+  const visibleAll = visiblePredefinedHelplines(state);
+  const visible = compact
+    ? visibleAll
+    : filterHelplinesByCategory(visibleAll, categoryFilter);
   const hidden = hiddenPredefinedHelplines(state);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -395,6 +403,29 @@ export default function EmergencyContacts({
         <h3 className="mb-3 font-display text-lg text-mist-50">
           {tr('Helplines in Bangladesh', 'বাংলাদেশের হেল্পলাইন')}
         </h3>
+        {!compact && visibleAll.length > 0 && (
+          <div
+            className="mb-3 flex flex-wrap gap-1.5"
+            role="group"
+            aria-label={tr('Filter helplines by category', 'ধরন অনুযায়ী হেল্পলাইন বাছুন')}
+          >
+            {HELPLINE_FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={categoryFilter === f.value}
+                onClick={() => setCategoryFilter(f.value)}
+                className={`inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium ${
+                  categoryFilter === f.value
+                    ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+                    : 'border-night-700/70 text-mist-300 hover:bg-night-850 hover:text-mist-100'
+                }`}
+              >
+                {language === 'bn' ? f.bn : f.en}
+              </button>
+            ))}
+          </div>
+        )}
         {visible.length === 0 ? (
           <p className="text-sm leading-relaxed text-mist-400">
             {tr(
@@ -403,16 +434,28 @@ export default function EmergencyContacts({
             )}
           </p>
         ) : (
-          <ul className={compact ? 'space-y-3' : 'grid gap-3 lg:grid-cols-2'}>
-            {visible.map((helpline) => (
-              <HelplineRow
-                key={helpline.id}
-                helpline={helpline}
-                compact={compact}
-                onHide={compact ? undefined : hidePredefinedHelpline}
-              />
-            ))}
-          </ul>
+          <>
+            <ul className={compact ? 'space-y-3' : 'grid gap-3 lg:grid-cols-2'}>
+              {visible.map((helpline) => (
+                <HelplineRow
+                  key={helpline.id}
+                  helpline={helpline}
+                  compact={compact}
+                  onHide={compact ? undefined : hidePredefinedHelpline}
+                />
+              ))}
+            </ul>
+            {!compact &&
+              categoryFilter !== 'all' &&
+              visible.every((h) => h.id === 'bd-999') && (
+                <p className="mt-3 text-sm leading-relaxed text-mist-400">
+                  {tr(
+                    'No helpline in this category is showing right now. 999 above always works — or choose All to see every line.',
+                    'এই ধরনের কোনো হেল্পলাইন এখন দেখাচ্ছে না। উপরের 999 সবসময় কাজ করে — অথবা সব লাইন দেখতে “সব” বাছুন।',
+                  )}
+                </p>
+              )}
+          </>
         )}
         {!compact && hidden.length > 0 && (
           <div className="mt-4 rounded-2xl border border-dashed border-night-600/70 p-4">

@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { aggregate, egogramBarsReady, round1 } from './aggregate';
 import { EgogramBars, StackedDays, TrendDots } from './charts';
 import { TIME_MODES, type DailyCheckin, type Lang, type ReportPeriod, type TimeMode } from './types';
 import { emptyAllData, filterAllData, hasAnyData, localizeThoughtNoteText, mean as meanNum, noteKeywords, topCounts, type AllReportData } from './allData';
-import { classificationLabel, dramaRoleLabel, labelCounts, moodLabel, practiceKindLabel, sleepQualityLabel, subkindLabel, techniqueLabel } from './labels';
+import { classificationLabel, formatReportDate, dramaRoleLabel, labelCounts, moodLabel, practiceKindLabel, sleepQualityLabel, subkindLabel, techniqueLabel } from './labels';
 import { symptomBn } from '../data/symptoms';
 import { buildNarrative } from './summary';
 import { unifyEpisodes } from './episodes';
@@ -10,6 +11,7 @@ import { episodePatterns } from './episodePatterns';
 import { EpisodePatternPanel } from './EpisodePatternPanel';
 import { downloadAllCsv } from './csv';
 import { printReportWithFilename, reportExportBaseName } from './filename';
+import { buildPreviousPeriodComparison } from './previousPeriod';
 import { inReportWindow, reportWindow } from './window';
 import './report.css';
 
@@ -31,6 +33,10 @@ const T = {
     guestNote: 'Guest report: built only from data saved on this device.',
     emptyPeriod: 'No data was logged in this period, so there is no report to print. Try a longer period, or add a check-in — we never fill a report with sample or zero data.',
     chatDisclosure: 'Chat is included as message counts only. Chat content is never read into this report.',
+    compareShow: 'Show previous-period comparison', compareHide: 'Hide previous-period comparison',
+    compareTitle: 'Compared with the previous period',
+    compareMeasure: 'Measure', comparePrevious: 'Previous period', compareCurrent: 'This period',
+    compareCsv: 'CSV export stays this-period only; this comparison is not included in the CSV.',
     noData: 'No data for this section in this period.' },
   bn: { demo: 'ডেমো — নমুনা তথ্য, প্রকৃত ব্যবহারকারীর নয়', title: 'মানসিক স্বাস্থ্য আত্ম-পর্যবেক্ষণ প্রতিবেদন',
     modes: { withdrawal: 'সরে থাকা', rituals: 'রীতি/অভ্যাস', pastimes: 'হালকা আড্ডা', activities: 'কাজ/লক্ষ্য', games: 'মানসিক চক্র', intimacy: 'আন্তরিক সংযোগ' } as Record<TimeMode, string>,
@@ -47,6 +53,10 @@ const T = {
     guestNote: 'অতিথি প্রতিবেদন: শুধু এই ডিভাইসে সংরক্ষিত তথ্য থেকে তৈরি।',
     emptyPeriod: 'এই সময়ে কোনো তথ্য লগ হয়নি, তাই প্রিন্ট করার মতো প্রতিবেদন নেই। লম্বা সময় বেছে নিন, অথবা চেক-ইন যোগ করুন — আমরা কখনো নমুনা বা শূন্য তথ্য দিয়ে প্রতিবেদন ভরি না।',
     chatDisclosure: 'চ্যাট শুধু বার্তার সংখ্যা হিসেবে আছে। চ্যাটের বিষয়বস্তু এই প্রতিবেদনে কখনো পড়া হয় না।',
+    compareShow: 'আগের সময়ের সঙ্গে তুলনা দেখান', compareHide: 'আগের সময়ের সঙ্গে তুলনা লুকান',
+    compareTitle: 'আগের সময়ের সঙ্গে তুলনা',
+    compareMeasure: 'পরিমাপ', comparePrevious: 'আগের সময়', compareCurrent: 'এই সময়',
+    compareCsv: 'CSV রপ্তানি শুধু এই সময়ের জন্যই থাকে; এই তুলনা CSV-তে অন্তর্ভুক্ত নয়।',
     noData: 'এই সময়ে এই অংশের জন্য কোনো তথ্য নেই।' },
 };
 
@@ -67,6 +77,8 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
 }) {
   const t = T[lang];
   const bn = lang === 'bn';
+  const [showComparison, setShowComparison] = useState(false);
+  const fd = (iso: string) => formatReportDate(iso, lang);
   // Loading/error: never render (or print) a partial report.
   if (status === 'loading' || status === 'error') {
     return (<div className="report-state no-print" role={status === 'error' ? 'alert' : 'status'} lang={bn ? 'bn' : 'en'}>
@@ -86,18 +98,22 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   if (data.length === 0 && !hasAnyData(extra)) {
     return (<div className="report-state no-print" role="status" lang={bn ? 'bn' : 'en'}>
       <p>{status === 'guest' ? t.guestEmpty : t.emptyPeriod}</p>
-      <p>{start} → {end}</p>
+      <p>{fd(start)} → {fd(end)}</p>
     </div>);
   }
   const d = aggregate(data, daysInPeriod, win);
   const notes = data.filter((c) => c.note);
   const narrative = buildNarrative({ d, extra, daysInPeriod, checkins: data }, lang);
+  const comparison = showComparison
+    ? buildPreviousPeriodComparison(checkins, extraAll ?? emptyAllData(), win, lang)
+    : null;
   const unified = unifyEpisodes(data, extra.trackerEpisodes);
   const sleepLogMean = meanNum(extra.sleepLogs.map((x) => x.hours));
   const qualityCounts = topCounts(extra.sleepLogs.map((x) => x.quality), 4);
   const moodCounts = topCounts(extra.moodLogs.map((x) => x.mood), 5);
   const keywords = noteKeywords(extra.notes);
   const practice = extra.practice ?? [];
+  const games = extra.games ?? [];
   const exposure = extra.exposure ?? [];
   const chatDays = extra.chatDays ?? [];
   const chatTotal = chatDays.reduce((a, c) => a + c.user + c.assistant, 0);
@@ -109,8 +125,8 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   const shownEpisodes = unified.all.slice(-EPISODE_LIST_CAP);
   // Print footer follows the settings language and carries date range + privacy note (#390).
   const footerPrefix = bn
-    ? `${start} → ${end} · ব্যক্তিগত (চিকিৎসা পরামর্শ নয়) · Panic Support — `
-    : `${start} → ${end} · Private (not medical advice) · Panic Support — `;
+    ? `${fd(start)} → ${fd(end)} · ব্যক্তিগত (চিকিৎসা পরামর্শ নয়) · Panic Support — `
+    : `${fd(start)} → ${fd(end)} · Private (not medical advice) · Panic Support — `;
   const footerLabel = cssString(`${footerPrefix}${t.footer.replace(/^Panic Support — /, '')}`);
   const footerCss = `@media print{@page{@bottom-center{content:"${footerLabel}" counter(page) " / " counter(pages);font-size:8.5pt;color:#475569;font-family:"Noto Sans Bengali",system-ui,sans-serif}}}`;
   return (<article className="report" lang={bn ? 'bn' : 'en'} aria-labelledby="report-title">
@@ -118,12 +134,13 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <header className="report-cover">
       {demo && <p className="demo-banner">{t.demo}</p>}
       <h1 id="report-title">{t.title}</h1>
-      <p>{{ week: bn ? 'সাপ্তাহিক' : 'Weekly', month: bn ? 'মাসিক' : 'Monthly', year: bn ? 'বার্ষিক' : 'Yearly' }[period]} · {start} → {end} · {t.logged(d.daysLogged, d.daysInPeriod)}</p>
+      <p>{{ week: bn ? 'সাপ্তাহিক' : 'Weekly', month: bn ? 'মাসিক' : 'Monthly', year: bn ? 'বার্ষিক' : 'Yearly' }[period]} · {fd(start)} → {fd(end)} · {t.logged(d.daysLogged, d.daysInPeriod)}</p>
       {status === 'guest' && <p>{t.guestNote}</p>}
       <p className="disclaimer">{t.disclaimer}</p>
       <div className="no-print report-actions">
         <button type="button" onClick={() => printReportWithFilename(reportExportBaseName({ period, start, end, lang }))}>{t.print}</button>
         <button type="button" onClick={() => downloadAllCsv(checkins, extraAll ?? emptyAllData(), { period, endDate, lang })}>{t.csv}</button>
+        <button type="button" aria-pressed={showComparison} onClick={() => setShowComparison((v) => !v)}>{showComparison ? t.compareHide : t.compareShow}</button>
       </div>
     </header>
 
@@ -132,11 +149,37 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <Sec n={3} title={t.s[2]}>{narrative.gaps.map((para, i) => <p key={i}>{para}</p>)}</Sec>
     <Sec n={4} title={t.s[3]}>{narrative.strengths.map((para, i) => <p key={i}>{para}</p>)}</Sec>
     <Sec n={5} title={t.s[4]}>{narrative.nextSteps.map((para, i) => <p key={i}>{para}</p>)}</Sec>
+    {comparison && (
+      <section className="report-section" aria-labelledby="report-previous-period">
+        <h2 id="report-previous-period">{t.compareTitle}</h2>
+        <p>{fd(comparison.previous.window.start)} → {fd(comparison.previous.window.end)} · {fd(start)} → {fd(end)}</p>
+        {comparison.narrative.map((para, i) => <p key={i}>{para}</p>)}
+        <table>
+          <thead><tr><th scope="col">{t.compareMeasure}</th><th scope="col">{t.comparePrevious}</th><th scope="col">{t.compareCurrent}</th></tr></thead>
+          <tbody>
+            {comparison.rows.map((row) => (
+              <tr key={row.id}>
+                <th scope="row">{row.label}</th>
+                {row.shown ? (
+                  <>
+                    <td data-label={t.comparePrevious}>{row.previous}</td>
+                    <td data-label={t.compareCurrent}>{row.current}</td>
+                  </>
+                ) : (
+                  <td data-label={t.compareTitle} colSpan={2}>{row.reason}</td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p>{t.compareCsv}</p>
+      </section>
+    )}
 
     <Sec n={6} title={t.s[5]}>
       <p>{bn ? 'মেজাজ' : 'Mood'} {round1(d.moodMean) ?? '–'}/10 · {bn ? 'উদ্বেগ' : 'Anxiety'} {round1(d.anxietyMean) ?? '–'}/10 · {bn ? 'প্যানিক' : 'Panic'} {unified.panic.length} ({unified.panicDays} {bn ? 'দিন' : 'days'}) · {bn ? 'ঘুম' : 'Sleep'} {round1(d.sleepMean ?? sleepLogMean) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}</p>
       {d.bestDay && d.worstDay
-        ? <p>{bn ? 'সেরা দিন' : 'Best'}: {d.bestDay.date} ({d.bestDay.mood}) · {bn ? 'কঠিন দিন' : 'Hardest'}: {d.worstDay.date} ({d.worstDay.mood})</p>
+        ? <p>{bn ? 'সেরা দিন' : 'Best'}: {fd(d.bestDay.date)} ({d.bestDay.mood}) · {bn ? 'কঠিন দিন' : 'Hardest'}: {fd(d.worstDay.date)} ({d.worstDay.mood})</p>
         : <p>{t.noData}</p>}
       <TrendDots data={data} window={win} pick={(c) => c.anxietyAvg} color="#d97757" label={bn ? 'উদ্বেগ' : 'Anxiety'} lang={lang} />
       <TrendDots data={data} window={win} pick={(c) => c.mood} color="#2f7f76" label={bn ? 'মেজাজ' : 'Mood'} lang={lang} />
@@ -207,7 +250,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
         ? <table>
             <caption className="report-sr-only">{bn ? 'প্যানিক ও সম্পর্কিত এপিসোডের তালিকা' : 'Logged episodes summary'}</caption>
             <thead><tr><th scope="col">{bn ? 'তারিখ' : 'Date'}</th><th scope="col">{bn ? 'ধরন' : 'Class'}</th><th scope="col">{bn ? 'তীব্রতা' : 'Intensity'}</th><th scope="col">{bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}</th><th scope="col">{bn ? 'পরে' : 'Afterwards'}</th></tr></thead>
-            <tbody>{shownEpisodes.map((e, i) => <tr key={i}><th scope="row">{e.date}</th><td data-label={bn ? 'ধরন' : 'Class'}>{classificationLabel(e.classification, lang)}</td><td data-label={bn ? 'তীব্রতা' : 'Intensity'}>{e.intensity ?? '–'}/10</td>
+            <tbody>{shownEpisodes.map((e, i) => <tr key={i}><th scope="row">{fd(e.date)}</th><td data-label={bn ? 'ধরন' : 'Class'}>{classificationLabel(e.classification, lang)}</td><td data-label={bn ? 'তীব্রতা' : 'Intensity'}>{e.intensity ?? '–'}/10</td>
               <td data-label={bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}>{[...e.symptoms.map((x) => (bn ? symptomBn(x) : x)), e.context].filter(Boolean).join(', ') || '–'}{e.whatHelped ? ` · ${bn ? 'সাহায্য করেছে' : 'helped'}: ${e.whatHelped}` : ''}</td>
               <td data-label={bn ? 'পরে' : 'Afterwards'}>{e.afterwards || '–'}{e.minutesToNormal != null ? ` · ${e.minutesToNormal} ${bn ? 'মিনিট' : 'min'}` : ''}</td></tr>)}</tbody>
           </table>
@@ -224,11 +267,14 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
             <tbody>{topCounts(practice.map((p) => p.techniqueId), 8).map(([k, v]) => <tr key={k}><th scope="row">{techniqueLabel(k, lang)}</th><td data-label={bn ? 'বার' : 'Sessions'}>{v}×</td></tr>)}</tbody>
           </table></>
         : <p>{bn ? 'এই সময়ে কোনো অনুশীলন সেশন লগ হয়নি।' : 'No practice sessions logged this period.'}</p>}
+      {games.length
+        ? <p>{bn ? 'শান্ত করার খেলা' : 'Calm games'}: {games.length} {bn ? 'সেশন' : 'sessions'} · {labelCounts(topCounts(games.map((g) => g.gameId)), (k) => techniqueLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
+        : null}
       {exposure.length
         ? <table>
             <caption className="report-sr-only">{bn ? 'এক্সপোজার ধাপ ও চেষ্টা' : 'Exposure ladder steps and attempts'}</caption>
             <thead><tr><th scope="col">{bn ? 'এক্সপোজার ধাপ' : 'Exposure step'}</th><th scope="col">{bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}</th><th scope="col">{bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}</th><th scope="col">{bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}</th></tr></thead>
-            <tbody>{exposure.map((s, i) => { const last = s.attempts[s.attempts.length - 1]; return <tr key={i}><th scope="row">{s.title}</th><td data-label={bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}>{s.fear}/10</td><td data-label={bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}>{s.attempts.length}{s.attemptsTotal !== s.attempts.length ? ` (${bn ? 'মোট' : 'total'} ${s.attemptsTotal})` : ''}</td><td data-label={bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}>{last ? `${last.date}: ${last.before} → ${last.after}` : '–'}</td></tr>; })}</tbody>
+            <tbody>{exposure.map((s, i) => { const last = s.attempts[s.attempts.length - 1]; return <tr key={i}><th scope="row">{s.title}</th><td data-label={bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}>{s.fear}/10</td><td data-label={bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}>{s.attempts.length}{s.attemptsTotal !== s.attempts.length ? ` (${bn ? 'মোট' : 'total'} ${s.attemptsTotal})` : ''}</td><td data-label={bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}>{last ? `${fd(last.date)}: ${last.before} → ${last.after}` : '–'}</td></tr>; })}</tbody>
           </table>
         : <p>{bn ? 'কোনো এক্সপোজার ধাপ নেই।' : 'No exposure-ladder steps.'}</p>}
     </Sec>
@@ -238,8 +284,8 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
       {shownNotes.length || notes.length ? (
         <ol className="report-list">
           {[
-            ...shownNotes.map((n) => ({ date: n.date, key: `n-${n.date}-${n.kind}-${n.text.slice(0, 24)}`, node: <p><strong>{n.date} · {kindLabel(n.kind, n.subkind)}</strong>{n.feelings?.length ? ` · ${n.feelings.join(', ')}` : ''}{n.intensity != null ? ` · ${n.intensity}/10` : ''}{n.thoughtTags?.length ? ` · ${bn ? 'ট্যাগ' : 'tags'}: ${n.thoughtTags.join(', ')}` : ''}{n.behaviors?.length ? ` · ${bn ? 'আচরণ' : 'behaviours'}: ${n.behaviors.join(', ')}` : ''}<br />{n.kind === 'cbt' || n.kind === 'quick' ? localizeThoughtNoteText(n.text, lang) : n.text}</p> })),
-            ...notes.map((c) => ({ date: c.date, key: `c-${c.date}`, node: <p><strong>{c.date} · {bn ? 'চেক-ইন' : 'Check-in'}</strong><br />{c.note}</p> })),
+            ...shownNotes.map((n) => ({ date: n.date, key: `n-${n.date}-${n.kind}-${n.text.slice(0, 24)}`, node: <p><strong>{fd(n.date)} · {kindLabel(n.kind, n.subkind)}</strong>{n.feelings?.length ? ` · ${n.feelings.join(', ')}` : ''}{n.intensity != null ? ` · ${n.intensity}/10` : ''}{n.thoughtTags?.length ? ` · ${bn ? 'ট্যাগ' : 'tags'}: ${n.thoughtTags.join(', ')}` : ''}{n.behaviors?.length ? ` · ${bn ? 'আচরণ' : 'behaviours'}: ${n.behaviors.join(', ')}` : ''}<br />{n.kind === 'cbt' || n.kind === 'quick' ? localizeThoughtNoteText(n.text, lang) : n.text}</p> })),
+            ...notes.map((c) => ({ date: c.date, key: `c-${c.date}`, node: <p><strong>{fd(c.date)} · {bn ? 'চেক-ইন' : 'Check-in'}</strong><br />{c.note}</p> })),
           ].sort((a, b) => a.date.localeCompare(b.date)).map((x) => <li key={x.key}>{x.node}</li>)}
         </ol>
       ) : <p>{bn ? 'এই সময়ে কোনো নোট নেই।' : 'No notes in this period.'}</p>}
@@ -248,12 +294,12 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
 
     <Sec n={13} title={t.s[12]}>
       {extra.drama.length ? <><p>{extra.drama.length} {bn ? 'অনুশীলন' : 'practices'} · {extra.drama.filter((x) => x.exited).length} {bn ? 'বার প্রাপ্তবয়স্ক সাড়ায় বেরিয়ে এসেছেন' : 'Adult exits'} · {bn ? 'ভূমিকা' : 'roles'}: {labelCounts(topCounts(extra.drama.map((x) => x.enteredAs)), (k) => dramaRoleLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
-      <ul className="report-list">{extra.drama.map((x, i) => <li key={i}><p>{x.date} · {dramaRoleLabel(x.enteredAs, lang)} → {x.path.map((r) => dramaRoleLabel(r, lang)).join(' → ')}{x.exited ? (bn ? ' · বেরিয়ে এসেছেন ✓' : ' · exit ✓') : ''}{x.trigger ? ` · ${x.trigger}` : ''}</p></li>)}</ul></> : <p>{bn ? 'এই সময়ে Drama Triangle অনুশীলন নেই।' : 'No Drama Triangle practice in this period.'}</p>}
+      <ul className="report-list">{extra.drama.map((x, i) => <li key={i}><p>{fd(x.date)} · {dramaRoleLabel(x.enteredAs, lang)} → {x.path.map((r) => dramaRoleLabel(r, lang)).join(' → ')}{x.exited ? (bn ? ' · বেরিয়ে এসেছেন ✓' : ' · exit ✓') : ''}{x.trigger ? ` · ${x.trigger}` : ''}</p></li>)}</ul></> : <p>{bn ? 'এই সময়ে Drama Triangle অনুশীলন নেই।' : 'No Drama Triangle practice in this period.'}</p>}
     </Sec>
 
     <Sec n={14} title={t.s[13]}>
       <div className="sources-box">
-        <p>{bn ? 'উৎস' : 'Sources'}: {bn ? 'চেক-ইন' : 'check-ins'} {d.daysLogged}/{daysInPeriod} · CBT {extra.notes.filter((x) => x.kind === 'cbt').length} · {bn ? 'ছোট নোট' : 'quick'} {extra.notes.filter((x) => x.kind === 'quick').length} · {bn ? 'অন্যান্য নোট' : 'other notes'} {extra.notes.filter((x) => x.kind !== 'cbt' && x.kind !== 'quick').length} · {bn ? 'ট্র্যাকার এপিসোড' : 'tracker episodes'} {extra.trackerEpisodes.length} · {bn ? 'ঘুম লগ' : 'sleep logs'} {extra.sleepLogs.length} · {bn ? 'মেজাজ লগ' : 'mood logs'} {extra.moodLogs.length} · Drama {extra.drama.length} · {bn ? 'অনুশীলন' : 'practice'} {practice.length} · {bn ? 'এক্সপোজার ধাপ' : 'exposure steps'} {exposure.length} · {bn ? 'চ্যাট বার্তা (শুধু সংখ্যা)' : 'chat messages (count only)'} {chatTotal}</p>
+        <p>{bn ? 'উৎস' : 'Sources'}: {bn ? 'চেক-ইন' : 'check-ins'} {d.daysLogged}/{daysInPeriod} · CBT {extra.notes.filter((x) => x.kind === 'cbt').length} · {bn ? 'ছোট নোট' : 'quick'} {extra.notes.filter((x) => x.kind === 'quick').length} · {bn ? 'অন্যান্য নোট' : 'other notes'} {extra.notes.filter((x) => x.kind !== 'cbt' && x.kind !== 'quick').length} · {bn ? 'ট্র্যাকার এপিসোড' : 'tracker episodes'} {extra.trackerEpisodes.length} · {bn ? 'ঘুম লগ' : 'sleep logs'} {extra.sleepLogs.length} · {bn ? 'মেজাজ লগ' : 'mood logs'} {extra.moodLogs.length} · Drama {extra.drama.length} · {bn ? 'অনুশীলন' : 'practice'} {practice.length} · {bn ? 'শান্ত করার খেলা' : 'calm games'} {games.length} · {bn ? 'এক্সপোজার ধাপ' : 'exposure steps'} {exposure.length} · {bn ? 'চ্যাট বার্তা (শুধু সংখ্যা)' : 'chat messages (count only)'} {chatTotal}</p>
         <p>{t.chatDisclosure}</p>
         <p>{bn
           ? `বাদ দেওয়া হয়েছে: এই সময়ের বাইরের তথ্য; অসম্পূর্ণ ডিফল্ট (ঘুম ৭ ঘণ্টা / সব-শূন্য সময়) প্রকৃত তথ্য হিসেবে গোনা হয়নি; "নিশ্চিত নয়"/"প্যানিক নয়" এপিসোড প্যানিক হিসেবে গোনা হয়নি; একই এপিসোডের ডুপ্লিকেট রেকর্ড একবার গোনা হয়েছে (${unified.duplicatesMerged}টি মিলানো হয়েছে)। কোনো একক স্কোর বা স্ট্রিক নেই।`

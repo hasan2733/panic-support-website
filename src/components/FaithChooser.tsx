@@ -100,7 +100,7 @@ export default function FaithChooser() {
         </div>
       </fieldset>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 sm:mt-3">
-        <p role="status" className="text-xs leading-relaxed text-mist-400">
+        <p className="text-xs leading-relaxed text-mist-400">
           {faithChoice === null
             ? tr(
                 'No path chosen — only the general motivational notes are shown.',

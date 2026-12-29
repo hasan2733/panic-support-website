@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { preferredScrollBehavior } from '../lib/scroll';
+import { applyAmbientBreathing } from '../lib/comfortPrefs';
 import { useCollection } from '../hooks/useCollection';
 import { useDailyCheckins } from '../hooks/useDailyCheckins';
 import { useSiteContent } from '../hooks/useSiteContent';
@@ -398,6 +399,7 @@ export default function Dashboard({
     done: boolean;
     Icon: ComponentType<{ className?: string }>;
     action?: () => void;
+    hint?: string;
   }[] = [
     {
       id: 'mood',
@@ -414,6 +416,15 @@ export default function Dashboard({
       value: summary.checkinDoneToday ? t('dash.done') : t('dash.notYet'),
       done: summary.checkinDoneToday,
       action: onMore ? () => onMore('checkin') : undefined,
+      // #282: warm empty state for first-time users instead of a bare
+      // "Not yet" tile; the tile itself is the one Start action.
+      hint:
+        !loading && !loadError && checkins.length === 0
+          ? tr(
+              'Start check-in — your first one takes about 2 minutes',
+              'চেক-ইন শুরু করুন — প্রথমটা প্রায় ২ মিনিট লাগে',
+            )
+          : undefined,
     },
     {
       id: 'sleep',
@@ -488,10 +499,25 @@ export default function Dashboard({
       label: t('dash.weekSleepAvg'),
       value:
         summary.avgSleep7 !== null
-          ? tr(`${summary.avgSleep7}h`, `${summary.avgSleep7} ঘণ্টা`)
+          ? `${tr(`${summary.avgSleep7}h`, `${summary.avgSleep7} ঘণ্টা`)} · ${t('dash.sleepNights', { n: summary.sleepNights7 })}`
           : '—',
     },
   ];
+
+  useEffect(() => {
+    applyAmbientBreathing();
+    const onVisibility = () => {
+      if (document.hidden)
+        document.documentElement.setAttribute('data-page-hidden', 'true');
+      else document.documentElement.removeAttribute('data-page-hidden');
+    };
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.documentElement.removeAttribute('data-page-hidden');
+    };
+  }, []);
 
   const weekday = (date: Date) =>
     date.toLocaleDateString(language === 'bn' ? 'bn-BD' : undefined, {
@@ -500,6 +526,9 @@ export default function Dashboard({
 
   return (
     <Screen>
+      {/* #195: slowly breathing ambient wash, Dashboard only. Static
+          under reduced motion / Settings toggle off / hidden tab. */}
+      <div className="ambient ambient-breathing" aria-hidden="true" />
       <div className="mx-auto max-w-3xl space-y-8 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-[88rem]">
         {/* Hero: greeting + crisis actions + mood, full width. */}
         <header className="card-surface rise-in rounded-[2rem] bg-glow-500/10 p-6 sm:p-8">
@@ -527,16 +556,26 @@ export default function Dashboard({
             <button
               type="button"
               onClick={onPanic}
-              className="inline-flex min-h-14 items-center justify-center gap-2.5 rounded-full bg-glow-400 px-7 text-base font-semibold text-on-accent shadow-[0_10px_28px_rgba(36,56,43,0.16)] transition-transform hover:bg-glow-300 active:scale-[0.99]"
+              className="press-feedback inline-flex min-h-14 items-center justify-center gap-2.5 rounded-full bg-glow-400 px-7 text-base font-semibold text-on-accent shadow-[0_10px_28px_rgba(36,56,43,0.16)] hover:bg-glow-300"
             >
               <IconHelp className="h-5 w-5" />
               {t('games.calmNow')}
             </button>
+            {onMore && (
+              <button
+                type="button"
+                onClick={() => onMore('calm-plan')}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-glow-400/40 bg-glow-500/15 px-5 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
+              >
+                <IconHeart className="h-5 w-5" />
+                {tr('My Calm Card', 'আমার শান্ত কার্ড')}
+              </button>
+            )}
             {onEmergency && (
               <button
                 type="button"
                 onClick={onEmergency}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/10 px-5 text-sm font-semibold text-mist-50 hover:bg-rosesoft-300/15"
+                className="press-feedback inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/10 px-5 text-sm font-semibold text-mist-50 hover:bg-rosesoft-300/15"
               >
                 <IconHeart className="h-5 w-5 text-rosesoft-300" />
                 {t('dash.cardReachTitle')}
@@ -670,7 +709,7 @@ export default function Dashboard({
                       ? tr('could not load', 'লোড করা যায়নি')
                       : tile.value
                   }`}
-                  className={`${className} transition-colors hover:border-glow-400/40`}
+                  className={`${className} press-feedback hover:border-glow-400/40`}
                 >
                   {content}
                 </button>
@@ -848,10 +887,48 @@ export default function Dashboard({
                             {day.checkin
                               ? `, ${t('dash.todayCheckin')} ${t('dash.done')}`
                               : ''}
+                            {[
+                              day.mood ? t('dash.todayMood') : null,
+                              day.sleepHours !== null
+                                ? `${t('dash.todaySleep')} ${tr(`${day.sleepHours}h`, `${day.sleepHours} ঘণ্টা`)}`
+                                : null,
+                              day.practices > 0
+                                ? `${t('dash.todayPractice')} ${day.practices}`
+                                : null,
+                              day.episodes > 0
+                                ? `${t('dash.legendEpisodes')} ${day.episodes}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .map((part) => `, ${part}`)
+                              .join('')}
                           </span>
                         </li>
                       ))}
                     </ol>
+                    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-mist-300">
+                      <li className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 rounded-full bg-glow-400 ring-2 ring-glow-400/35"
+                        />
+                        {t('dash.legendCheckin')}
+                      </li>
+                      <li className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 rounded-full bg-glow-400/70"
+                        />
+                        {t('dash.legendActive')}
+                      </li>
+                      <li className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 rounded-full bg-night-700"
+                        />
+                        {t('dash.legendNone')}
+                      </li>
+                    </ul>
                   </Card>
                   {(moods.length > 0 || episodes.length > 0) && (
                     <ProgressTrendChart

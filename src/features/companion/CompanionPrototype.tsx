@@ -176,13 +176,7 @@ interface ChatMessage {
 
 /** Theme tokens: light default, night/midnight overrides (night spec). */
 const THEME_CSS = `
-/* Full-bleed room (ui-design.md §3-5): no stage box, no padded grid,
-   no max-width column. The portrait's own wall/room is extended to
-   every viewport edge by the ambient layer; panel, caption, safety
-   and topbar are quiet glass overlays on that room. The 2.5D plate
-   is height-driven on desktop (a 4:5 plate cover-cropped to 16:9
-   would crop the chin) and feathered wide into its own ambient
-   extension so no rectangle edge survives. */
+/* Full-bleed room; glass overlays. */
 .companion-root{--cp-ink:#eef5ee;--cp-muted:#c7dccb;--cp-accent:#a8d8bc;
 --cp-surface:rgba(255,255,255,.10);--cp-surface-solid:#173a31;
 --cp-border:rgba(238,245,238,.28);--cp-sticky:rgba(10,28,22,.88);
@@ -239,9 +233,7 @@ html[data-theme="night"] .cp-ambient img,html[data-theme="midnight"] .cp-ambient
 .cp-crisis-mode .cp-stage-avatar>div{transform:translateX(-50%) translateY(-5%) scale(.95)}
 .cp-panel{position:absolute;z-index:30;left:0;right:0;bottom:0;display:flex;flex-direction:column;height:var(--cp-sheet-h);max-height:calc(var(--visual-viewport-height,100dvh)*.8);transition:height 240ms cubic-bezier(.22,1,.36,1);background:var(--cp-panel);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);border-top:1px solid var(--cp-panel-border);border-radius:28px 28px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
 .cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.78)}
-/* Controls open (mobile): chat shrinks to a peek so the sheet tiles
-   above it instead of overlapping the transcript; safety row +
-   composer stay pinned and visible in the peek. */
+/* Controls: chat peek, composer pinned. */
 .cp-controls-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.38)}
 .cp-kb .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.62)}
 .cp-panel-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 16px 8px;scrollbar-width:thin;display:flex;flex-direction:column}
@@ -324,6 +316,55 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-crisis-exit button{min-height:48px}
 .cp-panel-footer{max-height:46dvh;overflow-y:auto;overscroll-behavior:contain}
 .cp-crisis-mode .cp-panel-footer{max-height:none;overflow:visible}
+}
+/* Phone-only geometry: larger face, filled middle, subtitle while live. Desktop/tablet unchanged. */
+@media (max-width:767px){
+.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.36)}
+.cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.47);width:min(132vw,calc(var(--visual-viewport-height,100dvh)*.60));-webkit-mask-image:linear-gradient(to right,transparent 0,black 8%,black 92%,transparent 100%),linear-gradient(to bottom,transparent 0,black 4%,black 90%,transparent 100%);mask-image:linear-gradient(to right,transparent 0,black 8%,black 92%,transparent 100%),linear-gradient(to bottom,transparent 0,black 4%,black 90%,transparent 100%)}
+.cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
+.cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}
+.cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
+.cp-kb .cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.34)}
+.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.50)}
+/* Idle chips band above sheet; hidden when another surface owns middle. */
+.cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);margin:0;padding:10px;border:1px solid var(--cp-panel-border);border-radius:24px;background:var(--cp-glass);backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);box-shadow:0 16px 40px rgba(0,0,0,.35)}
+.cp-chips-row{justify-content:center;-webkit-mask-image:none;mask-image:none}
+.cp-chips-row button{flex:1 1 0;min-height:52px;padding-inline:8px}
+.cp-live .cp-chips,.cp-transcript-open .cp-chips,.cp-kb .cp-chips,.cp-controls-open .cp-chips,.cp-crisis-mode .cp-chips{display:none}
+/* Crisis card below chin (46px + 29dvh). */
+.cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}
+.cp-caption-wrap{gap:4px;bottom:calc(var(--cp-sheet-h) + 4px);padding-inline:10px}
+.cp-caption-wrap .cp-live-state{padding:5px 12px;font-size:12px}
+.cp-caption-wrap .cp-caption-card{padding:6px 14px}
+.cp-caption-text{font-size:14px;line-height:1.45}
+html[lang="bn"] .cp-caption-text{line-height:1.5}
+.cp-kb .cp-caption-text{-webkit-line-clamp:1;font-size:14px;line-height:1.45}
+html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
+/* Keyboard: hide pill/caption, transcript carries text. */
+.cp-kb .cp-live-state,.cp-kb .cp-caption-card{display:none}
+.cp-caption-wrap .cp-barge-in button{min-width:96px;padding-inline:18px}
+.cp-panel-scroll{padding:12px 14px 6px}
+/* Live: subtitle overlay, full face visible; transcript returns after. */
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.56)}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel{height:auto;background:transparent;border-top:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-wrap{bottom:calc(172px + env(safe-area-inset-bottom));gap:6px;padding-inline:12px}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.74);padding:10px 16px}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{font-size:16.5px;line-height:1.5;-webkit-line-clamp:3}
+html[lang="bn"] .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{line-height:1.6}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-barge-in button{min-height:44px;min-width:88px;padding-inline:18px}
+}
+/* Short phones: plate/sheet trade height. */
+@media (max-width:767px) and (max-height:700px){
+.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.38)}
+.cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.43)}
+.cp-chips{padding:6px}
+.cp-chips-row button{min-height:44px}
+}
+@media (max-width:767px) and (max-height:620px){
+.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.40)}
+.cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.39)}
+.cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.30)}
 }
 @media (min-width:1024px){
 .companion-root{--cp-inset:24px;--cp-panel-w:400px}
@@ -645,7 +686,7 @@ function LiveStatePill({
   return (
     <p
       aria-hidden
-      className="mx-auto flex w-fit items-center gap-2.5 rounded-full bg-black/55 px-4 py-2 text-[13px] font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur"
+      className="cp-live-state mx-auto flex w-fit items-center gap-2.5 rounded-full bg-black/55 px-4 py-2 text-[13px] font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur"
     >
       {state === 'speaking' && (
         <span aria-hidden className="flex items-center gap-[3px]">
@@ -4219,7 +4260,10 @@ export default function CompanionPrototype({
                   )}
                 </p>
               )}
-              {(listening || speaking || thinking || interrupted) && (
+              {/* Live-mic pill already states the status; showing both
+                  pills grows the stack over the face on short phones. */}
+              {!liveMicLive &&
+                (listening || speaking || thinking || interrupted) && (
                 <LiveStatePill
                   state={
                     listening
@@ -4260,7 +4304,7 @@ export default function CompanionPrototype({
                 </div>
               )}
               {(speaking || thinking) && (
-                <div className="pointer-events-auto flex items-center justify-center gap-2">
+                <div className="cp-barge-in pointer-events-auto flex items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={interruptTurn}

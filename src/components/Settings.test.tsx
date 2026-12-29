@@ -326,6 +326,8 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     expect(
       await screen.findByText('Splash cool water on my face'),
     ).toBeInTheDocument();
+    // #315: persistent last-saved time after a successful save.
+    expect(await screen.findByText(/Last saved:/)).toBeInTheDocument();
     expect(setUserDoc).toHaveBeenCalledWith(
       'user-1',
       'plans',

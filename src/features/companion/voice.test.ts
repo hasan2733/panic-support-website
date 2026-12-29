@@ -803,6 +803,7 @@ import {
   LIVE_MIC_CONSTRAINTS,
   clearSpeechDedupe,
   createSpeechOwner,
+  deviceTtsCharsPerSecond,
   introSpeechKey,
   liveMicVadGate,
   playFixedLine,
@@ -1244,5 +1245,250 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
     expect(SPEECH_CHUNK_PAUSE_MS.gentle).toBeGreaterThan(
       SPEECH_CHUNK_PAUSE_MS.normal,
     );
+  });
+
+  // Device TTS on many Android/iOS engines never fires
+  // onboundary; progress must still move (mouth-timer estimate),
+  // capped and monotonic, with real boundaries re-anchoring it.
+  type FakeUtterance = {
+    text: string;
+    onstart: (() => void) | null;
+    onend: (() => void) | null;
+    onboundary: ((e: { charIndex: number }) => void) | null;
+  };
+  const asUtterances = (u: { text: string }[]) =>
+    u as unknown as FakeUtterance[];
+  const localEn = [
+    {
+      name: 'Microsoft Aria Online (Natural)',
+      lang: 'en-US',
+      localService: true,
+    },
+  ];
+  const expectMonotonic = (values: number[]) => {
+    for (let i = 1; i < values.length; i += 1) {
+      expect(values[i]).toBeGreaterThanOrEqual(values[i - 1]);
+    }
+  };
+
+  it('device TTS with no boundary events still emits estimated progress', () => {
+    vi.useFakeTimers();
+    const utterances = asUtterances(stub(localEn));
+    const progress: number[] = [];
+    const amps: number[] = [];
+    speakDynamic('Take one slow breath.', 'joya', 'en', {
+      onProgress: (p) => progress.push(p),
+      onAmplitude: (a) => amps.push(a),
+    });
+    expect(utterances).toHaveLength(1);
+    utterances[0].onstart?.();
+    vi.advanceTimersByTime(500);
+    // ~12 chars/sec at normal pace over a 21-char chunk.
+    expect(progress.length).toBeGreaterThan(1);
+    expect(progress[progress.length - 1]).toBeGreaterThan(0.2);
+    expect(progress[progress.length - 1]).toBeLessThan(0.4);
+    expect(amps.length).toBeGreaterThan(1); // mouth timer still drives amplitude
+    vi.advanceTimersByTime(500);
+    expect(progress[progress.length - 1]).toBeGreaterThan(0.45);
+    expectMonotonic(progress);
+  });
+
+  it('estimated progress caps at 0.98 of the chunk; only onend completes it', () => {
+    vi.useFakeTimers();
+    const utterances = asUtterances(stub(localEn));
+    const progress: number[] = [];
+    const onEnd = vi.fn();
+    speakDynamic('Take one slow breath.', 'joya', 'en', {
+      onProgress: (p) => progress.push(p),
+      onEnd,
+    });
+    utterances[0].onstart?.();
+    vi.advanceTimersByTime(5000); // well past the estimated duration
+    expect(progress[progress.length - 1]).toBeCloseTo(0.98, 5);
+    expect(Math.max(...progress)).toBeLessThanOrEqual(0.98);
+    const atCap = progress.length;
+    vi.advanceTimersByTime(1000);
+    expect(progress).toHaveLength(atCap); // no repeated capped emissions
+    utterances[0].onboundary?.({ charIndex: 21 }); // even a final boundary caps
+    expect(progress[progress.length - 1]).toBeLessThanOrEqual(0.98);
+    utterances[0].onend?.();
+    expect(progress[progress.length - 1]).toBe(1);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expectMonotonic(progress);
+  });
+
+  it('a late boundary behind the estimate never regresses and slows growth', () => {
+    vi.useFakeTimers();
+    const utterances = asUtterances(stub(localEn));
+    const progress: number[] = [];
+    speakDynamic('Take one slow breath.', 'joya', 'en', {
+      onProgress: (p) => progress.push(p),
+    });
+    utterances[0].onstart?.();
+    vi.advanceTimersByTime(1000);
+    const estimated = progress[progress.length - 1];
+    expect(estimated).toBeGreaterThan(0.5);
+    // Real voice is only at char 5: hold, do not jump back.
+    utterances[0].onboundary?.({ charIndex: 5 });
+    expect(progress[progress.length - 1]).toBe(estimated);
+    const heldCount = progress.length;
+    vi.advanceTimersByTime(500);
+    // Re-anchored at char 5 with a recalibrated slower pace, the
+    // estimate has not caught back up yet: progress holds.
+    expect(progress).toHaveLength(heldCount);
+    vi.advanceTimersByTime(1500);
+    expect(progress[progress.length - 1]).toBeGreaterThan(estimated);
+    expectMonotonic(progress);
+  });
+
+  it('an ahead boundary jumps forward and the estimate continues from it', () => {
+    vi.useFakeTimers();
+    const utterances = asUtterances(stub(localEn));
+    const progress: number[] = [];
+    speakDynamic('Take one slow breath.', 'joya', 'en', {
+      onProgress: (p) => progress.push(p),
+    });
+    utterances[0].onstart?.();
+    vi.advanceTimersByTime(200);
+    expect(progress[progress.length - 1]).toBeLessThan(0.2);
+    utterances[0].onboundary?.({ charIndex: Number.NaN });
+    expect(progress.every(Number.isFinite)).toBe(true);
+    utterances[0].onboundary?.({ charIndex: 15 });
+    expect(progress[progress.length - 1]).toBeCloseTo(15 / 21, 5);
+    vi.advanceTimersByTime(200);
+    expect(progress[progress.length - 1]).toBeGreaterThan(15 / 21);
+    expect(progress[progress.length - 1]).toBeLessThanOrEqual(0.98);
+    expectMonotonic(progress);
+  });
+
+  it('a boundary before onstart is not reset by onstart', () => {
+    vi.useFakeTimers();
+    const utterances = asUtterances(stub(localEn));
+    const progress: number[] = [];
+    speakDynamic('Take one slow breath.', 'joya', 'en', {
+      onProgress: (p) => progress.push(p),
+    });
+    utterances[0].onboundary?.({ charIndex: 10 });
+    expect(progress[progress.length - 1]).toBeCloseTo(10 / 21, 5);
+    utterances[0].onstart?.();
+    vi.advanceTimersByTime(500);
+    expect(progress[progress.length - 1]).toBeGreaterThan(10 / 21);
+    expectMonotonic(progress);
+  });
+
+  it('stop mid-estimate clears the timer; late boundary/onend cannot resurrect it', () => {
+    vi.useFakeTimers();
+    const utterances = asUtterances(stub(localEn));
+    const progress: number[] = [];
+    const amps: number[] = [];
+    const onEnd = vi.fn();
+    const { handle } = speakDynamic('Take one slow breath.', 'joya', 'en', {
+      onProgress: (p) => progress.push(p),
+      onAmplitude: (a) => amps.push(a),
+      onEnd,
+    });
+    utterances[0].onstart?.();
+    vi.advanceTimersByTime(500);
+    expect(progress[progress.length - 1]).toBeGreaterThan(0);
+    expect(progress[progress.length - 1]).toBeLessThan(1);
+    handle.stop(); // mute / barge-in / crisis path
+    const synth = window.speechSynthesis as unknown as {
+      cancel: ReturnType<typeof vi.fn>;
+    };
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(amps[amps.length - 1]).toBe(0);
+    expect(progress[progress.length - 1]).toBe(1);
+    const progressCount = progress.length;
+    const ampCount = amps.length;
+    vi.advanceTimersByTime(2000);
+    utterances[0].onboundary?.({ charIndex: 3 });
+    utterances[0].onend?.();
+    expect(progress).toHaveLength(progressCount);
+    expect(amps).toHaveLength(ampCount);
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  it('multi-chunk device TTS: estimate crosses chunks monotonically to 1', () => {
+    vi.useFakeTimers();
+    const utterances = asUtterances(stub(localEn));
+    const progress: number[] = [];
+    const onEnd = vi.fn();
+    speakDynamic('I am here with you. Breathe slowly now.', 'joya', 'en', {
+      onProgress: (p) => progress.push(p),
+      onEnd,
+    });
+    expect(utterances).toHaveLength(1);
+    utterances[0].onstart?.();
+    vi.advanceTimersByTime(800);
+    expect(progress[progress.length - 1]).toBeGreaterThan(0);
+    expect(progress[progress.length - 1]).toBeLessThan(0.5);
+    utterances[0].onend?.();
+    // Exact end of chunk 1 (19 of 39 joined chars), not yet 1.
+    expect(progress[progress.length - 1]).toBeCloseTo(19 / 39, 5);
+    vi.advanceTimersByTime(SPEECH_CHUNK_PAUSE_MS.normal);
+    expect(utterances).toHaveLength(2);
+    utterances[1].onstart?.();
+    vi.advanceTimersByTime(500);
+    expect(progress[progress.length - 1]).toBeGreaterThan(19 / 39);
+    expect(progress[progress.length - 1]).toBeLessThan(1);
+    utterances[1].onend?.();
+    expect(progress[progress.length - 1]).toBe(1);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expectMonotonic(progress);
+  });
+
+  it('EN/BN calibration: Bangla starts slower, pace rate scales the estimate', () => {
+    expect(deviceTtsCharsPerSecond('bn', 0.9)).toBeLessThan(
+      deviceTtsCharsPerSecond('en', 0.9),
+    );
+    expect(
+      deviceTtsCharsPerSecond('en', SPEECH_PACE_RATE['panic-guide']),
+    ).toBeLessThan(deviceTtsCharsPerSecond('en', SPEECH_PACE_RATE.normal));
+    expect(deviceTtsCharsPerSecond('en', 0.9)).toBeCloseTo(
+      deviceTtsCharsPerSecond('en', 1) * 0.9,
+      10,
+    );
+    // Behavioural: a Bangla device utterance with no boundaries moves too.
+    vi.useFakeTimers();
+    const utterances = asUtterances(
+      stub([
+        {
+          name: 'Microsoft Nabanita Online (Natural)',
+          lang: 'bn-BD',
+          localService: true,
+        },
+      ]),
+    );
+    const progress: number[] = [];
+    speakDynamic('আমি আপনার পাশে আছি, ধীরে শ্বাস নিন।', 'joya', 'bn', {
+      onProgress: (p) => progress.push(p),
+    });
+    expect(utterances).toHaveLength(1);
+    utterances[0].onstart?.();
+    vi.advanceTimersByTime(1000);
+    expect(progress[progress.length - 1]).toBeGreaterThan(0.15);
+    expect(progress[progress.length - 1]).toBeLessThan(0.5);
+    expectMonotonic(progress);
+  });
+
+  it('no estimate before onstart; never-start watchdog still falls through', () => {
+    vi.useFakeTimers();
+    const utterances = asUtterances(stub(localEn));
+    const progress: number[] = [];
+    const { plan } = speakDynamic(
+      'I am here with you.',
+      'joya',
+      'en',
+      { onProgress: (p) => progress.push(p) },
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    expect(plan).toEqual(['device', 'google-translate']);
+    expect(utterances).toHaveLength(1);
+    vi.advanceTimersByTime(1000); // queued/never started: no fake progress
+    expect(progress).toEqual([]);
+    vi.advanceTimersByTime(2001); // 3s start watchdog
+    expect(FakeAudio2.instances.length).toBeGreaterThan(0);
+    expect(FakeAudio2.instances[0].src).toContain('tl=en');
   });
 });

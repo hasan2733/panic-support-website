@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FAITH_CHOICE_STORAGE_KEY,
   faithPromptSuffix,
@@ -162,5 +162,44 @@ describe('faith prompt suffix (#350)', () => {
       expect(suffix).toContain('NEVER generate, quote');
       expect(suffix).toContain('Never assume or infer');
     }
+  });
+});
+
+describe('faith choice privacy promises (#510)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    __resetActiveDataScopeForTests();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('the prompt suffix is byte-identical for all three faith paths', () => {
+    // Identical text cannot reveal which tradition was chosen.
+    const suffixes = (['islam', 'hinduism', 'christianity'] as const).map(
+      (choice) => faithPromptSuffix(choice),
+    );
+    expect(suffixes[1]).toBe(suffixes[0]);
+    expect(suffixes[2]).toBe(suffixes[0]);
+    for (const name of ['Islam', 'Hinduism', 'Christianity', 'Muslim', 'Hindu', 'Christian']) {
+      expect(suffixes[0]).not.toContain(name);
+    }
+    expect(faithPromptSuffix('secular')).not.toBe(suffixes[0]);
+    expect(faithPromptSuffix(null)).not.toBe(suffixes[0]);
+  });
+
+  it('writing and clearing the choice makes no network/Firestore call', () => {
+    const fetchSpy = vi.fn(async () => {
+      throw new Error('network must not be used');
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    for (const choice of ['islam', 'hinduism', 'christianity', 'secular'] as const) {
+      writeFaithChoice(choice, 'user-a');
+      expect(readFaithChoice('user-a')).toBe(choice);
+    }
+    writeFaithChoice(null, 'user-a');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // Device-local keys only: nothing else was written anywhere.
+    expect(localStorage.length).toBe(0);
   });
 });

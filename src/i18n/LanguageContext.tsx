@@ -54,6 +54,16 @@ const en = {
   'nav.community': 'Community',
   'nav.navigation': 'Navigation',
   'nav.skipToMain': 'Skip to main content',
+  'shortcuts.title': 'Keyboard shortcuts',
+  'shortcuts.intro': 'A few calm ways to move around with the keyboard.',
+  'shortcuts.openHelp': 'Open this shortcut help',
+  'shortcuts.openCheckIn': 'Open Daily Check-in',
+  'shortcuts.closeDialog': 'Close the open dialog',
+  'shortcuts.moveFocus': 'Move between controls',
+  'shortcuts.soundGarden': 'Play a Sound Garden stone',
+  'shortcuts.sendChat': 'Send the chat message',
+  'shortcuts.newLineChat': 'Start a new line in chat',
+  'shortcuts.close': 'Close',
   'nav.collapse': 'Collapse navigation',
   'nav.expand': 'Expand navigation',
   'nav.calmSpace': 'Calm space',
@@ -101,7 +111,7 @@ const en = {
   'chat.quickPrompts': 'Quick prompts',
   'chat.supportPanel': 'Quick support and starter prompts',
   'chat.privacyNote':
-    'Privacy: cloud AI chat sends your messages to an external AI provider (Keyless AI or OpenRouter) to generate replies. The Offline CBT Guide stays fully on this device and sends nothing.',
+    'Privacy: cloud AI chat sends your messages to an external AI provider (Keyless AI or OpenRouter) to generate replies. Before sending, this device removes personal details it recognises, such as phone numbers, emails, exact addresses and codes — a best effort, not a guarantee, so please avoid sharing sensitive details. The Offline CBT Guide stays fully on this device and sends nothing.',
   'chat.autoRouteSwitching':
     '{from} is busy right now — trying {to} instead. No need to resend your message.',
   'chat.autoRouteSwitched':
@@ -229,6 +239,11 @@ const en = {
   'dash.weekActive': 'Active days',
   'dash.weekCheckins': 'Check-ins',
   'dash.weekSleepAvg': 'Avg sleep',
+  'dash.sleepNights': '{n, plural, one {# night} other {# nights}}',
+  'dash.legendCheckin': 'Check-in day',
+  'dash.legendActive': 'Active day',
+  'dash.legendNone': 'No log yet',
+  'dash.legendEpisodes': 'Episodes',
   'dash.ofSeven': '{n} of 7',
   'dash.welcomeTitle': 'Welcome — start small',
   'dash.welcomeBody':
@@ -286,7 +301,8 @@ const en = {
   'worry.tab': 'Worry balloon',
   'worry.intro':
     'Write one worry, or pick a phrase, then let it float away.',
-  'worry.privacy': 'This stays on your screen only. Nothing is saved or sent.',
+  'worry.privacy':
+    'Your worry stays on your screen only and is never saved or sent. Only a count of released balloons is kept in your practice history.',
   'worry.inputLabel': 'Your worry',
   'worry.placeholder': 'Type a worry here…',
   'worry.presetsLabel': 'Quick phrases',
@@ -313,10 +329,11 @@ const en = {
   'garden.listening': 'Gentle tones are playing. Stop any time.',
   'garden.listeningStopped': 'Listening stopped.',
   'garden.privacy':
-  'Only your mute choice is saved, on this device. Nothing is sent anywhere.',
+  'Your mute and volume choices are saved on this device, and a count of stone plays is kept in your practice history. Nothing else is sent anywhere.',
   'reset.intro': 'A short guided reset for a panic wave. One small step at a time — skip anything that does not help.',
   'reset.start': 'Start the reset',
-  'reset.privacy': 'This stays on your screen only. Nothing is saved or sent.',
+  'reset.privacy':
+    'This stays on your screen. Finishing keeps only a count in your practice history — nothing else is saved or sent.',
   'reset.stepOf': 'Step {current} of {total}',
   'reset.shouldersTitle': 'Drop your shoulders',
   'reset.shouldersBody': 'Unclench your jaw. Let your shoulders fall away from your ears. Shake your hands out gently if that helps.',
@@ -352,6 +369,8 @@ const en = {
   'panic.patternCalm': 'Calm 4–6',
   'panic.patternBox': 'Box 4–4–4–4',
   'panic.patternRelax': 'Relax 4–7–8',
+  'panic.patternCoherent': 'Coherent 5.5–5.5',
+  'panic.patternTriangle': 'Triangle 4–4–4',
   'panic.startBreathing': 'Start breathing guide',
   'panic.breatheIn': 'Breathe in',
   'panic.hold': 'Hold',
@@ -535,6 +554,16 @@ const bn: Partial<Record<StringKey, string>> = {
   'nav.community': 'কমিউনিটি',
   'nav.navigation': 'নেভিগেশন',
   'nav.skipToMain': 'মূল বিষয়বস্তুতে যান',
+  'shortcuts.title': 'কীবোর্ড শর্টকাট',
+  'shortcuts.intro': 'কীবোর্ড দিয়ে চলাচলের কয়েকটি সহজ উপায়।',
+  'shortcuts.openHelp': 'এই শর্টকাট সাহায্য খুলুন',
+  'shortcuts.openCheckIn': 'দৈনিক চেক-ইন খুলুন',
+  'shortcuts.closeDialog': 'খোলা ডায়ালগ বন্ধ করুন',
+  'shortcuts.moveFocus': 'কন্ট্রোলগুলোর মধ্যে যান',
+  'shortcuts.soundGarden': 'সাউন্ড গার্ডেনের পাথর বাজান',
+  'shortcuts.sendChat': 'চ্যাট বার্তা পাঠান',
+  'shortcuts.newLineChat': 'চ্যাটে নতুন লাইন শুরু করুন',
+  'shortcuts.close': 'বন্ধ করুন',
   'nav.collapse': 'নেভিগেশন ছোট করুন',
   'nav.expand': 'নেভিগেশন বড় করুন',
   'nav.calmSpace': 'শান্ত জায়গা',
@@ -582,7 +611,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'chat.quickPrompts': 'তৈরি বাক্য',
   'chat.supportPanel': 'সহায়তা ও শুরু করার তৈরি বাক্য',
   'chat.privacyNote':
-    'গোপনীয়তা: ক্লাউড AI চ্যাট উত্তর তৈরির জন্য আপনার বার্তা বাইরের AI প্রোভাইডারের কাছে পাঠায় (Keyless AI বা OpenRouter)। Offline CBT Guide সম্পূর্ণ এই ডিভাইসেই থাকে, কিছুই পাঠায় না।',
+    'গোপনীয়তা: ক্লাউড AI চ্যাট উত্তর তৈরির জন্য আপনার বার্তা বাইরের AI প্রোভাইডারের কাছে পাঠায় (Keyless AI বা OpenRouter)। পাঠানোর আগে এই ডিভাইস চেনা ব্যক্তিগত তথ্য সরিয়ে দেয়, যেমন ফোন নম্বর, ইমেইল, সঠিক ঠিকানা আর কোড — এটি সর্বোচ্চ চেষ্টা, নিশ্চয়তা নয়, তাই সংবেদনশীল তথ্য না দেওয়াই ভালো। Offline CBT Guide সম্পূর্ণ এই ডিভাইসেই থাকে, কিছুই পাঠায় না।',
   'chat.autoRouteSwitching':
     '{from} এখন ব্যস্ত আছে — তার বদলে {to} দিয়ে চেষ্টা করছি। আপনার বার্তা আবার পাঠাতে হবে না।',
   'chat.autoRouteSwitched':
@@ -707,6 +736,11 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.weekActive': 'সক্রিয় দিন',
   'dash.weekCheckins': 'চেক-ইন',
   'dash.weekSleepAvg': 'গড় ঘুম',
+  'dash.sleepNights': '{n, plural, other {# রাত}}',
+  'dash.legendCheckin': 'চেক-ইনের দিন',
+  'dash.legendActive': 'সক্রিয় দিন',
+  'dash.legendNone': 'এখনও লেখা হয়নি',
+  'dash.legendEpisodes': 'প্যানিক পর্ব',
   'dash.ofSeven': '৭ দিনের {n} দিন',
   'dash.welcomeTitle': 'স্বাগতম — ছোট করে শুরু করুন',
   'dash.welcomeBody':
@@ -765,7 +799,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'worry.intro':
     'একটি দুশ্চিন্তা লিখুন, বা একটি বাক্য বেছে নিন, তারপর তাকে ভেসে যেতে দিন।',
   'worry.privacy':
-    'এটি শুধু আপনার স্ক্রিনেই থাকে। কিছুই সংরক্ষিত বা পাঠানো হয় না।',
+    'আপনার দুশ্চিন্তা শুধু আপনার স্ক্রিনেই থাকে, কখনো সংরক্ষিত বা পাঠানো হয় না। শুধু ভেসে যাওয়া বেলুনের সংখ্যা আপনার অনুশীলনের ইতিহাসে থাকে।',
   'worry.inputLabel': 'আপনার দুশ্চিন্তা',
   'worry.placeholder': 'এখানে একটি দুশ্চিন্তা লিখুন…',
   'worry.presetsLabel': 'তৈরি বাক্য',
@@ -792,10 +826,11 @@ const bn: Partial<Record<StringKey, string>> = {
   'garden.listening': 'মৃদু সুর বাজছে। যেকোনো সময় থামাতে পারেন।',
   'garden.listeningStopped': 'শোনা বন্ধ হয়েছে।',
   'garden.privacy':
-  'শুধু শব্দ বন্ধ/চালুর পছন্দটি এই ডিভাইসে সংরক্ষিত থাকে। কোথাও কিছু পাঠানো হয় না।',
+  'শব্দ বন্ধ/চালু আর শব্দের মাত্রার পছন্দ এই ডিভাইসে সংরক্ষিত থাকে, আর পাথর বাজানোর সংখ্যা আপনার অনুশীলনের ইতিহাসে থাকে। আর কিছু কোথাও পাঠানো হয় না।',
   'reset.intro': 'প্যানিকের ঢেউয়ের জন্য একটি ছোট গাইডেড রিসেট। একবারে একটি ছোট ধাপ — যেটা সাহায্য করে না, সেটা বাদ দিন।',
   'reset.start': 'রিসেট শুরু করুন',
-  'reset.privacy': 'এটি শুধু আপনার স্ক্রিনেই থাকে। কিছুই সংরক্ষিত বা পাঠানো হয় না।',
+  'reset.privacy':
+    'এটি আপনার স্ক্রিনেই থাকে। শেষ করলে শুধু একটি সংখ্যা আপনার অনুশীলনের ইতিহাসে থাকে — আর কিছু সংরক্ষিত বা পাঠানো হয় না।',
   'reset.stepOf': 'ধাপ {current} / {total}',
   'reset.shouldersTitle': 'কাঁধ নামিয়ে দিন',
   'reset.shouldersBody': 'চোয়ালের টান ছেড়ে দিন। কাঁধ দুটো কান থেকে নিচে নামতে দিন। সাহায্য হলে হাত দুটো আলতো করে ঝাঁকিয়ে নিন।',
@@ -831,6 +866,8 @@ const bn: Partial<Record<StringKey, string>> = {
   'panic.patternCalm': 'শান্ত 4–6',
   'panic.patternBox': 'বক্স 4–4–4–4',
   'panic.patternRelax': 'রিল্যাক্স 4–7–8',
+  'panic.patternCoherent': 'সমন্বিত 5.5–5.5',
+  'panic.patternTriangle': 'ত্রিভুজ 4–4–4',
   'panic.startBreathing': 'শ্বাসের গাইড শুরু করুন',
   'panic.breatheIn': 'শ্বাস নিন',
   'panic.hold': 'ধরে রাখুন',

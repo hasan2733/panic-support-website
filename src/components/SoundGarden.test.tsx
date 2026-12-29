@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import SoundGarden, { SOUND_GARDEN_MUTED_KEY } from './SoundGarden';
+import SoundGarden, {
+  SOUND_GARDEN_MUTED_KEY,
+  SOUND_GARDEN_VOLUME_KEY,
+} from './SoundGarden';
 import { LANGUAGE_STORAGE_KEY } from '../i18n/LanguageContext';
 
 /**
@@ -33,6 +36,7 @@ class MockAudioContext {
   currentTime = 0;
   destination = {};
   oscillators: MockOscillator[] = [];
+  gains: MockGain[] = [];
   resume = vi.fn(() => Promise.resolve());
   close = vi.fn(() => {
     this.state = 'closed';
@@ -50,7 +54,9 @@ class MockAudioContext {
   }
 
   createGain() {
-    return new MockGain();
+    const gain = new MockGain();
+    this.gains.push(gain);
+    return gain;
   }
 }
 
@@ -135,12 +141,8 @@ describe('SoundGarden', () => {
     });
     expect(totalOscillators()).toBe(3);
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Stop listening' }),
-    );
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Listening stopped.',
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stop listening' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Listening stopped.');
     act(() => {
       vi.advanceTimersByTime(1600 * 5);
     });
@@ -208,7 +210,12 @@ describe('SoundGarden', () => {
         <select aria-label="Choice">
           <option value="1">One</option>
         </select>
-        <div aria-label="Editor" role="textbox" contentEditable suppressContentEditableWarning />
+        <div
+          aria-label="Editor"
+          role="textbox"
+          contentEditable
+          suppressContentEditableWarning
+        />
       </>,
     );
     for (const label of ['Name', 'Note', 'Choice', 'Editor']) {
@@ -216,6 +223,99 @@ describe('SoundGarden', () => {
     }
     expect(MockAudioContext.instances).toHaveLength(0);
     expect(totalOscillators()).toBe(0);
+  });
+
+  it('volume slider defaults to 100, persists, and scales the master gain (#323)', () => {
+    render(<SoundGarden />);
+    const slider = screen.getByRole('slider', {
+      name: 'Sound Garden volume',
+    });
+    expect(slider).toHaveValue('100');
+    expect(slider).toHaveAttribute('aria-valuetext', '100 percent');
+    expect(slider.className).toContain('min-h-11');
+
+    fireEvent.change(slider, { target: { value: '40' } });
+    expect(localStorage.getItem(SOUND_GARDEN_VOLUME_KEY)).toBe('40');
+    expect(slider).toHaveAttribute('aria-valuetext', '40 percent');
+
+    // First tap creates the context at 40% of the 0.12 master gain.
+    fireEvent.click(screen.getByRole('button', { name: 'Tone stone 1' }));
+    const master = MockAudioContext.instances[0].gains[0];
+    expect(master.gain.value).toBeCloseTo(0.048);
+
+    // Moving the slider live-updates the same master gain for all stones.
+    fireEvent.change(slider, { target: { value: '25' } });
+    expect(master.gain.value).toBeCloseTo(0.03);
+    expect(localStorage.getItem(SOUND_GARDEN_VOLUME_KEY)).toBe('25');
+  });
+
+  it('restores stored volume and clamps or rejects bad stored values (#323)', () => {
+    localStorage.setItem(SOUND_GARDEN_VOLUME_KEY, '30');
+    const { unmount } = render(<SoundGarden />);
+    expect(
+      screen.getByRole('slider', { name: 'Sound Garden volume' }),
+    ).toHaveValue('30');
+    unmount();
+
+    localStorage.setItem(SOUND_GARDEN_VOLUME_KEY, '250');
+    const second = render(<SoundGarden />);
+    expect(
+      screen.getByRole('slider', { name: 'Sound Garden volume' }),
+    ).toHaveValue('100');
+    second.unmount();
+
+    localStorage.setItem(SOUND_GARDEN_VOLUME_KEY, 'loud');
+    render(<SoundGarden />);
+    expect(
+      screen.getByRole('slider', { name: 'Sound Garden volume' }),
+    ).toHaveValue('100');
+  });
+
+  it('mute and volume are independent of each other (#323)', () => {
+    render(<SoundGarden />);
+    const slider = screen.getByRole('slider', {
+      name: 'Sound Garden volume',
+    });
+    fireEvent.change(slider, { target: { value: '40' } });
+
+    // Muting keeps the slider and its stored value untouched.
+    fireEvent.click(screen.getByRole('button', { name: 'Mute sound' }));
+    expect(slider).toHaveValue('40');
+    expect(localStorage.getItem(SOUND_GARDEN_VOLUME_KEY)).toBe('40');
+    expect(localStorage.getItem(SOUND_GARDEN_MUTED_KEY)).toBe('true');
+
+    // Adjusting while muted does not unmute; stones stay silent.
+    fireEvent.change(slider, { target: { value: '60' } });
+    expect(
+      screen.getByRole('button', { name: 'Unmute sound' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tone stone 1' }));
+    expect(MockAudioContext.instances).toHaveLength(0);
+
+    // Unmuting restores exactly the volume left on the slider.
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute sound' }));
+    expect(slider).toHaveValue('60');
+    fireEvent.click(screen.getByRole('button', { name: 'Tone stone 1' }));
+    expect(MockAudioContext.instances[0].gains[0].gain.value).toBeCloseTo(
+      0.072,
+    );
+  });
+
+  it('volume slider and mute are keyboard reachable (#323)', () => {
+    render(<SoundGarden />);
+    const slider = screen.getByRole('slider', {
+      name: 'Sound Garden volume',
+    });
+    slider.focus();
+    expect(slider).toHaveFocus();
+    // Native range input: arrow keys are handled by the browser; the
+    // number-key stone shortcuts must not fire while it is focused.
+    fireEvent.keyDown(slider, { key: '1' });
+    expect(totalOscillators()).toBe(0);
+    const mute = screen.getByRole('button', { name: 'Mute sound' });
+    mute.focus();
+    expect(mute).toHaveFocus();
+    expect(mute.className).toContain('min-h-11');
   });
 
   it('uses Bangla strings when the language is Bangla', () => {
@@ -228,5 +328,12 @@ describe('SoundGarden', () => {
     expect(
       screen.getByText('কীবোর্ড: পাথর বাজাতে 1–7 চাপুন।'),
     ).toBeInTheDocument();
+    const slider = screen.getByRole('slider', {
+      name: 'সাউন্ড গার্ডেনের শব্দের মাত্রা',
+    });
+    expect(slider).toHaveAttribute('aria-valuetext', '১০০ শতাংশ');
+    fireEvent.change(slider, { target: { value: '40' } });
+    expect(slider).toHaveAttribute('aria-valuetext', '৪০ শতাংশ');
+    expect(screen.getByText('শব্দের মাত্রা')).toBeInTheDocument();
   });
 });

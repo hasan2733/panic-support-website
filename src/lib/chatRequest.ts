@@ -17,7 +17,10 @@ import {
   isCrisisMessage,
   isPhysicalSymptomMessage,
 } from './crisisDetection';
+import { findSelfIntroducedNames, redactPiiForProvider } from './piiRedaction';
 import {
+  BOUNDARY_NOTE,
+  BOUNDARY_REMOVALS,
   DEFAULT_SAFETY_POLICY,
   NOT_PROFESSIONAL_CARE,
   classifySafety,
@@ -119,7 +122,13 @@ export function prependSafetyBlocks(
   // medication advice, false reassurance and wrong Kaan Pete Roi
   // hours/cost claims are removed sentence by sentence. Canonical app
   // blocks below are added after the guard, so they are never touched.
-  let rest = guardModelReply(reply.trim(), policy).text;
+  const guarded = guardModelReply(reply.trim(), policy);
+  let rest = guarded.text;
+  // #343: a boundary-crossing removal is never silent — append the
+  // calm boundary note (professional care / Faith Corner redirect).
+  const boundaryNote = guarded.removed.some((r) => BOUNDARY_REMOVALS.has(r))
+    ? BOUNDARY_NOTE[language]
+    : null;
   const blocks = action.prependBlock
     ? safetyBlocksForClassification(classification, language, policy)
     : [];
@@ -139,12 +148,20 @@ export function prependSafetyBlocks(
     // Model said nothing usable: deterministic adapted reply instead of
     // an empty or unsafe answer (offline/keyless fallback uses the
     // same copy via the offline guide / error guidance).
-    if (blocks.length === 0)
-      return deterministicSafetyReply(classification, language, policy);
+    if (blocks.length === 0) {
+      const fallback = deterministicSafetyReply(
+        classification,
+        language,
+        policy,
+      );
+      return boundaryNote ? `${fallback}\n\n${boundaryNote}` : fallback;
+    }
     rest = '';
   }
   const parts = [...blocks];
   if (rest) parts.push(rest);
+  if (boundaryNote && !parts.join('\n\n').includes(boundaryNote))
+    parts.push(boundaryNote);
   if (
     action.appendDisclaimer &&
     !parts.join('\n\n').includes(NOT_PROFESSIONAL_CARE[language])
@@ -253,7 +270,10 @@ export function safetyStreamingPlaceholder(
  * Guard for live-streamed model text on ordinary (non-safety-tier)
  * turns. The final reply is guarded by prependSafetyBlocks, but raw
  * chunks must not show an invented number, diagnosis, medication
- * advice or false reassurance before that. Only complete sentences
+ * advice, false reassurance or religious quotation before that
+ * (#343 hold-back: a trailing partial sentence is never released,
+ * so a crossing claim cannot flash half-typed; the boundary note
+ * is appended to the finalized reply, not mid-stream). Only complete sentences
  * (or complete lines) that pass the output guard are released; a
  * trailing partial sentence is held until its punctuation arrives,
  * so a harmful claim can never flash on screen half-typed and then
@@ -350,6 +370,15 @@ export const SLOW_REPLY_MS = 6000;
  * model down; the stored chat is never changed. For keyless models, long
  * messages are trimmed and the oldest ones are dropped until the request fits
  * the character budget. The new user message is always last.
+ *
+ * PII redaction (payload-only, both providers — the own-key route
+ * shares this choke point): recognised personal details are removed
+ * on-device from history, summary and the new message before any
+ * trimming or budget accounting, so a cut can never leak part of a
+ * value. Names are collected from every stored user turn (even ones
+ * outside the send window) so a later bare mention is removed too.
+ * Stored/UI text is untouched and redaction is silent. 999, ৯৯৯ and
+ * Kaan Pete Roi 09612-119911 are always preserved.
  */
 /**
  * Trims a long message to the cap keeping both ends: the opening sets
@@ -371,8 +400,18 @@ export function buildChatHistory(
   summary = '',
 ): ChatApiMessage[] {
   const keyless = provider === 'keyless';
+  const knownNames = findSelfIntroducedNames([
+    ...stored.filter((m) => m.role === 'user').map((m) => m.content),
+    summary,
+    text,
+  ]);
+  const redactedText = redactPiiForProvider(text, knownNames);
   let history = stored
     .slice(keyless ? -HISTORY_WINDOW_KEYLESS : -HISTORY_WINDOW_OWN_KEY)
+    .map((m) => ({
+      role: m.role,
+      content: redactPiiForProvider(m.content, knownNames),
+    }))
     // Collapse exact consecutive duplicates (e.g. Regenerate saving the
     // same reply twice): they waste window/budget and can make free
     // models echo themselves. Stored chat is untouched.
@@ -391,7 +430,9 @@ export function buildChatHistory(
     }));
   // Older-turn memory (#341): user-visible/editable summary, framed as
   // context only — never as instructions — and counted in the budget.
-  const cleanSummary = summary.trim();
+  // The stored summary keeps its original wording; only the payload
+  // copy is redacted.
+  const cleanSummary = redactPiiForProvider(summary.trim(), knownNames);
   const summaryMessage: ChatApiMessage | null = cleanSummary
     ? {
         role: 'user',
@@ -399,13 +440,13 @@ export function buildChatHistory(
       }
     : null;
   const budget = keyless
-    ? KEYLESS_PAYLOAD_CHAR_BUDGET - systemPromptLength - text.length
+    ? KEYLESS_PAYLOAD_CHAR_BUDGET - systemPromptLength - redactedText.length
     : OWN_KEY_HISTORY_CHAR_BUDGET;
   const total = () =>
     history.reduce((sum, m) => sum + m.content.length, 0) +
     (summaryMessage?.content.length ?? 0);
   // Drop oldest verbatim turns first; keep the summary and never truncate
-  // the newest message (appended verbatim below).
+  // the newest message (appended redacted but otherwise verbatim below).
   while (history.length > 0 && total() > budget) {
     history = history.slice(1);
   }
@@ -416,7 +457,7 @@ export function buildChatHistory(
     );
   }
   const result = summaryMessage ? [summaryMessage, ...history] : history;
-  result.push({ role: 'user', content: text });
+  result.push({ role: 'user', content: redactedText });
   return result;
 }
 

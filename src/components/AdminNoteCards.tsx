@@ -5,7 +5,7 @@
 import { useLanguage } from '../i18n/LanguageContext';
 import { sanitizeHttpUrl } from '../lib/admin';
 import type { SiteContentItem } from '../types';
-import { Card, fmtDate } from './ui';
+import { Card, fmtDate, NewTabHint } from './ui';
 
 export function AdminNoteCards({
   items,
@@ -63,7 +63,7 @@ export function AdminNoteCards({
                     className="font-medium text-glow-300 underline"
                   >
                     {tr('Source ↗', 'সূত্র ↗')}
-                  </a>
+                   <NewTabHint /></a>
                 )}
               </div>
             )}

@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { fromBengaliDigits } from '../i18n/digits';
 import {
   PIN_STORAGE_KEY,
   clearPin,
@@ -28,10 +29,7 @@ export default function PinLockSettings() {
   // Canonical stored form is ASCII digits: a Bengali keyboard's
   // ০-৯ must set/verify the same PIN as 0-9, not be stripped away.
   const digitsOnly = (value: string) =>
-    value
-      .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
-      .replace(/\D/g, '')
-      .slice(0, 6);
+    fromBengaliDigits(value).replace(/\D/g, '').slice(0, 6);
 
   // Cross-tab sync: a PIN set/removed in another tab (or removed by
   // the sign-out recovery flow) is reflected here immediately.

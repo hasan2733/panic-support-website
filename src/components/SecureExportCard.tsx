@@ -613,7 +613,11 @@ export default function SecureExportCard({ uid }: { uid: string | null }) {
       {error && (
         <p
           id={errorId}
-          role="alert"
+          role={
+            errorField === 'passphrase' || errorField === 'confirm'
+              ? undefined
+              : 'alert'
+          }
           className="mt-3 text-sm leading-relaxed text-rosesoft-300"
         >
           {error}

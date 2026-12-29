@@ -119,13 +119,13 @@ const SYNONYM_GROUPS: readonly (readonly string[])[] = [
   ['bhoy', 'voy', 'bhoi', 'fear', 'ভয়', 'ভয়'],
   ['ghoom', 'ghum', 'sleep', 'ঘুম'],
   ['mon', 'mind', 'মন'],
-  ['shash', 'shwas', 'breath', 'breathing', 'শ্বাস'],
+  ['shash', 'shwas', 'nishshash', 'nisshash', 'breath', 'breathing', 'শ্বাস', 'নিঃশ্বাস'],
   ['buk', 'chest', 'বুক'],
   ['matha', 'dizzy', 'head', 'মাথা'],
   ['kanna', 'cry', 'crying', 'কান্না'],
   ['klanto', 'tired', 'exhausted', 'ক্লান্ত'],
   ['shanto', 'shanti', 'calm', 'শান্ত'],
-  ['chinta', 'worry', 'worried', 'চিন্তা'],
+  ['chinta', 'tension', 'worry', 'worried', 'চিন্তা', 'টেনশন'],
   ['osthir', 'anxious', 'anxiety', 'restless', 'অস্থির', 'উদ্বেগ'],
   ['bhalo', 'valo', 'good', 'ভালো'],
   ['kharap', 'bad', 'খারাপ'],
@@ -157,6 +157,42 @@ function synonymGroupFor(token: string): string | null {
   if (direct) return direct;
   const pKey = romanBanglaKey(lower);
   return pKey ? (SYNONYM_ID_BY_TOKEN.get(pKey) ?? null) : null;
+}
+
+/**
+ * Shared plain-text matcher (#484): does `haystack` match every token
+ * of `query` (AND across fields/tokens, not one exact phrase)?
+ * A token matches by substring (English/Bengali-script behaviour as
+ * before), by Roman Bangla phonetic key (ghum/ghoom, bhoy/voy), or
+ * by curated cross-script synonym group (ghum ↔ ঘুম ↔ sleep,
+ * shash/nishshash ↔ শ্বাস ↔ breathing, tension/chinta ↔ চিন্তা).
+ * Fully on-device, no dependency, no network.
+ */
+export function textMatchesQuery(haystack: string, query: string): boolean {
+  const qTokens = tokenize(query);
+  if (qTokens.length === 0) return true;
+  const hayLower = haystack.toLowerCase();
+  const hayTokens = tokenize(haystack);
+  const hayPhonetic = new Set(
+    hayTokens.map((tok) => romanBanglaKey(tok)).filter(Boolean),
+  );
+  const hayGroups = new Set(
+    hayTokens.map((tok) => synonymGroupFor(tok)).filter(Boolean),
+  );
+  return qTokens.every((q) => {
+    if (hayLower.includes(q)) return true;
+    const pKey = romanBanglaKey(q);
+    if (pKey && hayPhonetic.has(pKey)) return true;
+    const group = synonymGroupFor(q);
+    if (group && hayGroups.has(group)) return true;
+    if (group) {
+      const terms = SYNONYM_GROUPS[Number(group.slice(1))] ?? [];
+      if (terms.some((term) => hayLower.includes(term.toLowerCase()))) {
+        return true;
+      }
+    }
+    return false;
+  });
 }
 
 export function buildLocalSearchIndex(

@@ -7,7 +7,7 @@
  * lib/canonicalData), and tracker episodes show as a derived summary
  * without fabricating a check-in.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -66,7 +66,11 @@ import {
   type SleepLogWithId,
 } from '../lib/canonicalData';
 import { CheckInTable, EgogramChart, TimeStackedBars } from './CheckInCharts';
-import { ReportView } from '../report/ReportView';
+// Report + chart code loads only when the report tab is opened (#285):
+// check-in itself stays light for everyone who never opens a report.
+const ReportView = lazy(() =>
+  import('../report/ReportView').then((m) => ({ default: m.ReportView })),
+);
 import { toReportCheckins } from '../report/adapter';
 import { downloadAllCsv } from '../report/csv';
 import { buildAllData, hasAnyData } from '../report/allData';
@@ -75,7 +79,14 @@ import {
   readEmergencyContactsState,
   subscribeEmergencyContacts,
 } from '../lib/emergencyContacts';
-import { loadReflections } from '../lib/dramaTriangle';
+import {
+  readDramaReflections,
+  subscribeDramaReflections,
+} from '../lib/dramaReflectionStore';
+import {
+  GAME_SESSIONS_EVENT,
+  loadGuestGameSessions,
+} from '../lib/gameSessions';
 import type {
   ChatMessage,
   ExposureStep,
@@ -94,6 +105,7 @@ import {
   SectionTitle,
   confirmDialog,
 } from './ui';
+import { gentleHaptic } from '../lib/comfortPrefs';
 
 const L = (lang: Lang, en: string, bn: string) => (lang === 'bn' ? bn : en);
 
@@ -110,6 +122,97 @@ const emptyPanic = (): PanicFields => ({
   intensity: null,
   minutesToNormal: null,
 });
+
+
+/**
+ * One egogram question's rating options as a radiogroup with roving
+ * tabindex (#267): one Tab stop per question, arrow keys (and Home/End)
+ * move focus only, Enter/Space (native button activation) confirms.
+ * This mirrors MoodScale so both radiogroups behave the same way.
+ * "Didn't come up today" is the last radio (value null); an unanswered
+ * question is undefined and stays unanswered until a confirm.
+ */
+function EgogramRating({
+  lang,
+  label,
+  describedBy,
+  value,
+  optionLabels,
+  onSelect,
+}: {
+  lang: Lang;
+  label: string;
+  describedBy?: string;
+  value: number | null | undefined;
+  optionLabels: string[];
+  onSelect: (value: number | null) => void;
+}) {
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const [focused, setFocused] = useState<number | null>(null);
+  const options: Array<number | null> = [
+    ...SCALE_LABELS.map((_, i) => i),
+    null,
+  ];
+  const checkedIndex = value === undefined ? -1 : options.indexOf(value);
+  const tabStop = focused ?? (checkedIndex >= 0 ? checkedIndex : 0);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown')
+      next = (index + 1) % options.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+      next = (index - 1 + options.length) % options.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = options.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    setFocused(next);
+    buttons.current[next]?.focus();
+  };
+
+  return (
+    <div
+      className="mt-2 flex flex-wrap gap-1.5"
+      role="radiogroup"
+      aria-label={label}
+      aria-describedby={describedBy}
+    >
+      {options.map((option, i) => {
+        const selected = value !== undefined && value === option;
+        return (
+          <button
+            key={option === null ? 'did-not-come-up' : SCALE_LABELS[option].en}
+            ref={(el) => {
+              buttons.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-label={optionLabels[i]}
+            tabIndex={i === tabStop ? 0 : -1}
+            onFocus={() => setFocused(i)}
+            onKeyDown={(e) => onKeyDown(e, i)}
+            onClick={() => {
+              setFocused(i);
+              onSelect(option);
+            }}
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+              selected
+                ? 'bg-glow-500/30 text-mist-100'
+                : option === null
+                  ? 'bg-night-800 text-mist-600'
+                  : 'bg-night-800 text-mist-500'
+            }`}
+          >
+            {option === null
+              ? L(lang, "Didn't come up today", 'আজ এই পরিস্থিতি আসেনি')
+              : `${option} · ${SCALE_LABELS[option][lang]}`}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 type Tab = 'checkin' | 'charts' | 'learn' | 'report';
 
@@ -179,6 +282,12 @@ function DailyCheckInScope() {
     error: chatError,
   } = useCollection<ChatMessage>(uid, 'chatMessages');
   const [dramaTick, setDramaTick] = useState(0);
+  const [gameTick, setGameTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setGameTick((n) => n + 1);
+    window.addEventListener(GAME_SESSIONS_EVENT, bump);
+    return () => window.removeEventListener(GAME_SESSIONS_EVENT, bump);
+  }, []);
   const [emergencyTick, setEmergencyTick] = useState(0);
   // Local check-ins are encrypted at rest, so loading is async. Until it
   // finishes, save/delete re-read the stored entries first so a fast save
@@ -283,6 +392,12 @@ function DailyCheckInScope() {
     () => subscribeEmergencyContacts(() => setEmergencyTick((x) => x + 1)),
     [],
   );
+  // Drama reflections are encrypted at rest (#377) and decrypt async
+  // into their cache; recompute the report when the real log lands.
+  useEffect(
+    () => subscribeDramaReflections(() => setDramaTick((x) => x + 1)),
+    [],
+  );
 
   const checkins = useMemo(() => {
     const byDate = new Map<string, CheckIn>();
@@ -326,7 +441,10 @@ function DailyCheckInScope() {
         practiceSessions,
         exposureSteps,
         chatMessages,
-        drama: loadReflections(undefined, uid),
+        drama: readDramaReflections(uid).entries,
+        // Guest game history only; signed-in rounds derive from
+        // practiceSessions kind 'game' inside buildAllData (#345).
+        calmGames: uid ? undefined : loadGuestGameSessions(),
         learningProgress: loadLearningProgress(),
         emergencyContacts: readEmergencyContactsState(),
       }),
@@ -342,6 +460,7 @@ function DailyCheckInScope() {
       chatMessages,
       uid,
       dramaTick,
+      gameTick,
       emergencyTick,
     ],
   );
@@ -593,6 +712,14 @@ function DailyCheckInScope() {
   const waking = wakingHours(draft.sleepHours);
   const allocated = timeTotal(draft.time);
   const remaining = Math.round((waking - allocated) * 2) / 2;
+  // #278: calm step progress across the three numbered parts.
+  // A part counts when it has any real answer — never pressure to
+  // finish, and unanswered parts stay honestly uncounted.
+  const checkinPartsDone = [
+    allocated > 0,
+    items.some((item) => draft.egogram[item.id] !== undefined),
+    draft.mood !== null || draft.anxietyAvg !== null,
+  ].filter(Boolean).length;
   const weekCount = lastSevenCount(checkins, today);
 
   const patch = (p: Partial<CheckIn>) => {
@@ -735,6 +862,7 @@ function DailyCheckInScope() {
     // Encrypted at rest; if secure storage is unavailable the entry stays
     // in memory and the cloud save below may still work.
     await writeLocalCheckIns(uid, nextLocal);
+    gentleHaptic('save'); // #197, only if enabled in Settings
     if (uid) {
       const ops: SyncOp[] = [
         {
@@ -941,6 +1069,7 @@ function DailyCheckInScope() {
     const nextDeleted = { ...deletedDates, [date]: now };
     setDeletedDates(nextDeleted);
     await writeLocalCheckIns(uid, nextLocal);
+    gentleHaptic('save'); // #197, only if enabled in Settings
     let ok = true;
     if (uid) {
       const ops: SyncOp[] = [
@@ -1288,13 +1417,21 @@ function DailyCheckInScope() {
             </button>
           </div>
           {hasReportData || reportStatus !== 'ready' ? (
-            <ReportView
-              checkins={toReportCheckins(checkins)}
-              period={period}
-              lang={lang}
-              extra={extraData}
-              status={reportStatus}
-            />
+            <Suspense
+              fallback={
+                <p role="status" className="text-sm text-mist-500">
+                  {L(lang, 'Loading your report…', 'আপনার প্রতিবেদন লোড হচ্ছে…')}
+                </p>
+              }
+            >
+              <ReportView
+                checkins={toReportCheckins(checkins)}
+                period={period}
+                lang={lang}
+                extra={extraData}
+                status={reportStatus}
+              />
+            </Suspense>
           ) : (
             <Card>
               <p className="text-sm leading-relaxed text-mist-500">
@@ -1355,6 +1492,33 @@ function DailyCheckInScope() {
                 · {d}
               </button>
             ))}
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-mist-500">
+              {L(
+                lang,
+                `Step ${Math.min(checkinPartsDone + 1, 3)} of 3 · ${checkinPartsDone} of 3 parts answered`,
+                `ধাপ ${Math.min(checkinPartsDone + 1, 3)} / ৩ · ৩টি অংশের ${checkinPartsDone}টিতে উত্তর দেওয়া হয়েছে`,
+              )}
+            </p>
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-night-800"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={3}
+              aria-valuenow={checkinPartsDone}
+              aria-label={L(
+                lang,
+                `Check-in progress: ${checkinPartsDone} of 3 parts answered`,
+                `চেক-ইনের অগ্রগতি: ৩টি অংশের ${checkinPartsDone}টিতে উত্তর দেওয়া হয়েছে`,
+              )}
+            >
+              <div
+                className="h-full rounded-full bg-glow-400 transition-[width] duration-300"
+                style={{ width: `${(checkinPartsDone / 3) * 100}%` }}
+              />
+            </div>
           </div>
 
           {(daySummary.panicCount > 0 || daySummary.notPanicCount > 0) && (
@@ -1633,52 +1797,31 @@ function DailyCheckInScope() {
                         {state.plain[lang]}
                       </p>
                     )}
-                    <div
-                      className="mt-2 flex flex-wrap gap-1.5"
-                      role="radiogroup"
-                      aria-label={item.text[lang]}
-                      aria-describedby={state ? helpId : undefined}
-                    >
-                      {SCALE_LABELS.map((s, i) => (
-                        <button
-                          key={s.en}
-                          type="button"
-                          role="radio"
-                          aria-checked={val === i}
-                          onClick={() =>
-                            patch({
-                              egogram: { ...draft.egogram, [item.id]: i },
-                            })
-                          }
-                          className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                            val === i
-                              ? 'bg-glow-500/30 text-mist-100'
-                              : 'bg-night-800 text-mist-500'
-                          }`}
-                        >
-                          {i} · {s[lang]}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          patch({
-                            egogram: { ...draft.egogram, [item.id]: null },
-                          })
-                        }
-                        className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                          val === null
-                            ? 'bg-glow-500/30 text-mist-100'
-                            : 'bg-night-800 text-mist-600'
-                        }`}
-                      >
-                        {L(
+                    <EgogramRating
+                      lang={lang}
+                      label={item.text[lang]}
+                      describedBy={state ? helpId : undefined}
+                      value={val}
+                      optionLabels={[
+                        ...SCALE_LABELS.map((sc, i) =>
+                          L(
+                            lang,
+                            `${state?.name.en ?? item.state}: ${item.text.en} — ${i} of 4, ${sc.en}`,
+                            `${state?.name.bn ?? item.state}: ${item.text.bn} — ৪-এর মধ্যে ${i}, ${sc.bn}`,
+                          ),
+                        ),
+                        L(
                           lang,
-                          "Didn't come up today",
-                          'আজ এই পরিস্থিতি আসেনি',
-                        )}
-                      </button>
-                    </div>
+                          `${state?.name.en ?? item.state}: ${item.text.en} — didn't come up today`,
+                          `${state?.name.bn ?? item.state}: ${item.text.bn} — আজ এই পরিস্থিতি আসেনি`,
+                        ),
+                      ]}
+                      onSelect={(next) =>
+                        patch({
+                          egogram: { ...draft.egogram, [item.id]: next },
+                        })
+                      }
+                    />
                   </div>
                 );
               })}

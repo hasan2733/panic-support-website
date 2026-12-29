@@ -1,5 +1,5 @@
-import { render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Avatar2D, {
   amplitudeViseme,
   estimateSpeechMs,
@@ -36,6 +36,7 @@ function mockConnection(value: unknown) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   mockConnection(undefined);
   Object.defineProperty(window, 'innerWidth', {
     value: 1024,
@@ -154,7 +155,8 @@ describe('Avatar2D perf architecture', () => {
   it('low-data and Save-Data render exactly one 480w still', () => {
     const low = render(<Avatar2D {...baseProps} lowData state="speaking" />);
     expect(imgs(low.container)).toHaveLength(1);
-    expect(srcs(low.container)).toEqual(['/companion/joya-neutral-480w.webp']);
+    // Smile still = closed plate (gentle closed-lip smile), 480w.
+    expect(srcs(low.container)).toEqual(['/companion/joya-closed-480w.webp']);
     low.unmount();
 
     mockConnection({ saveData: true, effectiveType: '4g' });
@@ -325,5 +327,172 @@ describe('gaze / listening presence', () => {
     );
     expect(container.querySelector('[data-interrupted="1"]')).not.toBeNull();
     expect(container.querySelector('[data-gaze="center"]')).not.toBeNull();
+  });
+});
+
+describe('2D smile (existing closed plate)', () => {
+  // Extras (expression/mouth layers) mount on idle-prefetch; force the
+  // setTimeout fallback and advance past it. First paint stays neutral.
+  function renderWithExtras(props: Avatar2DProps) {
+    vi.useFakeTimers();
+    Object.defineProperty(window, 'requestIdleCallback', {
+      value: undefined,
+      configurable: true,
+    });
+    const result = render(<Avatar2D {...props} />);
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    return result;
+  }
+  const closedImg = (container: HTMLElement) =>
+    imgs(container).find((img) =>
+      (img.getAttribute('src') ?? '').includes('-closed'),
+    );
+
+  it('Joya and Joy idle smile rest on the closed plate, blink band above it, max 4 layers', () => {
+    mockMobileWidth();
+    for (const companion of ['joya', 'joy'] as const) {
+      const { container, unmount } = renderWithExtras({
+        ...baseProps,
+        companion,
+        expression: 'smile',
+        state: 'idle',
+      });
+      expect(imgs(container).length).toBeLessThanOrEqual(4);
+      const closed = closedImg(container);
+      expect(closed?.getAttribute('src')).toBe(
+        `/companion/${companion}-closed-480w.webp`,
+      );
+      expect(closed?.style.opacity).toBe('1');
+      expect(
+        container
+          .querySelector('[data-expression]')
+          ?.getAttribute('data-expression'),
+      ).toBe('smile');
+      // Eye-band blink overlay mounts after (above) the smile plate,
+      // so the opaque closed plate cannot swallow the blink.
+      const all = imgs(container);
+      const blinkBand = all.find((img) => img.style.clipPath !== '');
+      expect(blinkBand).toBeDefined();
+      expect(all.indexOf(blinkBand as HTMLImageElement)).toBeGreaterThan(
+        all.indexOf(closed as HTMLImageElement),
+      );
+      unmount();
+    }
+  });
+
+  it('speaking viseme replaces the idle smile on the same layer, then smile returns', () => {
+    mockMobileWidth();
+    const { container, rerender } = renderWithExtras({
+      ...baseProps,
+      expression: 'smile',
+      state: 'idle',
+    });
+    expect(closedImg(container)?.style.opacity).toBe('1');
+
+    rerender(
+      <Avatar2D
+        {...baseProps}
+        expression="smile"
+        state="speaking"
+        spokenText="You are safe, breathe with me."
+        mouthRef={{ current: 0.8 }}
+      />,
+    );
+    // Viseme layer wins: no closed plate while speaking.
+    expect(closedImg(container)).toBeUndefined();
+    expect(srcs(container)).toContain('/companion/joya-speaking-480w.webp');
+
+    rerender(<Avatar2D {...baseProps} expression="smile" state="idle" />);
+    expect(closedImg(container)?.getAttribute('src')).toBe(
+      '/companion/joya-closed-480w.webp',
+    );
+    expect(closedImg(container)?.style.opacity).toBe('1');
+  });
+
+  it('guide/crisis concerned always overrides a smile tag, idle and speaking', () => {
+    mockMobileWidth();
+    const { container, rerender } = render(
+      <Avatar2D {...baseProps} expression="smile" guideMode state="idle" />,
+    );
+    expect(closedImg(container)).toBeUndefined();
+    expect(srcs(container)).toContain('/companion/joya-concerned-480w.webp');
+    expect(
+      container
+        .querySelector('[data-expression]')
+        ?.getAttribute('data-expression'),
+    ).toBe('concerned');
+
+    rerender(
+      <Avatar2D
+        {...baseProps}
+        expression="smile"
+        guideMode
+        state="speaking"
+        spokenText="Call 999 now."
+        mouthRef={{ current: 0.8 }}
+      />,
+    );
+    expect(closedImg(container)).toBeUndefined();
+    expect(srcs(container)).toContain(
+      '/companion/joya-concerned-speaking-480w.webp',
+    );
+  });
+
+  it('neutral idle is unchanged: no closed plate, mouth hidden', () => {
+    mockMobileWidth();
+    const { container } = renderWithExtras({
+      ...baseProps,
+      expression: 'neutral',
+      state: 'idle',
+    });
+    expect(closedImg(container)).toBeUndefined();
+    expect(
+      container
+        .querySelector('[data-expression]')
+        ?.getAttribute('data-expression'),
+    ).toBe('neutral');
+    const mouth = imgs(container).find((img) =>
+      (img.getAttribute('src') ?? '').includes('-speaking'),
+    );
+    expect(mouth?.style.opacity).toBe('0');
+  });
+
+  it('low-data still: smile is closed 480w, neutral stays neutral 480w', () => {
+    for (const companion of ['joya', 'joy'] as const) {
+      const smile = render(
+        <Avatar2D
+          {...baseProps}
+          companion={companion}
+          expression="smile"
+          lowData
+        />,
+      );
+      expect(srcs(smile.container)).toEqual([
+        `/companion/${companion}-closed-480w.webp`,
+      ]);
+      smile.unmount();
+    }
+    const neutral = render(
+      <Avatar2D {...baseProps} expression="neutral" lowData />,
+    );
+    expect(srcs(neutral.container)).toEqual([
+      '/companion/joya-neutral-480w.webp',
+    ]);
+  });
+
+  it('failed closed plate falls back to neutral base, never an open mouth', () => {
+    mockMobileWidth();
+    const { container } = renderWithExtras({
+      ...baseProps,
+      expression: 'smile',
+      state: 'idle',
+    });
+    const closed = closedImg(container);
+    expect(closed?.style.opacity).toBe('1');
+    fireEvent.error(closed as HTMLImageElement);
+    expect(closed?.style.opacity).toBe('0');
+    expect(srcs(container)).not.toContain('/companion/joya-speaking-480w.webp');
   });
 });

@@ -697,6 +697,45 @@ export function readerHasBangla(doc: ReaderDocument): boolean {
   return doc.sections.some((s) => s.paragraphsBn.length > 0);
 }
 
+export interface SectionTimeEstimate {
+  words: number;
+  /** Rounded minutes, minimum 1 for any non-empty section, 0 if empty. */
+  readMinutes: number;
+  listenMinutes: number;
+}
+
+/**
+ * Honest reading/listening estimate for one chapter (#476), derived
+ * from the actual text in the selected language (EN fallback when a
+ * section has no Bangla). Rates are deliberately gentle for someone
+ * reading during/after a panic episode, and Bangla rates are lower
+ * (script + pre-generated audio pace differ from English TTS). This
+ * is an estimate — UI must label it "about", never exact.
+ */
+export function estimateSectionTime(
+  section: ReaderSection,
+  lang: ReaderLang,
+  playbackRate = 1,
+): SectionTimeEstimate {
+  const paragraphs =
+    lang === 'bn' && section.paragraphsBn.length
+      ? section.paragraphsBn
+      : section.paragraphsEn;
+  const words = paragraphs
+    .join(' ')
+    .split(/\s+/)
+    .filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+  if (words === 0) return { words: 0, readMinutes: 0, listenMinutes: 0 };
+  const readWpm = lang === 'bn' ? 140 : 180;
+  const listenWpm = lang === 'bn' ? 120 : 150;
+  const rate = playbackRate > 0 ? playbackRate : 1;
+  return {
+    words,
+    readMinutes: Math.max(1, Math.round(words / readWpm)),
+    listenMinutes: Math.max(1, Math.round(words / (listenWpm * rate))),
+  };
+}
+
 /* ------------------------- chapter search ------------------------- */
 
 /** Lowercase + strip Latin accents; Bengali script is left intact. */
@@ -804,6 +843,13 @@ export function highlightSegments(text: string, query: string): HighlightSegment
 
 export interface McqQuestion {
   id: string;
+  /**
+   * Stable identity that survives deterministic round regeneration (#483):
+   * `fixed:<index>` for curated questions, otherwise the source line
+   * itself. Never the round index, which changes every round.
+   */
+  sourceKey: string;
+  lang: ReaderLang;
   question: string;
   options: string[];
   correctIndex: number;
@@ -839,6 +885,8 @@ const sameLine = (a: string, b: string) =>
 
 function buildQuestion(
   id: string,
+  sourceKey: string,
+  lang: ReaderLang,
   question: string,
   correct: string,
   distractors: readonly string[],
@@ -854,6 +902,8 @@ function buildQuestion(
   const options = seededShuffle([correct, ...unique], `${seedText}:options`);
   return {
     id,
+    sourceKey,
+    lang,
     question,
     options,
     correctIndex: options.indexOf(correct),
@@ -878,6 +928,8 @@ export function generateMcqRound(
   for (const [i, fixed] of doc.mcqFixed.entries()) {
     const q = buildQuestion(
       `${doc.id}:fixed:${i}`,
+      `fixed:${i}`,
+      lang,
       lang === 'bn' ? fixed.questionBn : fixed.questionEn,
       lang === 'bn' && fixed.correctBn ? fixed.correctBn : fixed.correct,
       lang === 'bn' && fixed.distractorsBn ? fixed.distractorsBn : fixed.distractors,
@@ -903,6 +955,8 @@ export function generateMcqRound(
     if (questions.length >= count) break;
     const q = buildQuestion(
       `${doc.id}:${lang}:${round}:${i}`,
+      correct,
+      lang,
       questionText,
       correct,
       distractors,
@@ -911,4 +965,57 @@ export function generateMcqRound(
     if (q) questions.push(q);
   }
   return questions.slice(0, count);
+}
+
+/**
+ * Rebuild one missed question from its stored identity (#483): document
+ * id is implicit (the deck lives under the doc), `sourceKey` is either
+ * `fixed:<index>` or the source line, and `lang` is the language it was
+ * missed in. Returns null when the source no longer exists in this
+ * document (content changed) so stale deck entries simply retire.
+ * Distractors/options are deterministic for the identity, and the
+ * explanation is the real source line, as in a normal round.
+ */
+export function generateReviewQuestion(
+  doc: ReaderDocument,
+  sourceKey: string,
+  lang: ReaderLang,
+): McqQuestion | null {
+  const fixedMatch = /^fixed:(\d+)$/.exec(sourceKey);
+  if (fixedMatch) {
+    const i = Number(fixedMatch[1]);
+    const fixed = doc.mcqFixed[i];
+    if (!fixed) return null;
+    return buildQuestion(
+      `${doc.id}:review:fixed:${i}`,
+      sourceKey,
+      lang,
+      lang === 'bn' ? fixed.questionBn : fixed.questionEn,
+      lang === 'bn' && fixed.correctBn ? fixed.correctBn : fixed.correct,
+      lang === 'bn' && fixed.distractorsBn ? fixed.distractorsBn : fixed.distractors,
+      `${doc.id}:${lang}:review:fixed:${i}`,
+    );
+  }
+  const source = lang === 'bn' && doc.mcqSourceBn.length ? doc.mcqSourceBn : doc.mcqSourceEn;
+  const correct = source.find((line) => sameLine(line, sourceKey));
+  if (!correct) return null;
+  const distractors =
+    lang === 'bn' && doc.mcqSourceBn.length ? doc.mcqDistractorBn : doc.mcqDistractorEn;
+  const questionText =
+    doc.kind === 'article'
+      ? lang === 'bn'
+        ? 'নিচের কোন বাক্যটি এই প্রবন্ধের সারাংশ থেকে নেওয়া?'
+        : "Which statement is from this article's abstract?"
+      : lang === 'bn' && doc.mcqSourceBn.length
+        ? `নিচের কোনটি “${doc.title}”-এর মূল বিষয়গুলোর একটি?`
+        : `Which of these is a key takeaway from “${doc.title}”?`;
+  return buildQuestion(
+    `${doc.id}:review:${lang}:${correct}`,
+    correct,
+    lang,
+    questionText,
+    correct,
+    distractors,
+    `${doc.id}:${lang}:review:${correct}`,
+  );
 }

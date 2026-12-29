@@ -139,7 +139,7 @@ describe('report summary with notes only (no check-ins)', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Sources: check-ins 0/7 · CBT 2 · quick 1 · other notes 0 · tracker episodes 0 · sleep logs 0 · mood logs 0 · Drama 0 · practice 0 · exposure steps 0 · chat messages (count only) 0',
+        'Sources: check-ins 0/7 · CBT 2 · quick 1 · other notes 0 · tracker episodes 0 · sleep logs 0 · mood logs 0 · Drama 0 · practice 0 · calm games 0 · exposure steps 0 · chat messages (count only) 0',
       ),
     ).toBeInTheDocument();
     expect(
@@ -159,13 +159,13 @@ describe('report summary with notes only (no check-ins)', () => {
         'Repeated words (counts only): "breathing" (3), "exam" (2), "will" (2), "fail" (2)',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText('2026-12-19 · CBT').closest('p')?.textContent).toBe(
-      '2026-12-19 · CBT · anxious, shaky · 7/10Situation: Exam hall · Automatic thought: Breathing feels wrong',
+    expect(screen.getByText('19 Dec 2026 · CBT').closest('p')?.textContent).toBe(
+      '19 Dec 2026 · CBT · anxious, shaky · 7/10Situation: Exam hall · Automatic thought: Breathing feels wrong',
     );
     expect(
-      screen.getByText('2026-12-23 · Quick note').closest('p')?.textContent,
+      screen.getByText('23 Dec 2026 · Quick note').closest('p')?.textContent,
     ).toBe(
-      '2026-12-23 · Quick note · anxious · 5/10Thought: Breathing will fail · Next: Walk outside',
+      '23 Dec 2026 · Quick note · anxious · 5/10Thought: Breathing will fail · Next: Walk outside',
     );
     expect(consoleError).not.toHaveBeenCalled();
   });

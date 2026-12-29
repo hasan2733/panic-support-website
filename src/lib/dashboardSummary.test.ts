@@ -78,6 +78,7 @@ describe('summarizeDashboard', () => {
     expect(s.sleepToday).toBeNull();
     expect(s.streak).toBe(0);
     expect(s.avgSleep7).toBeNull();
+    expect(s.sleepNights7).toBe(0);
     expect(s.last7).toHaveLength(7);
     expect(s.last7[6].key).toBe(key(0));
     expect(s.nextStep).toBe('mood');
@@ -136,6 +137,18 @@ describe('summarizeDashboard', () => {
     const s = summarizeDashboard({ ...empty, sleepLogs: logs });
     expect(s.sleepToday?.hours).toBe(8);
     expect(s.last7[6].sleepHours).toBe(8);
+    expect(s.avgSleep7).toBe(7);
+    // Duplicate date counts once: 2 nights, not 3 logs (#472).
+    expect(s.sleepNights7).toBe(2);
+  });
+
+  it('sleepNights7 counts 1 and 7 nights (#472)', () => {
+    expect(
+      summarizeDashboard({ ...empty, sleepLogs: [sleep(0, 6)] }).sleepNights7,
+    ).toBe(1);
+    const week = [0, -1, -2, -3, -4, -5, -6].map((d) => sleep(d, 7));
+    const s = summarizeDashboard({ ...empty, sleepLogs: week });
+    expect(s.sleepNights7).toBe(7);
     expect(s.avgSleep7).toBe(7);
   });
 

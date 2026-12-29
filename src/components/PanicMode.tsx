@@ -23,9 +23,12 @@ import {
   NonBreathingPath,
   RecoveryPlanRunner,
 } from './CalmSetup';
+import CalmCard from './CalmCard';
 const AdaptivePanic = lazy(() => import('./AdaptivePanic'));
 import { useCalmSetup } from '../hooks/useCalmSetup';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { BREATH_PATTERNS } from '../lib/breathingPatterns';
+import { gentleHaptic } from '../lib/comfortPrefs';
 import {
   IconClose,
   IconGround,
@@ -57,25 +60,8 @@ const GROUNDING_STEPS: {
   { count: 1, sense: 'taste', promptKey: 'panic.promptTaste' },
 ];
 
-const BREATH_PATTERNS = [
-  {
-    id: 'calm',
-    labelKey: 'panic.patternCalm',
-    in: 4,
-    hold: 0,
-    out: 6,
-    rest: 0,
-  },
-  { id: 'box', labelKey: 'panic.patternBox', in: 4, hold: 4, out: 4, rest: 4 },
-  {
-    id: 'relax',
-    labelKey: 'panic.patternRelax',
-    in: 4,
-    hold: 7,
-    out: 8,
-    rest: 0,
-  },
-] as const;
+// Presets live in lib/breathingPatterns.ts so phase-sum tests (#310)
+// can import them without rendering Panic Mode.
 
 type Phase = 'in' | 'hold' | 'out' | 'rest';
 const PHASE_ORDER: readonly Phase[] = ['in', 'hold', 'out', 'rest'];
@@ -88,7 +74,7 @@ function BreathingGuide({
 } = {}) {
   const { t } = useLanguage();
   const [running, setRunning] = useState(false);
-  const [patternId, setPatternId] = useState<'calm' | 'box' | 'relax'>('calm');
+  const [patternId, setPatternId] = useState<(typeof BREATH_PATTERNS)[number]['id']>('calm');
   const [phase, setPhase] = useState<Phase>('in');
   const timer = useRef<number | null>(null);
   const startedAt = useRef<number | null>(null);
@@ -104,6 +90,12 @@ function BreathingGuide({
         : p === 'out'
           ? pattern.out
           : pattern.rest;
+
+  // #197: one soft pulse per breathing phase, only if the user
+  // enabled gentle vibration in Settings (default off).
+  useEffect(() => {
+    if (running) gentleHaptic('breathingPhase');
+  }, [running, phase]);
 
   useEffect(() => {
     if (!running) return;
@@ -256,6 +248,7 @@ function GroundingWalkthrough({
   };
 
   const goNext = () => {
+    gentleHaptic('stepComplete');
     setTapped([]);
     if (stepIdx === GROUNDING_STEPS.length - 1) {
       setDone(true);
@@ -397,7 +390,8 @@ export default function PanicMode({
   // whoever holds the locked phone could read the owner's plan,
   // card message and contacts without unlocking.
   const canUseLocalPersonalData = !user || canUsePersonalCard;
-  const [setup, , calmSetupPending] = useCalmSetup(canUseLocalPersonalData);
+  const [setup, updateSetup, calmSetupPending] =
+    useCalmSetup(canUseLocalPersonalData);
   const online = useOnlineStatus();
   const [focusTool, setFocusTool] = useState<
     | 'all'
@@ -689,7 +683,7 @@ export default function PanicMode({
               { id: 'all', label: t('panic.tabAll') },
               { id: 'for-me', label: tr('For me now', 'এখন আমার জন্য') },
               { id: 'plan', label: tr('My plan', 'আমার পরিকল্পনা') },
-              { id: 'card', label: tr('Show my card', 'আমার কার্ড দেখান') },
+              { id: 'card', label: tr('My Calm Card', 'আমার শান্ত কার্ড') },
               { id: 'breathe', label: t('panic.tabBreathing') },
               {
                 id: 'non-breathe',
@@ -820,11 +814,25 @@ export default function PanicMode({
           )}
 
           {(focusTool === 'all' || focusTool === 'card') && (
-            <Card>
+            <Card className={focusTool === 'card' ? 'lg:col-span-2' : ''}>
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconJournal className="h-4 w-4 text-glow-300" />
-                {tr('Show my card', 'আমার কার্ড দেখান')}
+                {focusTool === 'card'
+                  ? tr('My Calm Card', 'আমার শান্ত কার্ড')
+                  : tr('Show my card', 'আমার কার্ড দেখান')}
               </h2>
+              {focusTool === 'card' && (
+                <div className="mb-5">
+                  <CalmCard
+                    setup={setup}
+                    onSave={updateSetup}
+                    editable={canUseLocalPersonalData}
+                    pending={calmSetupPending}
+                    onEmergency={onReachSomeone}
+                    trustedScope={copingScope}
+                  />
+                </div>
+              )}
               <CommunicationCard setup={setup} />
             </Card>
           )}

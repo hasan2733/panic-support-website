@@ -91,6 +91,8 @@ describe('Trusted contacts helpers', () => {
     expect(cleanTelNumber('+880 1711-000000')).toBe('+8801711000000');
     expect(cleanWhatsAppDigits('+880 1711-000000')).toBe('8801711000000');
     expect(cleanTelNumber('123')).toBe('');
+    expect(cleanTelNumber('+৮৮০ ১৭১১-০০০০০০')).toBe('+8801711000000');
+    expect(cleanWhatsAppDigits('০১৭১১০০০০০০')).toBe('01711000000');
 
     const legacy = parseLegacyContactsText('Mom <mom@example.com>\ninvalid\nfriend@example.com');
     expect(legacy).toHaveLength(2);

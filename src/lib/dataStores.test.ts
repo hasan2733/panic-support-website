@@ -267,9 +267,19 @@ describe('local export/import', () => {
   });
 
   it('export covers Drama, prefs and local-only check-ins; never the API key', async () => {
+    // Legacy plaintext seed: export serves it decrypted/restorable
+    // and migrates it to an encrypted envelope on read (#377).
     localStorage.setItem(
       'psw_drama_triangle_reflections_v1:user-a',
-      JSON.stringify([{ id: 'd1', date: '2026-12-20' }]),
+      JSON.stringify([{
+        id: 'd1',
+        date: '2026-12-20',
+        scenarioId: 'family-marks',
+        enteredAs: 'victim',
+        path: ['victim', 'adult'],
+        exited: true,
+        trigger: 'marks',
+      }]),
     );
     localStorage.setItem('psw_toolbox_user-a', '["chat"]');
     localStorage.setItem('psw_openrouter_key_user-a', 'secret-key');
@@ -277,7 +287,15 @@ describe('local export/import', () => {
     await writeLocalCheckIns('user-a', [blankCheckIn('2026-12-20')]);
 
     const local = await exportLocalData('user-a');
-    expect(local.dramaReflections).toEqual([{ id: 'd1', date: '2026-12-20' }]);
+    expect(local.dramaReflections).toEqual([{
+        id: 'd1',
+        date: '2026-12-20',
+        scenarioId: 'family-marks',
+        enteredAs: 'victim',
+        path: ['victim', 'adult'],
+        exited: true,
+        trigger: 'marks',
+      }]);
     expect(local.toolbox).toEqual(['chat']);
     expect(local.islamicComfortOptIn).toBe(true);
     expect(local.dailyCheckinsLocal).toHaveLength(1);
@@ -287,16 +305,28 @@ describe('local export/import', () => {
 
   it('import merges by id/date and is idempotent', async () => {
     const local = {
-      dramaReflections: [{ id: 'd1', date: '2026-12-20' }],
+      dramaReflections: [{
+        id: 'd1',
+        date: '2026-12-20',
+        scenarioId: 'family-marks',
+        enteredAs: 'victim',
+        path: ['victim', 'adult'],
+        exited: true,
+        trigger: 'marks',
+      }],
       toolbox: ['chat'],
       dailyCheckinsLocal: [blankCheckIn('2026-12-20')],
     };
     await importLocalData('user-a', local);
     await importLocalData('user-a', local);
-    const drama = JSON.parse(
-      localStorage.getItem('psw_drama_triangle_reflections_v1:user-a') ?? '[]',
-    ) as unknown[];
-    expect(drama).toHaveLength(1);
+    // Imported reflections are encrypted at rest, never plaintext
+    // JSON (#377); the decrypted export view has exactly one entry.
+    const dramaRaw =
+      localStorage.getItem('psw_drama_triangle_reflections_v1:user-a') ?? '';
+    expect(JSON.parse(dramaRaw)).toMatchObject({ v: 1 });
+    expect(dramaRaw).not.toContain('family-marks');
+    const reExported = await exportLocalData('user-a');
+    expect(reExported.dramaReflections).toHaveLength(1);
     await expect(readLocalCheckIns('user-a')).resolves.toHaveLength(1);
     expect(localStorage.getItem('psw_toolbox_user-a')).toBe('["chat"]');
     // Nothing leaked into guest scope.
@@ -701,6 +731,47 @@ describe('parallel stores + robustness (area 7 audit)', () => {
       }
     }
     expect([...unregistered].sort()).toEqual([]);
+  });
+});
+
+describe('guestGameSessions registry + backup validation (#345)', () => {
+  it('exports, validates, imports, and wipes guest game sessions', async () => {
+    const rows = [
+      { gameId: 'ripples', practicedOn: '2026-12-29', createdAt: 1000, count: 10 },
+      { gameId: 'worry', practicedOn: '2026-12-29', createdAt: 2000, count: 1 },
+    ];
+    localStorage.setItem('psw_game_sessions_v1', JSON.stringify(rows));
+    const local = await exportLocalData(null);
+    expect(local.guestGameSessions).toEqual(rows);
+    expect(
+      validateBackup({
+        schemaVersion: 2,
+        app: 'panic-support-website',
+        exportedAt: 3000,
+        firestore: {},
+        local: { guestGameSessions: rows },
+      }).local.guestGameSessions,
+    ).toEqual(rows);
+    // Typed text must never ride along in a game-session record.
+    expect(() =>
+      validateBackup({
+        schemaVersion: 2,
+        app: 'panic-support-website',
+        exportedAt: 3000,
+        firestore: {},
+        local: {
+          guestGameSessions: [{ ...rows[1], text: 'private worry' }],
+        },
+      }),
+    ).toThrow();
+    localStorage.removeItem('psw_game_sessions_v1');
+    await importLocalData(null, { guestGameSessions: rows });
+    expect(JSON.parse(localStorage.getItem('psw_game_sessions_v1')!)).toEqual(rows);
+    // Guest-only: never adopted into a signed-in account.
+    await importLocalData('user-a', { guestGameSessions: [] });
+    expect(JSON.parse(localStorage.getItem('psw_game_sessions_v1')!)).toEqual(rows);
+    await clearLocalData(null, { reason: 'wipe' });
+    expect(localStorage.getItem('psw_game_sessions_v1')).toBeNull();
   });
 });
 

@@ -87,8 +87,10 @@ export interface Reflection {
 
 export interface PracticeSession {
   techniqueId: string;
-  kind: 'technique' | 'meditation' | 'small-step';
+  kind: 'technique' | 'meditation' | 'small-step' | 'game';
   minutes?: number;
+  /** Calm-game sessions only: action count basics, never typed text. */
+  count?: number;
   practicedOn?: string;
   createdAt: number;
 }
@@ -199,7 +201,8 @@ export type AuditAction =
   | 'moderator.remove'
   | 'directory.review_create'
   | 'directory.review_approve'
-  | 'directory.review_reject';
+  | 'directory.review_reject'
+  | 'directory.override_delete';
 
 export type AuditTargetType = 'siteContent' | 'moderator' | 'directoryReview';
 
