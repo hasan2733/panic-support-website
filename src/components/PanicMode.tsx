@@ -27,6 +27,7 @@ import CalmCard from './CalmCard';
 const AdaptivePanic = lazy(() => import('./AdaptivePanic'));
 import { useCalmSetup } from '../hooks/useCalmSetup';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { BREATH_PATTERNS } from '../lib/breathingPatterns';
 import { gentleHaptic } from '../lib/comfortPrefs';
 import {
   IconClose,
@@ -59,43 +60,8 @@ const GROUNDING_STEPS: {
   { count: 1, sense: 'taste', promptKey: 'panic.promptTaste' },
 ];
 
-const BREATH_PATTERNS = [
-  {
-    id: 'calm',
-    labelKey: 'panic.patternCalm',
-    in: 4,
-    hold: 0,
-    out: 6,
-    rest: 0,
-  },
-  { id: 'box', labelKey: 'panic.patternBox', in: 4, hold: 4, out: 4, rest: 4 },
-  {
-    id: 'relax',
-    labelKey: 'panic.patternRelax',
-    in: 4,
-    hold: 7,
-    out: 8,
-    rest: 0,
-  },
-  // #174: coherent breathing (~5.5 breaths/min: 5.5s in, 5.5s out)
-  // and triangle breathing (equal in / hold / out).
-  {
-    id: 'coherent',
-    labelKey: 'panic.patternCoherent',
-    in: 5.5,
-    hold: 0,
-    out: 5.5,
-    rest: 0,
-  },
-  {
-    id: 'triangle',
-    labelKey: 'panic.patternTriangle',
-    in: 4,
-    hold: 4,
-    out: 4,
-    rest: 0,
-  },
-] as const;
+// Presets live in lib/breathingPatterns.ts so phase-sum tests (#310)
+// can import them without rendering Panic Mode.
 
 type Phase = 'in' | 'hold' | 'out' | 'rest';
 const PHASE_ORDER: readonly Phase[] = ['in', 'hold', 'out', 'rest'];

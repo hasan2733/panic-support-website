@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classificationLabel,
+  formatReportDate,
   dramaRoleLabel,
   moodLabel,
   practiceKindLabel,
@@ -52,5 +53,20 @@ describe('report BN display labels (stored values unchanged)', () => {
       'পরিস্থিতি: bus · ভাবনা: Next: panic · পরের ধাপ: breathe',
     );
     expect(localizeThoughtNoteText(enBuilt, 'en')).toBe(enBuilt);
+  });
+});
+
+describe('formatReportDate (#291)', () => {
+  it('formats en-GB for English and bn-BD for Bangla', () => {
+    expect(formatReportDate('2026-12-24', 'en')).toBe('24 Dec 2026');
+    const bn = formatReportDate('2026-12-24', 'bn');
+    expect(bn).not.toBe('2026-12-24');
+    expect(bn).toContain('২০২৬');
+  });
+  it('never shifts the calendar day and passes through non-ISO values', () => {
+    expect(formatReportDate('2026-01-01', 'en')).toBe('1 Jan 2026');
+    expect(formatReportDate('2026-12', 'en')).toBe('2026-12');
+    expect(formatReportDate('2026-02-30', 'en')).toBe('2026-02-30');
+    expect(formatReportDate('', 'bn')).toBe('');
   });
 });

@@ -19,6 +19,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  estimateSectionTime,
   generateMcqRound,
   highlightSegments,
   readerHasBangla,
@@ -108,6 +109,8 @@ export default function ArticleReader({
   const [questions, setQuestions] = useState<McqQuestion[] | null>(null);
   const [qIndex, setQIndex] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
+  /** Chosen option per question this round, for end-of-round review (#480). Component state only — never persisted. */
+  const [answers, setAnswers] = useState<number[]>([]);
   const [score, setScore] = useState(0);
   const [finished, setFinished] = useState(false);
   const recordedRef = useRef(false);
@@ -388,6 +391,7 @@ export default function ArticleReader({
     setQuestions(roundQuestions);
     setQIndex(0);
     setSelected(null);
+    setAnswers([]);
     setScore(0);
     setFinished(false);
     recordedRef.current = false;
@@ -396,6 +400,7 @@ export default function ArticleReader({
   const answer = (optionIndex: number) => {
     if (!questions || selected !== null) return;
     setSelected(optionIndex);
+    setAnswers((prev) => [...prev, optionIndex]);
     if (optionIndex === questions[qIndex].correctIndex) setScore((s) => s + 1);
   };
 
@@ -739,6 +744,17 @@ export default function ArticleReader({
                 >
                   {readerLang === 'bn' ? section.titleBn : section.titleEn}
                 </span>
+                {(() => {
+                  const est = estimateSectionTime(section, readerLang);
+                  return est.words > 0 ? (
+                    <span className="shrink-0 text-xs font-normal text-mist-400">
+                      {tr(
+                        `about ${est.readMinutes} min read · ${est.listenMinutes} min listen`,
+                        `প্রায় ${est.readMinutes} মিনিট পড়া · ${est.listenMinutes} মিনিট শোনা`,
+                      )}
+                    </span>
+                  ) : null;
+                })()}
                 {(i === safeChapterIndex || readIds.has(section.id)) && (
                   <span className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
                     {i === safeChapterIndex && (
@@ -1218,6 +1234,48 @@ export default function ArticleReader({
                     'ওপরের অংশগুলো আবার পড়ে ইচ্ছে হলেই আরেক রাউন্ড চেষ্টা করুন।',
                   )}
             </p>
+            <h3 className="mb-2 mt-4 text-[15px] font-semibold text-mist-50">
+              {tr('Review your answers', 'আপনার উত্তরগুলো দেখুন')}
+            </h3>
+            <ol className="mb-4 space-y-3">
+              {questions.map((q, i) => {
+                const chosen = answers[i];
+                const correct = chosen === q.correctIndex;
+                return (
+                  <li
+                    key={q.id}
+                    className="rounded-2xl border border-night-700/60 bg-night-900/40 p-3.5"
+                  >
+                    <p className="text-[15px] font-medium text-mist-50">
+                      {tr(`Question ${i + 1}: `, `প্রশ্ন ${i + 1}: `)}
+                      {q.question}
+                    </p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-mist-300">
+                      <span className="font-semibold text-mist-100">
+                        {correct
+                          ? tr('✓ Correct — your answer: ', '✓ ঠিক — আপনার উত্তর: ')
+                          : tr('✗ Missed — your answer: ', '✗ ভুল — আপনার উত্তর: ')}
+                      </span>
+                      {chosen !== undefined ? q.options[chosen] : '—'}
+                    </p>
+                    {!correct && (
+                      <p className="mt-1 text-sm leading-relaxed text-mist-300">
+                        <span className="font-semibold text-mist-100">
+                          {tr('Correct answer: ', 'সঠিক উত্তর: ')}
+                        </span>
+                        {q.options[q.correctIndex]}
+                      </p>
+                    )}
+                    <p className="mt-1 text-sm leading-relaxed text-mist-300">
+                      <span className="font-semibold text-mist-100">
+                        {tr('From the text: ', 'লেখা থেকে: ')}
+                      </span>
+                      {q.explanation}
+                    </p>
+                  </li>
+                );
+              })}
+            </ol>
             <div className="flex flex-col gap-2 sm:flex-row">
               <PrimaryButton onClick={() => startMcq(mcqRound + 1)}>
                 {tr('Play another round', 'আরেক রাউন্ড খেলুন')}
