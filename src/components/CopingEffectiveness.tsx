@@ -30,8 +30,13 @@ import {
 import {
   addCopingEntry,
   deleteCopingEntry,
+  readCopingConflicts,
   readCopingFeedback,
+  resolveCopingConflict,
+  subscribeCopingConflicts,
   subscribeCopingFeedback,
+  type CopingConflict,
+  type CopingConflictChoice,
 } from '../lib/copingFeedback';
 import { TECHNIQUES } from '../data/techniques';
 import { MEDITATIONS } from '../data/meditations';
@@ -536,6 +541,12 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
   const [copingWindow, setCopingWindow] = useState<CopingWindow>('all');
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
+  // Unresolved delete-vs-edit clashes (#448) + ones postponed this
+  // visit. Postponing only hides the card; nothing is deleted or
+  // restored until an explicit choice below.
+  const [conflicts, setConflicts] = useState<CopingConflict[]>([]);
+  const [postponed, setPostponed] = useState<ReadonlySet<string>>(new Set());
+  const [resolving, setResolving] = useState<string | null>(null);
   // Manual log form state.
   const [manualTarget, setManualTarget] = useState('technique:calm-breath-46');
   const [before, setBefore] = useState<number | null>(null);
@@ -552,11 +563,17 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
     setEntries(next);
     setLegacyCounts(legacy);
     setPending(isPending);
+    setConflicts(readCopingConflicts(scope).conflicts);
   }, [scope]);
 
   useEffect(() => {
     refresh();
-    return subscribeCopingFeedback(refresh);
+    const offFeedback = subscribeCopingFeedback(refresh);
+    const offConflicts = subscribeCopingConflicts(refresh);
+    return () => {
+      offFeedback();
+      offConflicts();
+    };
   }, [refresh]);
 
   const { ranked, insufficient } = useMemo(
@@ -632,6 +649,51 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
     setNotice(tr('Rating deleted.', 'রেটিংটি মুছে ফেলা হয়েছে।'));
   };
 
+  const chooseConflict = async (
+    conflict: CopingConflict,
+    choice: CopingConflictChoice,
+  ) => {
+    setResolving(conflict.entry.id);
+    try {
+      const done = await resolveCopingConflict(
+        scope,
+        conflict.entry.id,
+        choice,
+      );
+      if (done) {
+        setNotice(
+          choice === 'restore'
+            ? tr(
+                'Rating restored. It will sync to your other devices.',
+                'রেটিং ফিরিয়ে আনা হয়েছে। এটি আপনার অন্য ডিভাইসে সিঙ্ক হবে।',
+              )
+            : tr(
+                'Rating stays deleted on all your devices.',
+                'রেটিংটি আপনার সব ডিভাইসে মোছাই থাকবে।',
+              ),
+        );
+      }
+      refresh();
+    } catch {
+      setNotice(
+        tr(
+          'That choice could not be saved on this device. Nothing was changed.',
+          'সেই পছন্দটি এই ডিভাইসে সংরক্ষণ করা যায়নি। কিছুই বদলায়নি।',
+        ),
+      );
+    } finally {
+      setResolving(null);
+    }
+  };
+
+  const visibleConflicts = conflicts.filter((c) => !postponed.has(c.entry.id));
+  const conflictDate = (at: number) =>
+    new Date(at).toLocaleDateString(language === 'bn' ? 'bn-BD' : undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+
   const helpfulLabel = (h: HelpfulAnswer | null) =>
     h === 'yes'
       ? tr('helpful: yes', 'সহায়ক: হ্যাঁ')
@@ -670,6 +732,67 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
         <p role="status" className="mb-4 text-sm font-medium text-glow-300">
           {notice}
         </p>
+      )}
+
+      {visibleConflicts.length > 0 && (
+        <section
+          aria-label={tr(
+            'Ratings that need your decision',
+            'যে রেটিংগুলোর জন্য আপনার সিদ্ধান্ত দরকার',
+          )}
+          className="mb-4 grid gap-3"
+        >
+          {visibleConflicts.map((conflict) => {
+            const name = copingName(
+              conflict.entry.techniqueId,
+              conflict.entry.kind,
+              language,
+            );
+            const busy = resolving === conflict.entry.id;
+            return (
+              <Card key={conflict.entry.id}>
+                <h3 className="font-semibold text-mist-100">
+                  {tr(
+                    'One rating needs your decision',
+                    'একটি রেটিংয়ের জন্য আপনার সিদ্ধান্ত দরকার',
+                  )}
+                </h3>
+                <p className="mt-1 break-words text-sm leading-relaxed text-mist-300">
+                  {tr(
+                    `Your rating for ${name} was deleted on ${conflictDate(conflict.deletedAt)}, but a copy changed on ${conflictDate(conflict.entry.updatedAt)} was found on another device or session. Nothing has been restored or deleted yet — you choose.`,
+                    `${name}-এর আপনার রেটিং ${conflictDate(conflict.deletedAt)} তারিখে মোছা হয়েছিল, কিন্তু অন্য ডিভাইস বা সেশনে ${conflictDate(conflict.entry.updatedAt)} তারিখে বদলানো একটি কপি পাওয়া গেছে। এখনও কিছু ফিরিয়ে আনা বা মোছা হয়নি — সিদ্ধান্ত আপনার।`,
+                  )}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <PrimaryButton
+                    onClick={() => void chooseConflict(conflict, 'restore')}
+                    disabled={busy}
+                  >
+                    {tr('Restore this rating', 'এই রেটিং ফিরিয়ে আনুন')}
+                  </PrimaryButton>
+                  <GhostButton
+                    onClick={() =>
+                      void chooseConflict(conflict, 'keep-deletion')
+                    }
+                    disabled={busy}
+                  >
+                    {tr('Keep it deleted', 'মোছাই রাখুন')}
+                  </GhostButton>
+                  <GhostButton
+                    onClick={() =>
+                      setPostponed((prev) =>
+                        new Set(prev).add(conflict.entry.id),
+                      )
+                    }
+                    disabled={busy}
+                  >
+                    {tr('Decide later', 'পরে সিদ্ধান্ত নেব')}
+                  </GhostButton>
+                </div>
+              </Card>
+            );
+          })}
+        </section>
       )}
 
       {top && (

@@ -238,6 +238,97 @@ export function mergeCopingEntries(
     .slice(0, MAX_COPING_ENTRIES);
 }
 
+/* ------------------------------------------------------------------ */
+/* Tombstone clash detection (#448)                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A coping entry that was deleted on one device/session (a delete
+ * tombstone exists) but edited afterwards on another, so its newest
+ * copy is newer than the deletion. Before #448 sync silently
+ * restored such an entry and cleared the tombstone; now the clash
+ * is recorded and the user chooses. A stale copy at/before the
+ * tombstone is NOT a clash: the deletion simply wins, as before,
+ * so ordinary stale devices never nag.
+ */
+export interface CopingConflict {
+  /** Newest surviving copy of the clashed entry (snapshot). */
+  entry: CopingEntry;
+  /** When the entry was deleted (tombstone time, epoch ms). */
+  deletedAt: number;
+  /** When this device first recorded the clash (epoch ms). */
+  detectedAt: number;
+}
+
+export const MAX_COPING_CONFLICTS = 50;
+
+/** Sanitise one stored conflict record; unknown fields never survive. */
+export function sanitizeCopingConflict(value: unknown): CopingConflict | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const r = value as Record<string, unknown>;
+  const entry = sanitizeCopingEntry(r.entry);
+  if (!entry) return null;
+  const deletedAt =
+    typeof r.deletedAt === 'number' &&
+    Number.isFinite(r.deletedAt) &&
+    r.deletedAt > 0
+      ? r.deletedAt
+      : null;
+  if (deletedAt === null || entry.updatedAt <= deletedAt) return null;
+  const detectedAt =
+    typeof r.detectedAt === 'number' &&
+    Number.isFinite(r.detectedAt) &&
+    r.detectedAt > 0
+      ? r.detectedAt
+      : deletedAt;
+  return { entry, deletedAt, detectedAt };
+}
+
+/** Parse a stored conflict list: dedupe by entry id, newest first. */
+export function parseCopingConflicts(value: unknown): CopingConflict[] {
+  if (!Array.isArray(value)) return [];
+  const byId = new Map<string, CopingConflict>();
+  for (const row of value) {
+    const conflict = sanitizeCopingConflict(row);
+    if (!conflict) continue;
+    const cur = byId.get(conflict.entry.id);
+    if (!cur || conflict.entry.updatedAt >= cur.entry.updatedAt) {
+      byId.set(conflict.entry.id, conflict);
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => b.detectedAt - a.detectedAt)
+    .slice(0, MAX_COPING_CONFLICTS);
+}
+
+/**
+ * Detect tombstone clashes across the local and cloud copies.
+ * Pure: callers decide what to persist/present. `now` is stamped
+ * as detectedAt for newly found clashes.
+ */
+export function detectCopingConflicts(
+  local: readonly CopingEntry[],
+  cloud: readonly CopingEntry[],
+  tombstones: Record<string, number>,
+  now: number = Date.now(),
+): CopingConflict[] {
+  const newest = new Map<string, CopingEntry>();
+  for (const raw of [...cloud, ...local]) {
+    const entry = sanitizeCopingEntry(raw);
+    if (!entry) continue;
+    const cur = newest.get(entry.id);
+    if (!cur || entry.updatedAt >= cur.updatedAt) newest.set(entry.id, entry);
+  }
+  const conflicts: CopingConflict[] = [];
+  for (const entry of newest.values()) {
+    const deletedAt = tombstones[entry.id] ?? 0;
+    if (deletedAt > 0 && entry.updatedAt > deletedAt) {
+      conflicts.push({ entry, deletedAt, detectedAt: now });
+    }
+  }
+  return conflicts.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt);
+}
+
 /**
  * Second-device wipe guard (mirrors dropPreWipeRoutineRows): local
  * entries last touched at/before a delete-all wipe

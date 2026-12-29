@@ -145,6 +145,7 @@ export type LocalStoreKind =
   | 'encrypted-support-messages'
   | 'encrypted-journal-draft'
   | 'encrypted-coping-feedback'
+  | 'encrypted-coping-conflicts'
   | 'encrypted-guest-safety-plan'
   | 'encrypted-calm-setup'
   | 'encrypted-drama-reflections'
@@ -469,6 +470,19 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     kind: 'encrypted-coping-feedback',
     key: always('psw_coping_feedback'),
     exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    // Unresolved coping delete-vs-edit clashes (#448): encrypted,
+    // account-scoped snapshots awaiting the user's choice. Never
+    // exported (a backup must not resurrect a deleted rating or
+    // its prompt) and never imported; cleared on wipe, retained
+    // on logout like the ratings so the choice survives sign-in.
+    id: 'copingConflicts',
+    kind: 'encrypted-coping-conflicts',
+    key: always('psw_coping_conflicts'),
+    exportable: false,
     clearOnWipe: true,
     clearOnLogout: false,
   },
