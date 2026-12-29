@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Switch, confirmDialog } from './ui';
+import { LogoMark, Switch, confirmDialog } from './ui';
 import {
   IconBook,
   IconCalendarCheck,
@@ -162,5 +162,36 @@ describe('confirmDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await expect(resultPromise).resolves.toBe(true);
     expect(document.body.style.overflow).toBe('');
+  });
+});
+
+describe('LogoMark image dimensions (#286)', () => {
+  it.each([
+    ['sm', '36', 'h-9', 'w-9'],
+    ['md', '48', 'h-12', 'w-12'],
+    ['lg', '64', 'h-16', 'w-16'],
+    ['xl', '80', 'h-20', 'w-20'],
+  ] as const)('renders %s at %spx with explicit width/height', (size, px, h, w) => {
+    const { container } = render(<LogoMark size={size} />);
+    const img = container.querySelector('img');
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute('width', px);
+    expect(img).toHaveAttribute('height', px);
+    expect(img).toHaveAttribute('src', '/icon-192.png');
+    expect(img).toHaveAttribute('alt', '');
+    expect(img).toHaveAttribute('aria-hidden', 'true');
+    expect(img?.className).toContain(h);
+    expect(img?.className).toContain(w);
+    expect(img?.className).toContain('shrink-0');
+    expect(img?.className).toContain('object-contain');
+  });
+
+  it('defaults to the md 48px size', () => {
+    const { container } = render(<LogoMark />);
+    const img = container.querySelector('img');
+    expect(img).toHaveAttribute('width', '48');
+    expect(img).toHaveAttribute('height', '48');
+    expect(img?.className).toContain('h-12');
+    expect(img?.className).toContain('w-12');
   });
 });

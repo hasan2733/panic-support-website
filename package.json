@@ -36,6 +36,7 @@
     "build:companion-audio-manifest": "node scripts/build-companion-audio-manifest.mjs",
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "check:companion-audio": "node scripts/validate-companion-audio.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "dev": "vite",
     "lint": "eslint .",

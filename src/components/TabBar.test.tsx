@@ -174,3 +174,17 @@ describe('TabBar icon token and label size (PR 9)', () => {
     }
   });
 });
+
+describe('TabBar logo image dimensions (#286)', () => {
+  it('renders the sidebar logo at 36px with explicit width/height', () => {
+    const { container } = render(<Harness />);
+    const logo = container.querySelector('img[src="/icon-192.png"]');
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute('width', '36');
+    expect(logo).toHaveAttribute('height', '36');
+    expect(logo).toHaveAttribute('alt', '');
+    expect(logo).toHaveAttribute('aria-hidden', 'true');
+    expect(logo?.className).toContain('h-9');
+    expect(logo?.className).toContain('w-9');
+  });
+});

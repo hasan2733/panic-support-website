@@ -104,11 +104,11 @@ describe('sharePacket crypto, consent, expiry, revoke, and QR (#387)', () => {
       nowMs: t0,
     });
 
-    // Flip a character in ciphertext
+    // Flip the first character of the ciphertext. The last characters can
+    // carry only base64url padding bits, so flipping them may decode to the
+    // identical bytes and decryption legitimately succeeds (flaky test).
     const badCt =
-      packet.envelope.ct.slice(0, -2) +
-      (packet.envelope.ct.endsWith('A') ? 'B' : 'A') +
-      packet.envelope.ct.slice(-1);
+      (packet.envelope.ct.startsWith('A') ? 'B' : 'A') + packet.envelope.ct.slice(1);
     expect(
       (
         await decryptSharePacket(
