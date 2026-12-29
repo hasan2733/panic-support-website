@@ -1,7 +1,9 @@
 /**
  * Minimal in-memory IndexedDB stand-in: jsdom has none, and the encrypted
  * check-in cache stores its non-extractable AES-GCM key there. Only the
- * surface checkinStorage uses is implemented (open/upgrade, get, put).
+ * surface the stores use is implemented (open/upgrade, get, put, delete,
+ * transaction completion). Returns the backing stores so tests can seed
+ * and inspect keys directly.
  */
 export function installFakeIndexedDb() {
   const stores = new Map<string, Map<string, unknown>>();
@@ -24,17 +26,29 @@ export function installFakeIndexedDb() {
       stores.set(name, new Map());
       return {};
     },
-    transaction: (storeName: string) => ({
-      objectStore: () => ({
-        get: (key: string) =>
-          makeRequest(() => stores.get(storeName)?.get(key)),
-        put: (value: unknown, key: string) =>
-          makeRequest(() => {
-            stores.get(storeName)?.set(key, value);
-            return key;
-          }),
-      }),
-    }),
+    transaction: (storeName: string) => {
+      const tx: Record<string, unknown> = { oncomplete: null, onerror: null };
+      // Complete after queued request microtasks, like a real transaction.
+      queueMicrotask(() =>
+        queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()),
+      );
+      return Object.assign(tx, {
+        objectStore: () => ({
+          get: (key: string) =>
+            makeRequest(() => stores.get(storeName)?.get(key)),
+          put: (value: unknown, key: string) =>
+            makeRequest(() => {
+              stores.get(storeName)?.set(key, value);
+              return key;
+            }),
+          delete: (key: string) =>
+            makeRequest(() => {
+              stores.get(storeName)?.delete(key);
+              return undefined;
+            }),
+        }),
+      });
+    },
     close: () => {},
   };
   let upgraded = false;
@@ -55,4 +69,5 @@ export function installFakeIndexedDb() {
     value: fake,
     configurable: true,
   });
+  return { stores };
 }
