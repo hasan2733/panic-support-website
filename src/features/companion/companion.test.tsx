@@ -160,15 +160,15 @@ describe('CompanionPrototype panel', () => {
     // shorter sheet; short-height guards trade plate/sheet height.
     expect(css).toContain('@media (max-width:767px){');
     expect(css).toContain(
-      '.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.42)}',
+      '.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.40)}',
     );
     expect(css).toContain(
-      '.cp-stage-avatar>div{top:56px;height:calc(var(--visual-viewport-height,100dvh)*.38);width:min(94vw,calc(var(--visual-viewport-height,100dvh)*.44))',
+      '.cp-stage-avatar>div{top:54px;height:calc(var(--visual-viewport-height,100dvh)*.41);width:min(104vw,calc(var(--visual-viewport-height,100dvh)*.48))',
     );
     // Idle middle band: chips sit above the sheet; live hides them.
     expect(css).toContain('.cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px)');
     expect(css).toContain('.cp-live .cp-chips');
-    expect(css).toContain('.cp-crisis{--cp-face-band:calc(56px + var(--visual-viewport-height,100dvh)*.24)}');
+    expect(css).toContain('.cp-crisis{--cp-face-band:calc(54px + var(--visual-viewport-height,100dvh)*.26)}');
     expect(css).toContain('@media (max-width:767px) and (max-height:700px){');
     expect(css).toContain('@media (max-width:767px) and (max-height:620px){');
     expect(css).toContain(

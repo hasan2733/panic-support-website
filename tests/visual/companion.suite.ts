@@ -176,7 +176,7 @@ async function expectLayoutGeometry(page: Page) {
   expect(g.composer!.bottom).toBeLessThanOrEqual(g.vh + 1);
   expect(g.composer!.top).toBeGreaterThanOrEqual(0);
   if (g.vw <= 767) {
-    // Phone: short sheet (42dvh), not 52/65dvh.
+    // Phone: short sheet (40dvh), not 52/65dvh.
     expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.46);
     expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.38);
     expect(g.avatar).not.toBeNull();
@@ -184,9 +184,9 @@ async function expectLayoutGeometry(page: Page) {
     // the #626 plate (78vw / 34dvh).
     expect(g.avatar!.top).toBeGreaterThanOrEqual(52);
     expect(g.avatar!.height).toBeGreaterThanOrEqual(g.vh * 0.34);
-    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * 0.42);
-    expect(g.avatar!.width).toBeGreaterThanOrEqual(g.vw * 0.88);
-    expect(g.avatar!.width).toBeLessThanOrEqual(g.vw * 0.96);
+    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * 0.44);
+    expect(g.avatar!.width).toBeGreaterThanOrEqual(g.vw * 0.98);
+    expect(g.avatar!.width).toBeLessThanOrEqual(g.vw * 1.06);
     if (g.caption && g.caption.height > 0) {
       // Caption stack may touch the chin/neck only: its top stays in
       // the lower part of the portrait, never over the eyes/mouth
