@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 const css = readFileSync(resolve('src/index.css'), 'utf8');
 const indexHtml = readFileSync(resolve('index.html'), 'utf8');
 
-/** Slice A UI polish guards (#157, #174, #188, #190, #195, #249). */
+/** Slice A UI polish guards (#157, #174, #188, #190, #195, #197, #249). */
 describe('slice A UI polish', () => {
   it('#190 stops iOS landscape text inflation without touching zoom', () => {
     expect(css).toContain('-webkit-text-size-adjust: 100%;');
