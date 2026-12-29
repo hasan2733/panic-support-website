@@ -105,3 +105,6 @@ export function voiceForChunk(
 }
 
 export const AUDIO_RATES = [0.75, 0.9, 1, 1.15, 1.3] as const;
+
+/** Slow-start threshold: after this long without `playing`, offer retry (#452). */
+export const AUDIO_STALL_MS = 6000;
