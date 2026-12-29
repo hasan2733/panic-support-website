@@ -476,6 +476,14 @@ for (const lang of LANGS) {
       for (const screen of SCREENS) {
         test(`${screen} ${lang} ${theme}`, async ({ page }) => {
           await gotoScreen(page, screen, lang, theme)
+          // Slice A (#157): no horizontal scrolling / clipped primary
+          // actions at this viewport, in either language or theme.
+          const overflow = await page.evaluate(
+            () =>
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+          )
+          expect(overflow).toBeLessThanOrEqual(1)
           await expect(page).toHaveScreenshot(
             `${screen}--${lang}--${theme}.png`,
           )
@@ -484,3 +492,31 @@ for (const lang of LANGS) {
     }
   })
 }
+
+
+// Slice A (#157 zoom, #188 print): attachment proof, no new baselines.
+test('slice A: 200% zoom width and print media stay clean', async ({
+  page,
+}, testInfo) => {
+  await gotoScreen(page, 'dashboard', 'en', 'day')
+  // 200% browser zoom on a 1280px window ~= 640 CSS px wide.
+  await page.setViewportSize({ width: 640, height: 800 })
+  await page.waitForTimeout(500)
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(1)
+  await testInfo.attach('dashboard-200pct-zoom-en-day', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.locator('.mobile-tabbar')).toBeHidden()
+  await expect(page.locator('aside[aria-label]')).toBeHidden()
+  await testInfo.attach('dashboard-print-en-day', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+})

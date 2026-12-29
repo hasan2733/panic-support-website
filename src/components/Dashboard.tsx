@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { preferredScrollBehavior } from '../lib/scroll';
+import { applyAmbientBreathing } from '../lib/comfortPrefs';
 import { useCollection } from '../hooks/useCollection';
 import { useDailyCheckins } from '../hooks/useDailyCheckins';
 import { useSiteContent } from '../hooks/useSiteContent';
@@ -398,6 +399,7 @@ export default function Dashboard({
     done: boolean;
     Icon: ComponentType<{ className?: string }>;
     action?: () => void;
+    hint?: string;
   }[] = [
     {
       id: 'mood',
@@ -414,6 +416,15 @@ export default function Dashboard({
       value: summary.checkinDoneToday ? t('dash.done') : t('dash.notYet'),
       done: summary.checkinDoneToday,
       action: onMore ? () => onMore('checkin') : undefined,
+      // #282: warm empty state for first-time users instead of a bare
+      // "Not yet" tile; the tile itself is the one Start action.
+      hint:
+        !loading && !loadError && checkins.length === 0
+          ? tr(
+              'Start check-in — your first one takes about 2 minutes',
+              'চেক-ইন শুরু করুন — প্রথমটা প্রায় ২ মিনিট লাগে',
+            )
+          : undefined,
     },
     {
       id: 'sleep',
@@ -493,6 +504,21 @@ export default function Dashboard({
     },
   ];
 
+  useEffect(() => {
+    applyAmbientBreathing();
+    const onVisibility = () => {
+      if (document.hidden)
+        document.documentElement.setAttribute('data-page-hidden', 'true');
+      else document.documentElement.removeAttribute('data-page-hidden');
+    };
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.documentElement.removeAttribute('data-page-hidden');
+    };
+  }, []);
+
   const weekday = (date: Date) =>
     date.toLocaleDateString(language === 'bn' ? 'bn-BD' : undefined, {
       weekday: 'short',
@@ -500,6 +526,9 @@ export default function Dashboard({
 
   return (
     <Screen>
+      {/* #195: slowly breathing ambient wash, Dashboard only. Static
+          under reduced motion / Settings toggle off / hidden tab. */}
+      <div className="ambient ambient-breathing" aria-hidden="true" />
       <div className="mx-auto max-w-3xl space-y-8 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-[88rem]">
         {/* Hero: greeting + crisis actions + mood, full width. */}
         <header className="card-surface rise-in rounded-[2rem] bg-glow-500/10 p-6 sm:p-8">

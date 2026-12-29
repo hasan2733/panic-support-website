@@ -490,6 +490,16 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     many: 'faith setting',
     bn: 'বিশ্বাসের সেটিং',
   },
+  ambientBreathing: {
+    one: 'ambient breathing setting',
+    many: 'ambient breathing setting',
+    bn: 'পরিবেশগত শ্বাস সেটিং',
+  },
+  gentleVibration: {
+    one: 'gentle vibration setting',
+    many: 'gentle vibration setting',
+    bn: 'হালকা কম্পন সেটিং',
+  },
   guestMotivationalNotes: {
     one: 'motivational notes',
     many: 'motivational notes',
