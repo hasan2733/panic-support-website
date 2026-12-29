@@ -76,6 +76,10 @@ import {
   subscribeEmergencyContacts,
 } from '../lib/emergencyContacts';
 import { loadReflections } from '../lib/dramaTriangle';
+import {
+  GAME_SESSIONS_EVENT,
+  loadGuestGameSessions,
+} from '../lib/gameSessions';
 import type {
   ChatMessage,
   ExposureStep,
@@ -180,6 +184,12 @@ function DailyCheckInScope() {
     error: chatError,
   } = useCollection<ChatMessage>(uid, 'chatMessages');
   const [dramaTick, setDramaTick] = useState(0);
+  const [gameTick, setGameTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setGameTick((n) => n + 1);
+    window.addEventListener(GAME_SESSIONS_EVENT, bump);
+    return () => window.removeEventListener(GAME_SESSIONS_EVENT, bump);
+  }, []);
   const [emergencyTick, setEmergencyTick] = useState(0);
   // Local check-ins are encrypted at rest, so loading is async. Until it
   // finishes, save/delete re-read the stored entries first so a fast save
@@ -328,6 +338,9 @@ function DailyCheckInScope() {
         exposureSteps,
         chatMessages,
         drama: loadReflections(undefined, uid),
+        // Guest game history only; signed-in rounds derive from
+        // practiceSessions kind 'game' inside buildAllData (#345).
+        calmGames: uid ? undefined : loadGuestGameSessions(),
         learningProgress: loadLearningProgress(),
         emergencyContacts: readEmergencyContactsState(),
       }),
@@ -343,6 +356,7 @@ function DailyCheckInScope() {
       chatMessages,
       uid,
       dramaTick,
+      gameTick,
       emergencyTick,
     ],
   );

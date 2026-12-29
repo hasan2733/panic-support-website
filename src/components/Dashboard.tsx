@@ -561,6 +561,16 @@ export default function Dashboard({
               <IconHelp className="h-5 w-5" />
               {t('games.calmNow')}
             </button>
+            {onMore && (
+              <button
+                type="button"
+                onClick={() => onMore('calm-plan')}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-glow-400/40 bg-glow-500/15 px-5 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
+              >
+                <IconHeart className="h-5 w-5" />
+                {tr('My Calm Card', 'আমার শান্ত কার্ড')}
+              </button>
+            )}
             {onEmergency && (
               <button
                 type="button"

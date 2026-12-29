@@ -36,6 +36,7 @@ const NAV: Record<Lang, Record<string, string>> = {
     more: 'More',
     checkin: 'Daily check-in',
     settings: 'Settings',
+    practice: 'Practice',
   },
   bn: {
     chat: 'চ্যাট',
@@ -43,6 +44,7 @@ const NAV: Record<Lang, Record<string, string>> = {
     more: 'আরও',
     checkin: 'দৈনিক চেক-ইন',
     settings: 'সেটিংস',
+    practice: 'অনুশীলন',
   },
 }
 
@@ -103,6 +105,18 @@ async function seedGuest(page: Page, lang: Lang, theme: Theme) {
         localStorage.setItem(
           'psw_appearance',
           JSON.stringify({ theme: t, fontSize: 'normal', accent: 'sage' }),
+        )
+        // Calm-game history (#345): fixed guest sessions on the
+        // frozen day and earlier, count-only records.
+        localStorage.setItem(
+          'psw_game_sessions_v1',
+          JSON.stringify([
+            { gameId: 'ripples', practicedOn: '2026-01-15', createdAt: 1768446000000, count: 10 },
+            { gameId: 'ripples', practicedOn: '2026-01-15', createdAt: 1768449600000, count: 20 },
+            { gameId: 'breath', practicedOn: '2026-01-15', createdAt: 1768453200000, count: 4 },
+            { gameId: 'garden', practicedOn: '2026-01-14', createdAt: 1768366800000, count: 12 },
+            { gameId: 'ripples', practicedOn: '2026-01-13', createdAt: 1768280400000, count: 10 },
+          ]),
         )
         // No data-saver suggestion banner (connection-derived).
         localStorage.setItem(
@@ -333,6 +347,18 @@ async function gotoScreen(
       // Seeded summary cache renders done immediately.
       await expect(page.getByText('নির্দিষ্ট দৃশ্য-পরীক্ষার সারাংশ')).toBeVisible()
     }
+  } else if (screen === 'game-history') {
+    await expect
+      .poll(() => clickNav(page, nav.practice), { timeout: 10_000 })
+      .toBe(true)
+    await expect(
+      page.getByRole('heading', {
+        name:
+          lang === 'bn'
+            ? 'শান্ত করার খেলার অনুশীলনের ইতিহাস'
+            : 'Calm-game practice history',
+      }),
+    ).toBeVisible()
   } else if (screen === 'checkin' || screen === 'settings') {
     const label = nav[screen]
     if (!(await clickNav(page, label))) {
@@ -373,6 +399,30 @@ async function gotoScreen(
       )
     })
     await expect(page.locator('#panic-mode-title')).toBeVisible()
+  }
+  if (screen === 'game-history') {
+    // History card sits below the header/notices; pin it to the
+    // top of the viewport so the capture actually shows it.
+    await page.evaluate(async () => {
+      const heading = Array.from(document.querySelectorAll('h2')).find(
+        (h) =>
+          h.textContent?.includes('Calm-game practice history') ||
+          h.textContent?.includes('শান্ত করার খেলার অনুশীলনের ইতিহাস'),
+      )
+      heading?.scrollIntoView({ block: 'start' })
+      // Clear the sticky header so the heading itself is visible.
+      let scroller: HTMLElement | null = heading?.parentElement ?? null
+      while (scroller && scroller.scrollHeight <= scroller.clientHeight) {
+        scroller = scroller.parentElement
+      }
+      if (scroller) scroller.scrollTop = Math.max(0, scroller.scrollTop - 88)
+      else window.scrollBy(0, -88)
+      const active = document.activeElement as HTMLElement | null
+      active?.blur()
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      )
+    })
   }
   if (screen === 'chat-empty' || screen === 'chat-seeded') {
     // The transcript ResizeObserver re-sticks to the bottom whenever
@@ -416,6 +466,7 @@ const SCREENS = [
   'checkin',
   'learn',
   'settings',
+  'game-history',
 ] as const
 
 for (const lang of LANGS) {

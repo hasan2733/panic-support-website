@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { LogoMark, Switch, confirmDialog } from './ui';
+import { EmptyState, LogoMark, Switch, confirmDialog } from './ui';
 import {
   IconBook,
   IconCalendarCheck,
@@ -193,5 +193,13 @@ describe('LogoMark image dimensions (#286)', () => {
     expect(img).toHaveAttribute('height', '48');
     expect(img?.className).toContain('h-12');
     expect(img?.className).toContain('w-12');
+  });
+});
+
+describe('EmptyState live region (#153)', () => {
+  it('is not a live region, so heading/body/CTA are not announced whole', () => {
+    render(<EmptyState icon={<span />} title="Nothing here" body="Try again later" />);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText('Nothing here')).toBeInTheDocument();
   });
 });

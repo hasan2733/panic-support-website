@@ -23,6 +23,7 @@ import {
   NonBreathingPath,
   RecoveryPlanRunner,
 } from './CalmSetup';
+import CalmCard from './CalmCard';
 const AdaptivePanic = lazy(() => import('./AdaptivePanic'));
 import { useCalmSetup } from '../hooks/useCalmSetup';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
@@ -423,7 +424,8 @@ export default function PanicMode({
   // whoever holds the locked phone could read the owner's plan,
   // card message and contacts without unlocking.
   const canUseLocalPersonalData = !user || canUsePersonalCard;
-  const [setup, , calmSetupPending] = useCalmSetup(canUseLocalPersonalData);
+  const [setup, updateSetup, calmSetupPending] =
+    useCalmSetup(canUseLocalPersonalData);
   const online = useOnlineStatus();
   const [focusTool, setFocusTool] = useState<
     | 'all'
@@ -715,7 +717,7 @@ export default function PanicMode({
               { id: 'all', label: t('panic.tabAll') },
               { id: 'for-me', label: tr('For me now', 'এখন আমার জন্য') },
               { id: 'plan', label: tr('My plan', 'আমার পরিকল্পনা') },
-              { id: 'card', label: tr('Show my card', 'আমার কার্ড দেখান') },
+              { id: 'card', label: tr('My Calm Card', 'আমার শান্ত কার্ড') },
               { id: 'breathe', label: t('panic.tabBreathing') },
               {
                 id: 'non-breathe',
@@ -846,11 +848,25 @@ export default function PanicMode({
           )}
 
           {(focusTool === 'all' || focusTool === 'card') && (
-            <Card>
+            <Card className={focusTool === 'card' ? 'lg:col-span-2' : ''}>
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconJournal className="h-4 w-4 text-glow-300" />
-                {tr('Show my card', 'আমার কার্ড দেখান')}
+                {focusTool === 'card'
+                  ? tr('My Calm Card', 'আমার শান্ত কার্ড')
+                  : tr('Show my card', 'আমার কার্ড দেখান')}
               </h2>
+              {focusTool === 'card' && (
+                <div className="mb-5">
+                  <CalmCard
+                    setup={setup}
+                    onSave={updateSetup}
+                    editable={canUseLocalPersonalData}
+                    pending={calmSetupPending}
+                    onEmergency={onReachSomeone}
+                    trustedScope={copingScope}
+                  />
+                </div>
+              )}
               <CommunicationCard setup={setup} />
             </Card>
           )}

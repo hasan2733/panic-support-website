@@ -300,7 +300,10 @@ export interface BuildAllDataInput {
         bestTotal?: number;
       }[]
     | null;
-  /** Calm-game rounds, if a caller logs them separately from practice. */
+  /**
+   * Guest calm-game rounds logged separately from practice. Signed-in
+   * rounds are derived from practiceSessions kind 'game' instead.
+   */
   calmGames?: {
     gameId?: string;
     techniqueId?: string;
@@ -531,15 +534,31 @@ export function buildAllData(
       a.date.localeCompare(b.date),
     ),
     learning: learningEntries(src.learningProgress),
-    games: asArray(src.calmGames)
-      .map((g) => ({
+    games: [
+      // Signed-in game sessions arrive as practiceSessions kind 'game'
+      // (#345); they also stay in `practice` above, so the practice
+      // total includes them exactly once.
+      ...asArray(src.practiceSessions)
+        .filter((ps) => ps.kind === 'game')
+        .map((ps) => ({
+          date: asDate(ps.practicedOn) || dateKeyOf(ps.createdAt),
+          gameId: asStr(ps.techniqueId).replace(/^game-/, ''),
+          minutes: asNum(ps.minutes),
+        })),
+      // Guest/separately logged rounds. Callers must not pass the same
+      // signed-in rounds here as well (DailyCheckIn passes guest only).
+      ...asArray(src.calmGames).map((g) => ({
         date:
           asDate(g.date) ||
           asDate(g.practicedOn) ||
           dateKeyOf(g.createdAt ?? 0),
-        gameId: asStr(g.gameId) || asStr(g.techniqueId),
+        gameId: (asStr(g.gameId) || asStr(g.techniqueId)).replace(
+          /^game-/,
+          '',
+        ),
         minutes: asNum(g.minutes),
-      }))
+      })),
+    ]
       .filter((g) => g.date && g.gameId)
       .sort((a, b) => a.date.localeCompare(b.date)),
     supportNetwork: {

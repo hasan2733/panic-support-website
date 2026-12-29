@@ -129,7 +129,7 @@ export default function E2eeSettings({ uid }: { uid: string | null }) {
         </GhostButton>
       )}
       {checked && status === null && (
-        <p className="text-sm text-mist-400">{tr('Checking…', 'যাচাই হচ্ছে…')}</p>
+        <p role="status" className="text-sm text-mist-400">{tr('Checking…', 'যাচাই হচ্ছে…')}</p>
       )}
 
       {status?.kind === 'legacy' && !prepared && (
@@ -161,7 +161,7 @@ export default function E2eeSettings({ uid }: { uid: string | null }) {
 
       {prepared && (
         <div className="space-y-3">
-          <p className="text-sm leading-relaxed text-mist-100">
+          <p role="status" className="text-sm leading-relaxed text-mist-100">
             {tr(
               'Save this recovery code somewhere safe. It is shown once. Nothing is encrypted or migrated until you confirm it below.',
               'এই রিকভারি কোডটি নিরাপদ জায়গায় রাখুন। এটি একবারই দেখানো হয়। নিচে নিশ্চিত না করা পর্যন্ত কিছুই এনক্রিপ্ট বা মাইগ্রেট হবে না।',
@@ -218,7 +218,6 @@ export default function E2eeSettings({ uid }: { uid: string | null }) {
               void run(async () => {
                 await (await vault()).unlockE2ee(uid, secret, viaRecovery ? 'recovery' : 'passphrase');
                 setSecret('');
-                setMsg(tr('Unlocked for this session only.', 'শুধু এই সেশনের জন্য আনলক হয়েছে।'));
               })
             }
           >

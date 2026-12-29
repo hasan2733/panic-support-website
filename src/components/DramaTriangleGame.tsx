@@ -128,7 +128,12 @@ function Triangle({ position, lang }: { position: Position; lang: 'en' | 'bn' })
   );
 }
 
-export default function DramaTriangleGame() {
+export default function DramaTriangleGame({
+  onSessionComplete,
+}: {
+  /** Called once when a practice reflection is saved (no content passed). */
+  onSessionComplete?: () => void;
+} = {}) {
   const { language } = useLanguage();
   const { user } = useAuth();
   // Reflection log + played-round are account-scoped on this device:
@@ -215,6 +220,7 @@ export default function DramaTriangleGame() {
       };
       setEntries(saveReflection(entry, undefined, scope));
       setRecentIds(recordPlayedScenario(scenario.id, undefined, scope));
+      onSessionComplete?.();
       setFinished(true);
     } else {
       setStep(step + 1);

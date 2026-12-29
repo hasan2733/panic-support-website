@@ -422,6 +422,16 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
   keylessModel: { one: 'chat model', many: 'chat model', bn: 'চ্যাট মডেল' },
   openrouterModel: { one: 'chat model', many: 'chat model', bn: 'চ্যাট মডেল' },
   appearance: { one: 'appearance', many: 'appearance', bn: 'অ্যাপিয়ারেন্স' },
+  onboardingSeen: {
+    one: 'welcome introduction',
+    many: 'welcome introduction',
+    bn: 'স্বাগতম পরিচিতি',
+  },
+  onboardingCopingTool: {
+    one: 'first coping tool',
+    many: 'first coping tool',
+    bn: 'প্রথম শান্ত হওয়ার উপায়',
+  },
   language: { one: 'language', many: 'language', bn: 'ভাষা' },
   voiceLanguage: {
     one: 'voice language',

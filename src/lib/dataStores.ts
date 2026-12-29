@@ -307,6 +307,18 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Guest calm-game sessions (#345, lib/gameSessions.ts): game id,
+    // day, timestamp, action count only — never typed text. Guest
+    // scope only; signed-in sessions sync via practiceSessions, so a
+    // signed-in wipe/logout never touches the guest record.
+    id: 'guestGameSessions',
+    kind: 'json',
+    key: (scope) => (scope ? null : 'psw_game_sessions_v1'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'islamicComfortOptIn',
     kind: 'boolean',
     key: guestBase('psw_islamic_comfort_opt_in'),
@@ -567,11 +579,48 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Voice conversation preferences (#344): recognition-language
+    // override + auto-send opt-in, device-only like appearance.
+    id: 'voiceLanguage',
+    kind: 'device-only',
+    key: () => 'psw_voice_lang',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    id: 'voiceAutoSend',
+    kind: 'device-only',
+    key: () => 'psw_voice_autosend',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'summaryLanguage',
     kind: 'device-only',
     key: () => 'psw_summary_lang',
     exportable: true,
     clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    // First-run onboarding (#202): seen flag + first coping tool.
+    // Device-only like appearance/language; cleared on delete-all
+    // so a wiped device starts fresh, kept across logout.
+    id: 'onboardingSeen',
+    kind: 'device-only',
+    key: () => 'psw_onboarding_seen_v1',
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    id: 'onboardingCopingTool',
+    kind: 'device-only',
+    key: () => 'psw_onboarding_coping_tool_v1',
+    exportable: true,
+    clearOnWipe: true,
     clearOnLogout: false,
   },
   {
@@ -1222,8 +1271,12 @@ const COLLECTION_SCHEMAS: Record<
   practiceSessions: {
     required: { techniqueId: { type: 'string' } },
     optional: {
-      kind: { type: 'string', enum: ['technique', 'meditation', 'small-step'] },
+      kind: {
+        type: 'string',
+        enum: ['technique', 'meditation', 'small-step', 'game'],
+      },
       minutes: { type: 'number', min: 0, max: 10000 },
+      count: { type: 'number', min: 0, max: 100000 },
       practicedOn: { type: 'string' },
     },
   },
@@ -1978,6 +2031,40 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
           value.some((v) => typeof v !== 'string')
         ) {
           bad();
+        }
+        return;
+      }
+      if (store.id === 'guestGameSessions') {
+        // Array of count-only calm-game records (#345): game id, day,
+        // timestamp, optional action count. Any extra field (e.g.
+        // typed text) makes the backup malformed.
+        if (!Array.isArray(value) || value.length > 2000) bad();
+        const gameIds = [
+          'reset', 'ripples', 'breath', 'match', 'grid', 'garden',
+          'worry', 'dot', 'colour', 'countback', 'drama',
+        ];
+        for (const row of value as unknown[]) {
+          if (!isPlainObject(row)) bad();
+          const r = row as Record<string, unknown>;
+          if (
+            Object.keys(r).some(
+              (k) => !['gameId', 'practicedOn', 'createdAt', 'count'].includes(k),
+            ) ||
+            typeof r.gameId !== 'string' ||
+            !gameIds.includes(r.gameId) ||
+            typeof r.practicedOn !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(r.practicedOn) ||
+            typeof r.createdAt !== 'number' ||
+            !Number.isFinite(r.createdAt) ||
+            r.createdAt <= 0 ||
+            (r.count !== undefined &&
+              (typeof r.count !== 'number' ||
+                !Number.isFinite(r.count) ||
+                r.count < 0 ||
+                r.count > 100000))
+          ) {
+            bad();
+          }
         }
         return;
       }

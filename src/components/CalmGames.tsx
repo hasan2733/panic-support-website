@@ -13,8 +13,9 @@
  * 7. Count Back — count back by 3 from 30, picking each next number.
  *
  * Games 5–7 keep their pure logic in lib/calmGames.ts. No game here
- * persists anything: a finished round is reported to the parent via
- * `onSessionComplete`, and `initialTab` lets chat / Panic Mode open
+ * persists anything itself: each meaningful completion/engagement is
+ * reported once to the parent via `onSessionComplete` (#345; see
+ * lib/gameSessions for thresholds), and `initialTab` lets chat / Panic Mode open
  * straight on one game (remount with a new `key` to switch later).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -23,6 +24,11 @@ import WorryBalloon from './WorryBalloon';
 import SoundGarden from './SoundGarden';
 import OneMinuteReset from './OneMinuteReset';
 import { useLanguage } from '../i18n/LanguageContext';
+import {
+  GAME_SESSION_THRESHOLDS,
+  reachedGameThreshold,
+  type GameSessionId,
+} from '../lib/gameSessions';
 import {
   COLOUR_GOAL,
   COLOUR_TILES,
@@ -262,10 +268,15 @@ export default function CalmGames({
   compact?: boolean;
   /** Game shown on mount, e.g. 'dot' when launched from chat/panic. */
   initialTab?: CalmGamesTab;
-  /** Called once per finished round of the dot / color / count-back games. */
+  /** Called once per meaningful completion/engagement of any calm game. */
   onSessionComplete?: (result: CalmGameSessionResult) => void;
 }) {
   const { t, tr } = useLanguage();
+  const reportGame = (
+    game: Exclude<GameSessionId, 'drama'>,
+    actions: number,
+    roundsCompleted = 1,
+  ) => onSessionComplete?.({ game, roundsCompleted, actions });
   const [tab, setTab] = useState<GameTab>(initialTab);
   const [soundOn, setSoundOn] = useState(true);
   const { playTone, playChord } = useCalmAudio(soundOn);
@@ -317,6 +328,7 @@ export default function CalmGames({
     const next = tapCount + 1;
     setTapCount(next);
     if (next % ROUND_GOAL === 0) {
+      reportGame('ripples', next, next / ROUND_GOAL);
       playChord([261.63, 329.63, 392.0, 523.25], 1.15);
       setActivePhrase({
         en: `Round complete (${next} ripples). Keep going or rest here.`,
@@ -361,6 +373,20 @@ export default function CalmGames({
   const [breathPhase, setBreathPhase] = useState<'in' | 'hold' | 'out' | 'rest'>('in');
   const [phaseSecondsLeft, setPhaseSecondsLeft] = useState(4);
   const [breathCycles, setBreathCycles] = useState(0);
+  const breathReportedRef = useRef(0);
+  useEffect(() => {
+    if (
+      reachedGameThreshold(breathCycles, GAME_SESSION_THRESHOLDS.breath) &&
+      breathReportedRef.current !== breathCycles
+    ) {
+      breathReportedRef.current = breathCycles;
+      onSessionComplete?.({
+        game: 'breath',
+        roundsCompleted: breathCycles / GAME_SESSION_THRESHOLDS.breath,
+        actions: breathCycles,
+      });
+    }
+  }, [breathCycles, onSessionComplete]);
 
   const activeBreath =
     BREATH_MODES.find((m) => m.id === breathModeId) ?? BREATH_MODES[0];
@@ -431,6 +457,7 @@ export default function CalmGames({
   const [matched, setMatched] = useState<string[]>([]);
   const [matchFeedback, setMatchFeedback] = useState({ en: 'Tap any card to begin.', bn: 'শুরু করতে যেকোনো কার্ডে ট্যাপ করুন।' });
   const lockRef = useRef(false);
+  const matchReportedRef = useRef(false);
 
   useEffect(() => {
     if (flipped.length !== 2) return;
@@ -440,6 +467,14 @@ export default function CalmGames({
       setMatched(nextMatched);
       setFlipped([]);
       if (nextMatched.length === pairCount) {
+        if (!matchReportedRef.current) {
+          matchReportedRef.current = true;
+          onSessionComplete?.({
+            game: 'match',
+            roundsCompleted: 1,
+            actions: pairCount,
+          });
+        }
         playChord([261.63, 329.63, 392.0, 523.25], 1.2);
         setMatchFeedback({ en: 'All pairs matched. Take one slow breath.', bn: 'সব জোড়া মিলেছে। একটি ধীর শ্বাস নিন।' });
       } else {
@@ -456,7 +491,7 @@ export default function CalmGames({
       }, 850);
       return () => window.clearTimeout(timer);
     }
-  }, [flipped, cards, matched, pairCount, playChord]);
+  }, [flipped, cards, matched, pairCount, playChord, onSessionComplete]);
 
   const tapCard = (idx: number) => {
     if (lockRef.current || flipped.includes(idx) || matched.includes(cards[idx].id)) {
@@ -474,6 +509,7 @@ export default function CalmGames({
     setMatched([]);
     setMatchFeedback({ en: 'Tap any card to begin.', bn: 'শুরু করতে যেকোনো কার্ডে ট্যাপ করুন।' });
     lockRef.current = false;
+    matchReportedRef.current = false;
   };
 
   // --- 4. Harmonic Zen Grid (4x4 interactive pattern tiles) ---
@@ -484,7 +520,15 @@ export default function CalmGames({
   const tapZenTile = (idx: number) => {
     const freq = PENTATONIC_HZ[idx % PENTATONIC_HZ.length];
     playTone(freq, 0.6, 0.05, true);
-    setGridTaps((t) => t + 1);
+    const nextGridTaps = gridTaps + 1;
+    setGridTaps(nextGridTaps);
+    if (reachedGameThreshold(nextGridTaps, GAME_SESSION_THRESHOLDS.grid)) {
+      reportGame(
+        'grid',
+        nextGridTaps,
+        nextGridTaps / GAME_SESSION_THRESHOLDS.grid,
+      );
+    }
     setGridActive((prev) => prev.map((v, i) => (i === idx ? !v : v)));
 
     const row = Math.floor(idx / 4);
@@ -655,12 +699,12 @@ export default function CalmGames({
 
       {tab === 'reset' && (
         <div role="tabpanel" id="calm-games-panel-reset" aria-labelledby="calm-games-tab-reset">
-          <OneMinuteReset />
+          <OneMinuteReset onSessionComplete={(count) => reportGame('reset', count)} />
         </div>
       )}
       {tab === 'garden' && (
         <div role="tabpanel" id="calm-games-panel-garden" aria-labelledby="calm-games-tab-garden">
-          <SoundGarden />
+          <SoundGarden onSessionComplete={(count) => reportGame('garden', count, count / GAME_SESSION_THRESHOLDS.garden)} />
         </div>
       )}
 
@@ -1005,7 +1049,7 @@ export default function CalmGames({
       {/* GAME 4: Harmonic Zen Grid */}
       {tab === 'worry' && (
         <div role="tabpanel" id="calm-games-panel-worry" aria-labelledby="calm-games-tab-worry">
-          <WorryBalloon />
+          <WorryBalloon onSessionComplete={(count) => reportGame('worry', count, count)} />
         </div>
       )}
 
