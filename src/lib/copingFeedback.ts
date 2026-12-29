@@ -33,14 +33,17 @@ import { alwaysScopedKey, scopedKey, type DataScope } from './dataStores';
 import { createEncryptedObjectStore } from './encryptedObjectStore';
 import type { PendingSyncOp } from './checkinStorage';
 import {
+  detectCopingConflicts,
   dropPreWipeCopingEntries,
   emptyCopingFeedbackState,
   mergeCopingEntries,
   mergeLegacyCounts,
+  parseCopingConflicts,
   parseCopingEntries,
   parseCopingFeedbackState,
   sanitizeCopingEntry,
   sanitizeLegacyCounts,
+  type CopingConflict,
   type CopingEntry,
   type CopingFeedbackState,
   type CopingKind,
@@ -49,7 +52,7 @@ import {
   type LegacyCounts,
 } from './copingEffectiveness';
 
-export type { CopingEntry, CopingFeedbackState, LegacyCounts };
+export type { CopingConflict, CopingEntry, CopingFeedbackState, LegacyCounts };
 
 export const copingFeedbackStorageKey = (scope: DataScope): string =>
   alwaysScopedKey('psw_coping_feedback', scope);
@@ -71,6 +74,155 @@ const store = createEncryptedObjectStore<CopingFeedbackState>({
   empty: emptyCopingFeedbackState,
   changedEvent: 'psw-coping-feedback-changed',
 });
+
+/* ------------------------------------------------------------------ */
+/* Tombstone conflicts (#448)                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Unresolved delete-vs-edit clashes, encrypted at rest in their own
+ * account-scoped store (registry: copingConflicts, never exported —
+ * a backup must not resurrect a clash prompt or the deleted rating
+ * inside it; cleared on wipe, retained on logout like the ratings
+ * themselves so signing back in can still ask). Guests never sync,
+ * so guest scope never gains conflicts. Dismissing the prompt in
+ * the UI changes nothing here: the record stays until the user
+ * explicitly restores or keeps the deletion.
+ */
+export const copingConflictsStorageKey = (scope: DataScope): string =>
+  alwaysScopedKey('psw_coping_conflicts', scope);
+
+const conflictStore = createEncryptedObjectStore<CopingConflict[]>({
+  keyId: 'coping-conflicts-aes-gcm',
+  storageKey: copingConflictsStorageKey,
+  storageKeyPrefix: 'psw_coping_conflicts_',
+  parse: parseCopingConflicts,
+  empty: () => [],
+  changedEvent: 'psw-coping-conflicts-changed',
+});
+
+/** Sync read; `pending` while the encrypted records decrypt. */
+export const readCopingConflicts = (
+  scope: DataScope,
+): { conflicts: CopingConflict[]; pending: boolean } => {
+  const { value, pending } = conflictStore.read(scope);
+  return { conflicts: value, pending };
+};
+
+export const readCopingConflictsAsync = (
+  scope: DataScope,
+): Promise<CopingConflict[]> => conflictStore.readAsync(scope);
+
+export const subscribeCopingConflicts = (onChange: () => void): (() => void) =>
+  conflictStore.subscribe(onChange);
+
+/**
+ * Record newly detected clashes, merging with unresolved ones.
+ * An already-recorded clash keeps its original detectedAt; a newer
+ * edited copy replaces the snapshot. Returns the full list.
+ */
+export async function recordCopingConflicts(
+  scope: DataScope,
+  detected: readonly CopingConflict[],
+): Promise<CopingConflict[]> {
+  const existing = await conflictStore.readAsync(scope);
+  const byId = new Map(existing.map((c) => [c.entry.id, c]));
+  for (const conflict of detected) {
+    const cur = byId.get(conflict.entry.id);
+    byId.set(conflict.entry.id, {
+      entry:
+        cur && cur.entry.updatedAt > conflict.entry.updatedAt
+          ? cur.entry
+          : conflict.entry,
+      deletedAt: Math.max(cur?.deletedAt ?? 0, conflict.deletedAt),
+      detectedAt: cur?.detectedAt ?? conflict.detectedAt,
+    });
+  }
+  const next = parseCopingConflicts([...byId.values()]);
+  conflictStore.write(next, scope);
+  await conflictStore.flush(scope);
+  return next;
+}
+
+/** Drop conflict records (resolved elsewhere / no longer clashing). */
+export async function pruneCopingConflicts(
+  scope: DataScope,
+  keepIds: ReadonlySet<string>,
+): Promise<void> {
+  const existing = await conflictStore.readAsync(scope);
+  const next = existing.filter((c) => keepIds.has(c.entry.id));
+  if (next.length === existing.length) return;
+  conflictStore.write(next, scope);
+  await conflictStore.flush(scope);
+}
+
+export type CopingConflictChoice = 'restore' | 'keep-deletion';
+
+/**
+ * Apply the user's explicit choice for one clash, exactly once:
+ * - restore: the entry returns with a fresh updatedAt (after the
+ *   tombstone, so sync clears the tombstone on every device) and
+ *   a cloud replace is queued for signed-in scopes.
+ * - keep-deletion: the snapshot is discarded and a cloud delete is
+ *   queued, refreshing the tombstone so stale copies stay deleted.
+ * Either way the conflict record is removed. Returns false when no
+ * such conflict exists (already resolved), changing nothing.
+ */
+export async function resolveCopingConflict(
+  scope: DataScope,
+  entryId: string,
+  choice: CopingConflictChoice,
+): Promise<boolean> {
+  const conflicts = await conflictStore.readAsync(scope);
+  const conflict = conflicts.find((c) => c.entry.id === entryId);
+  if (!conflict) return false;
+  if (choice === 'restore') {
+    const restored: CopingEntry = {
+      ...conflict.entry,
+      updatedAt: Math.max(Date.now(), conflict.deletedAt + 1),
+    };
+    const state = await readCopingFeedbackStateAsync(scope);
+    store.write(
+      {
+        version: 2,
+        entries: parseCopingEntries([
+          restored,
+          ...state.entries.filter((e) => e.id !== entryId),
+        ]),
+        legacyCounts: state.legacyCounts,
+      },
+      scope,
+    );
+    await store.flush(scope);
+    if (scope) {
+      // Awaited (failures caught): an explicit user choice should
+      // be queued before we report it done; the local write above
+      // is already the save if the cloud is unreachable.
+      await queueCopingOps(scope, [
+        {
+          collection: COPING_FEEDBACK_COLLECTION,
+          docId: entryId,
+          kind: 'replace',
+          data: restored as unknown as Record<string, unknown>,
+        },
+      ]).catch(() => undefined);
+    }
+  } else if (scope) {
+    await queueCopingOps(scope, [
+      {
+        collection: COPING_FEEDBACK_COLLECTION,
+        docId: entryId,
+        kind: 'delete',
+      },
+    ]).catch(() => undefined);
+  }
+  conflictStore.write(
+    conflicts.filter((c) => c.entry.id !== entryId),
+    scope,
+  );
+  await conflictStore.flush(scope);
+  return true;
+}
 
 /* ------------------------------------------------------------------ */
 /* Legacy adaptive-counts migration                                    */
@@ -259,6 +411,7 @@ export const writeCopingFeedback = (
 export const removeCopingFeedback = (scope: DataScope): void => {
   migrationAttempted.delete(scopeCacheKey(scope));
   store.remove(scope);
+  conflictStore.remove(scope);
 };
 
 export const flushCopingFeedbackWrites = (scope: DataScope): Promise<void> =>
@@ -271,6 +424,7 @@ export const decryptCopingFeedback = (
 export const clearCopingFeedbackCache = (scope: DataScope): void => {
   migrationAttempted.delete(scopeCacheKey(scope));
   store.clearCache(scope);
+  conflictStore.clearCache(scope);
 };
 
 export const subscribeCopingFeedback = (onChange: () => void): (() => void) =>
@@ -509,20 +663,15 @@ export function syncCopingFeedbackWithCloud(
         /* flush + row guard below still apply */
       }
       await flushCopingSync(uid);
-      const [rawEntries, remoteTombstones, dataTombstones] =
-        await Promise.all([
-          db.listUserDocs(uid, COPING_FEEDBACK_COLLECTION),
-          db.getUserDoc<{ ids?: Record<string, number> }>(
-            uid,
-            'settings',
-            DELETED_COPING_DOC,
-          ),
-          db.getUserDoc<{ wipedAt?: number }>(
-            uid,
-            'settings',
-            'dataTombstones',
-          ),
-        ]);
+      const [rawEntries, remoteTombstones, dataTombstones] = await Promise.all([
+        db.listUserDocs(uid, COPING_FEEDBACK_COLLECTION),
+        db.getUserDoc<{ ids?: Record<string, number> }>(
+          uid,
+          'settings',
+          DELETED_COPING_DOC,
+        ),
+        db.getUserDoc<{ wipedAt?: number }>(uid, 'settings', 'dataTombstones'),
+      ]);
       cloudEntries = parseCopingEntries(rawEntries);
       if (typeof dataTombstones?.wipedAt === 'number') {
         wipedAt = dataTombstones.wipedAt;
@@ -585,9 +734,45 @@ export function syncCopingFeedbackWithCloud(
             wipedAt,
           )
         : fresh.entries;
-    const merged = mergeCopingEntries(guarded, cloudEntries ?? [], tombstones);
-    // Surviving entries clear their (older) tombstone.
+    // #448: an entry edited after its delete tombstone is a clash,
+    // not a silent restore. Hold it out of the merged set (and out
+    // of the cloud-delete diff below), keep its tombstone, and
+    // record it for the user's explicit choice. Postponing the
+    // prompt changes nothing: the record and tombstone persist.
+    const conflicts = detectCopingConflicts(
+      guarded,
+      cloudEntries ?? [],
+      tombstones,
+    );
+    const conflictIds = new Set(conflicts.map((c) => c.entry.id));
+    const merged = mergeCopingEntries(
+      guarded,
+      cloudEntries ?? [],
+      tombstones,
+    ).filter((e) => !conflictIds.has(e.id));
+    // Surviving entries clear their (older) tombstone. Conflict
+    // tombstones stay until the user chooses.
     for (const entry of merged) delete tombstones[entry.id];
+    if (conflicts.length) {
+      await recordCopingConflicts(uid, conflicts);
+    }
+    // A clash resolved on another device must not keep prompting
+    // here: restored there = entry live in the merged set;
+    // kept-deleted there = tombstone refreshed past the recorded
+    // deletion with no cloud copy left. Anything else stays
+    // unresolved (the snapshot may be the only copy left).
+    const liveIds = new Set(merged.map((e) => e.id));
+    const cloudIds = new Set((cloudEntries ?? []).map((e) => e.id));
+    const stillClashing = new Set(conflictIds);
+    for (const prior of await readCopingConflictsAsync(uid)) {
+      const id = prior.entry.id;
+      if (liveIds.has(id)) continue;
+      if ((tombstones[id] ?? 0) > prior.deletedAt && !cloudIds.has(id)) {
+        continue;
+      }
+      stillClashing.add(id);
+    }
+    await pruneCopingConflicts(uid, stillClashing);
 
     // Preserve legacyCounts and the rest of the v2 state shape.
     writeCopingFeedbackState(
@@ -612,7 +797,9 @@ export function syncCopingFeedbackWithCloud(
     if (cloudAll) {
       const mergedIds = new Set(merged.map((e) => e.id));
       for (const entry of cloudAll) {
-        if (!mergedIds.has(entry.id)) {
+        // Never delete the cloud copy of an unresolved clash: the
+        // user may still choose to restore it (#448).
+        if (!mergedIds.has(entry.id) && !conflictIds.has(entry.id)) {
           ops.push({
             collection: COPING_FEEDBACK_COLLECTION,
             docId: entry.id,
