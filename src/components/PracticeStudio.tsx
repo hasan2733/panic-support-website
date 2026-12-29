@@ -42,6 +42,7 @@ import { useSiteContent } from '../hooks/useSiteContent';
 import { Card, Chip, EmptyState, Field, GhostButton, LoadErrorNotice, PageHeader, PrimaryButton, SafetyNote, Screen, SectionTitle, confirmDialog } from './ui';
 import { IconLeaf, IconHeadphones, IconSearch } from './icons';
 import { useLanguage } from '../i18n/LanguageContext';
+import { localeForLanguage } from '../i18n/format';
 import {
   CopingCapturePrompt,
   CopingEffectivenessDashboard,
@@ -414,7 +415,7 @@ function SyncedMeditationCard({
                 key={date}
                 className="rounded-full border border-night-700/60 px-2.5 py-1 text-xs text-mist-300"
               >
-                {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+                {new Date(`${date}T12:00:00`).toLocaleDateString(localeForLanguage(language), {
                   month: 'short',
                   day: 'numeric',
                 })}
@@ -801,7 +802,7 @@ function TechniqueCard({
                 key={date}
                 className="rounded-full border border-night-700/60 px-2.5 py-0.5 text-xs text-mist-300"
               >
-                {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+                {new Date(`${date}T12:00:00`).toLocaleDateString(localeForLanguage(language), {
                   month: 'short',
                   day: 'numeric',
                 })}

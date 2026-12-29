@@ -11,6 +11,7 @@ import {
 } from '../lib/canonicalData';
 import { Card } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
+import { localeForLanguage } from '../i18n/format';
 
 const TREND_DAYS = 30;
 const TREND_WIDTH = 600;
@@ -68,7 +69,7 @@ export default function ProgressTrendChart({
   loading: boolean;
 }) {
   const { tr, language } = useLanguage();
-  const dateLocale = language === 'bn' ? 'bn-BD' : undefined;
+  const dateLocale = localeForLanguage(language);
   const [hoveredDay, setHoveredDay] = useState<{
     index: number;
     left: number;

@@ -4,6 +4,8 @@ Thank you for your interest in contributing to this project! Every thoughtful im
 
 We expect everyone who participates to follow our [Code of Conduct](CODE_OF_CONDUCT.md). Please take a moment to read it.
 
+Looking for the architecture, test, security, or operations guides? See the [documentation index](docs/README.md), which groups every `docs/` guide and marks dated audits as snapshots.
+
 ## Local Development
 
 1. Fork this repository and clone your fork locally.
