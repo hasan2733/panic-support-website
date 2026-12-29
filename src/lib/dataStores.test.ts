@@ -704,6 +704,47 @@ describe('parallel stores + robustness (area 7 audit)', () => {
   });
 });
 
+describe('guestGameSessions registry + backup validation (#345)', () => {
+  it('exports, validates, imports, and wipes guest game sessions', async () => {
+    const rows = [
+      { gameId: 'ripples', practicedOn: '2026-12-29', createdAt: 1000, count: 10 },
+      { gameId: 'worry', practicedOn: '2026-12-29', createdAt: 2000, count: 1 },
+    ];
+    localStorage.setItem('psw_game_sessions_v1', JSON.stringify(rows));
+    const local = await exportLocalData(null);
+    expect(local.guestGameSessions).toEqual(rows);
+    expect(
+      validateBackup({
+        schemaVersion: 2,
+        app: 'panic-support-website',
+        exportedAt: 3000,
+        firestore: {},
+        local: { guestGameSessions: rows },
+      }).local.guestGameSessions,
+    ).toEqual(rows);
+    // Typed text must never ride along in a game-session record.
+    expect(() =>
+      validateBackup({
+        schemaVersion: 2,
+        app: 'panic-support-website',
+        exportedAt: 3000,
+        firestore: {},
+        local: {
+          guestGameSessions: [{ ...rows[1], text: 'private worry' }],
+        },
+      }),
+    ).toThrow();
+    localStorage.removeItem('psw_game_sessions_v1');
+    await importLocalData(null, { guestGameSessions: rows });
+    expect(JSON.parse(localStorage.getItem('psw_game_sessions_v1')!)).toEqual(rows);
+    // Guest-only: never adopted into a signed-in account.
+    await importLocalData('user-a', { guestGameSessions: [] });
+    expect(JSON.parse(localStorage.getItem('psw_game_sessions_v1')!)).toEqual(rows);
+    await clearLocalData(null, { reason: 'wipe' });
+    expect(localStorage.getItem('psw_game_sessions_v1')).toBeNull();
+  });
+});
+
 describe('copingFeedback registry + backup validation', () => {
   const row = {
     id: 'entry-1',

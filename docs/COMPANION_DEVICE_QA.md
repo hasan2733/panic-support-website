@@ -111,6 +111,35 @@ must include the device/browser, the exact step, and a screenshot.
 | C4 | Fresh guest, no storage | Nothing pre-selected; chooser works without an account; no 999 duplication |
 | C5 | EN → BN toggle | BN আপনি copy, one 999, Kaan hours unchanged, no clipped labels at 360px |
 
+### Offline fixed-MP3 range playback (#559)
+
+Setup per platform (Android Chrome tab; iOS Safari tab **and**
+home-screen PWA separately — separate storage, so download the pack in
+each): cleared site data, guest, online first — open the companion and
+explicitly download the offline pack for the chosen companion+language,
+screenshot the downloaded state. Then airplane mode on (icon visible in
+evidence), kill the browser/app, relaunch cold. Record date, tester,
+device, OS, browser, app build/commit, companion and language. Check
+999 visibility only — never place a call while testing. Emulator or
+desktop results are `AUTO`, never a pass; a row that cannot run is
+`BLOCKED`, never PASS.
+
+| ID | Steps | Expected |
+| --- | --- | --- |
+| O1 | Airplane mode, cold relaunch, play the greeting clip | Plays start→finish offline; caption matches the spoken words (note first/last words heard) |
+| O2 | Crisis flow offline, play the crisis clip | Plays offline; exactly one visible `tel:999`; Kaan Pete Roi still reads daily 3pm–3am |
+| O3 | Play the panic-guide clip offline | Plays offline; captions match |
+| O4 | Replay each clip; pause/resume mid-clip; seek near the end if the UI allows; lock/background mid-clip and return | Playback resumes/continues (this exercises range serving); no stall, restart-from-zero loop or silent failure |
+| O5 | Repeat O1–O4 in the other language (re-download that pack online first) | EN and BN both pass; no wrong-language clip |
+| O6 | Purge: delete-all, then logout, then flag-off build if available; go offline after each | Pack shows not-downloaded, fixed audio no longer plays from cache, captions/steps/single 999 still work with an honest offline notice; flag-off without such a build is `BLOCKED`. Re-download online restores playback |
+| O7 | Fresh guest who never downloaded the pack, airplane mode | Honest not-available-offline behaviour; captions and 999 intact; no crash |
+
+Evidence: one continuous screen recording per platform (airplane icon →
+cold relaunch → each clip audible with captions), whole-screen
+screenshots per the rules below, and a PASS/FAIL/`BLOCKED` row per ID.
+If remote debugging is available, also note the MP3 request `Range`
+header and response status (206 expected from the companion cache).
+
 ## Evidence rules
 
 1. One screenshot per tested row showing the **whole phone screen**,
