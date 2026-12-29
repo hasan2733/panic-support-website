@@ -57,6 +57,8 @@ export function trendPoints(
  * Text alternative for the SVG charts: the same values as a table
  * behind a toggle, so nothing is hover-only (<title> tooltips are
  * not reliably exposed to keyboard or screen-reader users).
+ * Cells carry data-label so the stacked small-phone layout in
+ * report.css (#250) keeps each value's column name visible.
  */
 function ChartDataTable({ lang, head, rows }: {
   lang: Lang; head: string[]; rows: (string | number)[][];
@@ -76,7 +78,7 @@ function ChartDataTable({ lang, head, rows }: {
           {rows.map((r, i) => (
             <tr key={i}>{r.map((c, j) => (j === 0
               ? <th key={j} scope="row" style={{ textAlign: 'left', paddingRight: 8, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{c}</th>
-              : <td key={j} style={{ paddingRight: 8, overflowWrap: 'anywhere' }}>{c}</td>))}</tr>
+              : <td key={j} data-label={head[j]} style={{ paddingRight: 8, overflowWrap: 'anywhere' }}>{c}</td>))}</tr>
           ))}
         </tbody>
       </table>
