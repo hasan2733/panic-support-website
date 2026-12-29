@@ -33,7 +33,7 @@ import {
   type EmergencyContactError,
   type EmergencyContactsState,
 } from '../lib/emergencyContacts';
-import { Card, Field, GhostButton, PrimaryButton, SectionTitle } from './ui';
+import { Card, Field, GhostButton, PrimaryButton, SectionTitle, NewTabHint } from './ui';
 
 const callLinkClass =
   'inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-glow-400 px-5 py-3 font-semibold text-on-accent hover:bg-glow-300 active:scale-[0.99] transition-transform sm:w-auto';
@@ -103,7 +103,7 @@ function HelplineRow({
                   className="inline-flex min-h-11 items-center break-words underline decoration-mist-500 underline-offset-2 hover:text-mist-100"
                 >
                   {helpline.sourceName[language]}
-                </a>
+                 <NewTabHint /></a>
                 {isHelplineStale(helpline.verifiedOn) &&
                   tr(
                     ' · This listing may be out of date — if it does not work, call 999.',

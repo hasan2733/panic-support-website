@@ -3,6 +3,7 @@
  * and maker credit. No email — none is public in the repo.
  */
 import { useLanguage } from '../i18n/LanguageContext';
+import { NewTabHint } from './ui';
 
 export default function AppFooter({ className = '' }: { className?: string }) {
   const { t, tr } = useLanguage();
@@ -23,7 +24,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           className={linkClass}
         >
           GitHub
-        </a>
+         <NewTabHint /></a>
         <a
           href="https://abidhasan27.me"
           target="_blank"
@@ -31,7 +32,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           className={linkClass}
         >
           {tr('Portfolio', 'পোর্টফোলিও')}
-        </a>
+         <NewTabHint /></a>
       </nav>
       <p className="text-mist-500 mt-1 px-1 text-sm leading-relaxed">
         {t('footer.builtWith')}{' '}
@@ -42,7 +43,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           className="inline-flex min-h-11 items-center px-1 text-glow-300 font-medium underline-offset-4 hover:underline"
         >
           Abid Hasan
-        </a>
+         <NewTabHint /></a>
       </p>
     </footer>
   );

@@ -186,8 +186,7 @@ export function HospitalMap({
           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           {
             maxZoom: 19,
-            attribution:
-              '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+            attribution: `&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap<span class="sr-only"> ${labelRef.current.tr('(opens in a new tab)', '(নতুন ট্যাবে খুলবে)')}</span></a> contributors`,
             // OSM tile policy needs a Referer; send only the origin, never
             // the full page URL (the site header is otherwise no-referrer).
             referrerPolicy: 'strict-origin-when-cross-origin',
