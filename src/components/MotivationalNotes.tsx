@@ -119,15 +119,19 @@ export function MotivationalNoteControls({
 }) {
   const { tr, language } = useLanguage();
   const [copyMsg, setCopyMsg] = useState('');
+  const [copyError, setCopyError] = useState('');
   const isFavorite = prefs.favoriteIds.includes(note.id);
   const favorites = MOTIVATIONAL_NOTES.filter((n) => prefs.favoriteIds.includes(n.id));
 
   const copy = async (text: string) => {
+    // Clear first so repeating the same copy re-announces.
+    setCopyMsg('');
+    setCopyError('');
     try {
       await navigator.clipboard.writeText(text);
       setCopyMsg(tr('Note copied.', 'নোট কপি করা হয়েছে।'));
     } catch {
-      setCopyMsg(tr('Could not copy automatically.', 'নিজে থেকে কপি করা যায়নি।'));
+      setCopyError(tr('Could not copy automatically.', 'স্বয়ংক্রিয়ভাবে কপি করা যায়নি।'));
     }
   };
 
@@ -180,7 +184,8 @@ export function MotivationalNoteControls({
           {tr('Hide', 'লুকান')}
         </button>
       </div>
-      {copyMsg && <p role="status" className="mt-2 text-xs text-glow-300">{copyMsg}</p>}
+      <p role="status" aria-live="polite" aria-atomic="true" className={copyMsg ? 'mt-2 text-xs text-glow-300' : 'sr-only'}>{copyMsg}</p>
+      {copyError && <p role="alert" className="mt-2 text-xs text-rosesoft-300">{copyError}</p>}
       {saveError && <p role="alert" className="mt-2 text-xs text-rosesoft-300">{saveError}</p>}
       {favorites.length > 0 && (
         <div className="mt-3">
