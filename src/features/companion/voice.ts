@@ -37,8 +37,9 @@
  *   (verified: 200 audio/mpeg for bn+en). It is an unofficial
  *   endpoint — no published licence/SLA for app use, can break or
  *   rate-limit without notice — and it has ONE female voice per
- *   language, so Joy's Bangla is pitch-lowered playback, not
- *   Pradeep. Privacy: the reply text is sent to Google. It is
+ *   language, so Joy's dynamic Bangla sounds like Joya's, not
+ *   Pradeep (never pitch-lowered: that muffled consonants).
+ *   Privacy: the reply text is sent to Google. It is
  *   used only when the device has no voice for the language,
  *   never for crisis-pace lines, and can be disabled with
  *   configureVoiceProviders({allowGoogleTranslate:false}).
@@ -68,6 +69,7 @@ import {
   type FixedLineKind,
 } from './companionTypes';
 import { lineText, type ScriptLine } from './scriptLibrary';
+import { splitSentences as splitSpeechSentences } from '../../lib/speech';
 
 export interface VoiceLike {
   name: string;
@@ -181,11 +183,12 @@ export function pickVoice<T extends VoiceLike>(
   const want = companion === 'joya' ? 'female' : 'male';
   const score = (v: T): number => {
     const l = norm(v.lang);
-    // BN locale gap (20) + local bonus outweigh the online bonus
-    // stack (natural 8 + vendor 5): a local bn-BD voice of the
-    // right gender never loses to an online bn-IN voice. At equal
-    // locale+gender+approved name the online natural voice still
-    // wins (that is where "natural" comes from, consent-gated).
+    // Intelligibility over locale purity (2026-12-29 A/B: Abid
+    // could not make out the voice): with explicit online-voice
+    // consent, a natural/neural online BN voice of the right
+    // gender beats a poor local bn-BD voice (quality tier below).
+    // Without consent the pool is local-only and no tier applies;
+    // at equal quality bn-BD still beats bn-IN.
     let s =
       lang === 'bn'
         ? l.startsWith('bn-bd')
@@ -207,6 +210,18 @@ export function pickVoice<T extends VoiceLike>(
       /natural|neural|online|premium|enhanced/i.test(v.name)
     )
       s += 8;
+    // Quality tier: consent-gated natural online BN voice of the
+    // right gender outranks locale+local bonuses (45+6) so a
+    // clear bn-IN natural voice is not beaten by an unintelligible
+    // local bn-BD one. Wrong/unknown gender never gets the tier.
+    if (
+      lang === 'bn' &&
+      opts.allowOnlineVoice === true &&
+      v.localService === false &&
+      gender === want &&
+      /natural|neural|online|premium|enhanced/i.test(v.name)
+    )
+      s += 35;
     if (/google|microsoft|apple/i.test(v.name)) s += 5;
     if (v.default) s += 3;
     if (v.localService === true) s += 6;
@@ -399,24 +414,89 @@ export function googleTranslateTtsUrl(
   return `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${tl}&q=${encodeURIComponent(text)}`;
 }
 
-/* ---------------- Sentence chunking ---------------- */
+/* ---------------- Spoken-text normalisation + chunking ---------------- */
+
+const DIGIT_WORDS: Record<CompanionLang, string[]> = {
+  bn: ['শূন্য', 'এক', 'দুই', 'তিন', 'চার', 'পাঁচ', 'ছয়', 'সাত', 'আট', 'নয়'],
+  en: [
+    'zero',
+    'one',
+    'two',
+    'three',
+    'four',
+    'five',
+    'six',
+    'seven',
+    'eight',
+    'nine',
+  ],
+};
+const digitValue = (ch: string): number =>
+  ch >= '০' && ch <= '৯' ? ch.charCodeAt(0) - '০'.charCodeAt(0) : Number(ch);
+const speakDigits = (digits: string, lang: CompanionLang): string =>
+  [...digits].map((ch) => DIGIT_WORDS[lang][digitValue(ch)]).join(' ');
+
+/**
+ * Rewrite reply text into the form a TTS engine can actually say
+ * clearly (2026-12-29 A/B: raw text was a root cause of the
+ * unintelligible Bangla voice). SPOKEN text only — captions keep
+ * the exact reply. Strips markdown/emoji/URLs/bullets, expands
+ * এআই/AI, speaks 999 and phone numbers digit by digit, turns
+ * ellipsis/dash runs into comma breath-groups. Meaning is never
+ * changed; crisis/medical scripts still bypass LLM/RAG/online
+ * exactly as before, only their spoken form is normalised.
+ */
+export function normalizeForSpeech(text: string, lang: CompanionLang): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+|www\.\S+/gi, ' ')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*(?:[-*+•]|\d+[.)])\s+/gm, '')
+    .replace(/(\*\*|__|\*|_|~~|`)/g, '')
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ')
+    .replace(/এআই/g, 'এ, আই,')
+    .replace(/\bA\.?I\.?\b/g, lang === 'bn' ? 'এ, আই,' : 'A, I,')
+    .replace(/(?<![0-9০-৯])(?:999|৯৯৯)(?![0-9০-৯])/g, speakDigits('999', lang))
+    .replace(/[0-9০-৯]+(?:[- ][0-9০-৯]+)+/g, (m) => {
+      const groups = m.split(/[- ]+/);
+      const total = groups.join('').length;
+      // Phone-like only; ordinary ranges ("3-5", "10-20") stay.
+      if (total < 7) return m;
+      return groups.map((g) => speakDigits(g, lang)).join(', ');
+    })
+    .replace(/(?<![0-9০-৯])[0-9০-৯]{7,}(?![0-9০-৯])/g, (m) =>
+      speakDigits(m, lang),
+    )
+    .replace(/\.{3,}|…/g, ', ')
+    .replace(/[—–]/g, ', ')
+    .replace(/([\u0980-\u09FF])-(?=[\u0980-\u09FF])/g, '$1 ')
+    .replace(/[%]/g, lang === 'bn' ? ' শতাংশ' : ' percent')
+    .replace(/&/g, lang === 'bn' ? ' এবং ' : ' and ')
+    .replace(/[()[\]{}"“”«»]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,।.!?;:])/g, '$1')
+    .replace(/,(\s*,)+/g, ',')
+    .replace(/,([।.!?])/g, '$1')
+    .trim();
+}
 
 /**
  * Split a reply into speakable sentence chunks. Chunking keeps
  * device TTS under Chrome's long-utterance cutoff, keeps Google
  * chunks under its ~200-char limit, and lets sentence-streaming
- * start speaking before the full reply exists. Bangla danda (।)
- * is a sentence end. Chunks joined with spaces reproduce the text
- * (modulo whitespace), so captions still match what is spoken.
+ * start speaking before the full reply exists. Sentence
+ * boundaries come from lib/speech (abbreviations/decimals safe:
+ * "Dr." / "3.5" do not mis-split); Bangla danda (।) is a
+ * sentence end. Long sentences are then cut to maxChars.
  */
 export function splitSentences(text: string, maxChars = 180): string[] {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return [];
-  const sentences = clean.match(/[^।.!?…]+[।.!?…]+["')\]]*|[^।.!?…]+$/g) ?? [
-    clean,
-  ];
   const chunks: string[] = [];
-  for (const raw of sentences) {
+  for (const raw of splitSpeechSentences(clean)) {
     let rest = raw.trim();
     while (rest.length > maxChars) {
       const window = rest.slice(0, maxChars + 1);
@@ -1006,12 +1086,43 @@ export const SPEECH_PACE_RATE: Record<SpeechPace, number> = {
   gentle: 0.88,
 };
 
+/**
+ * Device/proxy TTS rate for a pace + language. Bangla greeting/
+ * normal run slower (0.92/0.88, 2026-12-29 A/B approved): device
+ * Bangla voices rush conjuncts at English pace. The Google route
+ * never uses this — it plays at native speed (playbackRate 1)
+ * and paces with chunk pauses instead of time-stretching.
+ */
+export function speechPaceRate(pace: SpeechPace, lang: CompanionLang): number {
+  if (lang === 'bn' && pace === 'greeting') return 0.92;
+  if (lang === 'bn' && pace === 'normal') return 0.88;
+  return SPEECH_PACE_RATE[pace];
+}
+
+/**
+ * Device-TTS pitch. Bangla is always 1.0: pitch-shifting weak
+ * Android Bangla voices (Joya 1.05 / Joy 0.90) muffled
+ * consonants. English keeps the persona hint.
+ */
+export function companionPitch(
+  companion: CompanionId,
+  lang: CompanionLang,
+): number {
+  return lang === 'bn' ? 1 : COMPANIONS[companion].pitch;
+}
+
+/**
+ * Breath pause between spoken chunks. Raised from 180-420ms to
+ * the A/B-approved 450ms (normal/greeting) / 700ms (panic-guide):
+ * pauses pace the speech now that Google audio is no longer
+ * time-stretched.
+ */
 export const SPEECH_CHUNK_PAUSE_MS: Record<SpeechPace, number> = {
-  'panic-guide': 420,
-  crisis: 300,
-  gentle: 280,
-  greeting: 200,
-  normal: 180,
+  'panic-guide': 700,
+  crisis: 550,
+  gentle: 500,
+  greeting: 450,
+  normal: 450,
 };
 
 /**
@@ -1344,7 +1455,8 @@ export interface SpeakDynamicResult {
  * voice: every provider in the chain is Bangla-capable for a
  * Bangla reply. stop() is instant barge-in: it cancels device
  * TTS, pauses audio, aborts any proxy fetch and clears the queue.
- * Captions stay exact — chunks are the reply text itself.
+ * Captions stay exact — only the spoken form is normalised
+ * (normalizeForSpeech), the displayed reply is untouched.
  */
 export function speakDynamic(
   text: string,
@@ -1355,7 +1467,8 @@ export function speakDynamic(
   opts: { lowData?: boolean; allowOnlineVoice?: boolean } = {},
 ): SpeakDynamicResult {
   installVoiceUnlockOnGesture();
-  const chunks = splitSentences(text, 180).flatMap((c, i) =>
+  const spoken = normalizeForSpeech(text, lang);
+  const chunks = splitSentences(spoken, 180).flatMap((c, i) =>
     i === 0 && c.length > 90 ? splitSentences(c, 90) : [c],
   );
   const totalChars = Math.max(1, chunks.join(' ').length);
@@ -1494,8 +1607,8 @@ export function speakDynamic(
         const utterance = new SpeechSynthesisUtterance(chunk);
         utterance.lang = voice.lang.replace('_', '-');
         utterance.voice = voice as SpeechSynthesisVoice;
-        utterance.rate = SPEECH_PACE_RATE[pace];
-        utterance.pitch = COMPANIONS[companion].pitch;
+        utterance.rate = speechPaceRate(pace, lang);
+        utterance.pitch = companionPitch(companion, lang);
         const route: SpeechRouteId =
           voice.localService === false ? 'device-online' : 'device';
         let mouth = 0;
@@ -1701,9 +1814,13 @@ export function speakDynamic(
           },
           {
             analyse: false, // cross-origin, no CORS: analyser = silence
-            // Intelligibility first: pace only, never pitch-lower
-            // Joy over the single Google voice (muffled/unclear).
-            playbackRate: SPEECH_PACE_RATE[pace],
+            // Intelligibility first: native speed, never
+            // time-stretch (stretching compressed MP3 smears
+            // consonants — the main "voice not understandable"
+            // mechanism) and never pitch-lower Joy over the
+            // single Google voice. Pace comes from chunk pauses
+            // + shorter chunks instead.
+            playbackRate: 1,
             preservePitch: true,
             audioElement: reuse,
           },
@@ -1735,7 +1852,7 @@ export function speakDynamic(
                 text: chunk,
                 voice: CLOUD_NEURAL_VOICES[companion][lang],
                 lang,
-                rate: SPEECH_PACE_RATE[pace],
+                rate: speechPaceRate(pace, lang),
               }),
               signal: controller.signal,
             });

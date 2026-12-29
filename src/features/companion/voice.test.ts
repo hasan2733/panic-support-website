@@ -80,7 +80,14 @@ describe('fixed script audio pack', () => {
   });
 });
 
-import { SPEECH_PACE_RATE, pickVoice, speakDynamic } from './voice';
+import {
+  SPEECH_PACE_RATE,
+  companionPitch,
+  normalizeForSpeech,
+  pickVoice,
+  speakDynamic,
+  speechPaceRate,
+} from './voice';
 import { vi } from 'vitest';
 describe('voice picking scoring (VP-01..24)', () => {
   const CASES: [
@@ -552,6 +559,63 @@ describe('sentence chunking', () => {
     for (const c of chunks) expect(c.length).toBeLessThanOrEqual(180);
     expect(chunks.join(' ').replace(/\s+/g, ' ')).toBe(long);
   });
+
+  it('does not mis-split abbreviations or decimals (lib/speech splitter)', () => {
+    expect(
+      splitSentences('Dr. Rahman said 3.5 minutes. Breathe slowly.'),
+    ).toEqual(['Dr. Rahman said 3.5 minutes.', 'Breathe slowly.']);
+  });
+});
+
+describe('spoken-text normalisation (voice intelligibility)', () => {
+  it('strips markdown/emoji/URLs and expands এআই for Bangla TTS', () => {
+    expect(
+      normalizeForSpeech(
+        '**আমি** আপনার এআই সঙ্গী 😊 https://example.com দেখুন।',
+        'bn',
+      ),
+    ).toBe('আমি আপনার এ, আই, সঙ্গী দেখুন।');
+  });
+
+  it('speaks 999 and phone numbers digit by digit in Bangla', () => {
+    expect(normalizeForSpeech('এখনই ৯৯৯-এ কল করুন।', 'bn')).toBe(
+      'এখনই নয় নয় নয় এ কল করুন।',
+    );
+    expect(
+      normalizeForSpeech('কান পেতে রই: 09612-119911, বিকেল ৩টা।', 'bn'),
+    ).toBe('কান পেতে রই: শূন্য নয় ছয় এক দুই, এক এক নয় নয় এক এক, বিকেল ৩টা।');
+  });
+
+  it('ellipsis/dash become breath pauses; AI expands in English', () => {
+    expect(
+      normalizeForSpeech(
+        "I'm your AI companion... breathe in — and out.",
+        'en',
+      ),
+    ).toBe("I'm your A, I, companion, breathe in, and out.");
+  });
+
+  it('plain sentences pass through unchanged (captions stay exact)', () => {
+    expect(normalizeForSpeech('আমি আপনার পাশে আছি।', 'bn')).toBe(
+      'আমি আপনার পাশে আছি।',
+    );
+    expect(normalizeForSpeech('I am here with you.', 'en')).toBe(
+      'I am here with you.',
+    );
+  });
+
+  it('BN pace slower, BN pitch flat 1.0, pauses 450/700ms', () => {
+    expect(speechPaceRate('greeting', 'bn')).toBe(0.92);
+    expect(speechPaceRate('normal', 'bn')).toBe(0.88);
+    expect(speechPaceRate('greeting', 'en')).toBe(0.98);
+    expect(speechPaceRate('panic-guide', 'bn')).toBe(0.82);
+    expect(companionPitch('joya', 'bn')).toBe(1);
+    expect(companionPitch('joy', 'bn')).toBe(1);
+    expect(companionPitch('joy', 'en')).toBe(0.9);
+    expect(SPEECH_CHUNK_PAUSE_MS.normal).toBe(450);
+    expect(SPEECH_CHUNK_PAUSE_MS.greeting).toBe(450);
+    expect(SPEECH_CHUNK_PAUSE_MS['panic-guide']).toBe(700);
+  });
 });
 
 describe('VAD state machine', () => {
@@ -731,9 +795,10 @@ describe('speakDynamic routing in a browser-like stub', () => {
         allowOnlineVoice: true,
       });
       await vi.waitFor(() => expect(FakeAudio.instances.length).toBe(1));
-      // Joy over the single Google voice: slower pace only, pitch
-      // preserved so Bangla stays intelligible (not muffled).
-      expect(FakeAudio.instances[0].playbackRate).toBe(0.9);
+      // Joy over the single Google voice: native speed, never
+      // time-stretched (stretch smears consonants) or
+      // pitch-lowered; pace comes from chunk pauses.
+      expect(FakeAudio.instances[0].playbackRate).toBe(1);
       expect(FakeAudio.instances[0].preservesPitch).toBe(true);
       FakeAudio.instances[0].onerror?.();
       expect(onError).toHaveBeenCalled();
@@ -930,7 +995,7 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
     });
   });
 
-  it('pickVoice: local bn-BD right-gender beats online bn-IN; device-only pool is strict', () => {
+  it('pickVoice: consented natural online BN beats poor local; device-only pool is strict', () => {
     const voices = [
       {
         name: 'Microsoft Tanishaa Online (Natural)',
@@ -939,9 +1004,28 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
       },
       { name: 'Bengali Female', lang: 'bn-BD', localService: true },
     ];
+    // Intelligibility over locale purity (A/B approved): with
+    // online consent the natural bn-IN voice wins; without
+    // consent the local bn-BD voice is the only pool.
     expect(
       pickVoice(voices, 'joya', 'bn', { allowOnlineVoice: true })?.lang,
-    ).toBe('bn-BD');
+    ).toBe('bn-IN');
+    // At equal quality tier bn-BD still beats bn-IN.
+    expect(
+      pickVoice(
+        [
+          ...voices,
+          {
+            name: 'Microsoft Nabanita Online (Natural)',
+            lang: 'bn-BD',
+            localService: false,
+          },
+        ],
+        'joya',
+        'bn',
+        { allowOnlineVoice: true },
+      )?.name,
+    ).toContain('Nabanita');
     expect(
       pickVoice(voices, 'joya', 'bn', { allowOnlineVoice: false })?.lang,
     ).toBe('bn-BD');
