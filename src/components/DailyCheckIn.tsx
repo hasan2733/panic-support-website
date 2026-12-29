@@ -75,7 +75,10 @@ import {
   readEmergencyContactsState,
   subscribeEmergencyContacts,
 } from '../lib/emergencyContacts';
-import { loadReflections } from '../lib/dramaTriangle';
+import {
+  readDramaReflections,
+  subscribeDramaReflections,
+} from '../lib/dramaReflectionStore';
 import {
   GAME_SESSIONS_EVENT,
   loadGuestGameSessions,
@@ -385,6 +388,12 @@ function DailyCheckInScope() {
     () => subscribeEmergencyContacts(() => setEmergencyTick((x) => x + 1)),
     [],
   );
+  // Drama reflections are encrypted at rest (#377) and decrypt async
+  // into their cache; recompute the report when the real log lands.
+  useEffect(
+    () => subscribeDramaReflections(() => setDramaTick((x) => x + 1)),
+    [],
+  );
 
   const checkins = useMemo(() => {
     const byDate = new Map<string, CheckIn>();
@@ -428,7 +437,7 @@ function DailyCheckInScope() {
         practiceSessions,
         exposureSteps,
         chatMessages,
-        drama: loadReflections(undefined, uid),
+        drama: readDramaReflections(uid).entries,
         // Guest game history only; signed-in rounds derive from
         // practiceSessions kind 'game' inside buildAllData (#345).
         calmGames: uid ? undefined : loadGuestGameSessions(),
