@@ -470,6 +470,11 @@ export default function Settings({
   const [showBackupNotes, setShowBackupNotes] = useState(false);
   const [confirmClearPlan, setConfirmClearPlan] = useState(false);
   const [planMsg, setPlanMsg] = useState('');
+  // Persistent last-saved time (#315): set after a successful save and
+  // from the cloud doc's updatedAt on load, so it outlives the 3s
+  // transient planMsg. Guest saves are session-only (no extra stored
+  // timestamp beside the encrypted plan).
+  const [planLastSavedAt, setPlanLastSavedAt] = useState<number | null>(null);
   // Safety-plan load guard (same pattern as the coping card in
   // PanicMode): editing stays paused until the saved plan has loaded
   // successfully, so a failed/malformed load can never overwrite the
@@ -578,6 +583,7 @@ export default function Settings({
     setShowBackupNotes(false);
     setConfirmClearPlan(false);
     setPlanMsg('');
+    setPlanLastSavedAt(null);
     setPlanError('');
     setPlanBusy(false);
     setPlanLoaded(!uid);
@@ -612,6 +618,7 @@ export default function Settings({
         setContacts('');
         setEmergency('');
         setShowBackupNotes(false);
+        setPlanLastSavedAt(null);
         setPlanLoadFailed(false);
         setPlanLoaded(true);
         return;
@@ -633,6 +640,9 @@ export default function Settings({
       setContacts(plan.contacts ?? '');
       setEmergency(plan.emergency ?? '');
       setShowBackupNotes(Boolean(plan.contacts?.trim()));
+      setPlanLastSavedAt(
+        typeof p.updatedAt === 'number' && p.updatedAt > 0 ? p.updatedAt : null,
+      );
       setPlanError('');
       setPlanLoadFailed(false);
       setPlanLoaded(true);
@@ -1129,18 +1139,21 @@ export default function Settings({
     setPlanMsg('');
     if (!forUid) {
       saveGuestSafetyPlan(nextPlan);
+      setPlanLastSavedAt(Date.now());
       setPlanMsg(successText);
       window.setTimeout(() => setPlanMsg(''), 3000);
       return;
     }
     setPlanBusy(true);
     try {
+      const savedAt = Date.now();
       await setUserDoc(forUid, 'plans', 'safety-plan', {
         title: 'Safety plan',
         body: JSON.stringify(nextPlan),
-        updatedAt: Date.now(),
+        updatedAt: savedAt,
       });
       if (uidRef.current !== forUid) return;
+      setPlanLastSavedAt(savedAt);
       setPlanMsg(successText);
       window.setTimeout(() => setPlanMsg(''), 3000);
     } catch {
@@ -2875,6 +2888,17 @@ export default function Settings({
             {planMsg && (
               <p role="status" className="mt-2 text-sm text-glow-300">
                 {planMsg}
+              </p>
+            )}
+            {planLastSavedAt !== null && (
+              <p className="mt-2 text-xs text-mist-400">
+                {tr('Last saved', 'শেষ সংরক্ষিত')}:{' '}
+                <time dateTime={new Date(planLastSavedAt).toISOString()}>
+                  {new Intl.DateTimeFormat(
+                    language === 'bn' ? 'bn-BD' : 'en-GB',
+                    { dateStyle: 'medium', timeStyle: 'short' },
+                  ).format(planLastSavedAt)}
+                </time>
               </p>
             )}
           </Card>
