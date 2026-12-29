@@ -6,6 +6,33 @@
  */
 import type { Lang } from './types';
 
+/**
+ * Format a stored ISO date key (YYYY-MM-DD) for display in the
+ * selected locale (#291): en-GB for English, bn-BD for Bangla.
+ * Parsed as UTC and formatted in UTC so the calendar day never
+ * shifts with the viewer's timezone. Anything that is not a valid
+ * ISO date key passes through unchanged. Stored values, CSV and
+ * filenames keep the ISO key — this is display only.
+ */
+export function formatReportDate(iso: string, lang: Lang): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (
+    date.getUTCFullYear() !== Number(m[1]) ||
+    date.getUTCMonth() !== Number(m[2]) - 1 ||
+    date.getUTCDate() !== Number(m[3])
+  ) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(lang === 'bn' ? 'bn-BD' : 'en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
 const CLASSIFICATION_BN: Record<string, string> = {
   yes: 'হ্যাঁ (প্যানিক)',
   no: 'না',
