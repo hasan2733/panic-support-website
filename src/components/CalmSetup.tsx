@@ -27,6 +27,7 @@ import { pickVoice, speakInSentences } from '../lib/speech';
 import { useCalmSetup } from '../hooks/useCalmSetup';
 import { Card, Chip, Field, GhostButton, PageHeader, PrimaryButton, Screen, SectionTitle, Switch } from './ui';
 import { CrisisPillStrip } from './CrisisPills';
+import CalmCard from './CalmCard';
 import { IconCheck, IconClose, IconHeart, IconSpeaker } from './icons';
 
 function stepLabel(step: PlanStepId, tr: (en: string, bn: string) => string): string {
@@ -346,9 +347,15 @@ const SENSORY_ROWS: { key: keyof SensoryProfile; label: [string, string] }[] = [
 
 export default function CalmSetupScreen({
   onQuickExit,
+  onEmergency,
+  trustedScope = null,
   sidebarExpanded = false,
 }: {
   onQuickExit?: () => void;
+  /** Opens the app's Emergency help (no extra tel:999 on this screen). */
+  onEmergency?: () => void;
+  /** Trusted-contact prefill scope: uid when signed in, else null. */
+  trustedScope?: string | null;
   /** True when the desktop expanded sidebar already renders a direct tel:999 link. */
   sidebarExpanded?: boolean;
 }) {
@@ -370,10 +377,11 @@ export default function CalmSetupScreen({
     if (savedTimer.current) window.clearTimeout(savedTimer.current);
     savedTimer.current = window.setTimeout(() => setSaved(false), 2000);
   };
-  const change = (next: CalmSetup) => {
-    if (pending) return;
-    update(next);
-    flashSaved();
+  const change = (next: CalmSetup): boolean => {
+    if (pending) return false;
+    const ok = update(next);
+    if (ok) flashSaved();
+    return ok;
   };
 
   return (
@@ -396,6 +404,18 @@ export default function CalmSetupScreen({
       {/* Hidden at lg+ only when the expanded sidebar already displays tel:999;
           remains visible on mobile (< lg) and when the desktop sidebar is collapsed. */}
       <CrisisPillStrip className={sidebarExpanded ? 'mb-4 lg:hidden' : 'mb-4'} />
+
+      {/* My Calm Card (#213) first: one tap from the Dashboard hero
+          lands here with the card at the top. */}
+      <Card className="mb-4 border-glow-400/25">
+        <CalmCard
+          setup={setup}
+          onSave={change}
+          pending={pending}
+          onEmergency={onEmergency}
+          trustedScope={trustedScope}
+        />
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

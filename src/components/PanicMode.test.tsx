@@ -419,3 +419,84 @@ describe('PanicMode one-hand mode entry', () => {
     expect(screen.getAllByRole('link', { name: /Call 999/ })).toHaveLength(1);
   });
 });
+
+describe('PanicMode My Calm Card (#213)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    localStorage.setItem('psw_language', 'en');
+    mocks.user = null;
+    mocks.getUserDoc.mockReset();
+    const { clearCalmSetupCache } = await import('../lib/calmSetup');
+    clearCalmSetupCache(null);
+    clearCalmSetupCache('owner-1');
+  });
+
+  it('guest: My Calm Card pill shows the guest card, exactly one 999, Kaan unchanged', () => {
+    localStorage.setItem(
+      'psw_calm_setup',
+      JSON.stringify({
+        plan: ['card'],
+        cardMessage: 'GUEST-CALMING-LINE',
+        calmCard: {
+          steps: ['GUEST-STEP-ONE', '', ''],
+          trustedName: 'Sister',
+          trustedPhone: '01712-345678',
+        },
+        sensory: {},
+      }),
+    );
+    render(<PanicMode guest onClose={() => {}} onReachSomeone={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'My Calm Card' }));
+    expect(screen.getByText('When panic comes, I will…')).toBeInTheDocument();
+    expect(screen.getByText('GUEST-STEP-ONE')).toBeInTheDocument();
+    // Calming line is cardMessage, shared with the communication card below.
+    expect(screen.getAllByText('GUEST-CALMING-LINE').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('link', { name: 'Call Sister' })).toHaveAttribute(
+      'href',
+      'tel:01712345678',
+    );
+    expect(
+      screen.getByText('If you feel unsafe, seek urgent help'),
+    ).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    expect(
+      screen.getByRole('link', { name: /Kaan Pete Roi 09612-119911/ }),
+    ).toHaveAttribute('href', 'tel:09612119911');
+  });
+
+  it('guest rendering of a signed-in account never shows or edits the personal card, safety line stays', async () => {
+    const { activateDataScope, __resetActiveDataScopeForTests } =
+      await import('../lib/dataStores');
+    mocks.user = { uid: 'owner-1' };
+    activateDataScope('owner-1');
+    localStorage.setItem(
+      'psw_calm_setup_owner-1',
+      JSON.stringify({
+        plan: ['card'],
+        cardMessage: 'PERSONAL-CALMING-LINE',
+        calmCard: {
+          steps: ['PERSONAL-STEP-SECRET', '', ''],
+          trustedName: 'PERSONAL-PERSON',
+          trustedPhone: '01712-999999',
+        },
+        sensory: {},
+      }),
+    );
+    try {
+      render(<PanicMode guest onClose={() => {}} onReachSomeone={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'My Calm Card' }));
+      expect(screen.queryByText(/PERSONAL-STEP-SECRET/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/PERSONAL-PERSON/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/PERSONAL-CALMING-LINE/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /Edit my calm card|Set up my calm card/ }),
+      ).toBeNull();
+      expect(
+        screen.getByText('If you feel unsafe, seek urgent help'),
+      ).toBeInTheDocument();
+      expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    } finally {
+      __resetActiveDataScopeForTests();
+    }
+  });
+});

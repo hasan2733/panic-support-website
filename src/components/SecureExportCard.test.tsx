@@ -85,8 +85,15 @@ describe('SecureExportCard', () => {
         target: { value: 'short' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Create backup' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Use at least 12 characters',
+      // Field error: announced via focus + aria-describedby, not an
+      // assertive alert (that would double-announce) (#153).
+      expect(
+        await screen.findByText(/Use at least 12 characters/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByLabelText('Passphrase')).toHaveAttribute(
+        'aria-invalid',
+        'true',
       );
 
       fireEvent.change(screen.getByLabelText('Passphrase'), {
@@ -96,9 +103,10 @@ describe('SecureExportCard', () => {
         target: { value: 'a different phrase entirely' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Create backup' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'The two passphrases do not match.',
-      );
+      expect(
+        await screen.findByText('The two passphrases do not match.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
 
       fireEvent.change(screen.getByLabelText('Repeat the passphrase'), {
         target: { value: PASSPHRASE },

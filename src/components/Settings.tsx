@@ -428,6 +428,7 @@ export default function Settings({
   const [nickname, setNickname] = useState(user?.displayName ?? '');
   const [nicknameSaving, setNicknameSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
+  const [profileMsgKind, setProfileMsgKind] = useState<'status' | 'alert'>('status');
 
   // Structured Trusted Relatives & Friends
   const [trustedList, setTrustedList] = useState<TrustedContact[]>([]);
@@ -501,6 +502,7 @@ export default function Settings({
     readCheckInReminder(),
   );
   const [reminderMsg, setReminderMsg] = useState('');
+  const [reminderMsgKind, setReminderMsgKind] = useState<'status' | 'alert'>('status');
 
   // Latest uid for async completions: a save/load started under
   // account A must not write its result into account B's screen.
@@ -764,12 +766,14 @@ export default function Settings({
       return;
     }
     if (!('Notification' in window)) {
+      setReminderMsgKind('alert');
       setReminderMsg(tr('Notifications are not supported in this browser.', 'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়।'));
       return;
     }
     let permission = Notification.permission;
     if (permission === 'default') permission = await Notification.requestPermission();
     if (permission !== 'granted') {
+      setReminderMsgKind('alert');
       setReminderMsg(tr('Notification permission was not granted, so the reminder stays off.', 'নোটিফিকেশনের অনুমতি দেওয়া হয়নি, তাই রিমাইন্ডার বন্ধই থাকবে।'));
       return;
     }
@@ -780,6 +784,7 @@ export default function Settings({
       ? fresh.time
       : DEFAULT_REMINDER.time;
     saveCheckInReminder({ enabled: true, time });
+    setReminderMsgKind('status');
     setReminderMsg(tr('Daily check-in reminder is on. It fires from an open tab and can arrive a little late.', 'দৈনিক চেক-ইন রিমাইন্ডার চালু হয়েছে। এটি খোলা ট্যাব থেকে আসে এবং কিছুটা দেরি হতে পারে।'));
   };
 
@@ -908,10 +913,12 @@ export default function Settings({
     try {
       await updateNickname(nickname.trim());
       setNicknameSaving(false);
+      setProfileMsgKind('status');
       setProfileMsg(tr('Name saved.', 'নাম সংরক্ষিত হয়েছে।'));
       window.setTimeout(() => setProfileMsg(''), 3000);
     } catch (error) {
       setNicknameSaving(false);
+      setProfileMsgKind('alert');
       setProfileMsg(
         tr(
           `Failed to save nickname: ${
@@ -1022,6 +1029,7 @@ export default function Settings({
 
   const removeTrustedContact = async (id: string) => {
     setContactsError('');
+    setContactsErrorField(null);
     setContactsStatus('');
     try {
       const forUid = uid;
@@ -1922,7 +1930,10 @@ export default function Settings({
               />
             </div>
             {reminderMsg && (
-              <p role="status" className="mt-2 text-xs leading-relaxed text-mist-400">
+              <p
+                role={reminderMsgKind}
+                className="mt-2 text-xs leading-relaxed text-mist-400"
+              >
                 {reminderMsg}
               </p>
             )}
@@ -1994,7 +2005,7 @@ export default function Settings({
             </p>
             {keySaved ? (
               <div className="mb-3 flex items-center justify-between gap-2">
-                <span className="text-sm text-glow-300">{tr('●●●●●●●● saved ✓', '●●●●●●●● সংরক্ষিত ✓')}</span>
+                <span role="status" className="text-sm text-glow-300">{tr('●●●●●●●● saved ✓', '●●●●●●●● সংরক্ষিত ✓')}</span>
                 <button
                   onClick={clearKey}
                   className="inline-flex min-h-11 items-center px-2 text-xs font-medium text-rosesoft-300"
@@ -2099,7 +2110,7 @@ export default function Settings({
               )}
             </div>
             {(syncError || syncActionError) && (
-              <p className="mt-2 text-xs text-rosesoft-300">
+              <p role="alert" className="mt-2 text-xs text-rosesoft-300">
                 {syncActionError || tr(`Could not load synced chat settings: ${syncError}`, `সিঙ্ক করা চ্যাট সেটিংস লোড করা যায়নি: ${syncError}`)}
               </p>
             )}
@@ -2121,9 +2132,9 @@ export default function Settings({
             </Field>
             {profileMsg && (
               <p
-                role="status"
+                role={profileMsgKind}
                 className={`mb-2 text-sm ${
-                  profileMsg === tr('Name saved.', 'নাম সংরক্ষিত হয়েছে।') ? 'text-glow-300' : 'text-rosesoft-300'
+                  profileMsgKind === 'status' ? 'text-glow-300' : 'text-rosesoft-300'
                 }`}
               >
                 {profileMsg}
@@ -2453,7 +2464,10 @@ export default function Settings({
             </p>
             {planEditingPaused && (
               <div className="mb-4 rounded-2xl border border-rosesoft-300/30 p-3">
-                <p role="status" className="text-sm leading-relaxed text-rosesoft-300">
+                <p
+                  role={planLoadFailed ? undefined : 'status'}
+                  className="text-sm leading-relaxed text-rosesoft-300"
+                >
                   {planLoadFailed
                     ? tr(
                         'Your saved safety plan could not be loaded, so editing is paused to avoid overwriting it.',
