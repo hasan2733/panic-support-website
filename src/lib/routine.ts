@@ -60,6 +60,14 @@ export interface RoutineItem {
   scheduleMode?: ScheduleMode;
   /** Optional IANA anchor timezone for travel / elapsed mode (#389). */
   timeZone?: string;
+  /**
+   * Pause window (#499): inclusive local dates "YYYY-MM-DD" during
+   * which occurrences do not fire and do not count as missed. The
+   * reminder resumes automatically the day after `pausedUntil`.
+   * Both absent = not paused (old items behave as before).
+   */
+  pausedFrom?: string;
+  pausedUntil?: string;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
@@ -227,6 +235,20 @@ export function sanitizeRoutineItem(
       ? raw.note.trim().slice(0, MAX_NOTE_LENGTH)
       : '';
 
+  // Pause window (#499): a malformed/reversed window is dropped
+  // (reminder stays active) rather than rejecting the whole item.
+  // A lone pausedUntil (imported) pauses only that one day, so it
+  // cannot retroactively erase earlier history.
+  let pausedFrom = isValidDateKey(raw.pausedFrom) ? raw.pausedFrom : undefined;
+  let pausedUntil = isValidDateKey(raw.pausedUntil)
+    ? raw.pausedUntil
+    : undefined;
+  if (pausedUntil && !pausedFrom) pausedFrom = pausedUntil;
+  if (!pausedUntil || (pausedFrom && pausedFrom > pausedUntil)) {
+    pausedFrom = undefined;
+    pausedUntil = undefined;
+  }
+
   const scheduleMode = isValidScheduleMode(raw.scheduleMode)
     ? raw.scheduleMode
     : undefined;
@@ -262,6 +284,7 @@ export function sanitizeRoutineItem(
     ...(note ? { note } : {}),
     ...(scheduleMode ? { scheduleMode } : {}),
     ...(timeZone ? { timeZone } : {}),
+    ...(pausedFrom && pausedUntil ? { pausedFrom, pausedUntil } : {}),
     enabled: raw.enabled !== false,
     createdAt,
     updatedAt,
@@ -815,6 +838,104 @@ function upsertLogEntry(
   return entry;
 }
 
+/** True when `dateKey` falls inside the item's pause window (#499). */
+export function isPausedOn(
+  item: Pick<RoutineItem, 'pausedFrom' | 'pausedUntil'>,
+  dateKey: string,
+): boolean {
+  return Boolean(
+    item.pausedFrom &&
+    item.pausedUntil &&
+    dateKey >= item.pausedFrom &&
+    dateKey <= item.pausedUntil,
+  );
+}
+
+/** True when the item is paused today (auto-resumes after pausedUntil). */
+export function isCurrentlyPaused(
+  item: Pick<RoutineItem, 'pausedFrom' | 'pausedUntil'>,
+  now: Date = new Date(),
+): boolean {
+  return isPausedOn(item, localDateKey(now));
+}
+
+/**
+ * Pause a reminder from today through `pausedUntil` (inclusive);
+ * it resumes automatically the next day. Extending an active pause
+ * keeps the original start so already-paused days stay excluded
+ * from history. A past/invalid date is a no-op (null). Goes through
+ * upsert, so the encrypted store + pending-sync queue apply.
+ */
+export function pauseRoutineItem(
+  id: string,
+  pausedUntil: string,
+  scope: DataScope = getActiveDataScope(),
+  now: Date = new Date(),
+): RoutineItem | null {
+  const today = localDateKey(now);
+  if (!isValidDateKey(pausedUntil) || pausedUntil < today) return null;
+  const item = readRoutineItems(scope).find((i) => i.id === id);
+  if (!item) return null;
+  const pausedFrom = isCurrentlyPaused(item, now) ? item.pausedFrom : today;
+  return upsertRoutineItem({ ...item, pausedFrom, pausedUntil }, scope);
+}
+
+/** Cancel a pause; the reminder is active again immediately. */
+export function resumeRoutineItem(
+  id: string,
+  scope: DataScope = getActiveDataScope(),
+): RoutineItem | null {
+  const item = readRoutineItems(scope).find((i) => i.id === id);
+  if (!item) return null;
+  return upsertRoutineItem(
+    { ...item, pausedFrom: undefined, pausedUntil: undefined },
+    scope,
+  );
+}
+
+/**
+ * Undo a taken/skipped mark (#496): restore the exact previous log
+ * state — a prior snooze marker comes back, or the entry is removed
+ * when there was none. Uses the same encrypted store + pending-sync
+ * queue as mark/snooze (replace/delete ops), so it works offline.
+ * A restored marker gets a fresh `at` so sync merge (newer wins)
+ * cannot resurrect the undone mark from the cloud copy.
+ */
+export function restoreOccurrenceLog(
+  itemId: string,
+  scheduledFor: string,
+  previous: RoutineLogEntry | null,
+  scope: DataScope = getActiveDataScope(),
+  now: Date = new Date(),
+): void {
+  if (previous) {
+    upsertLogEntry(
+      {
+        ...previous,
+        id: routineLogDocId(itemId, scheduledFor),
+        itemId,
+        scheduledFor,
+        at: now.toISOString(),
+      },
+      scope,
+    );
+    return;
+  }
+  if (
+    deferUntilHydrated(scope, ['log'], () =>
+      restoreOccurrenceLog(itemId, scheduledFor, null, scope, now),
+    )
+  ) {
+    return;
+  }
+  writeRoutineLog(
+    readRoutineLog(scope).filter(
+      (e) => !(e.itemId === itemId && e.scheduledFor === scheduledFor),
+    ),
+    scope,
+  );
+}
+
 /** Mark one occurrence taken/done or skipped (replaces any snooze marker). */
 export function logOccurrence(
   itemId: string,
@@ -1321,13 +1442,16 @@ export function itemActiveOn(item: RoutineItem, dateKey: string): boolean {
 export function occurrencesForDate(
   items: RoutineItem[],
   date: Date | string,
-  opts: { includeDisabled?: boolean } = {},
+  opts: { includeDisabled?: boolean; includePaused?: boolean } = {},
 ): RoutineOccurrence[] {
   const dateKey = typeof date === 'string' ? date : localDateKey(date);
   if (!isValidDateKey(dateKey)) return [];
   const out: RoutineOccurrence[] = [];
   for (const item of items) {
     if (!item.enabled && !opts.includeDisabled) continue;
+    // Paused occurrences never fire / show as due (#499); history
+    // opts in so resolved marks inside a pause still count.
+    if (!opts.includePaused && isPausedOn(item, dateKey)) continue;
     if (!itemActiveOn(item, dateKey)) continue;
     for (const time of item.times) {
       out.push({
@@ -1443,10 +1567,20 @@ export function historySummary(
     };
     for (const occurrence of occurrencesForDate(items, dateKey, {
       includeDisabled: true,
+      includePaused: true,
     })) {
       // Nothing was missed before the reminder existed.
       if (dateKey < localDateKey(new Date(occurrence.item.createdAt))) continue;
       const state = dueState(occurrence, log, now);
+      // Paused occurrences are not missed (#499); a mark actually
+      // recorded inside the pause still counts as taken/skipped.
+      if (
+        isPausedOn(occurrence.item, dateKey) &&
+        state !== 'taken' &&
+        state !== 'skipped'
+      ) {
+        continue;
+      }
       if (state === 'taken') counts.taken += 1;
       else if (state === 'skipped') counts.skipped += 1;
       else if (state === 'missed') counts.missed += 1;
@@ -1539,8 +1673,18 @@ export function buildIcs(
     if (!item.enabled) continue;
     // First active date on/after today and the item's start date.
     let firstKey: string | null = null;
+    // Paused items export from their resume day, so the calendar
+    // stays silent during the pause and resumes after it (#499).
+    const resumeKey =
+      item.pausedUntil && item.pausedUntil >= todayKey
+        ? (() => {
+            const resume = parseDateKey(item.pausedUntil);
+            resume.setDate(resume.getDate() + 1);
+            return localDateKey(resume);
+          })()
+        : todayKey;
     const from =
-      item.startDate && item.startDate > todayKey ? item.startDate : todayKey;
+      item.startDate && item.startDate > resumeKey ? item.startDate : resumeKey;
     const cursor = parseDateKey(from);
     for (let offset = 0; offset < 7; offset += 1) {
       const day = new Date(cursor);

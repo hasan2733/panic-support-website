@@ -138,6 +138,13 @@ import {
 } from './icons';
 import { Call999Pill, KaanPeteRoiPill } from './CrisisPills';
 
+/**
+ * Signed-in history load cap (#518): only the most recent this many
+ * messages are loaded. When exactly this many load, the transcript
+ * says so honestly instead of silently truncating.
+ */
+export const CHAT_HISTORY_LIMIT = 300;
+
 function formatDateTime(ts: number, language: Language): string {
   return formatAppDateTime(ts, language, {
     month: 'short',
@@ -731,7 +738,7 @@ export default function AIChat({
     loading,
     error: messagesError,
   } = useCollection<StoredChatMessage>(uid, 'chatMessages', {
-    limitToLast: 300,
+    limitToLast: CHAT_HISTORY_LIMIT,
   });
   const { enabled: syncedSettings, error: settingsError } =
     useSyncedSettings(uid);
@@ -762,6 +769,10 @@ export default function AIChat({
   const inputRef = useRef('');
   inputRef.current = input;
   const [sending, setSending] = useState(false);
+  // True while the in-flight send is a cloud request the user can stop
+  // (#519). The on-device Offline CBT Guide answers instantly, so it
+  // never shows a Stop button — there is nothing to stop.
+  const [stoppable, setStoppable] = useState(false);
   // Counts requests, so a retry that replaces a slow one starts a new slow timer.
   const [attempt, setAttempt] = useState(0);
   const slowReply = useSlowReply(sending, undefined, attempt);
@@ -789,6 +800,8 @@ export default function AIChat({
   const inflightRef = useRef<{
     text: string;
     controller: AbortController | null;
+    /** The user pressed Stop (#519): abort and keep the stopped turn. */
+    stopped: boolean;
   } | null>(null);
   const supersedeRef = useRef<{ text: string; keylessId: string } | null>(null);
   const [showPrompts, setShowPrompts] = useState(false);
@@ -1726,7 +1739,20 @@ export default function AIChat({
     setFailedDraft('');
     setRouteNotice('');
     setAttemptModelId(null);
-    inflightRef.current = { text, controller: null };
+    // One object per send: Stop (#519) flips `stopped` on it and aborts
+    // whichever attempt controller is current; every attempt boundary
+    // re-checks the flag, so stopping between auto-route models (when
+    // no controller exists yet) still stops the send.
+    const sendState = {
+      text,
+      controller: null as AbortController | null,
+      stopped: false,
+    };
+    inflightRef.current = sendState;
+    streamPendingRef.current = '';
+    setStoppable(
+      isCloudSend && !(typeof navigator !== 'undefined' && !navigator.onLine),
+    );
     setAttempt((n) => n + 1);
     // A new message ends any reply that is still being read aloud.
     stopSpeaking();
@@ -1853,9 +1879,14 @@ export default function AIChat({
           text: string;
           retryAfter: string | null;
         }> => {
+          // Stopped between attempts (#519): never start another model
+          // or a non-streaming retry for a send the user cancelled.
+          if (sendState.stopped)
+            throw new DOMException('Aborted', 'AbortError');
           const controller = new AbortController();
-          if (inflightRef.current) inflightRef.current.controller = controller;
+          sendState.controller = controller;
           setStreamedText('');
+          streamPendingRef.current = '';
           setStreamArrived(false);
           let timedOut = false;
           const timers: number[] = [];
@@ -1961,6 +1992,8 @@ export default function AIChat({
             if (![400, 415, 422].includes(streamed.status)) return streamed;
           } catch (e) {
             if (!(e instanceof ChatStreamError)) throw e;
+            if (sendState.stopped)
+              throw new DOMException('Aborted', 'AbortError');
           }
           if (Date.now() > timeouts.deadline - 3000) {
             throw new KeylessAttemptError(
@@ -2117,6 +2150,13 @@ export default function AIChat({
         }
       }
 
+      // Stopped after the reply arrived but before saving (#519): keep
+      // the stopped turn (below) instead of saving the full reply as
+      // if Stop had never been pressed. A stop during the save itself
+      // cannot unsave; that exchange is then saved exactly once.
+      if (sendState.stopped && replySource !== 'offline-guide')
+        throw new DOMException('Aborted', 'AbortError');
+
       // Deterministic safety guard, by source: model replies always
       // get the canonical 999-first block(s) prepended, whatever the
       // model returned — model text containing both numbers can no
@@ -2181,7 +2221,101 @@ export default function AIChat({
     } catch (e) {
       // A retry from the slow-reply notice stopped this request on purpose.
       superseded = supersedeRef.current !== null;
-      if (!superseded && receivedReply) {
+      if (!superseded && sendState.stopped && !receivedReply) {
+        // The user stopped this reply (#519). Keep the conversation:
+        // the user's message and whatever guard-passed partial text
+        // arrived, honestly labelled stopped/incomplete — never as a
+        // complete reply, never an error banner, and never routed to
+        // another model (the abort already stopped auto-route).
+        // finalizeChatReply puts the canonical 999-first safety block
+        // first on a crisis/physical turn, so stopping can never
+        // remove or delay it; raw streamed text was never shown or
+        // kept for those turns. Guest turns stay session-only.
+        setRouteNotice('');
+        const partial = safetyPlaceholder
+          ? ''
+          : streamPendingRef.current.trim();
+        const stoppedLabel = partial
+          ? tr(
+              '— Stopped here. This reply is incomplete.',
+              '— এখানে থামানো হয়েছে। এই উত্তরটি অসম্পূর্ণ।',
+            )
+          : tr(
+              'Reply stopped before it arrived — this reply is incomplete.',
+              'উত্তর আসার আগেই থামানো হয়েছে — এই উত্তরটি অসম্পূর্ণ।',
+            );
+        const base =
+          partial || safetyPlaceholder
+            ? finalizeChatReply(
+                partial,
+                text,
+                language,
+                previousUserText,
+                'model',
+              )
+            : '';
+        const stoppedContent = base
+          ? `${base}\n\n${stoppedLabel}`
+          : stoppedLabel;
+        try {
+          if (!uid) {
+            const stoppedAt = Date.now();
+            setGuestMessages((cur) => [
+              ...cur,
+              ...(opts?.skipUserRecord
+                ? []
+                : [
+                    {
+                      id: `guest-${stoppedAt}-user`,
+                      role: 'user' as const,
+                      content: text,
+                      createdAt: stoppedAt,
+                      timestamp: stoppedAt,
+                    },
+                  ]),
+              {
+                id: `guest-${stoppedAt}-assistant`,
+                role: 'assistant' as const,
+                content: stoppedContent,
+                createdAt: stoppedAt + 1,
+                timestamp: stoppedAt + 1,
+                source: 'ai',
+              },
+            ]);
+            userRecordSaved = true;
+          } else {
+            if (!opts?.skipUserRecord) {
+              await addItem(uid, 'chatMessages', {
+                role: 'user',
+                content: text,
+                timestamp: Date.now(),
+              });
+              userRecordSaved = true;
+            }
+            await addItem(uid, 'chatMessages', {
+              role: 'assistant',
+              content: stoppedContent,
+              timestamp: Date.now(),
+              source: 'ai',
+            });
+          }
+          setLiveReply(stoppedContent.trim());
+        } catch {
+          // Saving the stopped turn failed: keep it visible with the
+          // usual retry-save notice (re-saving only the missing half)
+          // rather than losing the user's message. This is the only
+          // unsaved banner a stopped reply can produce, and only when
+          // the save genuinely failed.
+          setUnsavedReply({
+            userText: text,
+            reply: stoppedContent,
+            userSaved: userRecordSaved,
+            skipUserRecord: Boolean(opts?.skipUserRecord),
+            source: 'ai',
+          });
+          setLiveReply(stoppedContent.trim());
+        }
+      } else if (!superseded && receivedReply) {
         // The reply arrived but saving failed: keep it on screen with
         // a retry-save notice. Do not restore the draft — resending
         // would duplicate the exchange.
@@ -2214,7 +2348,8 @@ export default function AIChat({
         cancelAnimationFrame(streamRafRef.current);
         streamRafRef.current = null;
       }
-      inflightRef.current = null;
+      if (inflightRef.current === sendState) inflightRef.current = null;
+      setStoppable(false);
       // If no spoken reply took over, the voice machine settles at
       // idle instead of staying in 'thinking' (error / voice off).
       if (voiceStateRef.current.phase === 'thinking')
@@ -2234,6 +2369,19 @@ export default function AIChat({
 
   sendVoiceTextRef.current = (text: string) => {
     void sendWithOverride(text);
+  };
+
+  // Stop button (#519): abort the in-flight cloud reply. The send's
+  // catch path keeps the user's message plus any partial reply,
+  // labelled stopped, and the composer is free again as soon as the
+  // abort settles. Cancelling a queued slow-reply retry too means
+  // Stop really stops, instead of the retry starting a moment later.
+  const stopReply = () => {
+    const inflight = inflightRef.current;
+    if (!inflight || inflight.stopped) return;
+    inflight.stopped = true;
+    supersedeRef.current = null;
+    inflight.controller?.abort();
   };
 
   // Stops the slow request and sends the same message again, so the message is
@@ -2733,6 +2881,24 @@ export default function AIChat({
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:-outline-offset-2! sm:px-6 sm:py-3"
             >
               <div className="mx-auto w-full max-w-[56rem] space-y-3">
+                {uid && messages.length === CHAT_HISTORY_LIMIT && (
+                  // Honest cap notice (#518): exactly the load limit
+                  // arrived, so older messages may exist but are not
+                  // loaded here. Plain note (no live region) so screen
+                  // readers can reach it without repeated announcements;
+                  // inside the scrolling transcript, so it never pushes
+                  // the crisis bar or composer off-screen.
+                  <p
+                    role="note"
+                    data-testid="chat-history-cap-notice"
+                    className="rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-center text-[13px] leading-relaxed text-mist-300"
+                  >
+                    {tr(
+                      'Showing your most recent 300 messages here. Older messages are not loaded on this screen.',
+                      'এখানে আপনার সাম্প্রতিক ৩০০টি বার্তা দেখানো হচ্ছে। আগের বার্তাগুলো এই স্ক্রিনে লোড করা হয়নি।',
+                    )}
+                  </p>
+                )}
                 {sortedMessages.length === 0 && !loading && (
                   <div className="py-2 text-center">
                     <EmptyState
@@ -3343,22 +3509,43 @@ export default function AIChat({
                   <IconClose className="h-5 w-5" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => void sendWithOverride()}
-                disabled={sending || !canSend || !input.trim()}
-                aria-label={
-                  sending ? tr('Sending', 'পাঠানো হচ্ছে') : tr('Send', 'পাঠান')
-                }
-                aria-busy={sending}
-                className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-glow-400 text-on-accent hover:bg-glow-300 disabled:opacity-45"
-              >
-                {sending ? (
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-night-950/30 border-t-night-950" />
-                ) : (
-                  <IconSend className="h-5 w-5" />
-                )}
-              </button>
+              {sending && stoppable ? (
+                // Stop (#519) replaces the disabled Send spinner while
+                // a cloud reply is in flight: one clear, labelled tap
+                // target in the same composer row, so the panic bar
+                // and composer geometry do not change.
+                <button
+                  type="button"
+                  onClick={stopReply}
+                  data-testid="stop-reply"
+                  aria-label={tr('Stop reply', 'উত্তর থামান')}
+                  title={tr('Stop reply', 'উত্তর থামান')}
+                  className="flex h-11 shrink-0 items-center gap-1.5 rounded-2xl border border-rosesoft-300/50 bg-rosesoft-300/15 px-3 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 rounded-[3px] bg-current"
+                  />
+                  {tr('Stop', 'থামান')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void sendWithOverride()}
+                  disabled={sending || !canSend || !input.trim()}
+                  aria-label={
+                    sending ? tr('Sending', 'পাঠানো হচ্ছে') : tr('Send', 'পাঠান')
+                  }
+                  aria-busy={sending}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-glow-400 text-on-accent hover:bg-glow-300 disabled:opacity-45"
+                >
+                  {sending ? (
+                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-night-950/30 border-t-night-950" />
+                  ) : (
+                    <IconSend className="h-5 w-5" />
+                  )}
+                </button>
+              )}
             </div>
             {overKeylessLimit && (
               <p

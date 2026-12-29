@@ -656,6 +656,20 @@ describe('users/{uid}/{collection}/{document}', () => {
         extra: true,
       }),
     );
+    // Pause window (#499): valid dates accepted, overlong denied.
+    await assertSucceeds(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'paused'), {
+        ...item,
+        pausedFrom: '2026-12-27',
+        pausedUntil: '2026-12-29',
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'f'), {
+        ...item,
+        pausedUntil: 'x'.repeat(11),
+      }),
+    );
     await assertFails(
       setDoc(userDoc(db, ALICE, 'routineLog', 'a'), {
         ...validDoc('routineLog'),

@@ -15,6 +15,7 @@ import {
   readRoutineItems,
   readRoutineLog,
   clearRoutineCache,
+  logOccurrence,
   upsertRoutineItem,
 } from '../lib/routine';
 import { __resetActiveDataScopeForTests } from '../lib/dataStores';
@@ -131,5 +132,86 @@ describe('RoutineReminders', () => {
     expect(
       screen.getByRole('button', { name: /Export all to calendar/ }),
     ).toBeInTheDocument();
+  });
+
+  it('offers Undo after marking taken and restores the prior state (#496)', () => {
+    const now = pinNow();
+    upsertRoutineItem({
+      name: 'Due tablet',
+      type: 'medicine',
+      times: ['10:30'],
+    });
+    render(<RoutineReminders />);
+    fireEvent.click(screen.getByRole('button', { name: 'Taken' }));
+    expect(readRoutineLog()).toHaveLength(1);
+    expect(screen.getByText(/marked taken\/done/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(readRoutineLog()).toHaveLength(0);
+    expect(screen.getByText(/back as it was/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Taken' })).toBeInTheDocument();
+    expect(now.getHours()).toBe(10);
+  });
+
+  it('Copy prefills the form; cancel creates nothing, save makes a new item without history (#498)', () => {
+    pinNow();
+    const original = upsertRoutineItem({
+      name: 'Morning tablet',
+      type: 'medicine',
+      times: ['08:00', '20:00'],
+      food: 'after',
+      days: [1, 3],
+      note: 'with water',
+    })!;
+    logOccurrence(original.id, '2026-12-27T08:00', 'taken');
+    render(<RoutineReminders />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(screen.getByText('Copy reminder')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Morning tablet (copy)');
+    expect(screen.getByLabelText('Time 1')).toHaveValue('08:00');
+    expect(screen.getByLabelText('Time 2')).toHaveValue('20:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(readRoutineItems()).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const items = readRoutineItems();
+    expect(items).toHaveLength(2);
+    const copy = items.find((i) => i.id !== original.id)!;
+    expect(copy.name).toBe('Morning tablet (copy)');
+    expect(copy.times).toEqual(['08:00', '20:00']);
+    expect(copy.days).toEqual([1, 3]);
+    expect(copy.food).toBe('after');
+    expect(copy.note).toBe('with water');
+    expect(copy.pausedUntil).toBeUndefined();
+    // No copied history: the only log row still belongs to the original.
+    expect(readRoutineLog()).toHaveLength(1);
+    expect(readRoutineLog()[0].itemId).toBe(original.id);
+  });
+
+  it('pauses until a chosen date, hides today, and resumes now (#499)', () => {
+    pinNow();
+    upsertRoutineItem({ name: 'Tablet', type: 'medicine', times: ['10:30'] });
+    render(<RoutineReminders />);
+    expect(screen.getByRole('button', { name: 'Taken' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause…' }));
+    fireEvent.change(screen.getByLabelText('Pause Tablet until'), {
+      target: { value: '2026-12-29' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+
+    expect(readRoutineItems()[0]).toMatchObject({
+      pausedFrom: '2026-12-27',
+      pausedUntil: '2026-12-29',
+    });
+    expect(screen.getByText(/Paused until/)).toBeInTheDocument();
+    expect(screen.getAllByText(/resumes/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Taken' })).toBeNull();
+    expect(screen.getByText('Nothing scheduled today.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume now' }));
+    expect(readRoutineItems()[0].pausedUntil).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Taken' })).toBeInTheDocument();
   });
 });

@@ -8,6 +8,22 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-29: Chat Stop button, honest history-cap notice, and deferred
+  service-worker registration (#514, #518, #519). While a cloud chat
+  reply is in flight, a labelled Stop button replaces the disabled Send
+  spinner; stopping aborts the request without auto-routing to another
+  model, keeps the user's message and any guard-passed partial reply
+  labelled stopped/incomplete, and never removes the canonical
+  999-first crisis block (Kaan Pete Roi 09612-119911, daily 3pm–3am).
+  Guest turns stay session-only; the instant Offline CBT Guide shows no
+  Stop button. When signed-in history loads the 300-message cap, the
+  transcript top now says only the most recent 300 messages are shown
+  there (EN/BN, no pagination). Service-worker registration now waits
+  for page load + idle (timer fallback where `requestIdleCallback` is
+  unsupported) so first-visit precache does not compete with first
+  paint; update-prompt and offline behaviour are unchanged once
+  registered.
+
 - 2026-12-29: Clean-licence fixed-voice regeneration pipeline (#563).
   Added a dry-run-first Azure Speech path for the 252 line-level
   companion fixed-line MP3s: a 65-line manifest with exact EN/BN
