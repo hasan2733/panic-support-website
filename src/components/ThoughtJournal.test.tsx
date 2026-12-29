@@ -92,3 +92,28 @@ describe('ThoughtJournal quick check-in & CBT validation', () => {
     expect(addItem).not.toHaveBeenCalled();
   });
 });
+
+describe('quick-note character count (#316)', () => {
+  it('updates while typing, announces politely, and imposes no limit', async () => {
+    render(<ThoughtJournal />);
+    expect(
+      screen.getAllByText('0 characters in this quick note').length,
+    ).toBeGreaterThan(0);
+    const field = screen.getByPlaceholderText(
+      'Write one honest sentence if you want…',
+    );
+    fireEvent.change(field, { target: { value: 'hello' } });
+    // Visual count is immediate (aria-hidden copy + live region).
+    expect(
+      screen.getAllByText('5 characters in this quick note').length,
+    ).toBeGreaterThan(0);
+    const live = document.querySelector('[aria-live="polite"].sr-only');
+    expect(live).not.toBeNull();
+    // No hard limit: a very long note is accepted as-is.
+    fireEvent.change(field, { target: { value: 'x'.repeat(5000) } });
+    expect(field).toHaveValue('x'.repeat(5000));
+    expect(
+      screen.getAllByText('5,000 characters in this quick note').length,
+    ).toBeGreaterThan(0);
+  });
+});

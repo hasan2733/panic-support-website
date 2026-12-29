@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import KeyboardShortcutHelp from './KeyboardShortcutHelp';
 
 describe('KeyboardShortcutHelp (#220)', () => {
@@ -104,5 +104,46 @@ describe('KeyboardShortcutHelp (#220)', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('সাউন্ড গার্ডেনের পাথর বাজান')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'বন্ধ করুন' })).toBeInTheDocument();
+  });
+});
+
+describe('Daily Check-in shortcut (#294)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+  it('C opens check-in outside text fields and is listed in help', () => {
+    const onOpenCheckIn = vi.fn();
+    render(
+      <>
+        <button type="button">Home</button>
+        <input aria-label="Note" />
+        <KeyboardShortcutHelp onOpenCheckIn={onOpenCheckIn} />
+      </>,
+    );
+    fireEvent.keyDown(screen.getByLabelText('Note'), { key: 'c' });
+    expect(onOpenCheckIn).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Home' }), {
+      key: 'c',
+      ctrlKey: true,
+    });
+    expect(onOpenCheckIn).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Home' }), {
+      key: 'c',
+    });
+    expect(onOpenCheckIn).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document.body, { key: '?' });
+    expect(screen.getByText('Open Daily Check-in')).toBeInTheDocument();
+    expect(screen.getByText('C')).toBeInTheDocument();
+  });
+
+  it('C does not navigate while a dialog is open', () => {
+    const onOpenCheckIn = vi.fn();
+    render(<KeyboardShortcutHelp onOpenCheckIn={onOpenCheckIn} />);
+    const existing = document.createElement('div');
+    existing.setAttribute('role', 'alertdialog');
+    document.body.append(existing);
+    fireEvent.keyDown(document.body, { key: 'c' });
+    expect(onOpenCheckIn).not.toHaveBeenCalled();
+    existing.remove();
   });
 });
