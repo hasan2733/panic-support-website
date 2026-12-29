@@ -48,7 +48,11 @@
  * local fixed lines; `faithChoice` is passed only to on-device
  * retrieval filtering and the local coach. History is session-only,
  * passed in by the panel, and capped before sending. No journal or
- * other private app data is read here.
+ * other private app data is read here. Recognised personal details
+ * in history/current text are also removed on-device before sending
+ * (lib/piiRedaction, best-effort, payload-only, silent; 999, ৯৯৯ and
+ * Kaan Pete Roi 09612-119911 always preserved). The fallback chain
+ * reuses this one redacted payload for every model it tries.
  */
 import { getKeylessModelId, resolveKeylessModel } from '../../lib/chatProvider';
 import {
@@ -57,6 +61,10 @@ import {
   type ChatApiMessage,
 } from '../../lib/chatRequest';
 import { readChatStream } from '../../lib/chatStream';
+import {
+  findSelfIntroducedNames,
+  redactPiiForProvider,
+} from '../../lib/piiRedaction';
 import { isFaithChoice } from '../../lib/faithChoice';
 import {
   KEYLESS_FIRST_RESPONSE_TIMEOUT_MS,
@@ -1677,17 +1685,32 @@ function buildMessages(
     lastKey = key;
     return true;
   });
+  // PII redaction before truncation/caps, payload-only: names are
+  // collected from every user turn (including turns excluded from
+  // the provider and turns outside the history window) so a bare
+  // mention in a sent turn is still removed; the excluded/windowed
+  // text itself is never sent. Session transcript/UI is untouched.
+  const knownNames = findSelfIntroducedNames([
+    ...input.history.filter((m) => m.role === 'user').map((m) => m.content),
+    input.text,
+  ]);
   const history = deduped.slice(-HISTORY_CAP).map((m) => ({
     role: m.role,
     content: truncateAtSentence(
-      scrubPrivate(m.content, input),
+      scrubPrivate(redactPiiForProvider(m.content, knownNames), input),
       HISTORY_CHAR_CAP,
     ),
   }));
   return [
     { role: 'system', content: personaPrompt(input, hits, lang, stage) },
     ...history,
-    { role: 'user', content: scrubPrivate(input.text.slice(0, COMPANION_MESSAGE_CHAR_CAP), input) },
+    {
+      role: 'user',
+      content: scrubPrivate(
+        redactPiiForProvider(input.text, knownNames),
+        input,
+      ).slice(0, COMPANION_MESSAGE_CHAR_CAP),
+    },
   ];
 }
 
