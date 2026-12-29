@@ -306,6 +306,116 @@ describe('runCompanionTurn privacy and guards', () => {
     expect(body.messages.length).toBeLessThanOrEqual(14);
   });
 
+  it('provider payload redacts recognised PII, keeps 999/Kaan/grounding', async () => {
+    const fetchMock = llmOk('Grounding names five things you can see.');
+    vi.stubGlobal('fetch', fetchMock);
+    const history: CompanionTurnInput['history'] = [
+      // Name introduced in a turn excluded from the provider: the
+      // excluded text is never sent, but the bare mention below is
+      // still removed.
+      {
+        role: 'user',
+        content: 'My name is Zorina Canaryperson',
+        excludeFromProvider: true,
+      },
+      {
+        role: 'assistant',
+        content:
+          'Hello Zorina, grounding 5-4-3-2-1 helps. Emergency 999, Kaan Pete Roi 09612-119911.',
+      },
+      {
+        role: 'user',
+        content:
+          'My email is zorina.canary@example.invalid, phone 01712-345678, House 99, Road 88, Banani, Dhaka',
+      },
+    ];
+    const historyCopy = history.map((m) => ({ ...m }));
+
+    const result = await runCompanionTurn(
+      input({
+        text: 'Zorina feels anxious at work, password is canary-pass-123. How can grounding help?',
+        history,
+      }),
+    );
+
+    expect(result.source).toBe('rag-llm');
+    expect(fetchMock).toHaveBeenCalled();
+    for (const call of fetchMock.mock.calls) {
+      const payload = `${String((call as unknown as [string, RequestInit])[0])} ${String((call as unknown as [string, RequestInit])[1].body)}`;
+      for (const canary of [
+        'Zorina',
+        'Canaryperson',
+        'zorina.canary@example.invalid',
+        '01712-345678',
+        'canary-pass-123',
+        'House 99',
+        'Road 88',
+      ]) {
+        expect(payload, canary).not.toContain(canary);
+      }
+      expect(payload).toContain('999');
+      expect(payload).toContain('09612-119911');
+      expect(payload).toContain('5-4-3-2-1');
+      expect(payload).toContain('Banani, Dhaka');
+    }
+    // Session transcript/UI text is untouched by payload redaction.
+    expect(history).toEqual(historyCopy);
+  });
+
+  it('fallback chain reuses the same redacted payload for every model', async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          ok: false,
+          status: 500,
+          text: async () => 'provider down',
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: 'Grounding names five things you can see.',
+                },
+              },
+            ],
+          }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await runCompanionTurn(
+      input({
+        text: 'How can grounding help when I feel anxious at work? My phone is 01712-345678 and email zorina.canary@example.invalid',
+      }),
+    );
+
+    expect(result.source).toBe('rag-llm');
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const bodies = fetchMock.mock.calls.map((call) =>
+      String((call as unknown as [string, RequestInit])[1].body),
+    );
+    for (const body of bodies) {
+      expect(body).not.toContain('01712-345678');
+      expect(body).not.toContain('zorina.canary@example.invalid');
+      expect(body).toContain('[phone removed]');
+      expect(body).toContain('[email removed]');
+    }
+    // Same messages on every attempt; only the model changes.
+    const messages = bodies.map(
+      (body) => (JSON.parse(body) as { messages: unknown }).messages,
+    );
+    for (const attemptMessages of messages.slice(1)) {
+      expect(attemptMessages).toEqual(messages[0]);
+    }
+  });
+
   it('output guard removes false reassurance and invented numbers', async () => {
     vi.stubGlobal(
       'fetch',
