@@ -427,7 +427,9 @@ export async function saveSiteContentItem(
       savedByEmailHash: actorEmailHash,
       reason: versionReasonFromAction(action),
     });
-    const auditId = makeAuditId(action, now);
+    // Deterministic id (#395): rules getAfter() this exact doc to
+    // prove the content+version+audit triple is one transaction.
+    const auditId = `content-${id}-v${nextVersion}`;
     tx.set(
       doc(db, 'adminAuditLog', auditId),
       buildAuditEntryPayload(
@@ -571,7 +573,7 @@ export async function rollbackSiteContentVersion(
       reason: 'rollback',
       restoredFromVersion: targetVersion.version,
     });
-    const auditId = makeAuditId('content.rollback', now);
+    const auditId = `content-${contentId}-v${nextVersion}`;
     tx.set(
       doc(db, 'adminAuditLog', auditId),
       buildAuditEntryPayload(
@@ -597,8 +599,9 @@ export async function deleteSiteContentItem(
   expectedUpdatedAt?: number,
 ): Promise<void> {
   if (!actor) {
-    await deleteDoc(doc(db, 'siteContent', id));
-    return;
+    // Rules require a paired audit entry in the same transaction
+    // (#395); an unaudited delete is denied, so refuse it here too.
+    throw new Error('actor-required');
   }
   const now = Date.now();
   const actorEmailHash = await hashActorEmail(actor.email);
@@ -616,7 +619,7 @@ export async function deleteSiteContentItem(
     }
     const beforeSnap = existingData ? toSiteContentSnapshot(existingData) : null;
     tx.delete(contentRef);
-    const auditId = makeAuditId('content.delete', now);
+    const auditId = `content-${id}-delete-${existingData?.updatedAt ?? 0}`;
     tx.set(
       doc(db, 'adminAuditLog', auditId),
       buildAuditEntryPayload(
@@ -846,7 +849,13 @@ export async function resolveDirectoryReview(
       decision === 'approved'
         ? 'directory.review_approve'
         : 'directory.review_reject';
-    const auditId = makeAuditId(action, now);
+    // Deterministic on approve (#395): rules getAfter() this doc
+    // (keyed by override key + updatedAt) plus the approved review
+    // to prove the override came through the review queue.
+    const auditId =
+      decision === 'approved'
+        ? `directory-override-${buildOverrideKey(updated.entryKind, updated.entryId)}-${now}`
+        : makeAuditId(action, now);
     tx.set(
       doc(db, 'adminAuditLog', auditId),
       buildAuditEntryPayload(

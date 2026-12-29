@@ -503,6 +503,67 @@ service cloud.firestore {
       allow delete: if (isOwner(userId) && isVerifiedUser()) || isAdmin();
     }
 
+
+    // --- Paired audit+version enforcement (#395) -------------------
+    // Deterministic audit ids let rules prove, via getAfter(), that a
+    // siteContent / directoryOverride write happens in the same
+    // transaction/batch as its version snapshot + audit entry (or,
+    // for overrides, an approved directory review + audit entry).
+    // A direct-SDK write without the pair is denied. Audit/version
+    // docs stay append-only below; moderator own-audit reads and
+    // owner-only users/{uid}/** are unchanged.
+    // Compat: clients predating deterministic ids (random audit ids)
+    // will be denied once these rules publish — ship the client
+    // first, publish rules after, per the PR migration note.
+    function pairedContentWrite(contentId, data) {
+      let versionPath = /databases/$(database)/documents/siteContent/$(contentId)/versions/$(('v' + string(data.version)));
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('content-' + contentId + '-v' + string(data.version)));
+      return 'version' in data
+        && existsAfter(versionPath)
+        && getAfter(versionPath).data.version == data.version
+        && getAfter(versionPath).data.savedBy == request.auth.uid
+        && getAfter(versionPath).data.snapshot.title == data.title
+        && getAfter(versionPath).data.snapshot.body == data.body
+        && getAfter(versionPath).data.snapshot.published == data.published
+        && existsAfter(auditPath)
+        && getAfter(auditPath).data.actorUid == request.auth.uid
+        && getAfter(auditPath).data.targetType == 'siteContent'
+        && getAfter(auditPath).data.targetId == contentId
+        && getAfter(auditPath).data.version == data.version
+        && getAfter(auditPath).data.action in [
+          'content.create', 'content.update', 'content.publish',
+          'content.unpublish', 'content.rollback'
+        ];
+    }
+    function pairedContentDelete(contentId, old) {
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('content-' + contentId + '-delete-' + string(old.updatedAt)));
+      return existsAfter(auditPath)
+        && getAfter(auditPath).data.actorUid == request.auth.uid
+        && getAfter(auditPath).data.action == 'content.delete'
+        && getAfter(auditPath).data.targetType == 'siteContent'
+        && getAfter(auditPath).data.targetId == contentId;
+    }
+    function pairedDirectoryOverride(entryKey, data) {
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('directory-override-' + entryKey + '-' + string(data.updatedAt)));
+      return existsAfter(auditPath)
+        && getAfter(auditPath).data.actorUid == request.auth.uid
+        && getAfter(auditPath).data.action == 'directory.review_approve'
+        && getAfter(auditPath).data.targetType == 'directoryReview'
+        && existsAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId))
+        && getAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId)).data.status == 'approved'
+        && getAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId)).data.entryKind == data.entryKind
+        && getAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId)).data.entryId == data.entryId
+        && getAfter(/databases/$(database)/documents/directoryReviews/$(getAfter(auditPath).data.targetId)).data.proposedSnapshot.phone == data.phone;
+    }
+    function pairedDirectoryOverrideDelete(entryKey, old) {
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('directory-override-' + entryKey + '-delete-' + string(old.updatedAt)));
+      return existsAfter(auditPath)
+        && getAfter(auditPath).data.actorUid == request.auth.uid
+        && getAfter(auditPath).data.action == 'directory.override_delete'
+        && getAfter(auditPath).data.targetType == 'directoryReview'
+        && getAfter(auditPath).data.targetId == entryKey;
+    }
+
     match /siteContent/{contentId} {
       // Drafts are hidden until published: only admin/moderator (the
       // authors) may read unpublished notes. Regular verified users
@@ -510,11 +571,14 @@ service cloud.firestore {
       allow read: if isAdmin() || isModerator()
         || (isVerifiedUser() && resource.data.published == true);
       allow create: if (isAdmin() || isModerator())
-        && isValidSiteContent(request.resource.data);
+        && isValidSiteContent(request.resource.data)
+        && pairedContentWrite(contentId, request.resource.data);
       allow update: if (isAdmin() || isModerator())
         && isValidSiteContent(request.resource.data)
-        && request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if isAdmin() || isModerator();
+        && request.resource.data.createdAt == resource.data.createdAt
+        && pairedContentWrite(contentId, request.resource.data);
+      allow delete: if (isAdmin() || isModerator())
+        && pairedContentDelete(contentId, resource.data);
     }
 
     function isValidAuditEntry(data) {
@@ -537,7 +601,8 @@ service cloud.firestore {
           'content.unpublish', 'content.delete', 'content.rollback',
           'moderator.appoint', 'moderator.remove',
           'directory.review_create',
-          'directory.review_approve', 'directory.review_reject'
+          'directory.review_approve', 'directory.review_reject',
+          'directory.override_delete'
         ]
         && (isAdmin() || !(data.action in ['moderator.appoint', 'moderator.remove']))
         && data.targetType in ['siteContent', 'moderator', 'directoryReview']
@@ -706,8 +771,10 @@ service cloud.firestore {
     match /directoryOverrides/{entryKey} {
       allow read: if isAdmin() || isModerator() || isVerifiedUser();
       allow create, update: if (isAdmin() || isModerator())
-        && isValidDirectoryOverride(request.resource.data);
-      allow delete: if isAdmin();
+        && isValidDirectoryOverride(request.resource.data)
+        && pairedDirectoryOverride(entryKey, request.resource.data);
+      allow delete: if isAdmin()
+        && pairedDirectoryOverrideDelete(entryKey, resource.data);
     }
 
     match /moderators/{email} {

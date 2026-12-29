@@ -785,6 +785,75 @@ function siteContent(uid: string): Record<string, unknown> {
   };
 }
 
+
+/** Audited content write (#395): content + version + audit in one batch. */
+async function auditedContentWrite(
+  db: Firestore,
+  id: string,
+  data: Record<string, unknown>,
+  uid: string,
+  role: 'admin' | 'moderator',
+  version: number,
+  action = 'content.create',
+): Promise<void> {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'siteContent', id), { ...data, version });
+  batch.set(doc(db, 'siteContent', id, 'versions', `v${version}`), {
+    version,
+    snapshot: {
+      section: data.section,
+      title: data.title,
+      subtitle: data.subtitle,
+      body: data.body,
+      reference: data.reference,
+      sourceUrl: data.sourceUrl,
+      published: data.published,
+    },
+    savedAt: 100,
+    savedBy: uid,
+    savedByRole: role,
+    savedByEmailHash: 'hash-1',
+    reason: action === 'content.create' ? 'create' : 'update',
+  });
+  batch.set(doc(db, 'adminAuditLog', `content-${id}-v${version}`), {
+    actorUid: uid,
+    actorRole: role,
+    actorEmailHash: 'hash-1',
+    action,
+    targetType: 'siteContent',
+    targetId: id,
+    targetLabel: String(data.title ?? id),
+    timestamp: 100,
+    version,
+    diffSummary: [],
+  });
+  await batch.commit();
+}
+
+/** Audited content delete (#395): delete + audit in one batch. */
+async function auditedContentDelete(
+  db: Firestore,
+  id: string,
+  updatedAt: number,
+  uid: string,
+  role: 'admin' | 'moderator',
+): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'siteContent', id));
+  batch.set(doc(db, 'adminAuditLog', `content-${id}-delete-${updatedAt}`), {
+    actorUid: uid,
+    actorRole: role,
+    actorEmailHash: 'hash-1',
+    action: 'content.delete',
+    targetType: 'siteContent',
+    targetId: id,
+    targetLabel: id,
+    timestamp: 100,
+    diffSummary: [],
+  });
+  await batch.commit();
+}
+
 describe('siteContent/{id}', () => {
   it('verified signed-in users can read; signed-out cannot', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -846,8 +915,12 @@ describe('siteContent/{id}', () => {
         },
       }),
     );
-    await assertSucceeds(
+    // Unaudited direct write is denied (#395); audited triple succeeds.
+    await assertFails(
       setDoc(doc(adminDb, 'siteContent', 'note1'), siteContent('admin')),
+    );
+    await assertSucceeds(
+      auditedContentWrite(adminDb, 'note1', siteContent('admin'), 'admin', 'admin', 1),
     );
     await assertFails(
       setDoc(doc(adminDb, 'siteContent', 'note2'), {
@@ -864,7 +937,10 @@ describe('siteContent/{id}', () => {
     await assertFails(
       setDoc(doc(adminDb, 'siteContent', 'note4'), siteContent(ALICE)),
     );
-    await assertSucceeds(deleteDoc(doc(adminDb, 'siteContent', 'note1')));
+    await assertFails(deleteDoc(doc(adminDb, 'siteContent', 'note1')));
+    await assertSucceeds(
+      auditedContentDelete(adminDb, 'note1', 2, 'admin', 'admin'),
+    );
   });
 });
 
@@ -931,17 +1007,27 @@ describe('moderators/{email} and moderator powers', () => {
     await assertFails(getDoc(doc(modDb, 'adminUsers', ALICE)));
     await assertFails(getDocs(collection(modDb, 'adminUsers')));
 
-    await assertSucceeds(
+    await assertFails(
       setDoc(doc(modDb, 'siteContent', 'mod-note'), siteContent(MOD_UID)),
     );
     await assertSucceeds(
-      setDoc(doc(modDb, 'siteContent', 'mod-note'), {
-        ...siteContent(MOD_UID),
-        title: 'Edited by moderator',
-        updatedAt: 4,
-      }),
+      auditedContentWrite(modDb, 'mod-note', siteContent(MOD_UID), MOD_UID, 'moderator', 1),
     );
-    await assertSucceeds(deleteDoc(doc(modDb, 'siteContent', 'mod-note')));
+    await assertSucceeds(
+      auditedContentWrite(
+        modDb,
+        'mod-note',
+        { ...siteContent(MOD_UID), title: 'Edited by moderator', updatedAt: 4 },
+        MOD_UID,
+        'moderator',
+        2,
+        'content.update',
+      ),
+    );
+    await assertFails(deleteDoc(doc(modDb, 'siteContent', 'mod-note')));
+    await assertSucceeds(
+      auditedContentDelete(modDb, 'mod-note', 4, MOD_UID, 'moderator'),
+    );
   });
 
   it('moderator token email matching is case-insensitive', async () => {
@@ -954,7 +1040,7 @@ describe('moderators/{email} and moderator powers', () => {
     await assertFails(getDoc(doc(modDb, 'adminUsers', ALICE)));
     await assertSucceeds(getDoc(doc(modDb, 'moderators', MOD_EMAIL)));
     await assertSucceeds(
-      setDoc(doc(modDb, 'siteContent', 'case-note'), siteContent(MOD_UID)),
+      auditedContentWrite(modDb, 'case-note', siteContent(MOD_UID), MOD_UID, 'moderator', 1),
     );
   });
 
@@ -1075,7 +1161,7 @@ describe('moderators/{email} and moderator powers', () => {
       });
     });
     await assertSucceeds(
-      setDoc(doc(moderatorDb(), 'siteContent', 'note3'), siteContent(MOD_UID)),
+      auditedContentWrite(moderatorDb(), 'note3', siteContent(MOD_UID), MOD_UID, 'moderator', 1),
     );
   });
 
@@ -1324,7 +1410,8 @@ describe('moderators/{email} and moderator powers', () => {
 
     const modDb = moderatorDb();
     await assertSucceeds(setDoc(doc(modDb, 'directoryReviews', 'r1'), review));
-    await assertSucceeds(setDoc(doc(modDb, 'directoryOverrides', 'helpline-bd-999'), override));
+    // Direct override bypassing the review queue is denied (#395).
+    await assertFails(setDoc(doc(modDb, 'directoryOverrides', 'helpline-bd-999'), override));
     await assertSucceeds(getDoc(doc(verifiedDb(ALICE), 'directoryOverrides', 'helpline-bd-999')));
     // Regular user denied review read/write and override write
     await assertFails(getDoc(doc(verifiedDb(ALICE), 'directoryReviews', 'r1')));
@@ -1358,7 +1445,25 @@ describe('moderators/{email} and moderator powers', () => {
         updatedAt: 200,
       }),
     );
-    await assertSucceeds(setDoc(doc(modDb, 'directoryReviews', 'r1'), resolved));
+    // Approved review + override + deterministic audit in one batch.
+    const approveBatch = writeBatch(modDb);
+    approveBatch.set(doc(modDb, 'directoryReviews', 'r1'), resolved);
+    approveBatch.set(doc(modDb, 'directoryOverrides', 'helpline-bd-999'), override);
+    approveBatch.set(
+      doc(modDb, 'adminAuditLog', 'directory-override-helpline-bd-999-200'),
+      {
+        actorUid: MOD_UID,
+        actorRole: 'moderator',
+        actorEmailHash: 'hash-1',
+        action: 'directory.review_approve',
+        targetType: 'directoryReview',
+        targetId: 'r1',
+        targetLabel: 'National Emergency Service 999',
+        timestamp: 200,
+        diffSummary: [],
+      },
+    );
+    await assertSucceeds(approveBatch.commit());
     // Resolved review cannot be reset to pending or re-decided
     await assertFails(
       setDoc(doc(modDb, 'directoryReviews', 'r1'), { ...review, updatedAt: 300 }),
@@ -1379,7 +1484,24 @@ describe('moderators/{email} and moderator powers', () => {
     await assertFails(deleteDoc(doc(modDb, 'directoryReviews', 'r1')));
     await assertFails(deleteDoc(doc(modDb, 'directoryOverrides', 'helpline-bd-999')));
     await assertSucceeds(deleteDoc(doc(adminDb(), 'directoryReviews', 'r1')));
-    await assertSucceeds(deleteDoc(doc(adminDb(), 'directoryOverrides', 'helpline-bd-999')));
+    await assertFails(deleteDoc(doc(adminDb(), 'directoryOverrides', 'helpline-bd-999')));
+    const overrideDeleteBatch = writeBatch(adminDb());
+    overrideDeleteBatch.delete(doc(adminDb(), 'directoryOverrides', 'helpline-bd-999'));
+    overrideDeleteBatch.set(
+      doc(adminDb(), 'adminAuditLog', 'directory-override-helpline-bd-999-delete-200'),
+      {
+        actorUid: 'admin',
+        actorRole: 'admin',
+        actorEmailHash: 'hash-1',
+        action: 'directory.override_delete',
+        targetType: 'directoryReview',
+        targetId: 'helpline-bd-999',
+        targetLabel: 'National Emergency Service 999',
+        timestamp: 300,
+        diffSummary: [],
+      },
+    );
+    await assertSucceeds(overrideDeleteBatch.commit());
   });
 });
 
