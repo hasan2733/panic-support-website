@@ -3,6 +3,7 @@ import {
   COLOUR_GOAL,
   COLOUR_OPTION_COUNT,
   COLOUR_TILES,
+  COUNT_BACK_OPTIONS,
   COUNT_BACK_START,
   DOT_GOAL,
   DOT_POSITIONS,
@@ -127,7 +128,7 @@ describe('color + shape match', () => {
   });
 });
 
-describe('count back by 3', () => {
+describe('count back', () => {
   it('starts at 30 with three distinct choices including 27', () => {
     const state = createCountBack(seeded([0.4, 0.9]));
     expect(state.current).toBe(COUNT_BACK_START);
@@ -170,5 +171,74 @@ describe('count back by 3', () => {
       complete: false,
     });
     expect(again.actions).toBe(state.actions);
+  });
+
+  it('offers by 2 from 20, by 3 from 30 (default) and by 5 from 50 (#506)', () => {
+    expect(COUNT_BACK_OPTIONS).toEqual([
+      { start: 20, step: 2 },
+      { start: 30, step: 3 },
+      { start: 50, step: 5 },
+    ]);
+    const fallback = createCountBack(seeded([0.4]));
+    expect(fallback).toMatchObject({ start: 30, step: 3, current: 30 });
+  });
+
+  it.each(COUNT_BACK_OPTIONS)(
+    'by $step from $start: choices include the correct next number and the round completes at zero',
+    (option) => {
+      let state = createCountBack(seeded([0.7, 0.2, 0.55]), option);
+      const rng = seeded([0.05, 0.95, 0.35, 0.65]);
+      expect(state).toMatchObject({
+        start: option.start,
+        step: option.step,
+        current: option.start,
+      });
+      while (!state.complete) {
+        expect(state.choices).toHaveLength(3);
+        expect(new Set(state.choices).size).toBe(3);
+        expect(state.choices.every((c) => c >= 0)).toBe(true);
+        expect(state.choices).toContain(state.current - option.step);
+        const result = chooseCountBack(state, state.current - option.step, rng);
+        expect(result.correct).toBe(true);
+        state = result.state;
+        expect(result.justCompleted).toBe(state.complete);
+      }
+      expect(state.current).toBe(0);
+      expect(state.steps).toBe(option.start / option.step);
+      expect(state).toMatchObject({ rounds: 1, choices: [] });
+    },
+  );
+
+  it('a wrong pick on the gentler step is still gentle, and switching step restarts keeping totals', () => {
+    const gentle = COUNT_BACK_OPTIONS[0];
+    const state = createCountBack(seeded([0.1]), gentle);
+    const wrong = state.choices.find((c) => c !== 18)!;
+    const result = chooseCountBack(state, wrong, seeded([0.1]));
+    expect(result.correct).toBe(false);
+    expect(result.state).toMatchObject({
+      current: 20,
+      steps: 0,
+      lastPick: 'gentle',
+    });
+
+    const switched = restartCountBack(
+      result.state,
+      seeded([0.1]),
+      COUNT_BACK_OPTIONS[2],
+    );
+    expect(switched).toMatchObject({
+      start: 50,
+      step: 5,
+      current: 50,
+      steps: 0,
+      rounds: result.state.rounds,
+      actions: result.state.actions,
+      complete: false,
+    });
+    expect(switched.choices).toContain(45);
+
+    // Restarting with no option replays the chosen step, not the default.
+    const replayed = restartCountBack(switched, seeded([0.1]));
+    expect(replayed).toMatchObject({ start: 50, step: 5, current: 50 });
   });
 });

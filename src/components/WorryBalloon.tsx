@@ -3,13 +3,16 @@
  *
  * The worry text is local component state only — never persisted,
  * sent, or passed to the session recorder; a release reports only a
- * count to the parent (#345). With prefers-reduced-motion the
+ * count to the parent (#345). The opt-in "Hide my words" toggle
+ * (#505) floats a neutral cloud instead of the text and masks the
+ * input, for use with other people nearby; turning it on also hides
+ * balloons already floating. With prefers-reduced-motion the
  * balloon gently fades in place instead
  * of drifting upward (see .worry-balloon in index.css).
  */
 import { useRef, useState } from 'react';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
-import { CrisisTextBanner } from './ui';
+import { CrisisTextBanner, Switch } from './ui';
 
 interface Balloon {
   id: number;
@@ -36,6 +39,7 @@ export default function WorryBalloon({
   const [text, setText] = useState('');
   const [balloons, setBalloons] = useState<Balloon[]>([]);
   const [announce, setAnnounce] = useState('');
+  const [hideWords, setHideWords] = useState(false);
   const nextId = useRef(1);
   const releasesRef = useRef(0);
 
@@ -59,6 +63,25 @@ export default function WorryBalloon({
     <div className="space-y-3">
       <p className="text-sm text-mist-300">{t('worry.intro')}</p>
 
+      <div className="flex min-h-11 items-center justify-between gap-3 rounded-2xl border border-night-700 px-4 py-2">
+        <span className="min-w-0">
+          <span
+            id="worry-hide-words-label"
+            className="block text-sm font-semibold text-mist-50"
+          >
+            {t('worry.hideWords')}
+          </span>
+          <span className="block text-xs leading-snug text-mist-400">
+            {t('worry.hideWordsHint')}
+          </span>
+        </span>
+        <Switch
+          checked={hideWords}
+          onChange={setHideWords}
+          labelledBy="worry-hide-words-label"
+        />
+      </div>
+
       <div
         className="relative h-64 overflow-hidden rounded-2xl border border-night-700 bg-night-950/60"
         role="group"
@@ -71,7 +94,13 @@ export default function WorryBalloon({
             style={{ left: `${10 + ((i * 23) % 50)}%` }}
             onAnimationEnd={() => remove(b.id)}
           >
-            {b.text}
+            {hideWords ? (
+              <span aria-hidden="true" className="text-base leading-none">
+                ☁
+              </span>
+            ) : (
+              b.text
+            )}
           </div>
         ))}
       </div>
@@ -81,7 +110,7 @@ export default function WorryBalloon({
       </label>
       <input
         id="worry-input"
-        type="text"
+        type={hideWords ? 'password' : 'text'}
         value={text}
         maxLength={140}
         autoComplete="off"

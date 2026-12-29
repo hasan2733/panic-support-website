@@ -2,7 +2,7 @@
  * Pure logic for the three tiny mind games in CalmGames:
  *  1. Calm dot    — tap one large dot; it only moves when tapped.
  *  2. Color match — tap the tile matching the named color + shape.
- *  3. Count back  — count back by 3 from 30, picking each next number.
+ *  3. Count back  — count back by 2, 3 or 5, picking each next number.
  *
  * Shared rules for panic use: no timers, no scores, no fail states.
  * A wrong pick changes nothing except a gentle "try another" note;
@@ -232,13 +232,28 @@ export function restartColourGame(
 }
 
 /* ------------------------------------------------------------------ */
-/* 3. Count back by 3                                                  */
+/* 3. Count back (gentler step choice, #506)                           */
 /* ------------------------------------------------------------------ */
 
-export const COUNT_BACK_START = 30;
-export const COUNT_BACK_STEP = 3;
+/** Pre-game choices: gentler by 2, the original by 3, harder by 5. */
+export const COUNT_BACK_OPTIONS = [
+  { start: 20, step: 2 },
+  { start: 30, step: 3 },
+  { start: 50, step: 5 },
+] as const;
+
+export type CountBackOption = (typeof COUNT_BACK_OPTIONS)[number];
+
+/** The original round, kept as the default. */
+export const COUNT_BACK_DEFAULT: CountBackOption = COUNT_BACK_OPTIONS[1];
+export const COUNT_BACK_START = COUNT_BACK_DEFAULT.start;
+export const COUNT_BACK_STEP = COUNT_BACK_DEFAULT.step;
 
 export interface CountBackState {
+  /** Start of this round (20, 30 or 50). */
+  start: number;
+  /** Step counted back each pick (2, 3 or 5). */
+  step: number;
   current: number;
   /** Three choices for the next number, correct one included. */
   choices: number[];
@@ -249,17 +264,22 @@ export interface CountBackState {
   complete: boolean;
 }
 
-function countBackChoices(current: number, rng: Rng): number[] {
-  const correct = current - COUNT_BACK_STEP;
+function countBackChoices(current: number, step: number, rng: Rng): number[] {
+  const correct = current - step;
   // Distractors hug the answer; never offer a negative number.
   const low = correct - 1 >= 0 ? correct - 1 : correct + 2;
   return shuffled([correct, correct + 1, low], rng);
 }
 
-export function createCountBack(rng: Rng = Math.random): CountBackState {
+export function createCountBack(
+  rng: Rng = Math.random,
+  option: CountBackOption = COUNT_BACK_DEFAULT,
+): CountBackState {
   return {
-    current: COUNT_BACK_START,
-    choices: countBackChoices(COUNT_BACK_START, rng),
+    start: option.start,
+    step: option.step,
+    current: option.start,
+    choices: countBackChoices(option.start, option.step, rng),
     steps: 0,
     rounds: 0,
     actions: 0,
@@ -275,7 +295,7 @@ export function chooseCountBack(
 ): { state: CountBackState; correct: boolean; justCompleted: boolean } {
   if (state.complete) return { state, correct: false, justCompleted: false };
   const actions = state.actions + 1;
-  if (picked !== state.current - COUNT_BACK_STEP) {
+  if (picked !== state.current - state.step) {
     return {
       state: { ...state, actions, lastPick: 'gentle' },
       correct: false,
@@ -286,8 +306,9 @@ export function chooseCountBack(
   const complete = current <= 0;
   return {
     state: {
+      ...state,
       current,
-      choices: complete ? [] : countBackChoices(current, rng),
+      choices: complete ? [] : countBackChoices(current, state.step, rng),
       steps: state.steps + 1,
       rounds: state.rounds + (complete ? 1 : 0),
       actions,
@@ -299,13 +320,24 @@ export function chooseCountBack(
   };
 }
 
-/** Back to 30, keeping the session's rounds/actions totals. */
+/**
+ * Restart gently, keeping the session's rounds/actions totals. With no
+ * option it replays the current start/step; passing one is how the
+ * pre-game choice (#506) switches step mid-session.
+ */
 export function restartCountBack(
   state: CountBackState,
   rng: Rng = Math.random,
+  option?: CountBackOption,
 ): CountBackState {
+  const next =
+    option ??
+    COUNT_BACK_OPTIONS.find(
+      (o) => o.start === state.start && o.step === state.step,
+    ) ??
+    COUNT_BACK_DEFAULT;
   return {
-    ...createCountBack(rng),
+    ...createCountBack(rng, next),
     rounds: state.rounds,
     actions: state.actions,
   };
