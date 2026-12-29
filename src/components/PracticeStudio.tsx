@@ -715,7 +715,7 @@ function TechniqueCard({
           <h3 lang={bn ? 'bn' : undefined} className={`font-semibold text-mist-100 ${bn ? 'font-bengali' : ''}`}>{name}</h3>
           <p lang={bn ? 'bn' : undefined} className={`mt-1 text-sm leading-relaxed text-mist-500 ${bn ? 'font-bengali' : ''}`}>{short}</p>
         </div>
-        <span className="whitespace-nowrap rounded-full border border-night-700/50 bg-night-900/80 px-2.5 py-1 text-xs text-mist-500">
+        <span className="shrink-0 whitespace-nowrap rounded-full border border-night-700/50 bg-night-900/80 px-2.5 py-1 text-xs text-mist-500">
           {tr(t.category, { breathing: 'শ্বাস-প্রশ্বাস', grounding: 'গ্রাউন্ডিং', muscle: 'পেশি', mindfulness: 'মননশীলতা', cbt: 'CBT' }[t.category])}
         </span>
       </div>

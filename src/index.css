@@ -1785,8 +1785,12 @@ h3,
 h4 {
   overflow-wrap: break-word;
 }
-main :where(.grid, .flex) > * {
-  min-width: 0;
+/* Must live in @layer base: unlayered rules beat every layered utility, so
+   as plain CSS this stripped the min-width from `min-w-11` tap targets. */
+@layer base {
+  main :where(.grid, .flex) > * {
+    min-width: 0;
+  }
 }
 button,
 input,
