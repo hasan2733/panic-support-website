@@ -382,6 +382,21 @@ describe('AIChat transcript and model selector', () => {
     ).toBeInTheDocument();
   });
 
+  it('hides the chat Call 999 pill at lg+ only when the expanded sidebar shows tel:999', () => {
+    render(
+      <AIChat
+        onSettings={() => undefined}
+        onEmergency={() => undefined}
+        sidebarExpanded
+      />,
+    );
+    const bar = screen.getByTestId('panic-shortcut-bar');
+    const call999 = within(bar).getByRole('link', { name: /Call 999/ });
+    // Still in the DOM for mobile (< lg); the wrapper hides it at lg+
+    // where the expanded sidebar's own 999 link is the single visible one.
+    expect(call999.parentElement?.className).toContain('lg:hidden');
+  });
+
   it('keeps the composer safe-area padded with textarea and send in one row (#139)', () => {
     render(<AIChat onSettings={() => undefined} onEmergency={() => undefined} />);
     const textarea = screen.getByLabelText('Chat message');

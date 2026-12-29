@@ -34,7 +34,7 @@ describe('EpisodePatternPanel', () => {
     expect(screen.getByText(/not a diagnosis/)).toBeTruthy();
     // Chart values as a data table, not hover-only.
     expect(screen.getByText('View chart data as numbers')).toBeTruthy();
-    expect(screen.getAllByText('2026-12-20').length).toBeGreaterThan(1);
+    expect(screen.getAllByText('20 Dec 2026').length).toBeGreaterThan(1); // #291 locale date
     expect(screen.getAllByText('panic logged').length).toBeGreaterThan(0);
     expect(screen.getByText('no log')).toBeTruthy();
   });
