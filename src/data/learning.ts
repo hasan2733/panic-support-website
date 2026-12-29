@@ -697,6 +697,45 @@ export function readerHasBangla(doc: ReaderDocument): boolean {
   return doc.sections.some((s) => s.paragraphsBn.length > 0);
 }
 
+export interface SectionTimeEstimate {
+  words: number;
+  /** Rounded minutes, minimum 1 for any non-empty section, 0 if empty. */
+  readMinutes: number;
+  listenMinutes: number;
+}
+
+/**
+ * Honest reading/listening estimate for one chapter (#476), derived
+ * from the actual text in the selected language (EN fallback when a
+ * section has no Bangla). Rates are deliberately gentle for someone
+ * reading during/after a panic episode, and Bangla rates are lower
+ * (script + pre-generated audio pace differ from English TTS). This
+ * is an estimate — UI must label it "about", never exact.
+ */
+export function estimateSectionTime(
+  section: ReaderSection,
+  lang: ReaderLang,
+  playbackRate = 1,
+): SectionTimeEstimate {
+  const paragraphs =
+    lang === 'bn' && section.paragraphsBn.length
+      ? section.paragraphsBn
+      : section.paragraphsEn;
+  const words = paragraphs
+    .join(' ')
+    .split(/\s+/)
+    .filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+  if (words === 0) return { words: 0, readMinutes: 0, listenMinutes: 0 };
+  const readWpm = lang === 'bn' ? 140 : 180;
+  const listenWpm = lang === 'bn' ? 120 : 150;
+  const rate = playbackRate > 0 ? playbackRate : 1;
+  return {
+    words,
+    readMinutes: Math.max(1, Math.round(words / readWpm)),
+    listenMinutes: Math.max(1, Math.round(words / (listenWpm * rate))),
+  };
+}
+
 /* ------------------------- chapter search ------------------------- */
 
 /** Lowercase + strip Latin accents; Bengali script is left intact. */

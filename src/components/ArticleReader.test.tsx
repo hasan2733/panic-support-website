@@ -233,3 +233,45 @@ describe('ArticleReader chapters', () => {
     expect(sent).not.toContain('Slow breathing can help');
   });
 });
+
+describe('ArticleReader MCQ review + chapter time (#480, #476)', () => {
+  it('shows about-read/listen time in the chapter list', () => {
+    renderReader();
+    expect(
+      screen.getAllByText(/about 1 min read · 1 min listen/).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('end-of-round review shows right and wrong answers with explanations', () => {
+    renderReader();
+    fireEvent.click(screen.getByRole('button', { name: 'Start quiz' }));
+    for (let step = 0; step < 8; step += 1) {
+      if (screen.queryByText(/You scored/)) break;
+      const pool =
+        step === 0 ? doc.mcqDistractorEn : doc.mcqSourceEn;
+      const option = pool
+        .map((text) =>
+          screen.queryByRole('button', {
+            name: new RegExp(
+              text.slice(0, 24).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+            ),
+          }),
+        )
+        .find(Boolean);
+      expect(option, `option at step ${step}`).toBeTruthy();
+      fireEvent.click(option as HTMLElement);
+      fireEvent.click(
+        screen.getByRole('button', { name: /Next question|See score/ }),
+      );
+    }
+    expect(screen.getByText(/You scored/)).toBeTruthy();
+    expect(screen.getByText('Review your answers')).toBeTruthy();
+    expect(screen.getByText(/✗ Missed — your answer:/)).toBeTruthy();
+    expect(screen.getAllByText(/✓ Correct — your answer:/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Correct answer:/)).toBeTruthy();
+    expect(screen.getAllByText(/From the text:/).length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole('button', { name: 'Play another round' }),
+    ).toBeTruthy();
+  });
+});
