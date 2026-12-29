@@ -41,7 +41,7 @@ export function allDataToCsv(
   const rows = checkins.filter((c) => inP(c.date));
   const extra = window ? filterAllData(extraIn, window.start, window.end) : extraIn;
   const parts = [
-    ...(window ? [`# period,${window.start},${window.end}`] : []),
+    ...(window ? [`# period,${window.start},${window.end}`, '# previous_period_comparison,excluded_from_csv_this_period_only'] : []),
     '# checkins', checkinsToCsv(rows), '',
     '# notes', 'date,kind,feelings,intensity,text,subkind,thought_tags,behaviors',
     ...extra.notes.map((n) => [n.date, n.kind, (n.feelings ?? []).join('; '), n.intensity ?? '', n.text,

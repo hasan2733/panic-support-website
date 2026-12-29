@@ -27,6 +27,15 @@ export function reportWindow(
   return { start: shiftDateKey(end, -(daysInPeriod - 1)), end, daysInPeriod };
 }
 
+/** Same-length window immediately before `current` (#482). */
+export function previousReportWindow(current: ReportWindow): ReportWindow {
+  return {
+    start: shiftDateKey(current.start, -current.daysInPeriod),
+    end: shiftDateKey(current.start, -1),
+    daysInPeriod: current.daysInPeriod,
+  };
+}
+
 /** True when a YYYY-MM-DD date falls inside the window, both ends included. */
 export function inReportWindow(date: string, w: ReportWindow): boolean {
   return date >= w.start && date <= w.end;

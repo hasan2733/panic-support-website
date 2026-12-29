@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { aggregate, egogramBarsReady, round1 } from './aggregate';
 import { EgogramBars, StackedDays, TrendDots } from './charts';
 import { TIME_MODES, type DailyCheckin, type Lang, type ReportPeriod, type TimeMode } from './types';
@@ -10,6 +11,7 @@ import { episodePatterns } from './episodePatterns';
 import { EpisodePatternPanel } from './EpisodePatternPanel';
 import { downloadAllCsv } from './csv';
 import { printReportWithFilename, reportExportBaseName } from './filename';
+import { buildPreviousPeriodComparison } from './previousPeriod';
 import { inReportWindow, reportWindow } from './window';
 import './report.css';
 
@@ -31,6 +33,10 @@ const T = {
     guestNote: 'Guest report: built only from data saved on this device.',
     emptyPeriod: 'No data was logged in this period, so there is no report to print. Try a longer period, or add a check-in — we never fill a report with sample or zero data.',
     chatDisclosure: 'Chat is included as message counts only. Chat content is never read into this report.',
+    compareShow: 'Show previous-period comparison', compareHide: 'Hide previous-period comparison',
+    compareTitle: 'Compared with the previous period',
+    compareMeasure: 'Measure', comparePrevious: 'Previous period', compareCurrent: 'This period',
+    compareCsv: 'CSV export stays this-period only; this comparison is not included in the CSV.',
     noData: 'No data for this section in this period.' },
   bn: { demo: 'ডেমো — নমুনা তথ্য, প্রকৃত ব্যবহারকারীর নয়', title: 'মানসিক স্বাস্থ্য আত্ম-পর্যবেক্ষণ প্রতিবেদন',
     modes: { withdrawal: 'সরে থাকা', rituals: 'রীতি/অভ্যাস', pastimes: 'হালকা আড্ডা', activities: 'কাজ/লক্ষ্য', games: 'মানসিক চক্র', intimacy: 'আন্তরিক সংযোগ' } as Record<TimeMode, string>,
@@ -47,6 +53,10 @@ const T = {
     guestNote: 'অতিথি প্রতিবেদন: শুধু এই ডিভাইসে সংরক্ষিত তথ্য থেকে তৈরি।',
     emptyPeriod: 'এই সময়ে কোনো তথ্য লগ হয়নি, তাই প্রিন্ট করার মতো প্রতিবেদন নেই। লম্বা সময় বেছে নিন, অথবা চেক-ইন যোগ করুন — আমরা কখনো নমুনা বা শূন্য তথ্য দিয়ে প্রতিবেদন ভরি না।',
     chatDisclosure: 'চ্যাট শুধু বার্তার সংখ্যা হিসেবে আছে। চ্যাটের বিষয়বস্তু এই প্রতিবেদনে কখনো পড়া হয় না।',
+    compareShow: 'আগের সময়ের সঙ্গে তুলনা দেখান', compareHide: 'আগের সময়ের সঙ্গে তুলনা লুকান',
+    compareTitle: 'আগের সময়ের সঙ্গে তুলনা',
+    compareMeasure: 'পরিমাপ', comparePrevious: 'আগের সময়', compareCurrent: 'এই সময়',
+    compareCsv: 'CSV রপ্তানি শুধু এই সময়ের জন্যই থাকে; এই তুলনা CSV-তে অন্তর্ভুক্ত নয়।',
     noData: 'এই সময়ে এই অংশের জন্য কোনো তথ্য নেই।' },
 };
 
@@ -67,6 +77,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
 }) {
   const t = T[lang];
   const bn = lang === 'bn';
+  const [showComparison, setShowComparison] = useState(false);
   const fd = (iso: string) => formatReportDate(iso, lang);
   // Loading/error: never render (or print) a partial report.
   if (status === 'loading' || status === 'error') {
@@ -93,6 +104,9 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   const d = aggregate(data, daysInPeriod, win);
   const notes = data.filter((c) => c.note);
   const narrative = buildNarrative({ d, extra, daysInPeriod, checkins: data }, lang);
+  const comparison = showComparison
+    ? buildPreviousPeriodComparison(checkins, extraAll ?? emptyAllData(), win, lang)
+    : null;
   const unified = unifyEpisodes(data, extra.trackerEpisodes);
   const sleepLogMean = meanNum(extra.sleepLogs.map((x) => x.hours));
   const qualityCounts = topCounts(extra.sleepLogs.map((x) => x.quality), 4);
@@ -126,6 +140,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
       <div className="no-print report-actions">
         <button type="button" onClick={() => printReportWithFilename(reportExportBaseName({ period, start, end, lang }))}>{t.print}</button>
         <button type="button" onClick={() => downloadAllCsv(checkins, extraAll ?? emptyAllData(), { period, endDate, lang })}>{t.csv}</button>
+        <button type="button" aria-pressed={showComparison} onClick={() => setShowComparison((v) => !v)}>{showComparison ? t.compareHide : t.compareShow}</button>
       </div>
     </header>
 
@@ -134,6 +149,32 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <Sec n={3} title={t.s[2]}>{narrative.gaps.map((para, i) => <p key={i}>{para}</p>)}</Sec>
     <Sec n={4} title={t.s[3]}>{narrative.strengths.map((para, i) => <p key={i}>{para}</p>)}</Sec>
     <Sec n={5} title={t.s[4]}>{narrative.nextSteps.map((para, i) => <p key={i}>{para}</p>)}</Sec>
+    {comparison && (
+      <section className="report-section" aria-labelledby="report-previous-period">
+        <h2 id="report-previous-period">{t.compareTitle}</h2>
+        <p>{fd(comparison.previous.window.start)} → {fd(comparison.previous.window.end)} · {fd(start)} → {fd(end)}</p>
+        {comparison.narrative.map((para, i) => <p key={i}>{para}</p>)}
+        <table>
+          <thead><tr><th scope="col">{t.compareMeasure}</th><th scope="col">{t.comparePrevious}</th><th scope="col">{t.compareCurrent}</th></tr></thead>
+          <tbody>
+            {comparison.rows.map((row) => (
+              <tr key={row.id}>
+                <th scope="row">{row.label}</th>
+                {row.shown ? (
+                  <>
+                    <td data-label={t.comparePrevious}>{row.previous}</td>
+                    <td data-label={t.compareCurrent}>{row.current}</td>
+                  </>
+                ) : (
+                  <td data-label={t.compareTitle} colSpan={2}>{row.reason}</td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p>{t.compareCsv}</p>
+      </section>
+    )}
 
     <Sec n={6} title={t.s[5]}>
       <p>{bn ? 'মেজাজ' : 'Mood'} {round1(d.moodMean) ?? '–'}/10 · {bn ? 'উদ্বেগ' : 'Anxiety'} {round1(d.anxietyMean) ?? '–'}/10 · {bn ? 'প্যানিক' : 'Panic'} {unified.panic.length} ({unified.panicDays} {bn ? 'দিন' : 'days'}) · {bn ? 'ঘুম' : 'Sleep'} {round1(d.sleepMean ?? sleepLogMean) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}</p>
