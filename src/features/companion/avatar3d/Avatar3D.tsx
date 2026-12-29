@@ -68,6 +68,7 @@ export default function Avatar3D(props: Avatar3DProps) {
   const modelUrl = props.modelUrl ?? (props.enable3D ? companion3dModelUrl(props.companion) : undefined);
   const { lowData, offline } = props;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<Avatar3DEngineHandle | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -96,7 +97,10 @@ export default function Avatar3D(props: Avatar3DProps) {
               propsRef.current.onReady3D?.();
             }
           },
-          onShapeChange: (shape) => propsRef.current.onShapeChange?.(shape),
+          onShapeChange: (shape) => {
+            wrapperRef.current?.setAttribute('data-mouth-shape', shape);
+            propsRef.current.onShapeChange?.(shape);
+          },
           onSlowPerformance: () => {
             if (!cancelled) setFailed(true);
           },
@@ -132,7 +136,10 @@ export default function Avatar3D(props: Avatar3DProps) {
 
   return (
     <div
+      ref={wrapperRef}
       data-avatar3d={use3D ? (ready ? 'ready' : 'loading') : 'fallback-2d'}
+      data-avatar-state={props.state}
+      data-mouth-shape="closed"
       style={{ position: 'relative', width: '100%', height: '100%' }}
     >
       <div

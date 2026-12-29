@@ -671,10 +671,14 @@ export default function Avatar2D({
     if (!speaking || still) {
       el.style.opacity = '0';
       if (nod) nod.style.transform = '';
+      containerRef.current?.setAttribute('data-mouth-shape', 'closed');
       return;
     }
     // Reduced motion: render style holds one steady frame; no rAF.
-    if (reducedMotion) return;
+    if (reducedMotion) {
+      containerRef.current?.setAttribute('data-mouth-shape', 'open');
+      return;
+    }
     if (!animationActive) return; // paused; resumes in sync via startedAt
     const startedAt = speechStartedAt ?? performance.now();
     const duration =
@@ -687,6 +691,7 @@ export default function Avatar2D({
     let amplitudeSeen = false;
     let lastProgressValue: number | null = null;
     let lastProgressChangeAt = 0;
+    let lastShape: MouthShape | null = null;
     const tick = (now: number) => {
       const dt = Math.min(50, Math.max(1, now - last));
       last = now;
@@ -713,6 +718,10 @@ export default function Avatar2D({
         sequence.length > 0 && progress !== null
           ? visemeAtProgress(sequence, Math.min(1, progress))
           : amplitudeViseme(amplitude);
+      if (shape !== lastShape) {
+        lastShape = shape;
+        containerRef.current?.setAttribute('data-mouth-shape', shape);
+      }
       const picked = mouthTarget2D({
         amplitude,
         amplitudeSeen,
@@ -840,6 +849,9 @@ export default function Avatar2D({
       role="img"
       aria-label={ariaLabel}
       data-expression={effectiveExpression}
+      data-avatar-state={state}
+      data-listening={listening ? '1' : undefined}
+      data-mouth-shape="closed"
       data-interrupted={interrupted ? '1' : undefined}
       className="relative h-full w-full overflow-hidden"
       style={{ contain: 'paint' }}

@@ -104,7 +104,7 @@ function Preview() {
       <Stage label={`${companion} 3D — ${expression}${speaking ? ' speaking' : ''}${guide ? ' guide' : ''}`}>
         <Avatar3D
           {...shared}
-          modelUrl={q.get('model') ?? `/companion/3d/${companion}.glb`}
+          modelUrl={q.get('model') ?? `/companion/3d/${companion}.glb.b64`}
           disableWatchdog
           freezePose={{
             blink: q.get('blink') != null ? Number(q.get('blink')) : undefined,

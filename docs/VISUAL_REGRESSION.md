@@ -21,6 +21,34 @@ Suite: `tests/visual/visual.suite.ts`, config:
 `tsconfig.visual.json`, baselines:
 `tests/visual/__screenshots__/*.png`.
 
+## Companion screenshot + voice proof (no baselines)
+
+`tests/visual/companion.suite.ts` runs in the same job but does
+**not** compare pixels. The companion renders photographs, 2.5D
+plates and optionally WebGL, so pixel baselines would be a
+maintenance trap. Instead it proves, on every pull request:
+
+- the guest chooser and panel render in EN and BN at phone width,
+- exactly one visible `tel:999` and the composer stay reachable,
+- there is no horizontal overflow at 390px and 360px,
+- picking a companion starts the first-run voice greeting — the
+  avatar exposes `data-avatar-state="speaking"` — and returns to
+  `idle` with `data-mouth-shape="closed"` when the greeting ends,
+- the live lip-sync clock is observable via `data-mouth-shape`
+  on `Avatar2D`/`Avatar3D`.
+
+Whole-screen PNGs are written to
+`test-results/companion-proof/` and uploaded as the
+`companion-proof-<run id>` artifact on every run (success or
+failure), so a reviewer can see the proof without a phone.
+
+Deterministic mouth-shape mapping (amplitude/progress → viseme →
+mouth layer, EN + BN + guide mode + reduced motion) is unit-tested
+in `src/features/companion/voiceProof.test.tsx`. Neither test
+claims real-device acoustic accuracy: microphone capture, Gboard
+Bangla IME and the phone speaker echo path still need
+`docs/COMPANION_DEVICE_QA.md`.
+
 ## Determinism
 
 Screenshots must not flake from time, animation, fonts or live
