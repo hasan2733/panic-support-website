@@ -352,7 +352,7 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-chips-row{justify-content:center;-webkit-mask-image:none;mask-image:none}
 .cp-chips-row button{flex:1 1 0;min-height:52px;padding-inline:8px}
 .cp-live .cp-chips,.cp-transcript-open .cp-chips,.cp-kb .cp-chips,.cp-controls-open .cp-chips,.cp-crisis-mode .cp-chips{display:none}
-/* Crisis band re-derived for the larger face: plate top 56px +
+/* Crisis band re-derived for the larger face: plate top 50px +
    chin at ~62% of the 44dvh plate (crisis scale .95) ~= 50px +
    27dvh; the crisis card starts below that, face stays clear. */
 .cp-crisis{--cp-face-band:calc(50px + var(--visual-viewport-height,100dvh)*.27)}
