@@ -58,3 +58,48 @@ describe('fetchContributors', () => {
     expect(list.map((c) => c.login)).toEqual(['hasan2733', 'brandnew']);
   });
 });
+
+describe('contributor avatar sizing (#513)', () => {
+  it('requests 48px live avatars, preserving existing query params', () => {
+    const [c] = normalizeContributors([
+      {
+        login: 'newperson',
+        type: 'User',
+        contributions: 1,
+        avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4',
+      },
+    ]);
+    const url = new URL(c.avatarUrl);
+    expect(url.searchParams.get('s')).toBe('48');
+    expect(url.searchParams.get('v')).toBe('4');
+  });
+
+  it('replaces an existing size param instead of duplicating it', () => {
+    const [c] = normalizeContributors([
+      {
+        login: 'newperson',
+        type: 'User',
+        contributions: 1,
+        avatar_url: 'https://avatars.githubusercontent.com/u/1?s=460&v=4',
+      },
+    ]);
+    expect(c.avatarUrl.match(/s=/g)).toHaveLength(1);
+    expect(new URL(c.avatarUrl).searchParams.get('s')).toBe('48');
+  });
+
+  it('missing or non-https avatars still fall back to the bundled 64px URL', () => {
+    const list = normalizeContributors([
+      { login: 'noavatar', type: 'User', contributions: 2 },
+      {
+        login: 'httpavatar',
+        type: 'User',
+        contributions: 1,
+        avatar_url: 'http://example.com/a.png',
+      },
+    ]);
+    expect(list[0].avatarUrl).toBe('https://github.com/noavatar.png?size=64');
+    expect(list[1].avatarUrl).toBe('https://github.com/httpavatar.png?size=64');
+    // Bundled snapshot is unchanged.
+    expect(FALLBACK_CONTRIBUTORS[0].avatarUrl).toContain('?size=64');
+  });
+});

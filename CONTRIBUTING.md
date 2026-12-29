@@ -16,10 +16,14 @@ We expect everyone who participates to follow our [Code of Conduct](CODE_OF_COND
    ```bash
    npm run dev
    ```
-5. Before opening a pull request, verify that the tests and production build pass:
+5. Before opening a pull request, verify that lint, the tests, and the
+   production build pass (plus the conditional checks when they apply):
    ```bash
+   npm run lint
    npm test
    npm run build
+   npm run check:i18n   # only if user-facing strings changed
+   npm run check:bundle # only if code or assets grew
    ```
 
    Automated checks run on every pull request and push to `main` — the
@@ -286,7 +290,7 @@ run `npm test` and `npm run build` as usual.
 
 1. Create a focused branch from `main` (e.g., `fix/episode-validation` or `docs/contributing-guide`).
 2. Keep changes small and focused on one issue or improvement at a time.
-3. Run `npm test` and `npm run build` (and any relevant checks) to make sure the tests pass and TypeScript and Vite build cleanly.
+3. Run `npm run lint`, `npm test`, and `npm run build` — plus `npm run check:i18n` if user-facing strings changed and `npm run check:bundle` if code or assets grew — to make sure everything passes and TypeScript and Vite build cleanly. The pull request template checklist mirrors these checks.
 4. Open a pull request against `main`. Summarize what changed and why, and reference the related issue (e.g., `Closes #1`).
 
 ## Bundle Size Budgets
