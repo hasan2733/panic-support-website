@@ -23,10 +23,14 @@ export interface StagedShare {
 }
 
 const cleanText = (value: string | null, max: number): string =>
-  (value ?? '')
-    // Strip control chars (keep tab/newline); text is only ever
-    // rendered as React text, never HTML.
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+  // Strip control chars (keep tab/newline); text is only ever
+  // rendered as React text, never HTML.
+  [...(value ?? '')]
+    .filter((ch) => {
+      const code = ch.codePointAt(0) ?? 0;
+      return code === 9 || code === 10 || (code >= 32 && code !== 127);
+    })
+    .join('')
     .trim()
     .slice(0, max);
 

@@ -42,18 +42,22 @@ function clearShareParams(): void {
 export default function ShareImportStaging() {
   const { tr } = useLanguage();
   const { user } = useAuth();
-  const [share, setShare] = useState<StagedShare | null>(null);
+  // Staged share is read once at mount (lazy initializer, not an
+  // effect) so nothing is saved before the user confirms below.
+  const [share, setShare] = useState<StagedShare | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : parseShareParams(new URLSearchParams(window.location.search)),
+  );
   const [backup, setBackup] = useState<StagedBackup | null>(null);
   const [message, setMessage] = useState('');
+  const [fileError, setFileError] = useState(false);
   const [busy, setBusy] = useState(false);
   const handledRef = useRef(false);
 
   useEffect(() => {
     if (handledRef.current) return;
     handledRef.current = true;
-    const params = new URLSearchParams(window.location.search);
-    const staged = parseShareParams(params);
-    if (staged) setShare(staged);
     // File handler (Chromium): files opened with the installed app.
     const launchQueue = (
       window as unknown as {
@@ -79,22 +83,21 @@ export default function ShareImportStaging() {
           ),
           localStores: Object.keys(validated.local),
         });
-      } catch (e) {
-        setMessage(
-          e instanceof Error
-            ? e.message
-            : 'That file could not be read as a JSON backup. Nothing was imported.',
-        );
+      } catch {
+        // Calm EN/BN copy at render time; the guard's detailed
+        // reason stays in Settings import, nothing was imported.
+        setFileError(true);
       }
     });
   }, []);
 
-  if (!share && !backup && !message) return null;
+  if (!share && !backup && !message && !fileError) return null;
 
   const close = () => {
     setShare(null);
     setBackup(null);
     setMessage('');
+    setFileError(false);
     clearShareParams();
   };
 
@@ -142,14 +145,12 @@ export default function ShareImportStaging() {
       );
       setBackup(null);
       clearShareParams();
-    } catch (e) {
+    } catch {
       setMessage(
-        e instanceof Error
-          ? e.message
-          : tr(
-              'That backup could not be imported. Nothing was changed.',
-              'ওই ব্যাকআপ আমদানি করা যায়নি। কিছুই বদলানো হয়নি।',
-            ),
+        tr(
+          'That backup could not be imported. Nothing was changed.',
+          'ওই ব্যাকআপ আমদানি করা যায়নি। কিছুই বদলানো হয়নি।',
+        ),
       );
     } finally {
       setBusy(false);
@@ -246,10 +247,15 @@ export default function ShareImportStaging() {
             </div>
           </>
         )}
-        {message && (
+        {(message || fileError) && (
           <>
             <p role="status" className="text-sm">
-              {message}
+              {fileError
+                ? tr(
+                    'That file could not be read as a JSON backup. Nothing was imported.',
+                    'ওই ফাইলটি JSON ব্যাকআপ হিসেবে পড়া যায়নি। কিছুই আমদানি করা হয়নি।',
+                  )
+                : message}
             </p>
             <button
               type="button"
