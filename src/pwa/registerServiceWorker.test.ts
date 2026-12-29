@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   registerServiceWorker,
+  scheduleServiceWorkerRegistration,
+  SERVICE_WORKER_IDLE_TIMEOUT_MS,
   UPDATE_CHECK_THROTTLE_MS,
   UPDATE_PROMPT_COPY,
   type ServiceWorkerHandle,
@@ -213,5 +215,100 @@ describe('service worker update prompt', () => {
     // Base position still respects the safe-area inset.
     expect(css).toContain('env(safe-area-inset-bottom,0px) + 96px');
   });
+});
 
+describe('scheduleServiceWorkerRegistration (#514)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function fakeEnv({ readyState = 'loading', idle = true } = {}) {
+    const win = new EventTarget() as EventTarget & Record<string, unknown>;
+    const idleCallbacks: Array<() => void> = [];
+    if (idle) {
+      win.requestIdleCallback = vi.fn(
+        (cb: () => void, opts?: { timeout?: number }) => {
+          expect(opts?.timeout).toBe(SERVICE_WORKER_IDLE_TIMEOUT_MS);
+          idleCallbacks.push(cb);
+          return idleCallbacks.length;
+        },
+      );
+      win.cancelIdleCallback = vi.fn();
+    }
+    win.setTimeout = globalThis.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout;
+    return {
+      win: win as unknown as Window,
+      doc: { readyState } as Document,
+      fireLoad: () => win.dispatchEvent(new Event('load')),
+      runIdle: () => idleCallbacks.splice(0).forEach((cb) => cb()),
+      idleCount: () => idleCallbacks.length,
+    };
+  }
+
+  it('registers only after load + idle, exactly once', () => {
+    const env = fakeEnv();
+    const register = vi.fn();
+    scheduleServiceWorkerRegistration(register, {
+      window: env.win,
+      document: env.doc,
+    });
+    expect(register).not.toHaveBeenCalled();
+    env.runIdle();
+    expect(register).not.toHaveBeenCalled();
+
+    env.fireLoad();
+    expect(env.idleCount()).toBe(1);
+    expect(register).not.toHaveBeenCalled();
+
+    env.runIdle();
+    expect(register).toHaveBeenCalledTimes(1);
+    // A second load/idle cycle can never register twice.
+    env.fireLoad();
+    env.runIdle();
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it('still registers when load already fired before scheduling', () => {
+    const env = fakeEnv({ readyState: 'complete' });
+    const register = vi.fn();
+    scheduleServiceWorkerRegistration(register, {
+      window: env.win,
+      document: env.doc,
+    });
+    expect(register).not.toHaveBeenCalled();
+    env.runIdle();
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to a timer after load when requestIdleCallback is absent', () => {
+    vi.useFakeTimers();
+    const env = fakeEnv({ idle: false });
+    const register = vi.fn();
+    scheduleServiceWorkerRegistration(register, {
+      window: env.win,
+      document: env.doc,
+    });
+    vi.runAllTimers();
+    expect(register).not.toHaveBeenCalled();
+
+    env.fireLoad();
+    expect(register).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancel prevents registration', () => {
+    const env = fakeEnv();
+    const register = vi.fn();
+    const cancel = scheduleServiceWorkerRegistration(register, {
+      window: env.win,
+      document: env.doc,
+    });
+    cancel();
+    env.fireLoad();
+    env.runIdle();
+    expect(register).not.toHaveBeenCalled();
+  });
 });

@@ -313,6 +313,9 @@ const en = {
   'worry.float': 'Let it float',
   'worry.floating': 'Your worry is floating away.',
   'worry.skyLabel': 'Floating worries',
+  'worry.hideWords': 'Hide my words',
+  'worry.hideWordsHint':
+    'The balloon floats with a cloud instead of your words, and typing stays masked.',
   'garden.tab': 'Sound garden',
   'garden.intro':
   'Tap a stone and listen. Every sound fits together — there is no score and nothing to get wrong.',
@@ -810,6 +813,9 @@ const bn: Partial<Record<StringKey, string>> = {
   'worry.float': 'ভেসে যেতে দিন',
   'worry.floating': 'আপনার দুশ্চিন্তা ভেসে যাচ্ছে।',
   'worry.skyLabel': 'ভেসে যাওয়া দুশ্চিন্তা',
+  'worry.hideWords': 'আমার লেখা লুকান',
+  'worry.hideWordsHint':
+    'বেলুনে আপনার লেখার বদলে শুধু একটি মেঘ ভাসবে, আর লেখার সময়ও তা ঢাকা থাকবে।',
   'garden.tab': 'শব্দের বাগান',
   'garden.intro':
   'একটি পাথরে ট্যাপ করে শুনুন। সব শব্দ একসঙ্গে মানিয়ে যায় — কোনো স্কোর নেই, ভুল করারও কিছু নেই।',
