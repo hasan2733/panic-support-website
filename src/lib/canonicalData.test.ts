@@ -8,6 +8,7 @@ import {
   countPanicEpisodes,
   dedupeEpisodes,
   dropPreWipeCheckins,
+  isBlankCheckInDraft,
   derivedDaySummary,
   mergeCheckinDraft,
   moodLabelForScore,
@@ -483,5 +484,56 @@ describe('corrupt rows never crash canonical helpers', () => {
         blankCheckIn(DATE, NOW),
       ),
     ).not.toThrow();
+  });
+});
+
+describe('isBlankCheckInDraft (#317)', () => {
+  const blank = () => blankCheckIn(DATE, NOW);
+
+  it('blank defaults are empty, ignoring date/timestamps/timezone', () => {
+    expect(isBlankCheckInDraft(blank())).toBe(true);
+    expect(
+      isBlankCheckInDraft({
+        ...blank(),
+        date: '2026-01-01',
+        createdAt: 1,
+        updatedAt: 2,
+        timezone: 'Asia/Dhaka',
+        note: '   \n\t ',
+        panic: { ...blank().panic, place: '  ', sensation: ' ' },
+        followUps: { games: '  ' },
+      }),
+    ).toBe(true);
+  });
+
+  it('any entered content counts, including explicit zeroes', () => {
+    const cases: Partial<DailyCheckIn>[] = [
+      { note: ' x ' },
+      { sleepHours: 6.5 },
+      { sleepQuality: 'okay' },
+      { time: { ...emptyTime(), activities: 0.5 } },
+      { followUps: { games: 'Night' } },
+      { egogram: { cp1: 0 } },
+      { egogram: { cp1: null } },
+      { mood: 0 },
+      { anxietyAvg: 0 },
+      { anxietyPeak: 0 },
+      { anxietyNow: 0 },
+      { panic: { ...blank().panic, hadEpisode: true } },
+      { panic: { ...blank().panic, caffeine: 'none' } },
+      { panic: { ...blank().panic, place: 'bus' } },
+      { panic: { ...blank().panic, beliefPeak: 0 } },
+      { panic: { ...blank().panic, beliefAfter: 0 } },
+      { panic: { ...blank().panic, intensity: 0 } },
+      { panic: { ...blank().panic, minutesToNormal: 0 } },
+    ];
+    for (const patch of cases) {
+      expect(isBlankCheckInDraft({ ...blank(), ...patch })).toBe(false);
+    }
+  });
+
+  it('touched sleep counts even back at the 7h default', () => {
+    expect(isBlankCheckInDraft(blank(), { sleepTouched: true })).toBe(false);
+    expect(isBlankCheckInDraft(blank(), { sleepTouched: false })).toBe(true);
   });
 });

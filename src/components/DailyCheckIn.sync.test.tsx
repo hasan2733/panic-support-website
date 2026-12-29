@@ -38,6 +38,7 @@ vi.mock('../lib/db', () => ({
   getUserDoc: vi.fn(async () => null),
 }));
 vi.mock('../i18n/LanguageContext', () => ({
+  readStoredLanguage: () => 'en',
   useLanguage: () => ({
     language: 'en',
     setLanguage: () => {},
@@ -290,6 +291,8 @@ describe('DailyCheckIn canonical sync', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: /Delete this day/ }),
     );
+    // #317: deleting a saved day asks first — confirm the dialog.
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() =>
       expect(deleteItem).toHaveBeenCalledWith('user-a', 'dailyCheckins', today),
     );

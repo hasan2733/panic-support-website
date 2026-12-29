@@ -49,6 +49,7 @@ import {
   canonicalSleepByDate,
   derivedDaySummary,
   dropPreWipeCheckins,
+  isBlankCheckInDraft,
   linkedEpisodeForDate,
   localTimezone,
   mergeCheckinDraft,
@@ -91,6 +92,7 @@ import {
   PrimaryButton,
   Screen,
   SectionTitle,
+  confirmDialog,
 } from './ui';
 
 const L = (lang: Lang, en: string, bn: string) => (lang === 'bn' ? bn : en);
@@ -413,20 +415,31 @@ function DailyCheckInScope() {
     return { draft: next, base };
   };
 
+  // Identity of the canonical inputs buildDraft(date) overlays, so
+  // the load effect below (and clearDraft) can tell whether the
+  // current clean draft already reflects them.
+  const loadedSignatureFor = (forDate: string): string => {
+    const existing = checkins.find((c) => c.date === forDate);
+    const linked = linkedEpisodeForDate(trackerEpisodes, forDate);
+    return [
+      forDate,
+      existing?.updatedAt ?? 0,
+      linked ? (linked.updatedAt ?? linked.createdAt) : 0,
+      sleepByDate.get(forDate)?.updatedAt ??
+        sleepByDate.get(forDate)?.createdAt ??
+        0,
+      moodByDate.get(forDate)?.updatedAt ??
+        moodByDate.get(forDate)?.createdAt ??
+        0,
+      localLoaded,
+    ].join(':');
+  };
+
   // Cloud/local data arriving late refreshes a clean draft (never a
   // dirty one, and never blank-overwrites a saved entry).
   useEffect(() => {
     if (draftDirty.current) return;
-    const existing = checkins.find((c) => c.date === date);
-    const linked = linkedEpisodeForDate(trackerEpisodes, date);
-    const signature = [
-      date,
-      existing?.updatedAt ?? 0,
-      linked ? (linked.updatedAt ?? linked.createdAt) : 0,
-      sleepByDate.get(date)?.updatedAt ?? sleepByDate.get(date)?.createdAt ?? 0,
-      moodByDate.get(date)?.updatedAt ?? moodByDate.get(date)?.createdAt ?? 0,
-      localLoaded,
-    ].join(':');
+    const signature = loadedSignatureFor(date);
     if (signature === loadedSignature.current) return;
     loadedSignature.current = signature;
     const { draft: next, base } = buildDraft(date);
@@ -843,6 +856,49 @@ function DailyCheckInScope() {
     );
   }
 
+  /**
+   * Clear only the unsaved draft (#317): revert to the saved entry
+   * for this day if there is one, otherwise to a blank draft. This
+   * never deletes the saved record — that is "Delete this day".
+   * A non-empty unsaved draft asks first; an empty/default-only
+   * draft (or a clean draft with nothing unsaved) clears at once.
+   * The revert goes through buildDraft(date) — not the raw saved /
+   * blank entry — so canonical overlays newer than the saved entry
+   * (dashboard mood, sleep hours/quality, linked-episode panic)
+   * survive the clear, with the raw saved/blank entry kept as the
+   * merge base. Resetting loadedSignature alone would not do this:
+   * no effect dependency changes on clear, so nothing would rebuild.
+   */
+  async function clearDraft() {
+    const hasUnsavedContent =
+      draftDirty.current &&
+      !isBlankCheckInDraft(draft, { sleepTouched: sleepTouched.current });
+    if (
+      hasUnsavedContent &&
+      !(await confirmDialog(
+        L(
+          lang,
+          'Clear this unsaved check-in draft? Your unsaved changes will be lost. Any saved entry for this day stays.',
+          'এই অসংরক্ষিত চেক-ইন খসড়াটি মুছে ফেলবেন? অসংরক্ষিত পরিবর্তনগুলো হারিয়ে যাবে। এই দিনের সংরক্ষিত এন্ট্রি থাকলে তা থেকে যাবে।',
+        ),
+        L(lang, 'Clear draft', 'খসড়া মুছুন'),
+      ))
+    ) {
+      return;
+    }
+    const { draft: reverted, base } = buildDraft(date);
+    draftDirty.current = false;
+    sleepTouched.current = false;
+    stashedDrafts.current.delete(date);
+    draftBase.current = base;
+    // The reverted draft already reflects the current canonical
+    // inputs; record that so the load effect does not rebuild it,
+    // while a later newer mood/sleep/episode still refreshes it.
+    loadedSignature.current = loadedSignatureFor(date);
+    setDraft(reverted);
+    setSavedMsg('');
+  }
+
   async function deleteEntry() {
     if (canonicalLoading || canonicalError) {
       setSavedMsg(
@@ -852,6 +908,21 @@ function DailyCheckInScope() {
           'আপনার সংরক্ষিত দিনগুলো এখনো লোড হচ্ছে — একটু পরে আবার মুছুন।',
         ),
       );
+      return;
+    }
+    // Deleting a saved day is destructive and easy to tap by
+    // accident, so it always asks first (#317) — even when the
+    // saved entry itself is mostly blank. Cancel keeps everything.
+    if (
+      !(await confirmDialog(
+        L(
+          lang,
+          'Delete the saved check-in for this day? This cannot be undone.',
+          'এই দিনের সংরক্ষিত চেক-ইনটি মুছে ফেলবেন? এটি ফেরানো যাবে না।',
+        ),
+        L(lang, 'Delete', 'মুছে ফেলুন'),
+      ))
+    ) {
       return;
     }
     const now = Date.now();
@@ -1789,6 +1860,13 @@ function DailyCheckInScope() {
             <PrimaryButton onClick={save}>
               {L(lang, 'Save check-in', 'চেক-ইন সংরক্ষণ করুন')}
             </PrimaryButton>
+            <button
+              type="button"
+              onClick={clearDraft}
+              className="mt-3 ml-3 rounded-full bg-night-800 px-4 py-2 text-sm font-semibold text-mist-300"
+            >
+              {L(lang, 'Clear draft', 'খসড়া মুছুন')}
+            </button>
             {checkins.some((c) => c.date === date) && (
               <button
                 type="button"
