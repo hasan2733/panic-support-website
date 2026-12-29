@@ -15,6 +15,7 @@ import {
   type Recurrence,
 } from './episodePatterns';
 import type { Lang } from './types';
+import { formatReportDate } from './labels';
 
 const BAR = 'var(--chart-pattern-bar, #2b736b)';
 const BAR_SOFT = 'var(--chart-pattern-bar-soft, #7fb3c8)';
@@ -89,8 +90,8 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
                 fill={BAR}
               >
                 <title>
-                  {b.start}
-                  {b.end !== b.start ? `–${b.end}` : ''}: {b.count}
+                  {formatReportDate(b.start, lang)}
+                  {b.end !== b.start ? `–${formatReportDate(b.end, lang)}` : ''}: {b.count}
                   {b.state === 'logged-no-panic'
                     ? bn
                       ? ' (লগ আছে, প্যানিক নেই)'
@@ -121,7 +122,7 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
           stroke={AXIS_LINE}
         />
         <text x={pad} y={h - 6} fontSize="10" fill={AXIS_TEXT}>
-          {p.frequency[0].start}
+          {formatReportDate(p.frequency[0].start, lang)}
         </text>
         <text
           x={w - pad}
@@ -130,7 +131,7 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
           fill={AXIS_TEXT}
           textAnchor="end"
         >
-          {p.frequency[p.frequency.length - 1].end}
+          {formatReportDate(p.frequency[p.frequency.length - 1].end, lang)}
         </text>
         <text x={4} y={pad - 8} fontSize="10" fill={AXIS_TEXT}>
           {max}
@@ -181,8 +182,8 @@ function FrequencyBars({ p, lang }: { p: EpisodePatterns; lang: Lang }) {
                     overflowWrap: 'anywhere',
                   }}
                 >
-                  {b.start}
-                  {b.end !== b.start ? `–${b.end}` : ''}
+                  {formatReportDate(b.start, lang)}
+                  {b.end !== b.start ? `–${formatReportDate(b.end, lang)}` : ''}
                 </th>
                 <td data-label={bn ? 'এপিসোড' : 'Episodes'} style={{ paddingRight: 8 }}>{b.count}</td>
                 <td data-label={bn ? 'অবস্থা' : 'State'} style={{ overflowWrap: 'anywhere' }}>
