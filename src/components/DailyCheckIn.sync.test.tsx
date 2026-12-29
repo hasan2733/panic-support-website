@@ -229,7 +229,7 @@ describe('DailyCheckIn canonical sync', () => {
     });
     fireEvent.click(
       screen.getByRole('button', {
-        name: new RegExp(`Yesterday · ${yesterday}`),
+        name: new RegExp(`Yesterday · ${yesterday.slice(5)}`),
       }),
     );
     await waitFor(() =>
@@ -239,7 +239,7 @@ describe('DailyCheckIn canonical sync', () => {
       target: { value: 'yesterday draft' },
     });
     fireEvent.click(
-      screen.getByRole('button', { name: new RegExp(`Today · ${today}`) }),
+      screen.getByRole('button', { name: new RegExp(`Today · ${today.slice(5)}`) }),
     );
     await waitFor(() =>
       expect(screen.getByLabelText(/One line about today/)).toHaveValue(
@@ -248,7 +248,7 @@ describe('DailyCheckIn canonical sync', () => {
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: new RegExp(`Yesterday · ${yesterday}`),
+        name: new RegExp(`Yesterday · ${yesterday.slice(5)}`),
       }),
     );
     await waitFor(() =>
