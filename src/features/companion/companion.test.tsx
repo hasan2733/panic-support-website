@@ -764,7 +764,7 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     setTop(0);
     fireEvent.scroll(log);
     expect(root.className).not.toContain('cp-scrolled');
-    // Composer, send, mic and exactly one 999 survive the shrink.
+    // Composer, send and exactly one 999/Kaan survive the shrink.
     setTop(200);
     fireEvent.scroll(log);
     expect(root.className).toContain('cp-scrolled');
@@ -774,6 +774,9 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     expect(
       document.querySelectorAll('a[href="tel:+8809612119911"]'),
     ).toHaveLength(1);
+    // Kaan hours stay honest in the shrunk state.
+    expect(document.body.textContent).toContain('09612-119911');
+    expect(document.body.textContent).toMatch(/3pm|3 pm/i);
   });
 
   it('captions stay locked on, synthetic voice labelled while speaking, medical mic shows medical popup', async () => {

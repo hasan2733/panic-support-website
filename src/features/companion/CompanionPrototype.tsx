@@ -224,11 +224,6 @@ html[data-theme="night"] .cp-ambient img,html[data-theme="midnight"] .cp-ambient
 .cp-calm .cp-stage-avatar>div{transition:none}
 .cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
 .cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.3)}
-/* #210: scrolling messages shrinks the stage header and grows the
-   sheet to the same geometry as transcript-open, so the avatar
-   never eats reading space. Mobile only — desktop side panel
-   already preserves it. Composer/footer are untouched. */
-@media (max-width:1023px){.cp-scrolled .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.3)}.cp-scrolled .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.78)}.cp-scrolled .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.78 + 10px)}}
 .cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.56)}
 .cp-crisis-mode .cp-stage-avatar>div{transform:translateX(-50%) translateY(-5%) scale(.95)}
 .cp-panel{position:absolute;z-index:30;left:0;right:0;bottom:0;display:flex;flex-direction:column;height:var(--cp-sheet-h);max-height:calc(var(--visual-viewport-height,100dvh)*.8);transition:height 240ms cubic-bezier(.22,1,.36,1);background:var(--cp-panel);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);border-top:1px solid var(--cp-panel-border);border-radius:28px 28px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
@@ -246,6 +241,8 @@ html[lang="bn"] .cp-transcript{line-height:1.7}
 .cp-caption-wrap{position:absolute;z-index:20;left:0;right:0;bottom:calc(var(--cp-sheet-h) + 6px);display:flex;flex-direction:column;align-items:center;gap:6px;padding-inline:12px;pointer-events:none}
 .cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.78 + 10px)}
 .cp-transcript-open .cp-caption-card{display:none}
+/* #210 scrolled=transcript-open geometry; :not(.cp-live) so #629 subtitle/face wins. Phone override below. */
+@media (max-width:1023px){.cp-scrolled:not(.cp-live) .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.3)}.cp-scrolled:not(.cp-live) .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.78)}.cp-scrolled:not(.cp-live) .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.78 + 10px)}.cp-scrolled:not(.cp-live) .cp-caption-card{display:none}}
 .cp-controls-open .cp-caption-wrap{display:none}
 .cp-kb .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.62 + 8px)}
 .cp-caption-glass{background:var(--cp-glass-strong);backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);border:1px solid rgba(255,255,255,.22);box-shadow:0 16px 40px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
@@ -324,13 +321,17 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
 .cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}
 .cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
+/* #210 phone scrolled .36/.68 (not pre-#629 .30/.78). */
+.cp-scrolled:not(.cp-live) .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
+.cp-scrolled:not(.cp-live) .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}
+.cp-scrolled:not(.cp-live) .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
 .cp-kb .cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.34)}
 .cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.50)}
 /* Idle chips band above sheet; hidden when another surface owns middle. */
 .cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);margin:0;padding:10px;border:1px solid var(--cp-panel-border);border-radius:24px;background:var(--cp-glass);backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);box-shadow:0 16px 40px rgba(0,0,0,.35)}
 .cp-chips-row{justify-content:center;-webkit-mask-image:none;mask-image:none}
 .cp-chips-row button{flex:1 1 0;min-height:52px;padding-inline:8px}
-.cp-live .cp-chips,.cp-transcript-open .cp-chips,.cp-kb .cp-chips,.cp-controls-open .cp-chips,.cp-crisis-mode .cp-chips{display:none}
+.cp-live .cp-chips,.cp-transcript-open .cp-chips,.cp-scrolled .cp-chips,.cp-kb .cp-chips,.cp-controls-open .cp-chips,.cp-crisis-mode .cp-chips{display:none}
 /* Crisis card below chin (46px + 29dvh). */
 .cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}
 .cp-caption-wrap{gap:4px;bottom:calc(var(--cp-sheet-h) + 4px);padding-inline:10px}
