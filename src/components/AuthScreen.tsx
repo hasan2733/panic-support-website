@@ -93,7 +93,7 @@ export default function AuthScreen({
   };
 
   return (
-    <div className="min-h-[calc(100dvh-3.75rem)] flex flex-col items-center justify-center px-5 py-6 sm:py-12">
+    <main id="main-content" tabIndex={-1} className="min-h-[calc(100dvh-3.75rem)] flex flex-col items-center justify-center px-5 py-6 outline-none sm:py-12">
       <div className="w-full max-w-sm rise-in">
         <div className="text-center mb-3.5">
           <div className="flex justify-center mb-3">
@@ -319,6 +319,6 @@ export default function AuthScreen({
 
         <SafetyNote />
       </div>
-    </div>
+    </main>
   );
 }

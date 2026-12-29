@@ -923,7 +923,7 @@ export function EmergencyNotification({
                           {c.name}
                         </span>
                         {c.relation && (
-                          <span className="ml-2 rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-300">
+                          <span className="ml-2 rounded-full border border-night-700 px-2 py-0.5 text-xs text-mist-300">
                             {c.relation}
                           </span>
                         )}

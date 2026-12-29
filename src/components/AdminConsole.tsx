@@ -1329,11 +1329,11 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                         <h3 className="truncate font-semibold text-mist-50">
                           {entry.displayName}
                         </h3>
-                        <span className="rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-400">
+                        <span className="rounded-full border border-night-700 px-2 py-0.5 text-xs text-mist-400">
                           {entry.provider}
                         </span>
                         {isMod && (
-                          <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-[11px] font-semibold text-glow-300">
+                          <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-xs font-semibold text-glow-300">
                             {t('admin.moderatorBadge')}
                           </span>
                         )}
@@ -1430,7 +1430,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                           <div>
                             <dt className="text-mist-500">{t('admin.moderatorsTitle')}</dt>
                             <dd className="mt-0.5">
-                              <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-[11px] font-semibold text-glow-300">
+                              <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-xs font-semibold text-glow-300">
                                 {t('admin.moderatorBadge')}
                               </span>
                             </dd>
@@ -1706,11 +1706,11 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                   <Card key={item.id}>
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-glow-300">
+                        <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-glow-300">
                           {item.section}
                         </span>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] ${
+                          className={`rounded-full px-2 py-0.5 text-xs ${
                             item.published
                               ? 'border border-glow-400/25 text-glow-300'
                               : 'border border-night-700 text-mist-500'
@@ -2021,7 +2021,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                           <h3 className="truncate font-semibold text-mist-50">
                             {mod.displayName || mod.email}
                           </h3>
-                          <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-[11px] font-semibold text-glow-300">
+                          <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-xs font-semibold text-glow-300">
                             {t('admin.moderatorBadge')}
                           </span>
                         </div>

@@ -1,6 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { LanguageProvider } from '../i18n/LanguageContext';
 import DhikrCounter from './DhikrCounter';
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: null }),
+}));
 
 describe('DhikrCounter (#126)', () => {
   it('counts taps, keeps per-phrase counts, and resets without pressure language', () => {
@@ -36,5 +41,19 @@ describe('DhikrCounter (#126)', () => {
     for (let i = 0; i < 34; i += 1) fireEvent.click(tapButton());
     expect(screen.getByText(/You reached 33/)).toBeInTheDocument();
     expect(tapButton()).toHaveAccessibleName(/Current count 34/);
+  });
+
+  it('renders localized Bangla labels, meanings, and source when language is bn', () => {
+    localStorage.setItem('psw_language', 'bn');
+    render(
+      <LanguageProvider>
+        <DhikrCounter />
+      </LanguageProvider>,
+    );
+    expect(screen.getByRole('group', { name: 'একটি জিকির বেছে নিন' })).toBeInTheDocument();
+    expect(screen.getByText('আল্লাহ পবিত্র ও মহান')).toBeInTheDocument();
+    expect(screen.getByText(/সহিহ আল-বুখারি ৮৪৩/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'গণনা রিসেট করুন' })).toBeDisabled();
+    localStorage.clear();
   });
 });

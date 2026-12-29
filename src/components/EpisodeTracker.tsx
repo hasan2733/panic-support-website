@@ -512,7 +512,7 @@ export default function EpisodeTracker() {
     };
     return (
       <span
-        className={`text-[11px] font-medium rounded-full px-2.5 py-1 border ${map[e.classification]}`}
+        className={`text-xs font-medium rounded-full px-2.5 py-1 border ${map[e.classification]}`}
       >
         {label[e.classification]}
       </span>
@@ -923,7 +923,7 @@ export default function EpisodeTracker() {
                     </p>
                     <span className="flex items-center gap-2">
                       {(e.source === 'checkin' || e.linkedCheckinDate) && (
-                        <span className="text-[11px] font-medium rounded-full px-2.5 py-1 border bg-night-700 text-mist-300 border-night-600">
+                        <span className="text-xs font-medium rounded-full px-2.5 py-1 border bg-night-700 text-mist-300 border-night-600">
                           {e.source === 'checkin'
                             ? t('episodes.fromCheckin')
                             : t('episodes.linkedCheckin')}
@@ -937,7 +937,7 @@ export default function EpisodeTracker() {
                       {e.symptoms.map((s) => (
                         <span
                           key={s}
-                          className="text-[11px] bg-night-900/80 border border-night-700/50 text-mist-300 rounded-full px-2.5 py-1"
+                          className="text-xs bg-night-900/80 border border-night-700/50 text-mist-300 rounded-full px-2.5 py-1"
                         >
                           {symptomLabel(s)}
                         </span>
