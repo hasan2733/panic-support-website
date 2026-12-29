@@ -23,6 +23,7 @@ const PRACTICE_KIND_BN: Record<string, string> = {
   technique: 'কৌশল',
   meditation: 'ধ্যান',
   'small-step': 'ছোট পদক্ষেপ',
+  game: 'শান্ত করার খেলা',
 };
 
 const MOOD_BN: Record<string, string> = {
@@ -75,6 +76,17 @@ const TECHNIQUE_NAMES: Record<string, { en: string; bn: string }> = {
     bn: 'পাঁচ ইন্দ্রিয়ের গ্রাউন্ডিং',
   },
   'small-step': { en: 'Small step', bn: 'ছোট পদক্ষেপ' },
+  'game-reset': { en: 'One-minute reset', bn: 'এক মিনিটের রিসেট' },
+  'game-ripples': { en: 'Calm ripples', bn: 'শান্ত ঢেউ' },
+  'game-breath': { en: 'Breath orb', bn: 'শ্বাসের গোলক' },
+  'game-match': { en: 'Memory match', bn: 'স্মৃতি মেলানো' },
+  'game-grid': { en: 'Zen grid', bn: 'জেন গ্রিড' },
+  'game-garden': { en: 'Sound garden', bn: 'শব্দের বাগান' },
+  'game-worry': { en: 'Worry balloon', bn: 'দুশ্চিন্তার বেলুন' },
+  'game-dot': { en: 'Calm dot', bn: 'শান্ত বিন্দু' },
+  'game-colour': { en: 'Color match', bn: 'রঙ মেলানো' },
+  'game-countback': { en: 'Count back', bn: 'উল্টো গোনা' },
+  'game-drama': { en: 'Drama Triangle', bn: 'ড্রামা ট্রায়াঙ্গল' },
 };
 
 const pick = (
@@ -96,7 +108,7 @@ export const subkindLabel = (v: string, lang: Lang) =>
   pick(SUBKIND_BN, v, lang);
 
 export function techniqueLabel(id: string, lang: Lang): string {
-  const name = TECHNIQUE_NAMES[id];
+  const name = TECHNIQUE_NAMES[id] ?? TECHNIQUE_NAMES[`game-${id}`];
   return name ? name[lang] : id;
 }
 
