@@ -1,8 +1,9 @@
 /**
  * Interactive calming & grounding games for panic waves, anxiety, and overwhelm.
  *
- * Features rich, gentle synthesized Web Audio soundscapes (on by default with
- * a 1-tap mute toggle), smooth animations (respecting prefers-reduced-motion),
+ * Features rich, gentle synthesized Web Audio soundscapes via the shared
+ * calm-audio engine (lib/calmAudio, #346) with one persisted mute/volume
+ * preference for all games and a 1-tap mute toggle, smooth animations (respecting prefers-reduced-motion),
  * zero fail states, and full Day / Night / Read theme contrast:
  * 1. Calm Ripples — floating interactive orbs with expanding water ripples & chimes.
  * 2. Breath Orb — interactive press-and-hold OR guided 4-6 / Box / 4-7-8 breathing orb.
@@ -18,12 +19,13 @@
  * lib/gameSessions for thresholds), and `initialTab` lets chat / Panic Mode open
  * straight on one game (remount with a new `key` to switch later).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card } from './ui';
 import WorryBalloon from './WorryBalloon';
 import SoundGarden from './SoundGarden';
 import OneMinuteReset from './OneMinuteReset';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useCalmAudio, useCalmSoundPreference } from '../lib/calmAudio';
 import {
   GAME_SESSION_THRESHOLDS,
   reachedGameThreshold,
@@ -178,88 +180,6 @@ function shuffledDeck(pairCount: 4 | 6) {
   return deck;
 }
 
-function useCalmAudio(soundOn: boolean) {
-  const ctxRef = useRef<AudioContext | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (ctxRef.current) {
-        void ctxRef.current.close().catch(() => {});
-        ctxRef.current = null;
-      }
-    };
-  }, []);
-
-  const getContext = useCallback((): AudioContext | null => {
-    if (!soundOn || typeof window === 'undefined') return null;
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return null;
-    try {
-      if (!ctxRef.current || ctxRef.current.state === 'closed') {
-        ctxRef.current = new AudioCtx();
-      }
-      if (ctxRef.current.state === 'suspended') {
-        void ctxRef.current.resume().catch(() => {});
-      }
-      return ctxRef.current;
-    } catch {
-      return null;
-    }
-  }, [soundOn]);
-
-  const playTone = useCallback(
-    (freq: number, duration = 0.65, volume = 0.055, overtone = true) => {
-      const ctx = getContext();
-      if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(volume, now + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + duration + 0.03);
-
-        if (overtone) {
-          const osc2 = ctx.createOscillator();
-          const gain2 = ctx.createGain();
-          osc2.type = 'triangle';
-          osc2.frequency.setValueAtTime(freq * 2, now);
-          gain2.gain.setValueAtTime(0.0005, now);
-          gain2.gain.exponentialRampToValueAtTime(volume * 0.25, now + 0.02);
-          gain2.gain.exponentialRampToValueAtTime(0.0001, now + duration * 0.6);
-          osc2.connect(gain2);
-          gain2.connect(ctx.destination);
-          osc2.start(now);
-          osc2.stop(now + duration * 0.65);
-        }
-      } catch {
-        /* ignore Web Audio errors */
-      }
-    },
-    [getContext],
-  );
-
-  const playChord = useCallback(
-    (freqs: number[], duration = 1.1) => {
-      freqs.forEach((f, idx) => {
-        window.setTimeout(() => playTone(f, duration, 0.035, false), idx * 55);
-      });
-    },
-    [playTone],
-  );
-
-  return { playTone, playChord };
-}
-
 export default function CalmGames({
   compact = false,
   initialTab = 'ripples',
@@ -278,8 +198,11 @@ export default function CalmGames({
     roundsCompleted = 1,
   ) => onSessionComplete?.({ game, roundsCompleted, actions });
   const [tab, setTab] = useState<GameTab>(initialTab);
-  const [soundOn, setSoundOn] = useState(true);
-  const { playTone, playChord } = useCalmAudio(soundOn);
+  // One shared, persisted sound preference for every game (#346):
+  // muting here mutes Sound Garden too, and survives reload.
+  const { muted, setMuted } = useCalmSoundPreference();
+  const soundOn = !muted;
+  const { playTone, playChord } = useCalmAudio();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const GAME_TABS = [
     'reset', 'ripples', 'breath', 'match', 'grid',
@@ -633,7 +556,7 @@ export default function CalmGames({
         <button
           type="button"
           aria-pressed={soundOn}
-          onClick={() => setSoundOn((s) => !s)}
+          onClick={() => setMuted(!muted)}
           className={`min-h-11 min-w-11 rounded-full border px-3 text-xs font-semibold transition-colors ${
             soundOn
               ? 'border-glow-400 bg-glow-500/20 text-glow-300'

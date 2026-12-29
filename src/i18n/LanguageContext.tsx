@@ -239,6 +239,11 @@ const en = {
   'dash.weekActive': 'Active days',
   'dash.weekCheckins': 'Check-ins',
   'dash.weekSleepAvg': 'Avg sleep',
+  'dash.sleepNights': '{n, plural, one {# night} other {# nights}}',
+  'dash.legendCheckin': 'Check-in day',
+  'dash.legendActive': 'Active day',
+  'dash.legendNone': 'No log yet',
+  'dash.legendEpisodes': 'Episodes',
   'dash.ofSeven': '{n} of 7',
   'dash.welcomeTitle': 'Welcome — start small',
   'dash.welcomeBody':
@@ -731,6 +736,11 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.weekActive': 'সক্রিয় দিন',
   'dash.weekCheckins': 'চেক-ইন',
   'dash.weekSleepAvg': 'গড় ঘুম',
+  'dash.sleepNights': '{n, plural, other {# রাত}}',
+  'dash.legendCheckin': 'চেক-ইনের দিন',
+  'dash.legendActive': 'সক্রিয় দিন',
+  'dash.legendNone': 'এখনও লেখা হয়নি',
+  'dash.legendEpisodes': 'প্যানিক পর্ব',
   'dash.ofSeven': '৭ দিনের {n} দিন',
   'dash.welcomeTitle': 'স্বাগতম — ছোট করে শুরু করুন',
   'dash.welcomeBody':
