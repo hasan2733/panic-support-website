@@ -491,6 +491,11 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     many: 'safety plan',
     bn: 'সেফটি প্ল্যান',
   },
+  guestGameSessions: {
+    one: 'calm-game history',
+    many: 'calm-game history',
+    bn: 'শান্ত করার খেলার ইতিহাস',
+  },
 };
 
 export const COLLECTION_LABEL_IDS = Object.keys(COLLECTION_LABELS);
