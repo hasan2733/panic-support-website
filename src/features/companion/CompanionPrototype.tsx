@@ -322,26 +322,26 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 }
 /* Phone-only geometry (Abid phone screenshots 2026-12-29, after
    #626): three filled bands, face first. (1) A wider portrait plate
-   (104vw / 41dvh, cover-crop anchored high in Avatar2D) makes the
-   face itself ~1.55x larger than the #626 plate (Abid asked for a
-   bit more again after seeing the 94vw version), with a fuller mask
+   (118vw / 44dvh, cover-crop anchored high in Avatar2D) makes the
+   face itself ~1.7x larger than the #626 plate (Abid asked for
+   more again after seeing the 94vw and 104vw versions), with a fuller mask
    so the portrait fills its plate instead of fading into a void.
    (2) The middle band is never empty: idle shows the quick-help
    chips as a glass band above the sheet; speaking/listening/
    thinking swaps in the pill + caption + Stop/Talk stack there
    (chips hide while live, so the two never stack over the face).
-   (3) The sheet is shorter (40dvh) so the greeting-to-safety gap
+   (3) The sheet is shorter (38dvh) so the greeting-to-safety gap
    inside it shrinks too. Caption top stays below the chin: only
    the lower torso sits behind the middle band.
    Desktop (>=1024px) and tablet rules below/above are unchanged. */
 @media (max-width:767px){
-.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.40)}
-.cp-stage-avatar>div{top:54px;height:calc(var(--visual-viewport-height,100dvh)*.41);width:min(104vw,calc(var(--visual-viewport-height,100dvh)*.48));-webkit-mask-image:linear-gradient(to right,transparent 0,black 8%,black 92%,transparent 100%),linear-gradient(to bottom,transparent 0,black 4%,black 90%,transparent 100%);mask-image:linear-gradient(to right,transparent 0,black 8%,black 92%,transparent 100%),linear-gradient(to bottom,transparent 0,black 4%,black 90%,transparent 100%)}
-.cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.32)}
+.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.38)}
+.cp-stage-avatar>div{top:50px;height:calc(var(--visual-viewport-height,100dvh)*.44);width:min(118vw,calc(var(--visual-viewport-height,100dvh)*.54));-webkit-mask-image:linear-gradient(to right,transparent 0,black 8%,black 92%,transparent 100%),linear-gradient(to bottom,transparent 0,black 4%,black 90%,transparent 100%);mask-image:linear-gradient(to right,transparent 0,black 8%,black 92%,transparent 100%),linear-gradient(to bottom,transparent 0,black 4%,black 90%,transparent 100%)}
+.cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.34)}
 .cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}
 .cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
-.cp-kb .cp-stage-avatar>div{top:50px;height:calc(var(--visual-viewport-height,100dvh)*.30)}
-.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.46)}
+.cp-kb .cp-stage-avatar>div{top:48px;height:calc(var(--visual-viewport-height,100dvh)*.32)}
+.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.48)}
 /* Middle band (idle): chips leave the sheet and sit as a glass
    band directly above it, filling the space under the portrait.
    Containing block is .cp-panel (absolute), so the scroll
@@ -353,9 +353,9 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-chips-row button{flex:1 1 0;min-height:52px;padding-inline:8px}
 .cp-live .cp-chips,.cp-transcript-open .cp-chips,.cp-kb .cp-chips,.cp-controls-open .cp-chips,.cp-crisis-mode .cp-chips{display:none}
 /* Crisis band re-derived for the larger face: plate top 56px +
-   chin at ~62% of the 41dvh plate (crisis scale .95) ~= 54px +
-   26dvh; the crisis card starts below that, face stays clear. */
-.cp-crisis{--cp-face-band:calc(54px + var(--visual-viewport-height,100dvh)*.26)}
+   chin at ~62% of the 44dvh plate (crisis scale .95) ~= 50px +
+   27dvh; the crisis card starts below that, face stays clear. */
+.cp-crisis{--cp-face-band:calc(50px + var(--visual-viewport-height,100dvh)*.27)}
 .cp-caption-wrap{gap:4px;bottom:calc(var(--cp-sheet-h) + 4px);padding-inline:10px}
 .cp-caption-wrap .cp-live-state{padding:5px 12px;font-size:12px}
 .cp-caption-wrap .cp-caption-card{padding:6px 14px}
@@ -373,15 +373,15 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
 /* Short phones / landscape / 200% zoom: face stays wide, plate and
    sheet trade height so the middle band and composer survive. */
 @media (max-width:767px) and (max-height:700px){
-.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.42)}
-.cp-stage-avatar>div{top:50px;height:calc(var(--visual-viewport-height,100dvh)*.37)}
+.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.40)}
+.cp-stage-avatar>div{top:48px;height:calc(var(--visual-viewport-height,100dvh)*.40)}
 .cp-chips{padding:6px}
 .cp-chips-row button{min-height:44px}
 }
 @media (max-width:767px) and (max-height:620px){
-.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.44)}
-.cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.33)}
-.cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.26)}
+.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.42)}
+.cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
+.cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.28)}
 }
 @media (min-width:1024px){
 .companion-root{--cp-inset:24px;--cp-panel-w:400px}

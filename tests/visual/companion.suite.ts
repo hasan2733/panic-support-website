@@ -176,7 +176,7 @@ async function expectLayoutGeometry(page: Page) {
   expect(g.composer!.bottom).toBeLessThanOrEqual(g.vh + 1);
   expect(g.composer!.top).toBeGreaterThanOrEqual(0);
   if (g.vw <= 767) {
-    // Phone: short sheet (40dvh), not 52/65dvh.
+    // Phone: short sheet (38dvh), not 52/65dvh.
     expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.46);
     expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.38);
     expect(g.avatar).not.toBeNull();
