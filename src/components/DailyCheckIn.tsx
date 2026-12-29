@@ -415,20 +415,31 @@ function DailyCheckInScope() {
     return { draft: next, base };
   };
 
+  // Identity of the canonical inputs buildDraft(date) overlays, so
+  // the load effect below (and clearDraft) can tell whether the
+  // current clean draft already reflects them.
+  const loadedSignatureFor = (forDate: string): string => {
+    const existing = checkins.find((c) => c.date === forDate);
+    const linked = linkedEpisodeForDate(trackerEpisodes, forDate);
+    return [
+      forDate,
+      existing?.updatedAt ?? 0,
+      linked ? (linked.updatedAt ?? linked.createdAt) : 0,
+      sleepByDate.get(forDate)?.updatedAt ??
+        sleepByDate.get(forDate)?.createdAt ??
+        0,
+      moodByDate.get(forDate)?.updatedAt ??
+        moodByDate.get(forDate)?.createdAt ??
+        0,
+      localLoaded,
+    ].join(':');
+  };
+
   // Cloud/local data arriving late refreshes a clean draft (never a
   // dirty one, and never blank-overwrites a saved entry).
   useEffect(() => {
     if (draftDirty.current) return;
-    const existing = checkins.find((c) => c.date === date);
-    const linked = linkedEpisodeForDate(trackerEpisodes, date);
-    const signature = [
-      date,
-      existing?.updatedAt ?? 0,
-      linked ? (linked.updatedAt ?? linked.createdAt) : 0,
-      sleepByDate.get(date)?.updatedAt ?? sleepByDate.get(date)?.createdAt ?? 0,
-      moodByDate.get(date)?.updatedAt ?? moodByDate.get(date)?.createdAt ?? 0,
-      localLoaded,
-    ].join(':');
+    const signature = loadedSignatureFor(date);
     if (signature === loadedSignature.current) return;
     loadedSignature.current = signature;
     const { draft: next, base } = buildDraft(date);
@@ -851,6 +862,12 @@ function DailyCheckInScope() {
    * never deletes the saved record — that is "Delete this day".
    * A non-empty unsaved draft asks first; an empty/default-only
    * draft (or a clean draft with nothing unsaved) clears at once.
+   * The revert goes through buildDraft(date) — not the raw saved /
+   * blank entry — so canonical overlays newer than the saved entry
+   * (dashboard mood, sleep hours/quality, linked-episode panic)
+   * survive the clear, with the raw saved/blank entry kept as the
+   * merge base. Resetting loadedSignature alone would not do this:
+   * no effect dependency changes on clear, so nothing would rebuild.
    */
   async function clearDraft() {
     const hasUnsavedContent =
@@ -869,23 +886,16 @@ function DailyCheckInScope() {
     ) {
       return;
     }
-    const saved = checkins.find((c) => c.date === date);
+    const { draft: reverted, base } = buildDraft(date);
     draftDirty.current = false;
     sleepTouched.current = false;
     stashedDrafts.current.delete(date);
-    if (saved) {
-      const reverted: CheckIn = {
-        ...saved,
-        panic: { ...emptyPanic(), ...saved.panic },
-      };
-      draftBase.current = reverted;
-      loadedSignature.current = '';
-      setDraft(reverted);
-    } else {
-      draftBase.current = blankCheckIn(date);
-      loadedSignature.current = '';
-      setDraft(blankCheckIn(date));
-    }
+    draftBase.current = base;
+    // The reverted draft already reflects the current canonical
+    // inputs; record that so the load effect does not rebuild it,
+    // while a later newer mood/sleep/episode still refreshes it.
+    loadedSignature.current = loadedSignatureFor(date);
+    setDraft(reverted);
     setSavedMsg('');
   }
 

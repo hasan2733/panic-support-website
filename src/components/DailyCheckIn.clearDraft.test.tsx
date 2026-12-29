@@ -175,6 +175,71 @@ describe('DailyCheckIn clear draft / delete confirmation (#317)', () => {
     expect(deleteItem).not.toHaveBeenCalled();
   });
 
+  it('clearing preserves newer canonical mood/sleep overlays over the saved entry', async () => {
+    // Saved entry is older (updatedAt 1000, mood 3, 7h/poor); the
+    // dashboard mood and sleep card were updated later, so the
+    // loaded draft overlays mood 9 and 5.5h/great on top of it.
+    state.collections = {
+      dailyCheckins: [
+        savedCheckin({ mood: 3, sleepHours: 7, sleepQuality: 'poor' }),
+      ],
+      moodLogs: [
+        {
+          id: 'mood-dashboard',
+          mood: 'calm',
+          score: 9,
+          source: 'dashboard',
+          localDate: today,
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+      sleepLogs: [
+        {
+          id: 'sleep-manual',
+          date: today,
+          hours: 5.5,
+          quality: 'great',
+          source: 'sleep-log',
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+    };
+    render(<DailyCheckIn />);
+    await waitFor(() => expect(noteField()).toHaveValue('saved-note'));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Mood today')).toHaveValue('9'),
+    );
+    expect(screen.getByText('5.5h')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Great' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // Unsaved edits on top of the overlay, then confirm clear.
+    fireEvent.change(noteField(), { target: { value: 'edited but unsaved' } });
+    fireEvent.change(screen.getByLabelText('Mood today'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear draft' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Clear draft' }),
+    );
+
+    // Reverts to saved note, but the newer mood/sleep overlay is
+    // preserved — not the raw saved mood 3 / 7h / poor.
+    await waitFor(() => expect(noteField()).toHaveValue('saved-note'));
+    expect(screen.getByLabelText('Mood today')).toHaveValue('9');
+    expect(screen.getByText('5.5h')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Great' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(deleteItem).not.toHaveBeenCalled();
+  });
+
   it('Delete this day always asks: Cancel preserves, confirm deletes', async () => {
     state.collections = { dailyCheckins: [savedCheckin()] };
     render(<DailyCheckIn />);
