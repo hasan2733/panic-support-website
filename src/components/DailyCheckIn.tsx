@@ -20,11 +20,14 @@ import {
   TIME_CATEGORIES,
   adjustTime,
   checkinLearnedKey,
+  checkinLoggedAt,
+  backfilledCheckinCount,
+  checkinSelectableDates,
   egogramItemsForDate,
+  isBackfilledCheckin,
   lastSevenCount,
   localDateKey,
   rescaleTime,
-  shiftDateKey,
   timeTotal,
   wakingHours,
   type DailyCheckIn as CheckIn,
@@ -818,12 +821,20 @@ function DailyCheckInScope() {
     if (draft.time.withdrawal < 2) delete followUps.withdrawal;
     if (draft.time.intimacy !== 0) delete followUps.intimacy;
     const { id: _draftId, ...draftFields } = draft as CheckIn & { id?: string };
+    const existingForProvenance = checkins.find((c) => c.date === draft.date);
     let entry: CheckIn = {
       ...draftFields,
       followUps,
       panic: draft.panic.hadEpisode ? draft.panic : emptyPanic(),
       timezone: localTimezone(),
       createdAt: draft.createdAt || now,
+      // Honest backfill (#500): first-logged time is preserved on
+      // edits (legacy entries derive it from createdAt); a new
+      // entry for a past day is stamped with the real logging time,
+      // never backdated to the day it describes.
+      loggedAt: existingForProvenance
+        ? (checkinLoggedAt(existingForProvenance) ?? now)
+        : now,
       updatedAt: now,
     };
     // Stale draft vs newer saved version: merge the user's changed
@@ -1455,6 +1466,15 @@ function DailyCheckInScope() {
 
       {tab === 'charts' && (
         <div className="space-y-5">
+          {backfilledCheckinCount(checkins) > 0 && (
+            <p role="status" className="text-sm leading-relaxed text-mist-500">
+              {L(
+                lang,
+                `${backfilledCheckinCount(checkins)} of your ${checkins.length} check-ins were filled in later. They count for the day they describe and are marked “logged later” in the table below — never silently merged as same-day.`,
+                `আপনার ${checkins.length}টি চেক-ইনের মধ্যে ${backfilledCheckinCount(checkins)}টি পরে পূরণ করা হয়েছে। সেগুলো যে দিনের কথা সেই দিনের হিসেবেই গণনা হয় এবং নিচের টেবিলে “পরে লেখা” হিসেবে চিহ্নিত — কখনো চুপচাপ একই দিনের বলে মেশানো হয় না।`,
+              )}
+            </p>
+          )}
           <TimeStackedBars checkins={checkins} lang={lang} />
           <EgogramChart checkins={checkins} lang={lang} />
           <CheckInTable checkins={checkins} lang={lang} />
@@ -1474,25 +1494,75 @@ function DailyCheckInScope() {
 
       {tab === 'checkin' && (
         <div className="space-y-5">
-          <div className="flex flex-wrap gap-2">
-            {[today, shiftDateKey(today, -1)].map((d, i) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => switchDate(d)}
-                className={`rounded-full px-4 py-2 text-sm font-semibold ${
-                  date === d
-                    ? 'bg-glow-500/30 text-mist-100'
-                    : 'bg-night-800 text-mist-500'
-                }`}
-              >
-                {i === 0
-                  ? L(lang, 'Today', 'আজ')
-                  : L(lang, 'Yesterday', 'গতকাল')}{' '}
-                · {d}
-              </button>
-            ))}
+          {/* Last 7 days (#500): a missed day can be filled in
+              later, honestly marked as logged later — never
+              silently backdated. */}
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label={L(
+              lang,
+              'Choose a day (today or one of the last 7 days)',
+              'একটি দিন বেছে নিন (আজ বা শেষ ৭ দিনের একটি)',
+            )}
+          >
+            {checkinSelectableDates(today).map((d, i) => {
+              const saved = checkins.find((c) => c.date === d);
+              const weekday = new Date(`${d}T12:00:00`).toLocaleDateString(
+                lang === 'bn' ? 'bn-BD' : 'en-GB',
+                { weekday: 'short' },
+              );
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={date === d}
+                  onClick={() => switchDate(d)}
+                  className={`min-h-11 rounded-full px-3.5 py-2 text-sm font-semibold ${
+                    date === d
+                      ? 'bg-glow-500/30 text-mist-100'
+                      : 'bg-night-800 text-mist-500'
+                  }`}
+                >
+                  {i === 0
+                    ? L(lang, 'Today', 'আজ')
+                    : i === 1
+                      ? L(lang, 'Yesterday', 'গতকাল')
+                      : weekday}{' '}
+                  · {d.slice(5)}
+                  {saved && isBackfilledCheckin(saved)
+                    ? ` · ${L(lang, 'logged later', 'পরে লেখা')}`
+                    : ''}
+                </button>
+              );
+            })}
           </div>
+          {date !== today && (
+            <p role="status" className="text-sm leading-relaxed text-mist-500">
+              {(() => {
+                const saved = checkins.find((c) => c.date === date);
+                if (saved && isBackfilledCheckin(saved)) {
+                  return L(
+                    lang,
+                    `This day was filled in later (logged ${localDateKey(new Date(checkinLoggedAt(saved) ?? 0))}), and is marked “logged later” in your history and report.`,
+                    `এই দিনটি পরে পূরণ করা হয়েছে (লেখা হয়েছে ${localDateKey(new Date(checkinLoggedAt(saved) ?? 0))}), আর আপনার ইতিহাস ও প্রতিবেদনে “পরে লেখা” হিসেবে চিহ্নিত আছে।`,
+                  );
+                }
+                if (saved) {
+                  return L(
+                    lang,
+                    'You are editing a past day. Its original logged time stays as it was.',
+                    'আপনি আগের একটি দিন সম্পাদনা করছেন। এর আসল লেখার সময় আগের মতোই থাকবে।',
+                  );
+                }
+                return L(
+                  lang,
+                  'Filling in a missed day is welcome — no guilt. It will be marked “logged later” with today’s date, so your history stays honest.',
+                  'বাদ যাওয়া দিন পূরণ করা স্বাগত — কোনো অপরাধবোধ নয়। এটি আজকের তারিখসহ “পরে লেখা” হিসেবে চিহ্নিত থাকবে, যাতে আপনার ইতিহাস সৎ থাকে।',
+                );
+              })()}
+            </p>
+          )}
 
           <div>
             <p className="mb-1.5 text-xs font-medium text-mist-500">

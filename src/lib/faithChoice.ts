@@ -8,21 +8,32 @@
  * - The choice is changeable and clearable at any time (Faith Corner
  *   and Settings both render the same chooser).
  *
- * Privacy: like the Islamic-comfort opt-in it replaces (#125), the
- * choice is stored ONLY in this device's localStorage, scoped per
- * account (guest scope keeps the historical unscoped key shape). It
- * is never synced to Firestore — unlike faithNotes, which a signed-in
- * user explicitly writes and saves to their account. The choice is
- * registered in lib/dataStores.ts, so export, import validation,
- * delete-all and logout cleanup all cover it.
+ * Privacy: the choice is stored ONLY on this device, scoped per
+ * account (guest scope keeps the historical unscoped key shape), and
+ * AES-GCM encrypted at rest (issue #512) via encryptedObjectStore —
+ * religious-belief data must not sit in clear text in localStorage.
+ * It is never synced to Firestore — unlike faithNotes, which a
+ * signed-in user explicitly writes and saves to their account. It is
+ * registered in lib/dataStores.ts so import validation, delete-all
+ * and logout cleanup cover it; new exports deliberately omit it (a
+ * readable backup file must not carry a plain faith choice), while
+ * old plain backups still import.
  *
- * Migration: a user who previously turned Islamic comfort content on
- * (#125) made an explicit choice, so that opt-in reads as 'islam'
- * until they change or clear it. Writing any choice also keeps the
- * legacy boolean in step (true only for 'islam') so older backups
- * and the dashboard quote tab stay consistent.
+ * Migration: a pre-#512 plain choice string, or a pre-#350 Islamic
+ * opt-in boolean (#125 — itself plain religious-belief data), is
+ * served once and re-saved encrypted in place; the legacy boolean
+ * key is removed and never written again. A corrupt/undecryptable
+ * envelope reads as no choice, never a clear-text fallback.
+ *
+ * Sync reads: while an envelope decrypts, `pending` is true and the
+ * choice reads as null — nothing is ever pre-selected or guessed,
+ * so the worst case is a brief "nothing chosen" until the real
+ * choice lands and subscribers re-render. The chooser disables its
+ * radios while pending so a tap cannot overwrite the saved choice
+ * before it has been read.
  */
 import { getActiveDataScope, scopedKey, type DataScope } from './dataStores';
+import { createEncryptedObjectStore } from './encryptedObjectStore';
 
 export type FaithChoice = 'islam' | 'hinduism' | 'christianity' | 'secular';
 
@@ -49,25 +60,112 @@ export const legacyIslamicComfortStorageKey = (
   scope: DataScope = getActiveDataScope(),
 ) => scopedKey(LEGACY_ISLAMIC_COMFORT_KEY, scope);
 
+interface FaithChoiceRecord {
+  choice: FaithChoice | null;
+}
+
+const parseFaithChoiceRecord = (value: unknown): FaithChoiceRecord => {
+  if (value && typeof value === 'object') {
+    const choice = (value as Record<string, unknown>).choice;
+    if (isFaithChoice(choice)) return { choice };
+  }
+  return { choice: null };
+};
+
+const store = createEncryptedObjectStore<FaithChoiceRecord>({
+  keyId: 'faith-choice-aes-gcm',
+  storageKey: faithChoiceStorageKey,
+  storageKeyPrefix: FAITH_CHOICE_STORAGE_KEY,
+  parse: parseFaithChoiceRecord,
+  empty: () => ({ choice: null }),
+  changedEvent: FAITH_CHOICE_CHANGED_EVENT,
+});
+
+/** Plain values already handed to the encrypted store this session,
+ *  so a re-read (changed event -> refresh -> read) cannot re-enter
+ *  the migration write while the encrypt is still in flight. */
+const migratingPlain = new Set<string>();
+
+function migratePlainChoice(choice: FaithChoice, scope: DataScope): void {
+  const guard = `${scope ?? 'guest'}:${choice}`;
+  if (!migratingPlain.has(guard)) {
+    migratingPlain.add(guard);
+    store.write({ choice }, scope);
+  }
+  removeLegacyOptIn(scope);
+}
+
+function removeLegacyOptIn(scope: DataScope): void {
+  try {
+    localStorage.removeItem(legacyIslamicComfortStorageKey(scope));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 /**
  * The user's explicit choice, or null when they have not chosen.
- * An explicit stored choice always wins over the legacy opt-in.
+ * `pending` is true while an encrypted choice is still decrypting:
+ * the choice then reads as null (nothing pre-selected or guessed)
+ * and the changed event fires when the real value lands. Callers
+ * must not write while pending.
+ */
+export function readFaithChoiceState(
+  scope: DataScope = getActiveDataScope(),
+): { choice: FaithChoice | null; pending: boolean } {
+  let raw: string | null;
+  let legacy: string | null;
+  try {
+    raw = localStorage.getItem(faithChoiceStorageKey(scope));
+    legacy = localStorage.getItem(legacyIslamicComfortStorageKey(scope));
+  } catch {
+    return { choice: null, pending: false };
+  }
+  if (raw !== null && isFaithChoice(raw)) {
+    // Pre-#512 plain choice: serve it now, re-save encrypted in
+    // place, and drop the plain legacy boolean for good.
+    migratePlainChoice(raw, scope);
+    return { choice: raw, pending: false };
+  }
+  if (raw !== null) {
+    // Encrypted envelope (or corrupt value = no choice). The legacy
+    // boolean must not resurrect or contradict it, and must not
+    // stay behind as plain religious-belief data.
+    if (legacy !== null) removeLegacyOptIn(scope);
+    const { value, pending } = store.read(scope);
+    return { choice: value.choice, pending };
+  }
+  if (legacy === 'true') {
+    // Pre-#350 explicit Islamic opt-in counts as that user's choice:
+    // migrate it into the encrypted store, remove the plain boolean.
+    migratePlainChoice('islam', scope);
+    return { choice: 'islam', pending: false };
+  }
+  if (legacy !== null) removeLegacyOptIn(scope);
+  // No stored bytes yet: a choice written this session may still be
+  // encrypting — the store cache holds it, so ask the store rather
+  // than reporting "nothing chosen" over a just-made choice.
+  const { value, pending } = store.read(scope);
+  return { choice: value.choice, pending };
+}
+
+/**
+ * The user's explicit choice, or null when they have not chosen
+ * (or while it is still decrypting — see readFaithChoiceState).
  */
 export function readFaithChoice(
   scope: DataScope = getActiveDataScope(),
 ): FaithChoice | null {
-  try {
-    const stored = localStorage.getItem(faithChoiceStorageKey(scope));
-    if (isFaithChoice(stored)) return stored;
-    if (stored !== null) return null; // corrupt/unknown: choose nothing
-    // Pre-#350 explicit Islamic opt-in counts as that user's choice.
-    return localStorage.getItem(legacyIslamicComfortStorageKey(scope)) ===
-      'true'
-      ? 'islam'
-      : null;
-  } catch {
-    return null;
-  }
+  return readFaithChoiceState(scope).choice;
+}
+
+/** Async read that waits for decryption/migration (export/import). */
+export async function readFaithChoiceAsync(
+  scope: DataScope = getActiveDataScope(),
+): Promise<FaithChoice | null> {
+  const state = readFaithChoiceState(scope);
+  if (!state.pending) return state.choice;
+  return (await store.readAsync(scope)).choice;
 }
 
 /** Store a choice, or clear it entirely with null. Device-local only. */
@@ -75,21 +173,15 @@ export function writeFaithChoice(
   choice: FaithChoice | null,
   scope: DataScope = getActiveDataScope(),
 ): void {
-  try {
-    if (choice === null) {
-      localStorage.removeItem(faithChoiceStorageKey(scope));
-      // Remove the legacy opt-in too, or migration would resurrect it.
-      localStorage.removeItem(legacyIslamicComfortStorageKey(scope));
-    } else {
-      localStorage.setItem(faithChoiceStorageKey(scope), choice);
-      localStorage.setItem(
-        legacyIslamicComfortStorageKey(scope),
-        String(choice === 'islam'),
-      );
-    }
-  } catch {
-    // Storage unavailable (private mode): the in-memory choice still
-    // applies for this session, and nothing is chosen on next visit.
+  for (const guard of [...migratingPlain]) {
+    if (guard.startsWith(`${scope ?? 'guest'}:`)) migratingPlain.delete(guard);
+  }
+  // The legacy plain boolean is never written again (#512).
+  removeLegacyOptIn(scope);
+  if (choice === null) {
+    store.remove(scope);
+  } else {
+    store.write({ choice }, scope);
   }
   try {
     window.dispatchEvent(new Event(FAITH_CHOICE_CHANGED_EVENT));
@@ -97,6 +189,20 @@ export function writeFaithChoice(
     /* non-DOM environment */
   }
 }
+
+export const flushFaithChoiceWrites = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<void> => store.flush(scope);
+export const decryptFaithChoice = (raw: string): Promise<FaithChoiceRecord> =>
+  store.decryptRaw(raw);
+export const clearFaithChoiceCache = (scope: DataScope): void => {
+  for (const guard of [...migratingPlain]) {
+    if (guard.startsWith(`${scope ?? 'guest'}:`)) migratingPlain.delete(guard);
+  }
+  store.clearCache(scope);
+};
+export const subscribeFaithChoice = (onChange: () => void): (() => void) =>
+  store.subscribe(onChange);
 
 /**
  * Extra instruction for the cloud-chat system prompt, appended only

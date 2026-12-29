@@ -40,6 +40,10 @@ export interface DailyCheckin {
   /** Follow-up answers keyed by time mode (games/withdrawal/intimacy). */
   followUps?: Partial<Record<TimeMode, string>>;
   note?: string;
+  /** When first actually logged (epoch ms, #500); absent = unknown. */
+  loggedAt?: number;
+  /** Logged on a later day than `date` — shown, never silently merged. */
+  backfilled?: boolean;
 }
 export type ReportPeriod = 'week' | 'month' | 'year';
 export type Lang = 'en' | 'bn';

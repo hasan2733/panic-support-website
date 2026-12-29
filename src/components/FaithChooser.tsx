@@ -50,7 +50,8 @@ const OPTIONS: {
 ];
 
 export default function FaithChooser() {
-  const { faithChoice, setFaithChoice } = useIslamicComfort();
+  const { faithChoice, faithChoicePending, setFaithChoice } =
+    useIslamicComfort();
   const { tr } = useLanguage();
   const name = useId();
 
@@ -62,7 +63,15 @@ export default function FaithChooser() {
           'চাইলে তবেই একটি ধর্ম বা ভাবনার পথ বেছে নিন। আপনার জন্য কিছুই আগে থেকে বেছে দেওয়া হয় না, আর আমরা কখনও আপনার ধর্ম অনুমান করি না। যেকোনো সময় এটি বদলাতে বা মুছে দিতে পারেন।',
         )}
       </p>
-      <fieldset>
+      {faithChoicePending && (
+        <p role="status" className="mb-2 text-xs text-mist-400">
+          {tr(
+            'Loading your saved choice from this device…',
+            'এই ডিভাইস থেকে আপনার সংরক্ষিত পছন্দ লোড হচ্ছে…',
+          )}
+        </p>
+      )}
+      <fieldset disabled={faithChoicePending}>
         <legend className="sr-only">
           {tr('Faith or reflection path', 'ধর্ম বা ভাবনার পথ')}
         </legend>
@@ -101,8 +110,13 @@ export default function FaithChooser() {
       </fieldset>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 sm:mt-3">
         <p className="text-xs leading-relaxed text-mist-400">
-          {faithChoice === null
+          {faithChoicePending
             ? tr(
+                'One moment — your saved choice is still loading, so nothing is shown as chosen yet.',
+                'এক মুহূর্ত — আপনার সংরক্ষিত পছন্দ এখনো লোড হচ্ছে, তাই এখনো কিছু বেছে নেওয়া হিসেবে দেখানো হচ্ছে না।',
+              )
+            : faithChoice === null
+              ? tr(
                 'No path chosen — only the general motivational notes are shown.',
                 'কোনো পথ বেছে নেওয়া হয়নি — শুধু সাধারণ অনুপ্রেরণামূলক নোট দেখানো হয়।',
               )

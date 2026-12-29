@@ -33,7 +33,9 @@ import {
 import {
   docProgressPercent,
   dueReviewItems,
+  learningProgressPending,
   loadLearningProgress,
+  loadLearningProgressAsync,
   markSectionRead,
   recordMcqResult,
   updateReviewDeck,
@@ -142,6 +144,17 @@ export default function ArticleReader({
   }, [doc.id, doc.sections]);
 
   const updateProgress = (fn: (p: LearningProgress) => LearningProgress) => {
+    // Encrypted at rest (#512): never save over a still-decrypting
+    // read (it looks empty) — wait for the real progress, then
+    // apply the same update to it.
+    if (learningProgressPending()) {
+      void loadLearningProgressAsync().then((real) => {
+        const next = fn(real);
+        saveLearningProgress(next);
+        setProgress(next);
+      });
+      return;
+    }
     const next = fn(loadLearningProgress());
     saveLearningProgress(next);
     setProgress(next);

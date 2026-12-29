@@ -2,17 +2,27 @@
  * Learning progress store — reader sections read, MCQ scores and the
  * reader font size, kept on this device per account scope.
  *
- * The shape is a plain versioned JSON object so it is export-friendly:
+ * The shape is a versioned JSON object so it is export-friendly:
  * `serializeLearningProgress` returns exactly what an export file should
  * embed, and `parseLearningProgress` validates an imported copy back.
- * (Registering this store in lib/dataStores' LOCAL_STORES is a separate
- * integration step; this module intentionally does not edit that file.)
+ * At rest it is AES-GCM encrypted (issue #512) via
+ * encryptedObjectStore under the same scoped key, so pre-encryption
+ * plain JSON migrates in place on first read; a corrupt envelope
+ * reads as empty, never a clear-text fallback. While decryption is
+ * pending the sync read is empty and callers must not save over it
+ * (`learningProgressPending`) — subscribers re-render when the real
+ * progress lands.
  *
  * Every save dispatches LEARNING_PROGRESS_EVENT on window so the library
  * list and an open reader stay in sync without prop drilling; other tabs
  * are covered by the native `storage` event (see subscribe helper).
  */
-import { getActiveDataScope, scopedKey } from './dataStores';
+import {
+  getActiveDataScope,
+  scopedKey,
+  type DataScope,
+} from './dataStores';
+import { createEncryptedObjectStore } from './encryptedObjectStore';
 
 export const LEARNING_PROGRESS_KEY = 'psw_learning_progress_v1';
 export const LEARNING_PROGRESS_EVENT = 'psw-learning-progress-changed';
@@ -183,49 +193,58 @@ export function serializeLearningProgress(
   return parseLearningProgress(JSON.parse(JSON.stringify(progress)) as unknown);
 }
 
-export function learningProgressStorageKey(): string {
-  return scopedKey(LEARNING_PROGRESS_KEY, getActiveDataScope());
+export function learningProgressStorageKey(
+  scope: DataScope = getActiveDataScope(),
+): string {
+  return scopedKey(LEARNING_PROGRESS_KEY, scope);
 }
 
-export function loadLearningProgress(): LearningProgress {
-  try {
-    const raw = localStorage.getItem(learningProgressStorageKey());
-    return raw
-      ? parseLearningProgress(JSON.parse(raw) as unknown)
-      : emptyLearningProgress();
-  } catch {
-    return emptyLearningProgress();
-  }
+const store = createEncryptedObjectStore<LearningProgress>({
+  keyId: 'learning-progress-aes-gcm',
+  storageKey: learningProgressStorageKey,
+  storageKeyPrefix: LEARNING_PROGRESS_KEY,
+  parse: parseLearningProgress,
+  empty: emptyLearningProgress,
+  changedEvent: LEARNING_PROGRESS_EVENT,
+});
+
+/** True while encrypted progress for the active scope decrypts. */
+export function learningProgressPending(
+  scope: DataScope = getActiveDataScope(),
+): boolean {
+  return store.read(scope).pending;
 }
 
-export function saveLearningProgress(progress: LearningProgress): void {
-  try {
-    localStorage.setItem(
-      learningProgressStorageKey(),
-      JSON.stringify(serializeLearningProgress(progress)),
-    );
-  } catch {
-    /* storage unavailable: progress simply will not persist */
-  }
-  try {
-    window.dispatchEvent(new Event(LEARNING_PROGRESS_EVENT));
-  } catch {
-    /* non-DOM environment */
-  }
+export function loadLearningProgress(
+  scope: DataScope = getActiveDataScope(),
+): LearningProgress {
+  return store.read(scope).value;
 }
+
+/** Async read that waits for decryption/migration (export/import). */
+export const loadLearningProgressAsync = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<LearningProgress> => store.readAsync(scope);
+
+export function saveLearningProgress(
+  progress: LearningProgress,
+  scope: DataScope = getActiveDataScope(),
+): void {
+  store.write(serializeLearningProgress(progress), scope);
+}
+
+export const flushLearningProgressWrites = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<void> => store.flush(scope);
+export const decryptLearningProgress = (
+  raw: string,
+): Promise<LearningProgress> => store.decryptRaw(raw);
+export const clearLearningProgressCache = (scope: DataScope): void =>
+  store.clearCache(scope);
 
 /** Calls `onChange` on saves in this tab and on `storage` from other tabs. */
 export function subscribeLearningProgress(onChange: () => void): () => void {
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === learningProgressStorageKey())
-      onChange();
-  };
-  window.addEventListener(LEARNING_PROGRESS_EVENT, onChange);
-  window.addEventListener('storage', onStorage);
-  return () => {
-    window.removeEventListener(LEARNING_PROGRESS_EVENT, onChange);
-    window.removeEventListener('storage', onStorage);
-  };
+  return store.subscribe(onChange);
 }
 
 /* ------------------------- pure updates ------------------------- */

@@ -3,15 +3,16 @@
  * tools, and unpin or reorder them in edit mode. Every control is a native
  * button, so edit mode works with the keyboard. Saved on this device only.
  */
-import { useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import {
   PINNABLE_TOOLS,
   SUGGESTED_TOOLS,
   TOOLBOX_MAX,
   moveTool,
   pinTool,
-  readToolbox,
+  readToolboxState,
   saveToolbox,
+  subscribeToolbox,
   unpinTool,
   type ToolId,
 } from '../lib/toolbox';
@@ -29,8 +30,18 @@ const smallButton =
 
 export default function Toolbox({ tools }: { tools: ToolboxTool[] }) {
   const { t } = useLanguage();
-  const [pinned, setPinned] = useState<ToolId[]>(readToolbox);
+  // Encrypted at rest (#512): while pins decrypt, `pending` keeps
+  // editing disabled so an empty read cannot overwrite real pins;
+  // the subscription re-renders when they land (or another tab /
+  // scope changes them).
+  const [toolboxState, setToolboxState] = useState(readToolboxState);
+  const pinned = toolboxState.pinned;
+  const pending = toolboxState.pending;
   const [editing, setEditing] = useState(false);
+  useEffect(
+    () => subscribeToolbox(() => setToolboxState(readToolboxState())),
+    [],
+  );
 
   const byId = new Map(tools.map((tool) => [tool.id, tool]));
   const available = PINNABLE_TOOLS.filter((id) => byId.has(id));
@@ -39,7 +50,8 @@ export default function Toolbox({ tools }: { tools: ToolboxTool[] }) {
   const full = pinned.length >= TOOLBOX_MAX;
 
   const update = (next: ToolId[]) => {
-    setPinned(next);
+    if (pending) return;
+    setToolboxState({ pinned: next, pending: false });
     saveToolbox(next);
   };
 
@@ -49,6 +61,7 @@ export default function Toolbox({ tools }: { tools: ToolboxTool[] }) {
         <h3 className="font-display text-base text-mist-50">{t('dash.toolbox')}</h3>
         <button
           type="button"
+          disabled={pending}
           onClick={() => setEditing((e) => !e)}
           aria-pressed={editing}
           className={smallButton}
@@ -65,6 +78,7 @@ export default function Toolbox({ tools }: { tools: ToolboxTool[] }) {
               <button
                 key={id}
                 type="button"
+                disabled={pending}
                 onClick={() => update(pinTool(pinned, id))}
                 className={smallButton}
               >

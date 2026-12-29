@@ -275,3 +275,82 @@ describe('account-scoped storage + rescale safety', () => {
     expect(out.activities + out.games).toBeCloseTo(10);
   });
 });
+
+describe('honest 7-day backfill provenance (#500)', () => {
+  it('selectable dates are today and the previous 6 days only', async () => {
+    const { checkinSelectableDates } = await import('./checkin');
+    expect(checkinSelectableDates('2026-12-29')).toEqual([
+      '2026-12-29',
+      '2026-12-28',
+      '2026-12-27',
+      '2026-12-26',
+      '2026-12-25',
+      '2026-12-24',
+      '2026-12-23',
+    ]);
+  });
+
+  it('logged later derives from loggedAt, legacy from createdAt, unknown never claimed', async () => {
+    const { checkinLoggedAt, isBackfilledCheckin, backfilledCheckinCount } =
+      await import('./checkin');
+    const noon = (d: string) => new Date(`${d}T12:00:00`).getTime();
+    // Backfilled: describes the 25th, first logged on the 29th.
+    expect(
+      isBackfilledCheckin({
+        date: '2026-12-25',
+        loggedAt: noon('2026-12-29'),
+        createdAt: noon('2026-12-29'),
+      }),
+    ).toBe(true);
+    // Same-day logging is not backfilled, even if edited later.
+    expect(
+      isBackfilledCheckin({
+        date: '2026-12-25',
+        loggedAt: noon('2026-12-25'),
+        createdAt: noon('2026-12-25'),
+      }),
+    ).toBe(false);
+    // Legacy entry without loggedAt: createdAt is the provenance.
+    expect(
+      isBackfilledCheckin({ date: '2026-12-25', createdAt: noon('2026-12-27') }),
+    ).toBe(true);
+    expect(checkinLoggedAt({ createdAt: noon('2026-12-27') })).toBe(
+      noon('2026-12-27'),
+    );
+    // No usable timestamp: unknown, never claimed either way.
+    expect(isBackfilledCheckin({ date: '2026-12-25', createdAt: 0 })).toBe(false);
+    expect(checkinLoggedAt({ createdAt: Number.NaN })).toBeNull();
+    expect(
+      backfilledCheckinCount([
+        { ...mk('2026-12-25', {}), loggedAt: noon('2026-12-29') },
+        { ...mk('2026-12-29', {}), loggedAt: noon('2026-12-29') },
+      ]),
+    ).toBe(1);
+  });
+});
+
+describe('backfill merge provenance (#500)', () => {
+  it('same forDate edited on two devices: newer content wins, earliest loggedAt kept', async () => {
+    const { blankCheckIn, mergeCheckinDraft } = await import('./canonicalData');
+    const noon = (d: string) => new Date(`${d}T12:00:00`).getTime();
+    const base = {
+      ...blankCheckIn('2026-12-25', noon('2026-12-29')),
+      loggedAt: noon('2026-12-29'),
+      updatedAt: noon('2026-12-29'),
+    };
+    const draft = { ...base, mood: 4, updatedAt: noon('2026-12-29') + 1000 };
+    // Other device logged the same day earlier (on the day itself)
+    // and saved a newer version.
+    const newer = {
+      ...base,
+      note: 'from other device',
+      loggedAt: noon('2026-12-25'),
+      createdAt: noon('2026-12-25'),
+      updatedAt: noon('2026-12-29') + 2000,
+    };
+    const merged = mergeCheckinDraft(base, draft, newer);
+    expect(merged.mood).toBe(4); // user's changed field
+    expect(merged.note).toBe('from other device'); // newer version
+    expect(merged.loggedAt).toBe(noon('2026-12-25')); // earliest provenance
+  });
+});

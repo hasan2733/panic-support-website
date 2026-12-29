@@ -14,7 +14,9 @@
 import {
   EGOGRAM_ITEMS,
   TIME_CATEGORIES,
+  checkinLoggedAt,
   dayIndex,
+  isBackfilledCheckin,
   wakingHours,
   type DailyCheckIn,
 } from '../lib/checkin';
@@ -124,6 +126,10 @@ export function toReportCheckin(c: DailyCheckIn): DailyCheckin {
       : null,
     followUps: Object.keys(followUps).length ? followUps : undefined,
     note: strOrUndef(raw.note),
+    // Honest backfill provenance (#500): carried through, counted
+    // separately in the report, never silently merged as same-day.
+    loggedAt: checkinLoggedAt(raw as DailyCheckIn) ?? undefined,
+    backfilled: isBackfilledCheckin(raw as DailyCheckIn),
   };
 }
 

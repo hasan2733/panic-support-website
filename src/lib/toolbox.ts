@@ -1,12 +1,15 @@
 /**
  * "My toolbox": up to six favourite tools pinned to a row on the Dashboard.
- * Kept in this device's localStorage only, scoped per account/guest
- * so pins never leak between accounts on a shared device. Calm space (panic) and Reach out
+ * Kept on this device only, AES-GCM encrypted at rest (issue #512),
+ * scoped per account/guest so pins never leak between accounts on a
+ * shared device; pre-encryption plain JSON migrates in place on
+ * first read. Calm space (panic) and Reach out
  * (emergency) are not pinnable: they always stay in the main list, so the
  * toolbox can never hide them.
  */
 
 import { getActiveDataScope, scopedKey, type DataScope } from './dataStores';
+import { createEncryptedObjectStore } from './encryptedObjectStore';
 
 export const TOOLBOX_STORAGE_KEY = 'psw_toolbox';
 
@@ -47,28 +50,54 @@ export function sanitizeToolbox(value: unknown): ToolId[] {
   return out;
 }
 
-export function readToolbox(scope: DataScope = getActiveDataScope()): ToolId[] {
-  try {
-    const raw = localStorage.getItem(toolboxStorageKey(scope));
-    return raw ? sanitizeToolbox(JSON.parse(raw)) : [];
-  } catch {
-    return [];
-  }
+export const TOOLBOX_CHANGED_EVENT = 'psw-toolbox-changed';
+
+const store = createEncryptedObjectStore<ToolId[]>({
+  keyId: 'toolbox-aes-gcm',
+  storageKey: toolboxStorageKey,
+  storageKeyPrefix: TOOLBOX_STORAGE_KEY,
+  parse: sanitizeToolbox,
+  empty: () => [],
+  changedEvent: TOOLBOX_CHANGED_EVENT,
+});
+
+/**
+ * Pinned tools; `pending` while an encrypted toolbox is decrypting
+ * (pins then read as empty — callers must not save while pending,
+ * or the empty read could overwrite the real pins).
+ */
+export function readToolboxState(
+  scope: DataScope = getActiveDataScope(),
+): { pinned: ToolId[]; pending: boolean } {
+  const { value, pending } = store.read(scope);
+  return { pinned: value, pending };
 }
+
+export function readToolbox(scope: DataScope = getActiveDataScope()): ToolId[] {
+  return readToolboxState(scope).pinned;
+}
+
+/** Async read that waits for decryption/migration (export/share). */
+export const readToolboxAsync = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<ToolId[]> => store.readAsync(scope);
 
 export function saveToolbox(
   ids: readonly ToolId[],
   scope: DataScope = getActiveDataScope(),
 ): void {
-  try {
-    localStorage.setItem(
-      toolboxStorageKey(scope),
-      JSON.stringify(sanitizeToolbox(ids)),
-    );
-  } catch {
-    /* storage unavailable: the choice lasts until the page is closed */
-  }
+  store.write(sanitizeToolbox(ids), scope);
 }
+
+export const flushToolboxWrites = (
+  scope: DataScope = getActiveDataScope(),
+): Promise<void> => store.flush(scope);
+export const decryptToolbox = (raw: string): Promise<ToolId[]> =>
+  store.decryptRaw(raw);
+export const clearToolboxCache = (scope: DataScope): void =>
+  store.clearCache(scope);
+export const subscribeToolbox = (onChange: () => void): (() => void) =>
+  store.subscribe(onChange);
 
 /** Adds a tool at the end. Unchanged if it is already pinned or the toolbox is full. */
 export function pinTool(ids: readonly ToolId[], id: ToolId): ToolId[] {

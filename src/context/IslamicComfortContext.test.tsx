@@ -1,5 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
+import {
+  clearFaithChoiceCache,
+  flushFaithChoiceWrites,
+} from '../lib/faithChoice';
 import {
   ISLAMIC_COMFORT_STORAGE_KEY,
   IslamicComfortProvider,
@@ -19,11 +24,13 @@ function Probe() {
 }
 
 describe('Islamic comfort opt-in (#125)', () => {
+  beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     localStorage.clear();
+    clearFaithChoiceCache(null);
   });
 
-  it('is hidden by default and only shows after explicit opt-in', () => {
+  it('is hidden by default and only shows after explicit opt-in', async () => {
     render(
       <IslamicComfortProvider>
         <Probe />
@@ -32,7 +39,10 @@ describe('Islamic comfort opt-in (#125)', () => {
     expect(screen.getByText('islamic-content-hidden')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'toggle' }));
     expect(screen.getByText('islamic-content-visible')).toBeInTheDocument();
-    expect(localStorage.getItem(ISLAMIC_COMFORT_STORAGE_KEY)).toBe('true');
+    // Encrypted at rest (#512): the plain legacy boolean is never written.
+    await flushFaithChoiceWrites(null);
+    expect(localStorage.getItem(ISLAMIC_COMFORT_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem('psw_faith_choice')).not.toContain('islam');
     fireEvent.click(screen.getByRole('button', { name: 'toggle' }));
     expect(screen.getByText('islamic-content-hidden')).toBeInTheDocument();
     // Clearing removes both keys so nothing is chosen (#350).

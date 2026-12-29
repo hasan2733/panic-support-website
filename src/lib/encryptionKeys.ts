@@ -62,6 +62,18 @@ export const ENCRYPTION_KEY_FAMILIES: readonly EncryptionKeyFamily[] = [
     storagePrefixes: ['psw_calm_setup'],
   },
   {
+    keyId: 'faith-choice-aes-gcm',
+    storagePrefixes: ['psw_faith_choice'],
+  },
+  {
+    keyId: 'toolbox-aes-gcm',
+    storagePrefixes: ['psw_toolbox'],
+  },
+  {
+    keyId: 'learning-progress-aes-gcm',
+    storagePrefixes: ['psw_learning_progress_v1'],
+  },
+  {
     keyId: 'guest-safety-plan-aes-gcm',
     storagePrefixes: ['psw_guest_safety_plan'],
   },

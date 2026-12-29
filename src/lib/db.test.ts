@@ -208,7 +208,7 @@ describe('export v2 / import / wipe', () => {
     expect(store.size).toBe(sizeAfterFirst);
     expect(first.counts).toEqual({ moodLogs: 1, episodes: 1 });
     expect(second.counts).toEqual({ moodLogs: 1, episodes: 1 });
-    expect(localStorage.getItem('psw_toolbox_user-a')).toBe('["chat"]');
+    expect(localStorage.getItem('psw_toolbox_user-a')).not.toContain('chat'); // encrypted (#512)
   });
 
   it('validateImportData rejects malformed rows before any write', () => {
@@ -294,7 +294,9 @@ describe('export v2 / import / wipe', () => {
     localStorage.clear();
     const result = await importUserDataV2(null, data);
     expect(result.localStores).toContain('toolbox');
-    expect(localStorage.getItem('psw_toolbox')).toBe('["notes"]');
+    // Imported pins land encrypted (#512), readable via export.
+    expect(localStorage.getItem('psw_toolbox')).not.toContain('notes');
+    expect((await exportUserDataV2(null)).local.toolbox).toEqual(['notes']);
     expect(store.size).toBe(0);
   });
 
@@ -510,7 +512,7 @@ describe('import keep-newer (P0-3)', () => {
     expect(store.get('users/user-a/episodes/keep')?.context).toBe(
       'edited after first import',
     );
-    expect(localStorage.getItem('psw_toolbox_user-a')).toBe('["chat"]');
+    expect(localStorage.getItem('psw_toolbox_user-a')).not.toContain('chat'); // encrypted (#512)
   });
   it('export + wipe cover copingFeedback cloud rows and tombstones', async () => {
     seed('users/user-a/copingFeedback/entry-1', {

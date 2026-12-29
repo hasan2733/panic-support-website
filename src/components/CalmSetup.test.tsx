@@ -224,3 +224,103 @@ describe('CalmSetupScreen My Calm Card (#213)', () => {
     ).toBeTruthy();
   });
 });
+
+describe('PlanRehearsal (#508)', () => {
+  it('walks saved steps in order with purpose hints, skip/stop and help on every step', async () => {
+    const { PlanRehearsal } = await import('./CalmSetup');
+    const setup = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      plan: ['grounding', 'card', 'contact'] as const,
+    };
+    const onReachSomeone = vi.fn();
+    wrap(
+      <PlanRehearsal
+        setup={{ ...setup, plan: [...setup.plan] }}
+        onReachSomeone={onReachSomeone}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Practise my plan' }));
+    // No score, timer or completion percentage anywhere.
+    expect(screen.queryByText(/%|score|streak/i)).toBeNull();
+    expect(screen.getByRole('heading', { name: '5-4-3-2-1 grounding' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/bringing your attention back to your senses/),
+    ).toBeInTheDocument();
+    // 999 first + Kaan Pete Roi daily 3pm–3am + Reach someone.
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    const kaan = document.querySelector('a[href="tel:09612119911"]');
+    expect(kaan?.textContent).toContain('Kaan Pete Roi');
+    expect(kaan?.textContent).toContain('09612-119911');
+    expect(kaan?.textContent).toContain('daily 3pm–3am');
+    fireEvent.click(screen.getByRole('button', { name: 'Reach someone' }));
+    expect(onReachSomeone).toHaveBeenCalledTimes(1);
+    // Skip works from a step; help still reachable on the next.
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByRole('heading', { name: 'Show my card' })).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    expect(screen.getByRole('heading', { name: 'Contact my person' })).toBeInTheDocument();
+    // Stop returns to the start without any failure framing.
+    fireEvent.click(screen.getByRole('button', { name: 'Stop here' }));
+    expect(screen.getByRole('button', { name: 'Practise my plan' })).toBeInTheDocument();
+  });
+
+  it('non-breathing preference rehearses without any breathing step', async () => {
+    const { PlanRehearsal } = await import('./CalmSetup');
+    const setup = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      plan: ['orient', 'breathing', 'contact'] as const,
+      preferNonBreathing: true,
+    };
+    wrap(<PlanRehearsal setup={{ ...setup, plan: [...setup.plan] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Practise my plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    expect(
+      screen.getByRole('heading', { name: 'Without breathing focus' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Slow breathing' })).toBeNull();
+    expect(screen.queryByText(/Breathe in for 4/)).toBeNull();
+  });
+
+  it('reflection is saved only on explicit save tap', async () => {
+    const { PlanRehearsal } = await import('./CalmSetup');
+    const setup = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      plan: ['orient', 'contact'] as const,
+    };
+    const onSaveReflection = vi.fn(() => true);
+    wrap(
+      <PlanRehearsal
+        setup={{ ...setup, plan: [...setup.plan] }}
+        onSaveReflection={onSaveReflection}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Practise my plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish practising' }));
+    expect(screen.getByText('Which step felt easiest?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Where am I?' }));
+    // Choosing alone saves nothing.
+    expect(onSaveReflection).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(onSaveReflection).not.toHaveBeenCalled();
+    // Again, this time saving explicitly.
+    fireEvent.click(screen.getByRole('button', { name: 'Practise my plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish practising' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Contact my person' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save reflection' }));
+    expect(onSaveReflection).toHaveBeenCalledWith('contact');
+    expect(screen.getByText(/Reflection saved on this device/)).toBeInTheDocument();
+  });
+
+  it('screen keeps exactly one tel:999 while rehearsing', () => {
+    wrap(<CalmSetupScreen onQuickExit={vi.fn()} onEmergency={vi.fn()} />);
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Practise my plan' }));
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    expect(document.querySelectorAll('a[href="tel:09612119911"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop here' }));
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+});

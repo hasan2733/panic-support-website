@@ -678,6 +678,13 @@ export function mergeCheckinDraft(
   }
   out.date = newer.date;
   out.createdAt = newer.createdAt;
+  // Provenance (#500): the earliest known first-logged time wins,
+  // so editing a backfilled day never rewrites when it was logged.
+  const loggedCandidates = [base, draft, newer]
+    .map((c) => c.loggedAt ?? c.createdAt)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+  if (loggedCandidates.length) out.loggedAt = Math.min(...loggedCandidates);
+  else delete out.loggedAt;
   out.updatedAt = Math.max(
     asFinite(newer.updatedAt) ?? 0,
     asFinite(draft.updatedAt) ?? 0,
