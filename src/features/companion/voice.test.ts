@@ -680,6 +680,20 @@ describe('speakDynamic routing in a browser-like stub', () => {
     }
   });
 
+  it('async empty voice list reports no-Bangla-voice, not a generic error', async () => {
+    FakeAudio.instances = [];
+    stubBrowser([]);
+    try {
+      const onNoVoice = vi.fn();
+      const onError = vi.fn();
+      speakDynamic('আমি পাশে আছি।', 'joy', 'bn', { onNoVoice, onError });
+      await vi.waitFor(() => expect(onNoVoice).toHaveBeenCalledWith('no-bangla-voice'), { timeout: 2000 });
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('EN multi-sentence reply chunks into sequential utterances; stop cancels instantly', () => {
     const utterances = stubBrowser([
       {
@@ -717,8 +731,10 @@ describe('speakDynamic routing in a browser-like stub', () => {
         allowOnlineVoice: true,
       });
       await vi.waitFor(() => expect(FakeAudio.instances.length).toBe(1));
-      // Joy over the single Google voice: pitch-lowered playback.
-      expect(FakeAudio.instances[0].preservesPitch).toBe(false);
+      // Joy over the single Google voice: slower pace only, pitch
+      // preserved so Bangla stays intelligible (not muffled).
+      expect(FakeAudio.instances[0].playbackRate).toBe(0.9);
+      expect(FakeAudio.instances[0].preservesPitch).toBe(true);
       FakeAudio.instances[0].onerror?.();
       expect(onError).toHaveBeenCalled();
       expect(onEnd).toHaveBeenCalled();

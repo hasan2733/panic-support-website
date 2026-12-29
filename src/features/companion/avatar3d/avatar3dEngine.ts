@@ -722,7 +722,7 @@ void main() {
   gl_Position = uMvp * vec4(pos, 1.0);
 }`;
 
-const FRAG = `#version 300 es
+export const AVATAR3D_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 in vec3 vWorldPos;
 in vec3 vNormal;
@@ -767,7 +767,8 @@ void main() {
   if (skin) {
     float mottle = vnoise(vWorldPos.xy * 160.0) * 0.6
                  + vnoise(vWorldPos.xz * 90.0) * 0.4;
-    base.rgb *= 0.96 + mottle * 0.08;
+    base.rgb *= 0.98 + mottle * 0.04;
+    base.rgb = mix(base.rgb, vec3(dot(base.rgb, vec3(0.299, 0.587, 0.114))), 0.14);
     rough = clamp(rough + (mottle - 0.5) * 0.22, 0.3, 0.9);
   } else if (cloth) {
     vec2 weaveUv = vUv * vec2(300.0, 300.0);
@@ -776,14 +777,14 @@ void main() {
     base.rgb *= 0.92 + fold * 0.13 + weave * 0.015;
     rough = clamp(rough + (fold - 0.5) * 0.18, 0.55, 1.0);
     vec3 tangent = normalize(cross(N, vec3(0.0, 1.0, 0.0)) + vec3(0.001));
-    N = normalize(N + tangent * weave * 0.045);
+    N = normalize(N + tangent * weave * 0.025);
   } else if (teeth) {
     base.rgb *= 0.8; // teeth/tongue must not glow inside the mouth
   } else if (eye) {
-    base.rgb *= 1.18; // iris/sclera read at stage size
+    base.rgb *= 1.05; // iris/sclera read without glowing white
   } else if (hair) {
     float strand = vnoise(vec2(vUv.x * 220.0, vUv.y * 14.0));
-    base.rgb *= 1.12 + strand * 0.6;
+    base.rgb *= 0.94 + strand * 0.28;
     rough = clamp(rough + (strand - 0.5) * 0.25, 0.35, 0.95);
   }
 
@@ -809,22 +810,18 @@ void main() {
   float ndh = max(dot(N, H), 0.0);
   vec3 spec = vec3(0.0);
   if (skin) {
-    spec = vec3(1.0, 0.94, 0.88) * (pow(ndh, 26.0) * 0.045 + pow(ndh, 130.0) * 0.07);
+    spec = vec3(1.0, 0.94, 0.88) * (pow(ndh, 26.0) * 0.025 + pow(ndh, 130.0) * 0.035);
   } else if (eye) {
     vec3 H2 = normalize(normalize(vec3(-0.35, 0.5, 0.8)) + V);
-    spec = vec3(1.0) * (pow(ndh, 150.0) * 2.0
-           + pow(max(dot(N, H2), 0.0), 140.0) * 0.7)
-         + fresnel * vec3(0.1, 0.13, 0.16);
-  } else if (teeth) {
-    base.rgb *= 0.8; // teeth/tongue must not glow inside the mouth
-  } else if (eye) {
-    base.rgb *= 1.18; // iris/sclera read at stage size
+    spec = vec3(1.0) * (pow(ndh, 150.0) * 0.75
+           + pow(max(dot(N, H2), 0.0), 140.0) * 0.3)
+         + fresnel * vec3(0.05, 0.07, 0.09);
   } else if (hair) {
-    spec = vec3(1.0, 0.95, 0.9) * pow(ndh, mix(70.0, 18.0, rough)) * 0.22;
+    spec = vec3(1.0, 0.95, 0.9) * pow(ndh, mix(42.0, 14.0, rough)) * 0.03;
   } else if (cloth) {
-    spec = vec3(0.9, 0.95, 0.92) * (pow(ndh, 16.0) * 0.035 + fresnel * 0.07);
+    spec = vec3(0.9, 0.95, 0.92) * (pow(ndh, 16.0) * 0.02 + fresnel * 0.04);
   } else if (teeth) {
-    spec = vec3(1.0) * pow(ndh, 90.0) * 0.22;
+    spec = vec3(1.0) * pow(ndh, 90.0) * 0.08;
   } else {
     spec = vec3(1.0, 0.97, 0.92)
          * pow(ndh, mix(90.0, 14.0, rough)) * mix(0.3, 0.05, rough);
@@ -836,25 +833,25 @@ void main() {
   if (skin) {
     float back = pow(clamp(dot(V, -keyDir) * 0.5 + 0.5, 0.0, 1.0), 3.0);
     float terminator = smoothstep(0.35, 0.0, abs(ndl + 0.08));
-    sss = vec3(0.34, 0.11, 0.06) * (fresnel * back * 0.8 + terminator * 0.16);
+    sss = vec3(0.2, 0.07, 0.04) * (fresnel * back * 0.8 + terminator * 0.16);
   }
 
   // Grounding AO: soft shadow under the chin / collar and a gentle
   // falloff toward the bottom of frame, so the bust sits in the
   // stage instead of floating as a flat cut-out.
   float chinY = uFocusY - uFrameH * 0.34;
-  float chinBand = exp(-pow((vWorldPos.y - chinY) / (uFrameH * 0.09), 2.0));
+  float chinBand = exp(-pow((vWorldPos.y - chinY) / (uFrameH * 0.13), 2.0));
   float front = clamp(dot(N, vec3(0.0, 0.0, 1.0)), 0.0, 1.0);
-  float ao = 1.0 - chinBand * front * (skin || cloth ? 0.3 : 0.12);
+  float ao = 1.0 - chinBand * front * (skin || cloth ? 0.06 : 0.03);
   ao *= mix(0.8, 1.0, smoothstep(uFocusY - uFrameH * 0.66, uFocusY, vWorldPos.y));
   ao *= 0.86 + 0.14 * (N.y * 0.5 + 0.5);
 
   vec3 col = base.rgb * ao
     * (hemi + key * vec3(1.02, 0.94, 0.84) + fill * fill * vec3(0.15, 0.19, 0.23));
-  col += base.rgb * rim * vec3(0.34, 0.42, 0.44) * (hair ? 1.6 : 1.0);
+  col += base.rgb * rim * vec3(0.34, 0.42, 0.44) * (hair ? 0.85 : 1.0);
   col += spec + sss;
   col *= mix(1.0, 0.78, uNight);
-  col = aces(col * 1.06);
+  col = aces(col);
   col = pow(col, vec3(1.0 / 2.2));
   outColor = vec4(col, base.a);
 }`;
@@ -961,7 +958,7 @@ export async function createAvatar3DEngine(
   const program = gl.createProgram()!;
   glPrograms.push(program);
   gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
-  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG));
+  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, AVATAR3D_FRAGMENT_SHADER));
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     throw new Error(`program: ${gl.getProgramInfoLog(program)}`);
@@ -1306,7 +1303,7 @@ export async function createAvatar3DEngine(
   const focusY = frameSpec?.focusY ?? bounds.max[1] - specHeight * 0.36;
   // Slightly tighter than the authored frame: at the shipped crop the
   // face (and lip-sync) was small and the boxy shoulders dominated.
-  const frameHeight = specHeight * 0.9;
+  const frameHeight = specHeight * 0.82;
   const centerX = (bounds.min[0] + bounds.max[0]) / 2;
   const centerZ = (bounds.min[2] + bounds.max[2]) / 2;
 
