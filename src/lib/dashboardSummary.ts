@@ -62,6 +62,8 @@ export interface DashboardSummary {
   practices7: number;
   /** Mean of the latest entry per night over the last 7 days, or null. */
   avgSleep7: number | null;
+  /** Nights avgSleep7 is based on (0-7; duplicate dates count once). */
+  sleepNights7: number;
   hasAnyData: boolean;
   nextStep: NextStepKind;
 }
@@ -299,6 +301,7 @@ export function summarizeDashboard(
     moodDays7: last7.filter((d) => d.mood).length,
     practices7: last7.reduce((sum, d) => sum + d.practices, 0),
     avgSleep7,
+    sleepNights7: sleepNights.length,
     hasAnyData:
       input.moods.length > 0 ||
       input.checkins.length > 0 ||
