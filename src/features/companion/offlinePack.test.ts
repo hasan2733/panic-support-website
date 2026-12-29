@@ -47,6 +47,15 @@ describe('offline pack', () => {
     await expect(downloadPack(['/a', '/c'], failing as never)).rejects.toThrow();
     expect(await packIsComplete(['/a', '/b'], failing as never)).toBe(true);
   });
+  it('zero-byte entry is not complete (#559)', async () => {
+    const s = fakeStorage();
+    await downloadPack(['/companion/audio/joya-en-crisis.mp3'], s as never);
+    expect(await packIsComplete(['/companion/audio/joya-en-crisis.mp3'], s as never)).toBe(true);
+    s.stores.get('psw-companion-v1')!.set(
+      '/companion/audio/joya-en-crisis.mp3', new Response(''),
+    );
+    expect(await packIsComplete(['/companion/audio/joya-en-crisis.mp3'], s as never)).toBe(false);
+  });
   it('partial eviction is not complete; delete clears all versions', async () => {
     const s = fakeStorage();
     await downloadPack(['/a'], s as never);
