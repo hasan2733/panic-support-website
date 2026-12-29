@@ -231,7 +231,7 @@ html[lang="bn"] .cp-transcript{line-height:1.7}
 .cp-panel-footer{flex:none;padding:8px 14px calc(10px + env(safe-area-inset-bottom))}
 .companion-root textarea::placeholder{color:#c8dcc9;opacity:1}
 .cp-chips-row{-webkit-mask-image:linear-gradient(to right,black 88%,transparent 100%);mask-image:linear-gradient(to right,black 88%,transparent 100%)}
-.cp-caption-wrap{position:absolute;z-index:20;left:0;right:0;bottom:calc(var(--cp-sheet-h) + 12px);display:flex;flex-direction:column;align-items:center;gap:8px;padding-inline:16px;pointer-events:none}
+.cp-caption-wrap{position:absolute;z-index:20;left:0;right:0;bottom:calc(var(--cp-sheet-h) + 6px);display:flex;flex-direction:column;align-items:center;gap:6px;padding-inline:12px;pointer-events:none}
 .cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.78 + 10px)}
 .cp-transcript-open .cp-caption-card{display:none}
 .cp-controls-open .cp-caption-wrap{display:none}
@@ -610,7 +610,7 @@ function LiveStatePill({
   name,
   tr,
 }: {
-  state: 'listening' | 'thinking' | 'speaking';
+  state: 'listening' | 'thinking' | 'speaking' | 'interrupted';
   name: string;
   tr: Tr;
 }) {
@@ -654,7 +654,9 @@ function LiveStatePill({
               `${name} is speaking · synthetic voice`,
               `${name} বলছে · কৃত্রিম কণ্ঠ`,
             )
-          : tr(`${name} is thinking…`, `${name} ভাবছে…`)}
+          : state === 'interrupted'
+            ? tr(`${name} paused — go ahead`, `${name} থেমেছে — বলুন`)
+            : tr(`${name} is thinking…`, `${name} ভাবছে…`)}
     </p>
   );
 }
@@ -1057,6 +1059,42 @@ export default function CompanionPrototype({
   const progressRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechHandle | null>(null);
   const lastReplayRef = useRef<LastReplay | null>(null);
+  const [hasReplay, setHasReplay] = useState(false);
+  const [interrupted, setInterrupted] = useState(false);
+  const interruptedTimerRef = useRef<number | null>(null);
+  const [avatar3dStatus, setAvatar3dStatus] = useState<
+    'idle' | 'ready' | 'error'
+  >('idle');
+  const setLastReplay = useCallback((next: LastReplay | null) => {
+    lastReplayRef.current = next;
+    setHasReplay(next !== null);
+  }, []);
+  const clearInterrupted = useCallback(() => {
+    if (interruptedTimerRef.current !== null) {
+      window.clearTimeout(interruptedTimerRef.current);
+      interruptedTimerRef.current = null;
+    }
+    setInterrupted(false);
+  }, []);
+  const markInterrupted = useCallback(() => {
+    if (interruptedTimerRef.current !== null) {
+      window.clearTimeout(interruptedTimerRef.current);
+    }
+    setInterrupted(true);
+    interruptedTimerRef.current = window.setTimeout(() => {
+      interruptedTimerRef.current = null;
+      setInterrupted(false);
+    }, 1800);
+  }, []);
+  useEffect(() => () => clearInterrupted(), [clearInterrupted]);
+  useEffect(() => {
+    if (!prefs.avatar3d || prefs.lowData || !online || !choice) {
+      setAvatar3dStatus('idle');
+    }
+  }, [prefs.avatar3d, prefs.lowData, online, choice]);
+  useEffect(() => {
+    if (speaking || listening || thinking || crisisActive) clearInterrupted();
+  }, [speaking, listening, thinking, crisisActive, clearInterrupted]);
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
@@ -1133,13 +1171,19 @@ export default function CompanionPrototype({
     stopSpeech();
   }, [stopLiveMic, stopMic, stopSpeech]);
 
+  const interruptTurn = useCallback(() => {
+    const wasActive = Boolean(speechRef.current || abortRef.current);
+    stopAll();
+    if (wasActive) markInterrupted();
+  }, [stopAll, markInterrupted]);
+
   useEffect(() => stopAll, [stopAll]);
 
   // Escape / tab-hide stops speech, mic and any in-flight turn.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        stopAll();
+        interruptTurn();
         setCitationSheet(null);
       }
     };
@@ -1152,7 +1196,7 @@ export default function CompanionPrototype({
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [stopAll]);
+  }, [stopAll, interruptTurn]);
 
   // Online/offline honest state.
   useEffect(() => {
@@ -1413,10 +1457,11 @@ export default function CompanionPrototype({
       setNoticeState(null);
       // Only the greeting is replayable; crisis/guide lines clear
       // any earlier reply so they can never be replayed online.
-      lastReplayRef.current =
+      setLastReplay(
         kind === 'greeting'
           ? { kind: 'fixed', line: 'greeting', onlineAllowed: false }
-          : null;
+          : null,
+      );
       if (prefs.muted && !opts.forceUnmuted) return;
       // Low-data: no fixed MP3 fetch except the crisis line.
       if (prefs.lowData && kind !== 'crisis') return;
@@ -1452,6 +1497,7 @@ export default function CompanionPrototype({
       stopMic,
       stopSpeech,
       setNoticePair,
+      setLastReplay,
     ],
   );
 
@@ -1494,14 +1540,14 @@ export default function CompanionPrototype({
       // voice on later replays this reply. Crisis pace (incl.
       // gentle-boundary) is never online-allowed on replay.
       if (opts.recordReplay !== false) {
-        lastReplayRef.current = {
+        setLastReplay({
           kind: 'text',
           text,
           displayText,
           pace,
           emotion: turnEmotion,
           onlineAllowed: pace !== 'crisis',
-        };
+        });
       }
       if (prefs.muted && !opts.forceUnmuted) return;
       const { outcome, handle } = speakDynamic(
@@ -1572,6 +1618,7 @@ export default function CompanionPrototype({
       stopMic,
       stopSpeech,
       setNoticePair,
+      setLastReplay,
     ],
   );
 
@@ -1590,7 +1637,7 @@ export default function CompanionPrototype({
       // Crisis/medical words are never recorded for replay, and
       // any earlier reply is dropped so nothing pre-crisis can
       // be replayed through an online route afterwards.
-      lastReplayRef.current = null;
+      setLastReplay(null);
       // Dismiss the phone keyboard first: the crisis popup is fixed
       // above the composer, and on iOS the overlay keyboard would
       // otherwise cover the only visible tel:999.
@@ -1691,6 +1738,7 @@ export default function CompanionPrototype({
       prefs.lowData,
       stopAll,
       setNoticePair,
+      setLastReplay,
     ],
   );
 
@@ -1954,7 +2002,7 @@ export default function CompanionPrototype({
     void purgeCompanionOfflineCache();
     setChoice(null);
     setPending(null);
-    lastReplayRef.current = null;
+    setLastReplay(null);
     setMessages([]);
     captionSourceRef.current = null;
     setCaption('');
@@ -1988,11 +2036,11 @@ export default function CompanionPrototype({
     setCaption(lineText(line, language, choice));
     setNoticeState(null);
     if (opts.recordReplay !== false) {
-      lastReplayRef.current = {
+      setLastReplay({
         kind: 'script',
         line,
         onlineAllowed: true,
-      };
+      });
     }
     if (prefs.muted && !opts.forceUnmuted) return;
     const { outcome, handle } = playScriptLine(
@@ -2355,6 +2403,7 @@ export default function CompanionPrototype({
         stopSpeech();
         abortRef.current?.abort();
         setThinking(false);
+        markInterrupted();
         startMic();
       },
       onSpeechStart: () => {
@@ -2383,7 +2432,7 @@ export default function CompanionPrototype({
     });
     liveMicRef.current = handle.live ? handle : null;
     setLiveMicLive(handle.live);
-  }, [startMic, stopMic, stopSpeech, setNoticePair]);
+  }, [startMic, stopMic, stopSpeech, markInterrupted, setNoticePair]);
 
   const toggleLiveMic = useCallback(() => {
     if (liveMicLive) {
@@ -2833,7 +2882,7 @@ export default function CompanionPrototype({
           {!crisisActive && (
             <a
               href="#companion-call-999"
-              className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:font-bold focus:text-black"
+              className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-[#e8f2e7] focus:px-4 focus:py-2 focus:font-bold focus:text-[#12332e]"
             >
               {tr('Skip to emergency help', 'জরুরি সাহায্যে যান')}
             </a>
@@ -2893,6 +2942,9 @@ export default function CompanionPrototype({
                   listening={listening}
                   fit="cover"
                   thinking={thinking}
+                  interrupted={interrupted}
+                  onReady3D={() => setAvatar3dStatus('ready')}
+                  onError3D={() => setAvatar3dStatus('error')}
                   spokenText={speaking ? caption : undefined}
                   speechStartedAt={speechStartedAt}
                   progressRef={progressRef}
@@ -3026,12 +3078,23 @@ export default function CompanionPrototype({
                     <button
                       type="button"
                       className="cp-action"
-                      onClick={stopAll}
+                      onClick={interruptTurn}
                       disabled={!speaking && !thinking && !listening}
                     >
                       {tr('Stop', 'থামান')}
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className="cp-action w-full"
+                    disabled={!hasReplay}
+                    onClick={() => {
+                      setShowControls(false);
+                      replayLastReply(prefs.onlineVoice, 'greeting');
+                    }}
+                  >
+                    {tr('Replay last reply', 'সর্বশেষ উত্তর আবার শুনুন')}
+                  </button>
                   <button
                     type="button"
                     className="cp-toggle"
@@ -3150,11 +3213,24 @@ export default function CompanionPrototype({
                     {statePill(prefs.avatar3d)}
                   </button>
                   {prefs.avatar3d && (
-                    <p className="text-xs leading-relaxed text-[var(--cp-muted)]">
-                      {tr(
-                        '3D beta: an original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated. Low data or offline returns to the picture.',
-                        '3D বেটা: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি। কম ডেটা বা অফলাইনে ছবিতে ফিরে যাবে।',
-                      )}
+                    <p
+                      role="status"
+                      className="text-xs leading-relaxed text-[var(--cp-muted)]"
+                    >
+                      {avatar3dStatus === 'error'
+                        ? tr(
+                            '3D unavailable on this device — showing the picture instead.',
+                            'এই ডিভাইসে 3D চালু করা যায়নি — তার বদলে ছবি দেখানো হচ্ছে।',
+                          )
+                        : avatar3dStatus === 'ready'
+                          ? tr(
+                              '3D active: original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated.',
+                              '3D চালু: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি।',
+                            )
+                          : tr(
+                              '3D beta: an original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated. Low data or offline returns to the picture.',
+                              '3D বেটা: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি। কম ডেটা বা অফলাইনে ছবিতে ফিরে যাবে।',
+                            )}
                     </p>
                   )}
                   <button
@@ -3760,10 +3836,16 @@ export default function CompanionPrototype({
                   )}
                 </p>
               )}
-              {(listening || speaking || thinking) && (
+              {(listening || speaking || thinking || interrupted) && (
                 <LiveStatePill
                   state={
-                    listening ? 'listening' : speaking ? 'speaking' : 'thinking'
+                    listening
+                      ? 'listening'
+                      : speaking
+                        ? 'speaking'
+                        : thinking
+                          ? 'thinking'
+                          : 'interrupted'
                   }
                   name={name}
                   tr={tr}
@@ -3779,7 +3861,7 @@ export default function CompanionPrototype({
                   {interim}
                 </p>
               )}
-              {caption && !listening && (speaking || thinking) && (
+              {caption && !listening && speaking && (
                 <div className="cp-caption-card cp-caption-glass w-[min(560px,100%)] rounded-full px-5 py-2.5 text-center lg:rounded-[28px] lg:px-7 lg:py-4">
                   <p
                     lang={isRomanBangla(caption) ? 'bn-Latn' : language}
@@ -3798,8 +3880,8 @@ export default function CompanionPrototype({
                 <div className="pointer-events-auto flex items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={stopAll}
-                    className="min-h-[48px] min-w-[112px] rounded-full bg-white px-6 text-sm font-extrabold text-[#12332e] shadow-lg"
+                    onClick={interruptTurn}
+                    className="min-h-[48px] min-w-[112px] rounded-full bg-[#e8f2e7] px-6 text-sm font-extrabold text-[#12332e] shadow-lg"
                   >
                     {tr('Stop', 'থামান')}
                   </button>
@@ -3823,7 +3905,9 @@ export default function CompanionPrototype({
                     ? tr(`${name} is thinking`, `${name} ভাবছে`)
                     : listening
                       ? tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')
-                      : ''}
+                      : interrupted
+                        ? tr(`${name} paused — go ahead`, `${name} থেমেছে — বলুন`)
+                        : ''}
               </p>
             </div>
           )}
