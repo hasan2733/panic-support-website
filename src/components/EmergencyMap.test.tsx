@@ -6,7 +6,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EmergencyMap } from './EmergencyMap';
+import { EmergencyMap, hospitalCopyText } from './EmergencyMap';
 
 // Leaflet needs real layout (jsdom has none and throws async errors), so
 // mock the small surface HospitalMap uses. Map behaviour itself is
@@ -367,5 +367,48 @@ describe('EmergencyMap hospital ranking', () => {
         expect(screen.getAllByText(/মিনিট গাড়িতে/).length).toBeGreaterThan(0),
       { timeout: 5000 },
     );
+  });
+});
+
+describe('hospitalCopyText (#473)', () => {
+  const tr = (en: string) => en;
+  it('copies only card data, keeps source wording, no coordinates', () => {
+    const text = hospitalCopyText(
+      {
+        id: 'h1',
+        name: 'Example Hospital',
+        address: '1 Road, Dhaka',
+        phone: '01712345678',
+        phoneSource: 'directory',
+        phoneVerifiedOn: '2026-12-28',
+        latitude: 23.81,
+        longitude: 90.41,
+        distanceKm: 1.2,
+      },
+      '1.2 km away',
+      tr,
+    );
+    expect(text).toContain('Example Hospital');
+    expect(text).toContain('1 Road, Dhaka');
+    expect(text).toContain('01712345678');
+    expect(text).toContain('last verified 2026-12-28');
+    expect(text).toContain('1.2 km away');
+    expect(text).not.toContain('23.81');
+    expect(text).not.toContain('90.41');
+  });
+
+  it('omits missing address/phone instead of inventing them', () => {
+    const text = hospitalCopyText(
+      {
+        id: 'h2',
+        name: 'No Phone Hospital',
+        latitude: 23.8,
+        longitude: 90.4,
+        distanceKm: 2,
+      },
+      '2.0 km away',
+      tr,
+    );
+    expect(text).toBe('No Phone Hospital\n2.0 km away');
   });
 });

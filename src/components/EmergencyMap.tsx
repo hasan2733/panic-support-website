@@ -78,6 +78,99 @@ function formatDrive(
   )}`;
 }
 
+/**
+ * Plain text copied from a hospital card (#473): only data already
+ * shown on the card — name, address/phone if listed (with directory
+ * source/last-verified wording kept), and the distance/route summary
+ * as displayed. Never user GPS coordinates.
+ */
+export function hospitalCopyText(
+  hospital: Hospital,
+  distanceLabel: string,
+  tr: (en: string, bn: string) => string,
+): string {
+  const lines = [
+    hospital.name === 'Hospital (name unavailable)'
+      ? tr('Hospital (name unavailable)', 'হাসপাতাল (নাম পাওয়া যায়নি)')
+      : hospital.name,
+  ];
+  if (hospital.address) lines.push(hospital.address);
+  if (hospital.phone) {
+    let phoneLine = tr(`Phone: ${hospital.phone}`, `ফোন: ${hospital.phone}`);
+    if (hospital.phoneSource === 'directory') {
+      phoneLine += tr(
+        ' (number from official listing',
+        ' (অফিসিয়াল তালিকা থেকে নম্বর',
+      );
+      if (hospital.phoneVerifiedOn) {
+        phoneLine += tr(
+          `, last verified ${hospital.phoneVerifiedOn}`,
+          `, সর্বশেষ যাচাই ${hospital.phoneVerifiedOn}`,
+        );
+      }
+      phoneLine += ')';
+    } else if (hospital.phoneSource === 'osm') {
+      phoneLine += tr(
+        ' (number from the OpenStreetMap listing — not verified; may be out of date)',
+        ' (নম্বরটি OpenStreetMap তালিকা থেকে — যাচাই করা নয়; পুরনো হতে পারে)',
+      );
+    }
+    lines.push(phoneLine);
+  }
+  if (distanceLabel) lines.push(distanceLabel);
+  return lines.join('\n');
+}
+
+function CopyHospitalButton({ text }: { text: string }) {
+  const { tr } = useLanguage();
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(text);
+      setState('copied');
+    } catch {
+      setState('failed');
+    }
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2">
+      <button
+        type="button"
+        onClick={copy}
+        className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
+      >
+        {tr('Copy hospital details', 'হাসপাতালের তথ্য কপি করুন')}
+      </button>
+      {state === 'copied' && (
+        <span role="status" className="text-sm text-mist-300">
+          {tr('Copied', 'কপি হয়েছে')}
+        </span>
+      )}
+      {state === 'failed' && (
+        <span className="flex w-full flex-col gap-1">
+          <span role="status" className="text-sm text-mist-300">
+            {tr(
+              'Copy did not work here — select this text instead:',
+              'এখানে কপি কাজ করেনি — এই লেখাটি বেছে নিন:',
+            )}
+          </span>
+          <textarea
+            readOnly
+            value={text}
+            rows={Math.min(6, text.split('\n').length)}
+            onClick={(e) => e.stopPropagation()}
+            onFocus={(e) => e.currentTarget.select()}
+            aria-label={tr('Hospital details to copy', 'কপি করার হাসপাতালের তথ্য')}
+            className="w-full rounded-xl border border-night-700/60 bg-night-900/70 p-2 text-sm text-mist-100"
+          />
+        </span>
+      )}
+    </span>
+  );
+}
+
 const TRAVEL_MODES: {
   mode: TravelMode;
   en: string;
@@ -1096,6 +1189,22 @@ export function EmergencyMap() {
                       >
                         {tr('Open map', 'মানচিত্র খুলুন')}
                       </a>
+                      <CopyHospitalButton
+                        text={hospitalCopyText(
+                          hospital,
+                          hospital.id === selectedHospital?.id &&
+                            modeRoute?.hospitalId === hospital.id &&
+                            modeRoute.mode === travelMode
+                            ? formatModeRoute(
+                                travelMode,
+                                modeRoute.route,
+                                hospital,
+                                tr,
+                              )
+                            : formatDrive(hospital, tr),
+                          tr,
+                        )}
+                      />
                     </div>
                   </div>
                 </Card>
