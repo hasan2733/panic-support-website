@@ -57,7 +57,6 @@ function slugify(heading) {
   return heading
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, '')
     .replace(/`/g, '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s_-]/gu, '')
