@@ -8,6 +8,19 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-29: "Was it panic?" reflective check inside the episode log. A
+  one-minute, few-tap chip flow (how it started/peaked, body sensations,
+  thoughts and fears, trigger, what they did, how it ended, similar
+  before, red-flag safety check) reuses the form's symptoms/context/
+  afterwards and ends with a before → peak → after recap plus feared
+  outcome vs. what actually happened. The result is qualitative only —
+  panic-like / unclear / medical-check-first with reasons from the
+  person's own answers; no diagnosis, no probability, and any red flag
+  overrides to a 999-first medical block. The reflection is saved with
+  the episode (export/import validated, result re-derived on read) and
+  never changes panic counting: the person's own classification stays
+  the only label that counts. EN/BN throughout.
+
 - 2026-12-29: Community production hardening without Cloud Functions. Vote
   and comment counters are now maintained by the client in the same
   transaction as the vote/comment, with `firestore.rules` recomputing the

@@ -39,6 +39,35 @@ export interface SupportMessageTemplate {
 
 export type EpisodeClassification = 'yes' | 'no' | 'unsure';
 
+/**
+ * Guided "was it panic?" reflection saved with an episode. Qualitative
+ * only: `result` is a reflective summary of what the person reported,
+ * never a diagnosis and never a probability. The person's own
+ * `classification` stays the only panic-counting label.
+ */
+export type ReflectionResult = 'panic-like' | 'unclear' | 'medical-first';
+
+export interface EpisodeReflection {
+  onset: 'sudden' | 'gradual' | 'unsure';
+  peak: 'minutes' | 'tens-of-minutes' | 'hour-plus' | 'unsure';
+  duration: 'under-10' | '10-30' | '30-60' | 'over-60' | 'unsure';
+  /** Thought/fear chip ids (see lib/episodeReflection). */
+  thoughts: string[];
+  thoughtText: string;
+  /** Trigger/context chip ids. */
+  triggers: string[];
+  /** What they did chip ids. */
+  actions: string[];
+  ending: 'faded' | 'helped' | 'still-going' | 'unsure';
+  similarBefore: 'yes' | 'no' | 'unsure';
+  /** Red-flag chip ids; empty or ['none'] means none reported. */
+  redFlags: string[];
+  result: ReflectionResult;
+  /** Reason ids behind the result (see lib/episodeReflection). */
+  reasons: string[];
+  completedAt: number;
+}
+
 export interface Episode {
   symptoms: string[];
   intensity: number; // 1..10
@@ -47,6 +76,7 @@ export interface Episode {
   classification: EpisodeClassification;
   minutesToNormal: number | null;
   createdAt: number;
+  reflection?: EpisodeReflection;
 }
 
 export interface Reflection {
