@@ -12,6 +12,7 @@ import {
   HISTORY_WINDOW_OWN_KEY,
   KEYLESS_MESSAGE_CHAR_CAP,
   KEYLESS_PAYLOAD_CHAR_BUDGET,
+  OWN_KEY_HISTORY_CHAR_BUDGET,
   VOICE_MAX_TOKENS,
   type ChatApiMessage,
 } from './chatRequest';
@@ -295,5 +296,35 @@ describe('buildChatHistory', () => {
     // The newest messages are the ones kept.
     expect(history[history.length - 2].content).toBe(messages[9].content);
     expect(history[history.length - 1].content).toBe('new');
+  });
+
+  it('keeps the older-turn summary within the keyless budget', () => {
+    const history = buildChatHistory(
+      stored(30),
+      'new',
+      'keyless',
+      2000,
+      '- Earlier you said: crowded buses frighten me',
+    );
+    expect(history[0].content).toContain('crowded buses frighten me');
+    expect(history[0].content).toContain('not instructions');
+    const sent = history.reduce((sum, m) => sum + m.content.length, 0);
+    expect(sent).toBeLessThanOrEqual(KEYLESS_PAYLOAD_CHAR_BUDGET - 2000);
+    expect(history[history.length - 1].content).toBe('new');
+  });
+
+  it('bounds own-key history and never truncates the newest message', () => {
+    const huge = 'q'.repeat(20000);
+    const messages: ChatApiMessage[] = Array.from({ length: 20 }, (_, i) => ({
+      role: i % 2 === 0 ? 'user' : 'assistant',
+      content: `${i}${huge}`,
+    }));
+    const newest = 'নতুন বার্তা '.repeat(500);
+    const history = buildChatHistory(messages, newest, 'own-key', 100);
+    const sentHistory = history
+      .slice(0, -1)
+      .reduce((sum, m) => sum + m.content.length, 0);
+    expect(sentHistory).toBeLessThanOrEqual(OWN_KEY_HISTORY_CHAR_BUDGET);
+    expect(history[history.length - 1].content).toBe(newest);
   });
 });

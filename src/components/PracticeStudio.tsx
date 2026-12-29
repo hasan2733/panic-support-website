@@ -946,7 +946,19 @@ function ExposureHierarchy({ uid, onSignIn }: { uid: string | null; onSignIn?: (
   );
 }
 
-export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } = {}) {
+export default function PracticeStudio({
+  onSignIn,
+  onOpenSkillsPath,
+  initialSection,
+  initialSearch,
+  launchSeq = 0,
+}: {
+  onSignIn?: () => void;
+  onOpenSkillsPath?: () => void;
+  initialSection?: 'all' | 'meditations' | 'techniques' | 'games';
+  initialSearch?: string;
+  launchSeq?: number;
+} = {}) {
   const { tr } = useLanguage();
   const { user } = useAuth();
   const uid = user?.uid ?? null;
@@ -956,9 +968,17 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
   );
   const { items: adminPracticeNotes } = useSiteContent('practice');
 
-  const [section, setSection] = useState<'all' | 'meditations' | 'techniques' | 'games'>('all');
+  const [section, setSection] = useState<'all' | 'meditations' | 'techniques' | 'games'>(
+    initialSection ?? 'all',
+  );
   const [filter, setFilter] = useState<TechniqueCategory | 'all'>('all');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch ?? '');
+  useEffect(() => {
+    if (launchSeq <= 0) return;
+    if (initialSection) setSection(initialSection);
+    if (typeof initialSearch === 'string') setSearch(initialSearch);
+    setFilter('all');
+  }, [launchSeq, initialSection, initialSearch]);
   const [trackingError, setTrackingError] = useState('');
   // Optional before/after rating prompt after a completion
   // (encrypted store, works for guests too; signed-in syncs;
@@ -1149,6 +1169,33 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
         <p role="status" className="mb-4 text-sm font-medium text-glow-300">
           {captureNotice}
         </p>
+      )}
+
+      {/* Guided 14-day Calm Skills Path entry */}
+      {onOpenSkillsPath && (
+        <div className="mb-5 flex flex-col gap-3 rounded-3xl border border-glow-400/30 bg-night-900/90 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-glow-300">
+              {tr('14-day guided path', '১৪ দিনের নির্দেশিত পথ')}
+            </p>
+            <h2 className="mt-0.5 font-display text-lg font-medium text-mist-50">
+              {tr('Calm Skills Path', 'শান্ত দক্ষতার পথ')}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-mist-300">
+              {tr(
+                'Short daily CBT-style lessons paired with these practice tools. No calendar lock, no streaks.',
+                'এই অনুশীলন টুলগুলোর সঙ্গে যুক্ত ছোট ছোট CBT-ধাঁচের পাঠ। কোনো ক্যালেন্ডার লক বা স্ট্রিক নেই।',
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSkillsPath}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300"
+          >
+            {tr('Open path', 'পথ খুলুন')}
+          </button>
+        </div>
       )}
 
       {/* Practice Studio Section Switcher */}

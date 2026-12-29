@@ -46,6 +46,12 @@ import {
   BASE_SYSTEM_PROMPT as SYSTEM_PROMPT,
 } from '../lib/chatRequest';
 import { faithPromptSuffix } from '../lib/faithChoice';
+import {
+  buildExtractiveChatSummary,
+  clearChatMemory,
+  readChatMemoryOverride,
+  writeChatMemoryOverride,
+} from '../lib/chatMemory';
 import { useIslamicComfort } from '../context/IslamicComfortContext';
 import { asksForScripture, mentionsFaith } from '../lib/offlineGuideText';
 import { ChatStreamError, readChatStream } from '../lib/chatStream';
@@ -762,6 +768,28 @@ export default function AIChat({
   const supersedeRef = useRef<{ text: string; keylessId: string } | null>(null);
   const [showPrompts, setShowPrompts] = useState(false);
   const [showChatInfo, setShowChatInfo] = useState(false);
+  // Conversation memory (#341): on-device extractive summary of older
+  // turns, visible/editable/clearable in the info panel. An edited
+  // override is stored scoped to the account (guest: session only).
+  const memoryScope = uid ?? 'guest';
+  const storedMemoryOverride = useMemo(
+    () => readChatMemoryOverride(memoryScope),
+    [memoryScope],
+  );
+  const [localMemoryOverride, setLocalMemoryOverride] = useState<{
+    scope: string;
+    value: string | null;
+  } | null>(null);
+  const memoryOverride =
+    localMemoryOverride?.scope === memoryScope
+      ? localMemoryOverride.value
+      : storedMemoryOverride;
+  const setMemoryOverride = (value: string | null) =>
+    setLocalMemoryOverride({ scope: memoryScope, value });
+  const [memoryDraftState, setMemoryDraftState] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
   const infoButtonRef = useRef<HTMLButtonElement>(null);
   const [showRail, setShowRail] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -934,6 +962,28 @@ export default function AIChat({
         ),
     [visibleMessages],
   );
+
+  const autoMemorySummary = useMemo(
+    () =>
+      buildExtractiveChatSummary(
+        sortedMessages.map((m) => ({
+          role:
+            m.role === 'assistant'
+              ? ('assistant' as const)
+              : ('user' as const),
+          content: m.content,
+        })),
+      ),
+    [sortedMessages],
+  );
+  const memorySummary = memoryOverride ?? autoMemorySummary;
+  const memoryDraftKey = `${memoryScope}:${memorySummary}`;
+  const memoryDraft =
+    memoryDraftState?.key === memoryDraftKey
+      ? memoryDraftState.value
+      : memorySummary;
+  const setMemoryDraft = (value: string) =>
+    setMemoryDraftState({ key: memoryDraftKey, value });
 
   // Virtualization geometry (#335): measured heights where a bubble
   // has rendered, content estimates elsewhere.
@@ -1547,6 +1597,7 @@ export default function AIChat({
           text,
           provider,
           systemPrompt.length,
+          memorySummary,
         );
         const apiMessages: ApiMsg[] = [
           { role: 'system', content: systemPrompt },
@@ -2097,6 +2148,9 @@ export default function AIChat({
     setError('');
     setRouteNotice('');
     setUnsavedReply(null);
+    clearChatMemory(memoryScope);
+    setMemoryOverride(null);
+    setMemoryDraft('');
     if (!uid) {
       setGuestMessages([]);
       return;
@@ -2299,6 +2353,56 @@ export default function AIChat({
                       `সক্রিয়: ${activeKeyless.label} (${activeKeyless.badgeBn ?? activeKeyless.badge}) — ${activeKeyless.noteBn ?? activeKeyless.note}। কোনো ফ্রি মডেল ব্যস্ত থাকলে চ্যাট নিজে থেকেই অন্য Keyless মডেলগুলো, তারপর Offline CBT Guide চেষ্টা করবে — আবার পাঠাতে হবে না।`,
                     )}
                   </p>
+                )}
+                {(memorySummary || visibleMessages.length > 12) && (
+                  <div className="space-y-2 rounded-xl border border-night-700/60 p-3">
+                    <label
+                      htmlFor="chat-memory-summary"
+                      className="block font-semibold text-mist-100"
+                    >
+                      {tr(
+                        'What the companion remembers',
+                        'সঙ্গী যা মনে রেখেছে',
+                      )}
+                    </label>
+                    <p>
+                      {tr(
+                        'A short on-device summary of older messages, sent as context so long chats keep continuity. Edit or clear it any time; clearing chat history also clears it.',
+                        'পুরোনো বার্তার সংক্ষিপ্ত সারাংশ, এই ডিভাইসেই তৈরি, দীর্ঘ চ্যাটে ধারাবাহিকতার জন্য প্রসঙ্গ হিসেবে পাঠানো হয়। যেকোনো সময় সম্পাদনা বা মুছে ফেলতে পারেন; চ্যাটের ইতিহাস মুছলে এটিও মুছে যাবে।',
+                      )}
+                    </p>
+                    <textarea
+                      id="chat-memory-summary"
+                      value={memoryDraft}
+                      onChange={(e) => setMemoryDraft(e.target.value)}
+                      rows={4}
+                      maxLength={1200}
+                      className="w-full rounded-xl border border-night-700 bg-night-950 px-3 py-2 text-mist-100"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          writeChatMemoryOverride(memoryScope, memoryDraft);
+                          setMemoryOverride(memoryDraft);
+                        }}
+                        className="min-h-11 rounded-full border border-night-700 px-4 font-medium text-mist-100"
+                      >
+                        {tr('Save memory', 'স্মৃতি সংরক্ষণ করুন')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          writeChatMemoryOverride(memoryScope, '');
+                          setMemoryOverride('');
+                          setMemoryDraft('');
+                        }}
+                        className="min-h-11 rounded-full border border-night-700 px-4 font-medium text-mist-300"
+                      >
+                        {tr('Clear memory', 'স্মৃতি মুছে ফেলুন')}
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {visibleMessages.length > 0 && (
                   <button

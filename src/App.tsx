@@ -54,7 +54,9 @@ import {
   wantsCommunityDeepLink,
   wantsCompanionDeepLink,
   wantsPanicDeepLink,
+  wantsSkillsPathDeepLink,
 } from './lib/appRoutes';
+import type { PracticeTarget } from './features/skillsPath/calmSkillsContent';
 import type { CompanionExitKind } from './features/companion/companionTypes';
 import { readGuestMode, writeGuestMode } from './lib/guestMode';
 import GuestSignInPrompt from './components/GuestSignInPrompt';
@@ -102,6 +104,11 @@ const CompanionHost = lazy(
 // excluded from the SW precache (see src/pwa/precache.ts guard).
 const CommunityHost = lazy(
   () => import('./features/community/CommunityHost'),
+);
+// Calm Skills Path (/?skills=1): 14-day guided CBT-style journey,
+// lazy-loaded and guest-accessible (no duplicate practice engines).
+const CalmSkillsPath = lazy(
+  () => import('./features/skillsPath/CalmSkillsPath'),
 );
 
 /** Single rollback flag for the Community route. */
@@ -204,6 +211,14 @@ function Shell() {
   const [communityRoute, setCommunityRoute] = useState(() =>
     wantsCommunityDeepLink(),
   );
+  const [skillsRoute, setSkillsRoute] = useState(() =>
+    wantsSkillsPathDeepLink(),
+  );
+  const [practiceLaunch, setPracticeLaunch] = useState<{
+    section?: 'all' | 'meditations' | 'techniques' | 'games';
+    search?: string;
+    seq: number;
+  }>({ seq: 0 });
   // Optional device PIN lock (#80): locked on fresh load until unlocked
   // for this tab session. Guest calm tools stay reachable while locked.
   const [pinLocked, setPinLocked] = useState(
@@ -275,6 +290,7 @@ function Shell() {
       setShareRoute(isShareLocation());
       setCompanionRoute(wantsCompanionDeepLink());
       setCommunityRoute(wantsCommunityDeepLink());
+      setSkillsRoute(wantsSkillsPathDeepLink());
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -643,6 +659,63 @@ function Shell() {
     );
   }
 
+  // Calm Skills Path (/?skills=1): guest-accessible 14-day journey,
+  // PIN-lock gated like Community/Companion. No OfflineNotice because
+  // CalmSkillsPath keeps the single CrisisPillStrip (1 tel:999 + Kaan).
+  if (!(user && pinLocked) && skillsRoute) {
+    const exitSkills = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('skills');
+      window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      setSkillsRoute(false);
+      window.scrollTo({ top: 0 });
+    };
+    const handleOpenSkillsPractice = (target: PracticeTarget) => {
+      exitSkills();
+      if (!user) {
+        writeGuestMode(true);
+        setGuestMode(true);
+        setAuthOpen(false);
+      }
+      if (target.kind === 'practice-technique') {
+        setPracticeLaunch((prev) => ({
+          section: 'techniques',
+          search: target.searchHint,
+          seq: prev.seq + 1,
+        }));
+        goTab('practice');
+      } else if (target.kind === 'practice-meditation') {
+        setPracticeLaunch((prev) => ({
+          section: 'meditations',
+          search: target.searchHint,
+          seq: prev.seq + 1,
+        }));
+        goTab('practice');
+      } else if (target.kind === 'practice-games') {
+        setPracticeLaunch((prev) => ({
+          section: 'games',
+          search: '',
+          seq: prev.seq + 1,
+        }));
+        goTab('practice');
+      } else if (target.kind === 'tab') {
+        goTab(target.tab);
+      } else if (target.kind === 'more') {
+        goMore(target.view);
+      }
+    };
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<LoadingFallback />}>
+          <CalmSkillsPath
+            onClose={exitSkills}
+            onOpenPractice={handleOpenSkillsPractice}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
   if (adminRoute) {
     return (
       <>
@@ -827,7 +900,25 @@ function Shell() {
           <ThoughtJournal />
         );
       case 'practice':
-        return <PracticeStudio onSignIn={() => setAuthOpen(true)} />;
+        return (
+          <PracticeStudio
+            onSignIn={() => setAuthOpen(true)}
+            onOpenSkillsPath={() => {
+              const url = new URL(window.location.href);
+              url.searchParams.set('skills', '1');
+              window.history.pushState(
+                {},
+                '',
+                `${url.pathname}${url.search}${url.hash}`,
+              );
+              setSkillsRoute(true);
+              window.scrollTo({ top: 0 });
+            }}
+            initialSection={practiceLaunch.section}
+            initialSearch={practiceLaunch.search}
+            launchSeq={practiceLaunch.seq}
+          />
+        );
       case 'learn':
         return <LearningLibrary />;
       case 'chat':

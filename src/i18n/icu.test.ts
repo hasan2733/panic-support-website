@@ -29,6 +29,55 @@ describe('ICU MessageFormat subset (#385)', () => {
     expect(formatMessage(bnTpl, { count: 12 }, 'bn')).toBe('১২টি নোট সংরক্ষিত');
   });
 
+  it('formats large and fractional # with Bangla digits and grouping (#410)', () => {
+    const tpl = '{count, plural, one {one:#} other {other:#}}';
+
+    expect(formatMessage(tpl, { count: 1234567 }, 'en')).toBe(
+      'other:1,234,567',
+    );
+    // bn-BD uses lakh-style grouping, not just Bengali digit substitution.
+    expect(formatMessage(tpl, { count: 1234567 }, 'bn')).toBe(
+      'other:১২,৩৪,৫৬৭',
+    );
+    expect(formatMessage(tpl, { count: 1234567890 }, 'bn')).toBe(
+      'other:১,২৩,৪৫,৬৭,৮৯০',
+    );
+    expect(formatMessage(tpl, { count: 1234567890 }, 'bn')).not.toMatch(
+      /[0-9]/,
+    );
+    expect(formatMessage(tpl, { count: 1.5 }, 'bn')).toBe('other:১.৫');
+    expect(formatMessage(tpl, { count: 1234.5 }, 'bn')).toBe('other:১,২৩৪.৫');
+  });
+
+  it('follows bn-BD CLDR one category and exact-match precedence (#410)', () => {
+    const tpl = '{count, plural, one {one:#} other {other:#}}';
+
+    // Without =0, bn-BD CLDR puts 0 and 0.5 in 'one'; en-GB puts 0 in 'other'.
+    expect(formatMessage(tpl, { count: 0 }, 'bn')).toBe('one:০');
+    expect(formatMessage(tpl, { count: 0.5 }, 'bn')).toBe('one:০.৫');
+    expect(formatMessage(tpl, { count: 2 }, 'bn')).toBe('other:২');
+    expect(formatMessage(tpl, { count: 0 }, 'en')).toBe('other:0');
+
+    const exact =
+      '{count, plural, =0 {zero:#} =2 {exact:#} one {one:#} other {other:#}}';
+    expect(formatMessage(exact, { count: 0 }, 'bn')).toBe('zero:০');
+    expect(formatMessage(exact, { count: 2 }, 'bn')).toBe('exact:২');
+    expect(formatMessage(exact, { count: 1 }, 'bn')).toBe('one:১');
+  });
+
+  it('replaces every # without localising literal crisis digits (#410)', () => {
+    expect(
+      formatMessage('{count, plural, other {# / #}}', { count: 12 }, 'bn'),
+    ).toBe('১২ / ১২');
+    expect(
+      formatMessage(
+        '{count, plural, other {Call 999 — # notes}}',
+        { count: 2 },
+        'bn',
+      ),
+    ).toBe('Call 999 — ২ notes');
+  });
+
   it('handles select and nested select inside plural in both locales', () => {
     const enTpl =
       '{role, select, admin {Owner} moderator {Moderator} other {Member}}';
