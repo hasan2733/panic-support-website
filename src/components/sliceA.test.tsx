@@ -37,16 +37,21 @@ describe('slice A check-in / drama UI (#248, #278, #280, #281)', () => {
     expect(
       screen.getByRole('progressbar', { name: /Check-in progress/ }),
     ).toHaveAttribute('aria-valuemax', '3');
-    // Every 0-4 radio has a descriptive label, not just a number.
+    // Every radio has a descriptive label, not just a number: 25 scale
+    // options (0-4 x 5) plus 5 "didn't come up today" radios (#267).
     const radios = screen.getAllByRole('radio');
-    expect(radios.length).toBe(25);
-    for (const radio of radios) {
+    expect(radios.length).toBe(30);
+    const scaleRadios = radios.filter((r) =>
+      /— \d of 4, /.test(r.getAttribute('aria-label') ?? ''),
+    );
+    expect(scaleRadios).toHaveLength(25);
+    for (const radio of scaleRadios) {
       expect(radio.getAttribute('aria-label')).toMatch(
         /: Today, .* — \d of 4, /,
       );
     }
     expect(
-      screen.getAllByRole('button', { name: /didn't come up today/i }),
+      screen.getAllByRole('radio', { name: /didn't come up today/i }),
     ).toHaveLength(5);
   });
 
