@@ -31,9 +31,10 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Firestore,
 } from 'firebase/firestore';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 let testEnv: RulesTestEnvironment;
 
@@ -1379,5 +1380,839 @@ describe('moderators/{email} and moderator powers', () => {
     await assertFails(deleteDoc(doc(modDb, 'directoryOverrides', 'helpline-bd-999')));
     await assertSucceeds(deleteDoc(doc(adminDb(), 'directoryReviews', 'r1')));
     await assertSucceeds(deleteDoc(doc(adminDb(), 'directoryOverrides', 'helpline-bd-999')));
+  });
+});
+
+
+// =============================================================
+// Community production backend (docs/COMMUNITY_DESIGN.md)
+// =============================================================
+
+const DOC_UID = 'doctor-uid';
+const FUTURE_TS = Timestamp.fromMillis(4_102_444_800_000); // 2100-01-01
+const EXPIRED_TS = Timestamp.fromMillis(1);
+
+function doctorDb(claim: boolean, uid: string = DOC_UID): Firestore {
+  return dbOf(
+    testEnv.authenticatedContext(uid, {
+      email: `${uid}@example.com`,
+      email_verified: true,
+      verifiedDoctor: claim,
+      firebase: { sign_in_provider: 'password' },
+    }),
+  );
+}
+
+function doctorBadgeDoc(
+  status: 'verified' | 'revoked' | 'expired' = 'verified',
+  expiresAt: Timestamp = FUTURE_TS,
+): Record<string, unknown> {
+  return {
+    displayName: 'Dr. Verified',
+    specialty: 'Psychiatry',
+    registryLabel: 'BMDC A-12345',
+    status,
+    verifiedAt: Timestamp.fromMillis(0),
+    expiresAt,
+    verifiedByUid: 'admin',
+    auditNote: 'Offline BMDC registry check',
+  };
+}
+
+async function seedDoctorBadge(
+  uid: string = DOC_UID,
+  status: 'verified' | 'revoked' | 'expired' = 'verified',
+  expiresAt: Timestamp = FUTURE_TS,
+): Promise<void> {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(
+      doc(dbOf(ctx), 'doctorBadges', uid),
+      doctorBadgeDoc(status, expiresAt),
+    );
+  });
+}
+
+function communityPost(
+  authorUid: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    authorUid,
+    authorHandle: 'QuietLeaf',
+    authorRoleSnapshot: 'member',
+    topic: 'coping',
+    title: 'A calm post title',
+    body: 'This is a calm body with enough length.',
+    status: 'approved',
+    locked: false,
+    safetyFlags: [],
+    voteScore: 0,
+    upvotes: 0,
+    downvotes: 0,
+    commentCount: 0,
+    createdAt: 100,
+    updatedAt: 100,
+    ...overrides,
+  };
+}
+
+function communityComment(
+  authorUid: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    authorUid,
+    authorHandle: 'QuietLeaf',
+    authorRoleSnapshot: 'member',
+    body: 'A calm reply.',
+    status: 'approved',
+    safetyFlags: [],
+    voteScore: 0,
+    upvotes: 0,
+    downvotes: 0,
+    createdAt: 100,
+    ...overrides,
+  };
+}
+
+function communityVote(
+  targetType: 'post' | 'comment',
+  targetId: string,
+  postId: string,
+  uid: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    targetType,
+    targetId,
+    postId,
+    uid,
+    value: 1,
+    updatedAt: 100,
+    ...overrides,
+  };
+}
+
+function communityReport(
+  targetType: 'post' | 'comment',
+  targetId: string,
+  postId: string,
+  reporterUid: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    targetType,
+    targetId,
+    postId,
+    reporterUid,
+    reason: 'spam',
+    note: '',
+    status: 'open',
+    createdAt: 100,
+    ...overrides,
+  };
+}
+
+function moderationLog(
+  actorUid: string,
+  actorRole: 'moderator' | 'admin' = 'moderator',
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    actorUid,
+    actorRole,
+    targetType: 'post',
+    targetId: 'p1',
+    action: 'hide',
+    previousStatus: 'approved',
+    nextStatus: 'hidden',
+    reason: 'Contains unreviewed medical advice',
+    createdAt: 100,
+    ...overrides,
+  };
+}
+
+/** Seed an approved post through the rules as its author. */
+async function seedApprovedPost(
+  authorUid: string = ALICE,
+  postId: string = 'p1',
+): Promise<void> {
+  await assertSucceeds(
+    setDoc(doc(verifiedDb(authorUid), 'communityPosts', postId), communityPost(authorUid)),
+  );
+}
+
+describe('communityPosts rules', () => {
+  it('allows a verified member to create an approved post and guests to read it', async () => {
+    const db = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(db, 'communityPosts', 'p1'), communityPost(ALICE)),
+    );
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertSucceeds(getDoc(doc(anonDb, 'communityPosts', 'p1')));
+    await assertSucceeds(getDoc(doc(verifiedDb(BOB), 'communityPosts', 'p1')));
+  });
+
+  it('blocks signed-out and unverified creators', async () => {
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertFails(
+      setDoc(doc(anonDb, 'communityPosts', 'p1'), communityPost(ALICE)),
+    );
+    const unverified = dbOf(
+      testEnv.authenticatedContext(ALICE, {
+        email: 'alice@example.com',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    await assertFails(
+      setDoc(doc(unverified, 'communityPosts', 'p1'), communityPost(ALICE)),
+    );
+  });
+
+  it('keeps pending posts private to their author, moderators and admin', async () => {
+    const db = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(db, 'communityPosts', 'p1'), {
+        ...communityPost(ALICE),
+        status: 'pending',
+      }),
+    );
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertFails(getDoc(doc(anonDb, 'communityPosts', 'p1')));
+    await assertFails(getDoc(doc(verifiedDb(BOB), 'communityPosts', 'p1')));
+    await assertSucceeds(getDoc(doc(db, 'communityPosts', 'p1')));
+    await seedModerators(MOD_EMAIL);
+    await assertSucceeds(getDoc(doc(moderatorDb(), 'communityPosts', 'p1')));
+    await assertSucceeds(getDoc(doc(adminDb(), 'communityPosts', 'p1')));
+  });
+
+  it('requires filtered queries for guests and allows full scans for moderators', async () => {
+    const db = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(doc(db, 'communityPosts', 'p1'), communityPost(ALICE)),
+    );
+    await assertSucceeds(
+      setDoc(doc(db, 'communityPosts', 'p2'), {
+        ...communityPost(ALICE),
+        status: 'pending',
+      }),
+    );
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertFails(getDocs(collection(anonDb, 'communityPosts')));
+    const approved = await assertSucceeds(
+      getDocs(query(collection(anonDb, 'communityPosts'), where('status', '==', 'approved'))),
+    );
+    expect(approved.size).toBe(1);
+    await seedModerators(MOD_EMAIL);
+    const all = await assertSucceeds(
+      getDocs(collection(moderatorDb(), 'communityPosts')),
+    );
+    expect(all.size).toBe(2);
+  });
+
+  it('validates shape, lengths, enums, author binding and zeroed aggregates', async () => {
+    const db = verifiedDb(ALICE);
+    const invalid: Array<[string, Record<string, unknown>]> = [
+      ['short-title', communityPost(ALICE, { title: 'abc' })],
+      ['long-title', communityPost(ALICE, { title: 'x'.repeat(121) })],
+      ['short-body', communityPost(ALICE, { body: 'too short' })],
+      ['long-body', communityPost(ALICE, { body: 'x'.repeat(2001) })],
+      ['bad-topic', communityPost(ALICE, { topic: 'politics' })],
+      ['bad-status', communityPost(ALICE, { status: 'hidden' })],
+      ['locked', communityPost(ALICE, { locked: true })],
+      ['votes', communityPost(ALICE, { voteScore: 1 })],
+      ['upvotes', communityPost(ALICE, { upvotes: 1 })],
+      ['downvotes', communityPost(ALICE, { downvotes: 1 })],
+      ['comments', communityPost(ALICE, { commentCount: 1 })],
+      ['extra', communityPost(ALICE, { extra: true })],
+      ['other-author', communityPost(BOB)],
+      ['doctor-claim', communityPost(ALICE, { authorRoleSnapshot: 'verified_doctor' })],
+      ['badge-on-member', communityPost(ALICE, { doctorBadgeId: ALICE })],
+      ['email-handle', communityPost(ALICE, { authorHandle: 'a@b.com' })],
+      ['bad-flags', communityPost(ALICE, { safetyFlags: ['unknown'] })],
+      ['bad-created', communityPost(ALICE, { createdAt: 0 })],
+      ['updated-before-created', communityPost(ALICE, { updatedAt: 99 })],
+    ];
+    for (const [id, data] of invalid) {
+      await assertFails(setDoc(doc(db, 'communityPosts', id), data));
+    }
+  });
+
+  it('holds crisis/medical flags as pending and requires an open report in the same batch', async () => {
+    const db = verifiedDb(ALICE);
+    // A hold flag may never publish directly.
+    await assertFails(
+      setDoc(doc(db, 'communityPosts', 'p-approved'), {
+        ...communityPost(ALICE),
+        safetyFlags: ['crisis'],
+      }),
+    );
+    // Pending alone is not enough: the moderation queue entry must exist.
+    await assertFails(
+      setDoc(doc(db, 'communityPosts', 'p-no-report'), {
+        ...communityPost(ALICE),
+        status: 'pending',
+        safetyFlags: ['medication-dosage'],
+      }),
+    );
+    // Pending + matching self-report is accepted atomically.
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'communityPosts', 'p-held'), {
+      ...communityPost(ALICE),
+      status: 'pending',
+      safetyFlags: ['medication-dosage'],
+    });
+    batch.set(
+      doc(db, 'communityReports', 'post_p-held_alice'),
+      communityReport('post', 'p-held', 'p-held', ALICE, {
+        reason: 'medical-advice',
+        note: 'Auto-flagged: medication-dosage',
+      }),
+    );
+    await assertSucceeds(batch.commit());
+    // PII alone is a warning, not a hold: approved stays allowed.
+    await assertSucceeds(
+      setDoc(doc(db, 'communityPosts', 'p-pii'), {
+        ...communityPost(ALICE),
+        safetyFlags: ['pii-email'],
+      }),
+    );
+  });
+
+  it('binds verified_doctor posts to the custom claim and an active badge', async () => {
+    await seedDoctorBadge();
+    const doctorPost = {
+      ...communityPost(DOC_UID),
+      authorRoleSnapshot: 'verified_doctor',
+      doctorBadgeId: DOC_UID,
+    };
+    await assertSucceeds(
+      setDoc(doc(doctorDb(true), 'communityPosts', 'p-doc'), doctorPost),
+    );
+    // Claim without a badge cannot claim the doctor role.
+    await assertFails(
+      setDoc(doc(doctorDb(true, 'no-badge'), 'communityPosts', 'p-x'), {
+        ...communityPost('no-badge'),
+        authorRoleSnapshot: 'verified_doctor',
+        doctorBadgeId: 'no-badge',
+      }),
+    );
+    // Badge without the custom claim cannot claim the doctor role.
+    await assertFails(
+      setDoc(doc(doctorDb(false), 'communityPosts', 'p-y'), doctorPost),
+    );
+    // Expired or revoked badges stop conferring the role.
+    await seedDoctorBadge('expired-doc', 'verified', EXPIRED_TS);
+    await assertFails(
+      setDoc(doc(doctorDb(true, 'expired-doc'), 'communityPosts', 'p-z'), {
+        ...communityPost('expired-doc'),
+        authorRoleSnapshot: 'verified_doctor',
+        doctorBadgeId: 'expired-doc',
+      }),
+    );
+    await seedDoctorBadge('revoked-doc', 'revoked');
+    await assertFails(
+      setDoc(doc(doctorDb(true, 'revoked-doc'), 'communityPosts', 'p-r'), {
+        ...communityPost('revoked-doc'),
+        authorRoleSnapshot: 'verified_doctor',
+        doctorBadgeId: 'revoked-doc',
+      }),
+    );
+  });
+
+  it('lets moderators run the queue but not edit content, aggregates or revive removed posts', async () => {
+    await seedModerators(MOD_EMAIL);
+    await seedApprovedPost(ALICE, 'p1');
+    const modDb = moderatorDb();
+    await assertSucceeds(updateDoc(doc(modDb, 'communityPosts', 'p1'), { status: 'hidden' }));
+    await assertSucceeds(updateDoc(doc(modDb, 'communityPosts', 'p1'), { status: 'approved' }));
+    await assertSucceeds(updateDoc(doc(modDb, 'communityPosts', 'p1'), { locked: true }));
+    await assertSucceeds(updateDoc(doc(modDb, 'communityPosts', 'p1'), { locked: false }));
+    await assertSucceeds(updateDoc(doc(modDb, 'communityPosts', 'p1'), { status: 'removed' }));
+    // Removed content is admin-revivable only.
+    await assertFails(updateDoc(doc(modDb, 'communityPosts', 'p1'), { status: 'approved' }));
+    await assertSucceeds(
+      updateDoc(doc(adminDb(), 'communityPosts', 'p1'), { status: 'approved' }),
+    );
+    // Content, identity and aggregates are pinned during moderation.
+    await assertFails(updateDoc(doc(modDb, 'communityPosts', 'p1'), { title: 'New title' }));
+    await assertFails(updateDoc(doc(modDb, 'communityPosts', 'p1'), { body: 'x'.repeat(20) }));
+    await assertFails(updateDoc(doc(modDb, 'communityPosts', 'p1'), { voteScore: 3 }));
+    await assertFails(updateDoc(doc(modDb, 'communityPosts', 'p1'), { authorUid: BOB }));
+    // Approved -> pending is not a valid transition.
+    await assertFails(updateDoc(doc(modDb, 'communityPosts', 'p1'), { status: 'pending' }));
+    // Non-moderators cannot moderate at all.
+    await assertFails(updateDoc(doc(verifiedDb(BOB), 'communityPosts', 'p1'), { status: 'hidden' }));
+  });
+
+  it('lets the author or admin delete, but not another user or a moderator', async () => {
+    await seedModerators(MOD_EMAIL);
+    await seedApprovedPost(ALICE, 'p1');
+    await assertFails(deleteDoc(doc(verifiedDb(BOB), 'communityPosts', 'p1')));
+    await assertFails(deleteDoc(doc(moderatorDb(), 'communityPosts', 'p1')));
+    await assertSucceeds(deleteDoc(doc(verifiedDb(ALICE), 'communityPosts', 'p1')));
+    await seedApprovedPost(ALICE, 'p2');
+    await assertSucceeds(deleteDoc(doc(adminDb(), 'communityPosts', 'p2')));
+  });
+});
+
+describe('community comments rules', () => {
+  it('allows verified replies on an approved, unlocked post only', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityPosts', 'p1', 'comments', 'c1'),
+        communityComment(BOB),
+      ),
+    );
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertFails(
+      setDoc(doc(anonDb, 'communityPosts', 'p1', 'comments', 'c2'), communityComment(ALICE)),
+    );
+    await assertFails(
+      setDoc(doc(verifiedDb(BOB), 'communityPosts', 'missing', 'comments', 'c3'), communityComment(BOB)),
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'communityPosts', 'pending1'), {
+        ...communityPost(ALICE),
+        status: 'pending',
+      });
+      await setDoc(doc(dbOf(ctx), 'communityPosts', 'locked1'), {
+        ...communityPost(ALICE),
+        locked: true,
+      });
+      await setDoc(doc(dbOf(ctx), 'communityPosts', 'hidden1'), {
+        ...communityPost(ALICE),
+        status: 'hidden',
+      });
+    });
+    for (const postId of ['pending1', 'locked1', 'hidden1']) {
+      await assertFails(
+        setDoc(
+          doc(verifiedDb(BOB), 'communityPosts', postId, 'comments', 'cx'),
+          communityComment(BOB),
+        ),
+      );
+    }
+  });
+
+  it('validates comment shape and blocks self-claimed doctor replies', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    const db = verifiedDb(BOB);
+    const invalid: Array<[string, Record<string, unknown>]> = [
+      ['short', communityComment(BOB, { body: 'x' })],
+      ['long', communityComment(BOB, { body: 'x'.repeat(1001) })],
+      ['status', communityComment(BOB, { status: 'hidden' })],
+      ['votes', communityComment(BOB, { voteScore: 1 })],
+      ['other-author', communityComment(ALICE)],
+      ['doctor-claim', communityComment(BOB, { authorRoleSnapshot: 'verified_doctor' })],
+      ['badge', communityComment(BOB, { doctorBadgeId: BOB })],
+      ['extra', communityComment(BOB, { extra: 1 })],
+    ];
+    for (const [id, data] of invalid) {
+      await assertFails(
+        setDoc(doc(db, 'communityPosts', 'p1', 'comments', id), data),
+      );
+    }
+    await seedDoctorBadge();
+    await assertSucceeds(
+      setDoc(
+        doc(doctorDb(true), 'communityPosts', 'p1', 'comments', 'doc-c'),
+        communityComment(DOC_UID, {
+          authorRoleSnapshot: 'verified_doctor',
+          doctorBadgeId: DOC_UID,
+        }),
+      ),
+    );
+  });
+
+  it('holds unsafe replies as pending with a matching report', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    const db = verifiedDb(BOB);
+    await assertFails(
+      setDoc(doc(db, 'communityPosts', 'p1', 'comments', 'c1'), {
+        ...communityComment(BOB),
+        safetyFlags: ['crisis'],
+      }),
+    );
+    await assertFails(
+      setDoc(doc(db, 'communityPosts', 'p1', 'comments', 'c2'), {
+        ...communityComment(BOB),
+        status: 'pending',
+        safetyFlags: ['crisis'],
+      }),
+    );
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'communityPosts', 'p1', 'comments', 'c3'), {
+      ...communityComment(BOB),
+      status: 'pending',
+      safetyFlags: ['crisis'],
+    });
+    batch.set(
+      doc(db, 'communityReports', 'comment_c3_bob'),
+      communityReport('comment', 'c3', 'p1', BOB, {
+        reason: 'crisis-risk',
+        note: 'Auto-flagged: crisis',
+      }),
+    );
+    await assertSucceeds(batch.commit());
+  });
+
+  it('shows approved comments to guests and pending comments only to their author/moderators', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityPosts', 'p1', 'comments', 'c1'),
+        communityComment(BOB),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityPosts', 'p1', 'comments', 'c2'),
+        { ...communityComment(BOB), status: 'pending' },
+      ),
+    );
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertSucceeds(getDoc(doc(anonDb, 'communityPosts', 'p1', 'comments', 'c1')));
+    await assertFails(getDoc(doc(anonDb, 'communityPosts', 'p1', 'comments', 'c2')));
+    await assertSucceeds(getDoc(doc(verifiedDb(BOB), 'communityPosts', 'p1', 'comments', 'c2')));
+    await assertFails(getDoc(doc(verifiedDb(ALICE), 'communityPosts', 'p1', 'comments', 'c2')));
+    await seedModerators(MOD_EMAIL);
+    await assertSucceeds(
+      getDoc(doc(moderatorDb(), 'communityPosts', 'p1', 'comments', 'c2')),
+    );
+  });
+
+  it('moderates comments without rewriting them', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityPosts', 'p1', 'comments', 'c1'),
+        communityComment(BOB),
+      ),
+    );
+    await seedModerators(MOD_EMAIL);
+    const modDb = moderatorDb();
+    await assertSucceeds(
+      updateDoc(doc(modDb, 'communityPosts', 'p1', 'comments', 'c1'), { status: 'hidden' }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(modDb, 'communityPosts', 'p1', 'comments', 'c1'), { status: 'approved' }),
+    );
+    await assertFails(
+      updateDoc(doc(modDb, 'communityPosts', 'p1', 'comments', 'c1'), { body: 'rewritten' }),
+    );
+    await assertFails(
+      updateDoc(doc(modDb, 'communityPosts', 'p1', 'comments', 'c1'), { voteScore: 2 }),
+    );
+    await assertFails(
+      updateDoc(doc(verifiedDb(ALICE), 'communityPosts', 'p1', 'comments', 'c1'), {
+        status: 'hidden',
+      }),
+    );
+  });
+});
+
+describe('community votes rules', () => {
+  it('enforces deterministic one-per-user votes on approved content', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityVotes', 'post_p1_bob'),
+        communityVote('post', 'p1', 'p1', BOB),
+      ),
+    );
+    await assertSucceeds(
+      getDoc(doc(verifiedDb(BOB), 'communityVotes', 'post_p1_bob')),
+    );
+    await assertFails(
+      getDoc(doc(verifiedDb(ALICE), 'communityVotes', 'post_p1_bob')),
+    );
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertFails(getDoc(doc(anonDb, 'communityVotes', 'post_p1_bob')));
+  });
+
+  it('rejects self-votes, wrong ids, invalid values and unapproved targets', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await seedApprovedPost(BOB, 'p2');
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'communityPosts', 'pending1'), {
+        ...communityPost(ALICE),
+        status: 'pending',
+      });
+    });
+    const bobDb = verifiedDb(BOB);
+    // Self-vote.
+    await assertFails(
+      setDoc(doc(bobDb, 'communityVotes', 'post_p2_bob'), communityVote('post', 'p2', 'p2', BOB)),
+    );
+    // Doc id must encode target + caller.
+    await assertFails(
+      setDoc(doc(bobDb, 'communityVotes', 'post_p1_alice'), communityVote('post', 'p1', 'p1', BOB)),
+    );
+    // Value must be 1 or -1.
+    await assertFails(
+      setDoc(doc(bobDb, 'communityVotes', 'post_p1_bob'), communityVote('post', 'p1', 'p1', BOB, { value: 0 })),
+    );
+    // Cannot vote on pending content.
+    await assertFails(
+      setDoc(doc(bobDb, 'communityVotes', 'post_pending1_bob'), communityVote('post', 'pending1', 'pending1', BOB)),
+    );
+    // Missing target.
+    await assertFails(
+      setDoc(doc(bobDb, 'communityVotes', 'post_missing_bob'), communityVote('post', 'missing', 'missing', BOB)),
+    );
+  });
+
+  it('allows changing and removing only your own vote', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityVotes', 'post_p1_bob'),
+        communityVote('post', 'p1', 'p1', BOB),
+      ),
+    );
+    const bobDb = verifiedDb(BOB);
+    await assertSucceeds(
+      updateDoc(doc(bobDb, 'communityVotes', 'post_p1_bob'), { value: -1, updatedAt: 200 }),
+    );
+    await assertFails(
+      updateDoc(doc(bobDb, 'communityVotes', 'post_p1_bob'), { targetId: 'p2' }),
+    );
+    await assertFails(
+      updateDoc(doc(verifiedDb(ALICE), 'communityVotes', 'post_p1_bob'), { value: 1 }),
+    );
+    await assertFails(deleteDoc(doc(verifiedDb(ALICE), 'communityVotes', 'post_p1_bob')));
+    await assertSucceeds(deleteDoc(doc(bobDb, 'communityVotes', 'post_p1_bob')));
+  });
+
+  it('validates comment votes against an approved parent post', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(ALICE), 'communityPosts', 'p1', 'comments', 'c1'),
+        communityComment(ALICE),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityVotes', 'comment_c1_bob'),
+        communityVote('comment', 'c1', 'p1', BOB),
+      ),
+    );
+    // Self-vote on a comment.
+    await assertFails(
+      setDoc(
+        doc(verifiedDb(ALICE), 'communityVotes', 'comment_c1_alice'),
+        communityVote('comment', 'c1', 'p1', ALICE),
+      ),
+    );
+    // Parent hidden: no new comment votes.
+    await assertSucceeds(
+      deleteDoc(doc(verifiedDb(BOB), 'communityVotes', 'comment_c1_bob')),
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(dbOf(ctx), 'communityPosts', 'p1'), { status: 'hidden' });
+    });
+    await assertFails(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityVotes', 'comment_c1_bob'),
+        communityVote('comment', 'c1', 'p1', BOB),
+      ),
+    );
+  });
+});
+
+describe('community reports rules', () => {
+  it('dedupes reports by reporter+target and restricts reads', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityReports', 'post_p1_bob'),
+        communityReport('post', 'p1', 'p1', BOB),
+      ),
+    );
+    // A second report from the same user cannot create or overwrite.
+    await assertFails(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityReports', 'post_p1_bob'),
+        communityReport('post', 'p1', 'p1', BOB, { reason: 'harassment' }),
+      ),
+    );
+    await assertSucceeds(getDoc(doc(verifiedDb(BOB), 'communityReports', 'post_p1_bob')));
+    await assertFails(getDoc(doc(verifiedDb(ALICE), 'communityReports', 'post_p1_bob')));
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertFails(getDoc(doc(anonDb, 'communityReports', 'post_p1_bob')));
+    await seedModerators(MOD_EMAIL);
+    await assertSucceeds(getDoc(doc(moderatorDb(), 'communityReports', 'post_p1_bob')));
+    await assertSucceeds(getDoc(doc(adminDb(), 'communityReports', 'post_p1_bob')));
+  });
+
+  it('validates report target, reason and note, and requires the matching id', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    const bobDb = verifiedDb(BOB);
+    await assertFails(
+      setDoc(doc(bobDb, 'communityReports', 'post_missing_bob'), communityReport('post', 'missing', 'missing', BOB)),
+    );
+    await assertFails(
+      setDoc(doc(bobDb, 'communityReports', 'post_p1_bob'), communityReport('post', 'p1', 'p1', BOB, { reason: 'nope' })),
+    );
+    await assertFails(
+      setDoc(doc(bobDb, 'communityReports', 'post_p1_bob'), communityReport('post', 'p1', 'p1', BOB, { note: 'x'.repeat(401) })),
+    );
+    await assertFails(
+      setDoc(doc(bobDb, 'communityReports', 'wrong-id'), communityReport('post', 'p1', 'p1', BOB)),
+    );
+    await assertFails(
+      setDoc(doc(bobDb, 'communityReports', 'post_p1_bob'), communityReport('post', 'p1', 'p1', ALICE)),
+    );
+  });
+
+  it('lets moderators resolve without rewriting, and only admins delete', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(BOB), 'communityReports', 'post_p1_bob'),
+        communityReport('post', 'p1', 'p1', BOB),
+      ),
+    );
+    await seedModerators(MOD_EMAIL);
+    const modDb = moderatorDb();
+    await assertFails(
+      updateDoc(doc(modDb, 'communityReports', 'post_p1_bob'), { status: 'resolved', reason: 'other' }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(modDb, 'communityReports', 'post_p1_bob'), { status: 'resolved' }),
+    );
+    // Resolved is terminal.
+    await assertFails(
+      updateDoc(doc(modDb, 'communityReports', 'post_p1_bob'), { status: 'open' }),
+    );
+    // Reporter cannot resolve their own report.
+    await assertFails(
+      updateDoc(doc(verifiedDb(BOB), 'communityReports', 'post_p1_bob'), { status: 'resolved' }),
+    );
+    await assertFails(deleteDoc(doc(modDb, 'communityReports', 'post_p1_bob')));
+    await assertSucceeds(deleteDoc(doc(adminDb(), 'communityReports', 'post_p1_bob')));
+  });
+});
+
+describe('doctorBadges rules', () => {
+  it('is publicly readable and writable only by the admin with a valid schema', async () => {
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    await assertSucceeds(
+      setDoc(doc(adminDb(), 'doctorBadges', DOC_UID), doctorBadgeDoc()),
+    );
+    await assertSucceeds(getDoc(doc(anonDb, 'doctorBadges', DOC_UID)));
+    // Only the admin may write.
+    await assertFails(
+      setDoc(doc(verifiedDb(ALICE), 'doctorBadges', 'x'), doctorBadgeDoc()),
+    );
+    await assertFails(
+      setDoc(doc(adminDb(), 'doctorBadges', 'x'), {
+        ...doctorBadgeDoc(),
+        verifiedByUid: 'someone-else',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(adminDb(), 'doctorBadges', 'x'), {
+        ...doctorBadgeDoc(),
+        status: 'pending',
+      }),
+    );
+    // An active badge may not already be expired.
+    await assertFails(
+      setDoc(doc(adminDb(), 'doctorBadges', 'x'), doctorBadgeDoc('verified', EXPIRED_TS)),
+    );
+    // A revoked badge may keep a past expiry.
+    await assertSucceeds(
+      setDoc(doc(adminDb(), 'doctorBadges', 'y'), doctorBadgeDoc('revoked', EXPIRED_TS)),
+    );
+    // Admin can revoke, but nobody deletes the public provenance record.
+    await assertSucceeds(
+      updateDoc(doc(adminDb(), 'doctorBadges', DOC_UID), { status: 'revoked' }),
+    );
+    await assertFails(deleteDoc(doc(verifiedDb(ALICE), 'doctorBadges', DOC_UID)));
+    await assertFails(deleteDoc(doc(adminDb(), 'doctorBadges', DOC_UID)));
+  });
+});
+
+describe('moderationLogs rules', () => {
+  it('accepts actor-bound moderator and admin entries, and rejects forged roles', async () => {
+    await seedModerators(MOD_EMAIL);
+    const modDb = moderatorDb();
+    await assertSucceeds(
+      setDoc(doc(modDb, 'moderationLogs', 'l1'), moderationLog(MOD_UID)),
+    );
+    await assertSucceeds(
+      setDoc(doc(adminDb(), 'moderationLogs', 'l2'), moderationLog('admin', 'admin', {
+        targetType: 'doctor-badge',
+        targetId: DOC_UID,
+        action: 'verify-doctor',
+        previousStatus: 'unverified',
+        nextStatus: 'verified',
+      })),
+    );
+    await assertFails(
+      setDoc(doc(modDb, 'moderationLogs', 'l3'), moderationLog('someone-else')),
+    );
+    await assertFails(
+      setDoc(doc(modDb, 'moderationLogs', 'l4'), moderationLog(MOD_UID, 'admin')),
+    );
+    await assertFails(
+      setDoc(doc(modDb, 'moderationLogs', 'l5'), moderationLog(MOD_UID, 'moderator', {
+        action: 'verify-doctor',
+      })),
+    );
+    await assertFails(
+      setDoc(doc(modDb, 'moderationLogs', 'l6'), moderationLog(MOD_UID, 'moderator', {
+        targetType: 'doctor-badge',
+        action: 'verify-doctor',
+      })),
+    );
+    await assertFails(
+      setDoc(doc(modDb, 'moderationLogs', 'l7'), moderationLog(MOD_UID, 'moderator', {
+        action: 'shout',
+      })),
+    );
+    await assertFails(
+      setDoc(doc(verifiedDb(ALICE), 'moderationLogs', 'l8'), moderationLog(ALICE)),
+    );
+  });
+
+  it('is append-only and scopes reads to the actor, moderator owner and admin', async () => {
+    await seedModerators(MOD_EMAIL, OTHER_MOD_EMAIL);
+    const modDb = moderatorDb();
+    await assertSucceeds(
+      setDoc(doc(modDb, 'moderationLogs', 'l1'), moderationLog(MOD_UID)),
+    );
+    await assertSucceeds(getDoc(doc(modDb, 'moderationLogs', 'l1')));
+    const otherModDb = moderatorDb(OTHER_MOD_EMAIL, 'other-mod-uid');
+    await assertFails(getDoc(doc(otherModDb, 'moderationLogs', 'l1')));
+    await assertFails(getDocs(collection(otherModDb, 'moderationLogs')));
+    await assertSucceeds(getDoc(doc(adminDb(), 'moderationLogs', 'l1')));
+    await assertSucceeds(getDocs(collection(adminDb(), 'moderationLogs')));
+    await assertFails(getDoc(doc(verifiedDb(ALICE), 'moderationLogs', 'l1')));
+    // Nobody can edit or delete audit records.
+    await assertFails(
+      updateDoc(doc(adminDb(), 'moderationLogs', 'l1'), { reason: 'rewritten' }),
+    );
+    await assertFails(deleteDoc(doc(adminDb(), 'moderationLogs', 'l1')));
+    await assertFails(deleteDoc(doc(modDb, 'moderationLogs', 'l1')));
+  });
+});
+
+describe('community unknown paths', () => {
+  it('denies unknown subcollections and top-level collections', async () => {
+    await seedApprovedPost(ALICE, 'p1');
+    const db = verifiedDb(ALICE);
+    await assertFails(
+      setDoc(doc(db, 'communityPosts', 'p1', 'reactions', 'r1'), { value: 1 }),
+    );
+    await assertFails(
+      setDoc(doc(db, 'communityVotes', 'post_p1_alice', 'nested', 'x'), { value: 1 }),
+    );
+    await assertFails(setDoc(doc(db, 'communityBadges', 'x'), { value: 1 }));
   });
 });

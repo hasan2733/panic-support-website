@@ -42,6 +42,16 @@ rules_version = '2';
 //    token email_verified == true, and a moderators/{email} document
 //    exists for the lowercased token email.
 //
+// 5. Community production backend (docs/COMMUNITY_DESIGN.md):
+//    communityPosts/{postId}, communityPosts/{postId}/comments/{commentId},
+//    communityVotes/{targetType}_{targetId}_{uid},
+//    communityReports/{targetType}_{targetId}_{reporterUid},
+//    doctorBadges/{uid}, and append-only moderationLogs/{logId}.
+//    See the community block near the end of this file for the full
+//    invariants (verified-doctor claim + badge, crisis hold + report,
+//    deterministic one-per-user votes, server-owned aggregates, and
+//    the moderation status matrix).
+//
 // Permissions matrix (beyond the owner-only users/{uid}/** tree, which
 // neither admin nor moderator can read):
 //   collection    action          owner*  admin  moderator  other verified
@@ -708,6 +718,440 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && isValidModerator(request.resource.data, email);
       allow delete: if isAdmin();
+    }
+
+    // ============================================================
+    // Community production backend (docs/COMMUNITY_DESIGN.md)
+    // ------------------------------------------------------------
+    // Collections:
+    //   communityPosts/{postId}
+    //   communityPosts/{postId}/comments/{commentId}
+    //   communityVotes/{targetType}_{targetId}_{uid}
+    //   communityReports/{targetType}_{targetId}_{reporterUid}
+    //   doctorBadges/{uid}       (admin / trusted server write only)
+    //   moderationLogs/{logId}   (append-only audit trail)
+    //
+    // Invariants:
+    //   * Guests read approved content only; an author reads their own
+    //     pending item; moderators/admin read every status.
+    //   * Only verified accounts create content. The role snapshot is
+    //     bound to the caller: verified_doctor requires the
+    //     verifiedDoctor custom claim AND an active doctorBadges/{uid}.
+    //   * Crisis screening: a post/comment carrying a hold flag
+    //     (crisis, medical, medication-dosage, diagnosis-claim,
+    //     invented-contact) must be created as `pending` AND must have
+    //     a matching open communityReports doc in the same write batch,
+    //     so unreviewed unsafe content cannot reach the public feed.
+    //   * Vote integrity: one deterministic vote doc per user/target,
+    //     value in [-1, 1], no self-votes, only approved targets.
+    //     voteScore/upvotes/downvotes/commentCount are server-owned
+    //     aggregates; clients can never write them.
+    //   * Moderation queue: status changes follow a one-way transition
+    //     matrix; only admins may revive `removed` content.
+    //   * Audit log: moderationLogs is append-only and actor-bound;
+    //     moderators read only their own entries.
+    //
+    // Residual risk: rules validate shape and role, not prose. A
+    // malicious client can omit safetyFlags, so the hold-flag check
+    // protects the honest path. Server-side content screening and the
+    // aggregate counters remain a Cloud Functions follow-up; until
+    // then clients must not rely on voteScore/commentCount being
+    // accurate.
+    // ============================================================
+    function communityPostPath(postId) {
+      return /databases/$(database)/documents/communityPosts/$(postId);
+    }
+    function communityCommentPath(postId, commentId) {
+      return /databases/$(database)/documents/communityPosts/$(postId)/comments/$(commentId);
+    }
+    function communityVotePath(targetType, targetId, uid) {
+      return /databases/$(database)/documents/communityVotes/$(targetType + '_' + targetId + '_' + uid);
+    }
+    function communityPostReportPath(postId, uid) {
+      return /databases/$(database)/documents/communityReports/$(('post_' + postId + '_' + uid));
+    }
+    function communityCommentReportPath(postId, commentId, uid) {
+      return /databases/$(database)/documents/communityReports/$(('comment_' + commentId + '_' + uid));
+    }
+    function validCommunityFlags(flags) {
+      return flags is list && flags.size() <= 8
+        && flags.hasOnly([
+          'crisis', 'medical', 'medication-dosage', 'diagnosis-claim',
+          'invented-contact', 'romantic-or-dependency', 'pii-phone', 'pii-email'
+        ]);
+    }
+    function hasCommunityHoldFlag(flags) {
+      return flags is list
+        && flags.hasAny([
+          'crisis', 'medical', 'medication-dosage',
+          'diagnosis-claim', 'invented-contact'
+        ]);
+    }
+    function activeDoctorBadge(data) {
+      return data.status == 'verified'
+        && data.expiresAt is timestamp
+        && request.time < data.expiresAt;
+    }
+    function isVerifiedDoctor() {
+      return isVerifiedUser()
+        && 'verifiedDoctor' in request.auth.token
+        && request.auth.token.verifiedDoctor == true
+        && exists(/databases/$(database)/documents/doctorBadges/$(request.auth.uid))
+        && activeDoctorBadge(
+          get(/databases/$(database)/documents/doctorBadges/$(request.auth.uid)).data);
+    }
+    function communityRoleSnapshot() {
+      return isVerifiedDoctor() ? 'verified_doctor' : 'member';
+    }
+    function validCommunityAuthorFields(data) {
+      return data.authorUid is string && data.authorUid == request.auth.uid
+        && data.authorHandle is string
+        && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 40
+        && !data.authorHandle.matches('.*@.*')
+        && data.authorRoleSnapshot == communityRoleSnapshot()
+        && (data.authorRoleSnapshot == 'verified_doctor'
+          ? ('doctorBadgeId' in data
+            && data.doctorBadgeId is string
+            && data.doctorBadgeId == request.auth.uid)
+          : !('doctorBadgeId' in data));
+    }
+    function validCommunityPostCreate(postId, data) {
+      return postId.size() <= 128
+        && data.keys().hasOnly([
+          'authorUid', 'authorHandle', 'authorRoleSnapshot', 'doctorBadgeId',
+          'topic', 'title', 'body', 'status', 'locked', 'safetyFlags',
+          'voteScore', 'upvotes', 'downvotes', 'commentCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'authorUid', 'authorHandle', 'authorRoleSnapshot',
+          'topic', 'title', 'body', 'status', 'locked', 'safetyFlags',
+          'voteScore', 'upvotes', 'downvotes', 'commentCount',
+          'createdAt', 'updatedAt'
+        ])
+        && validCommunityAuthorFields(data)
+        && data.topic in ['coping', 'panic-story', 'question', 'sleep-routine', 'support']
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 2000
+        && data.status in ['approved', 'pending']
+        && data.locked == false
+        && validCommunityFlags(data.safetyFlags)
+        && (data.status == 'pending' || !hasCommunityHoldFlag(data.safetyFlags))
+        && data.voteScore == 0 && data.upvotes == 0
+        && data.downvotes == 0 && data.commentCount == 0
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt
+        && (!hasCommunityHoldFlag(data.safetyFlags)
+          || existsAfter(communityPostReportPath(postId, request.auth.uid)));
+    }
+    function validCommunityPostStatusChange(from, to) {
+      return (from == 'pending' && to in ['approved', 'hidden', 'removed'])
+        || (from == 'approved' && to in ['hidden', 'removed'])
+        || (from == 'hidden' && to in ['approved', 'removed'])
+        || (from == 'removed' && to == 'approved' && isAdmin());
+    }
+    function validCommunityPostModeration(old, data) {
+      return data.keys().hasOnly([
+          'authorUid', 'authorHandle', 'authorRoleSnapshot', 'doctorBadgeId',
+          'topic', 'title', 'body', 'status', 'locked', 'safetyFlags',
+          'voteScore', 'upvotes', 'downvotes', 'commentCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'authorUid', 'authorHandle', 'authorRoleSnapshot',
+          'topic', 'title', 'body', 'status', 'locked', 'safetyFlags',
+          'voteScore', 'upvotes', 'downvotes', 'commentCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.authorUid == old.authorUid
+        && data.authorHandle == old.authorHandle
+        && data.authorRoleSnapshot == old.authorRoleSnapshot
+        && ('doctorBadgeId' in data) == ('doctorBadgeId' in old)
+        && (!('doctorBadgeId' in data) || data.doctorBadgeId == old.doctorBadgeId)
+        && data.topic == old.topic
+        && data.title == old.title
+        && data.body == old.body
+        && data.safetyFlags is list && old.safetyFlags is list
+        && data.safetyFlags.size() == old.safetyFlags.size()
+        && data.safetyFlags.hasAll(old.safetyFlags)
+        && data.voteScore == old.voteScore
+        && data.upvotes == old.upvotes
+        && data.downvotes == old.downvotes
+        && data.commentCount == old.commentCount
+        && data.createdAt == old.createdAt
+        && data.updatedAt >= old.updatedAt
+        && data.locked is bool
+        && data.status in ['approved', 'pending', 'hidden', 'removed']
+        && (data.status == old.status
+          || validCommunityPostStatusChange(old.status, data.status));
+    }
+    function validCommunityCommentCreate(postId, commentId, data) {
+      return postId.size() <= 128 && commentId.size() <= 128
+        && data.keys().hasOnly([
+          'authorUid', 'authorHandle', 'authorRoleSnapshot', 'doctorBadgeId',
+          'body', 'status', 'safetyFlags', 'voteScore', 'upvotes',
+          'downvotes', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'authorUid', 'authorHandle', 'authorRoleSnapshot',
+          'body', 'status', 'safetyFlags', 'voteScore', 'upvotes',
+          'downvotes', 'createdAt'
+        ])
+        && validCommunityAuthorFields(data)
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 1000
+        && data.status in ['approved', 'pending']
+        && validCommunityFlags(data.safetyFlags)
+        && (data.status == 'pending' || !hasCommunityHoldFlag(data.safetyFlags))
+        && data.voteScore == 0 && data.upvotes == 0 && data.downvotes == 0
+        && data.createdAt is number && data.createdAt > 0
+        && exists(communityPostPath(postId))
+        && get(communityPostPath(postId)).data.status == 'approved'
+        && get(communityPostPath(postId)).data.locked == false
+        && (!hasCommunityHoldFlag(data.safetyFlags)
+          || existsAfter(communityCommentReportPath(postId, commentId, request.auth.uid)));
+    }
+    function validCommunityCommentStatusChange(from, to) {
+      return (from == 'pending' && to in ['approved', 'hidden', 'removed'])
+        || (from == 'approved' && to in ['hidden', 'removed'])
+        || (from == 'hidden' && to in ['approved', 'removed'])
+        || (from == 'removed' && to == 'approved' && isAdmin());
+    }
+    function validCommunityCommentModeration(old, data) {
+      return data.keys().hasOnly([
+          'authorUid', 'authorHandle', 'authorRoleSnapshot', 'doctorBadgeId',
+          'body', 'status', 'safetyFlags', 'voteScore', 'upvotes',
+          'downvotes', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'authorUid', 'authorHandle', 'authorRoleSnapshot',
+          'body', 'status', 'safetyFlags', 'voteScore', 'upvotes',
+          'downvotes', 'createdAt'
+        ])
+        && data.authorUid == old.authorUid
+        && data.authorHandle == old.authorHandle
+        && data.authorRoleSnapshot == old.authorRoleSnapshot
+        && ('doctorBadgeId' in data) == ('doctorBadgeId' in old)
+        && (!('doctorBadgeId' in data) || data.doctorBadgeId == old.doctorBadgeId)
+        && data.body == old.body
+        && data.safetyFlags is list && old.safetyFlags is list
+        && data.safetyFlags.size() == old.safetyFlags.size()
+        && data.safetyFlags.hasAll(old.safetyFlags)
+        && data.voteScore == old.voteScore
+        && data.upvotes == old.upvotes
+        && data.downvotes == old.downvotes
+        && data.createdAt == old.createdAt
+        && data.status in ['approved', 'pending', 'hidden', 'removed']
+        && (data.status == old.status
+          || validCommunityCommentStatusChange(old.status, data.status));
+    }
+    function validCommunityVoteTarget(data) {
+      return data.targetType == 'post'
+        ? (data.postId == data.targetId
+          && exists(communityPostPath(data.postId))
+          && get(communityPostPath(data.postId)).data.status == 'approved'
+          && get(communityPostPath(data.postId)).data.authorUid != request.auth.uid)
+        : (exists(communityCommentPath(data.postId, data.targetId))
+          && get(communityCommentPath(data.postId, data.targetId)).data.status == 'approved'
+          && get(communityPostPath(data.postId)).data.status == 'approved'
+          && get(communityCommentPath(data.postId, data.targetId)).data.authorUid != request.auth.uid);
+    }
+    function validCommunityVoteCreate(voteId, data) {
+      return data.keys().hasOnly([
+          'targetType', 'targetId', 'postId', 'uid', 'value', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'targetType', 'targetId', 'postId', 'uid', 'value', 'updatedAt'
+        ])
+        && data.targetType in ['post', 'comment']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 200
+        && data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 200
+        && data.uid is string && data.uid == request.auth.uid
+        && data.value in [-1, 1]
+        && data.updatedAt is number && data.updatedAt > 0
+        && voteId == data.targetType + '_' + data.targetId + '_' + request.auth.uid
+        && validCommunityVoteTarget(data);
+    }
+    function validCommunityVoteUpdate(old, data) {
+      return data.keys().hasOnly([
+          'targetType', 'targetId', 'postId', 'uid', 'value', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'targetType', 'targetId', 'postId', 'uid', 'value', 'updatedAt'
+        ])
+        && data.targetType == old.targetType
+        && data.targetId == old.targetId
+        && data.postId == old.postId
+        && data.uid == old.uid && data.uid == request.auth.uid
+        && data.value in [-1, 1]
+        && data.updatedAt is number && data.updatedAt > 0;
+    }
+    function validCommunityReportTarget(data) {
+      return data.targetType == 'post'
+        ? (data.postId == data.targetId
+          && existsAfter(communityPostPath(data.postId))
+          && (getAfter(communityPostPath(data.postId)).data.status == 'approved'
+            || getAfter(communityPostPath(data.postId)).data.authorUid == request.auth.uid))
+        : (existsAfter(communityCommentPath(data.postId, data.targetId))
+          && (getAfter(communityCommentPath(data.postId, data.targetId)).data.status == 'approved'
+            || getAfter(communityCommentPath(data.postId, data.targetId)).data.authorUid == request.auth.uid));
+    }
+    function validCommunityReportReason(data) {
+      return data.targetType == 'post'
+        ? (getAfter(communityPostPath(data.postId)).data.status == 'approved'
+          || data.reason in ['crisis-risk', 'medical-advice'])
+        : (getAfter(communityCommentPath(data.postId, data.targetId)).data.status == 'approved'
+          || data.reason in ['crisis-risk', 'medical-advice']);
+    }
+    function validCommunityReportCreate(reportId, data) {
+      return data.keys().hasOnly([
+          'targetType', 'targetId', 'postId', 'reporterUid', 'reason',
+          'note', 'status', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'targetType', 'targetId', 'postId', 'reporterUid', 'reason',
+          'note', 'status', 'createdAt'
+        ])
+        && data.targetType in ['post', 'comment']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 200
+        && data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 200
+        && data.reporterUid is string && data.reporterUid == request.auth.uid
+        && data.reason in [
+          'crisis-risk', 'medical-advice', 'harassment', 'privacy-leak',
+          'misinfo', 'spam', 'other'
+        ]
+        && data.note is string && data.note.size() <= 400
+        && data.status == 'open'
+        && data.createdAt is number && data.createdAt > 0
+        && reportId == data.targetType + '_' + data.targetId + '_' + request.auth.uid
+        && validCommunityReportTarget(data)
+        && validCommunityReportReason(data);
+    }
+    function validCommunityReportResolve(old, data) {
+      return data.keys().hasOnly([
+          'targetType', 'targetId', 'postId', 'reporterUid', 'reason',
+          'note', 'status', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'targetType', 'targetId', 'postId', 'reporterUid', 'reason',
+          'note', 'status', 'createdAt'
+        ])
+        && old.status == 'open'
+        && data.status == 'resolved'
+        && data.targetType == old.targetType
+        && data.targetId == old.targetId
+        && data.postId == old.postId
+        && data.reporterUid == old.reporterUid
+        && data.reason == old.reason
+        && data.note == old.note
+        && data.createdAt == old.createdAt;
+    }
+    function isValidDoctorBadge(data) {
+      return data.keys().hasOnly([
+          'displayName', 'specialty', 'registryLabel', 'status',
+          'verifiedAt', 'expiresAt', 'verifiedByUid', 'auditNote'
+        ])
+        && data.keys().hasAll([
+          'displayName', 'specialty', 'registryLabel', 'status',
+          'verifiedAt', 'expiresAt', 'verifiedByUid', 'auditNote'
+        ])
+        && data.displayName is string
+        && data.displayName.size() >= 2 && data.displayName.size() <= 120
+        && data.specialty is string
+        && data.specialty.size() >= 2 && data.specialty.size() <= 120
+        && data.registryLabel is string
+        && data.registryLabel.size() >= 2 && data.registryLabel.size() <= 40
+        && data.status in ['verified', 'revoked', 'expired']
+        && data.verifiedAt is timestamp
+        && data.expiresAt is timestamp
+        && data.expiresAt > data.verifiedAt
+        && (data.status != 'verified' || data.expiresAt > request.time)
+        && data.verifiedByUid is string && data.verifiedByUid == request.auth.uid
+        && data.auditNote is string && data.auditNote.size() <= 300;
+    }
+    function isValidModerationLog(data) {
+      return data.keys().hasOnly([
+          'actorUid', 'actorRole', 'targetType', 'targetId', 'action',
+          'previousStatus', 'nextStatus', 'reason', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'actorUid', 'actorRole', 'targetType', 'targetId', 'action',
+          'previousStatus', 'nextStatus', 'reason', 'createdAt'
+        ])
+        && data.actorUid is string && data.actorUid == request.auth.uid
+        && ((isAdmin() && data.actorRole == 'admin')
+          || (!isAdmin() && isModerator() && data.actorRole == 'moderator'))
+        && data.targetType in ['post', 'comment', 'doctor-badge']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 200
+        && data.action in [
+          'approve', 'hide', 'remove', 'lock', 'unlock',
+          'verify-doctor', 'revoke-doctor'
+        ]
+        && data.previousStatus is string && data.previousStatus.size() <= 40
+        && data.nextStatus is string && data.nextStatus.size() <= 40
+        && data.reason is string && data.reason.size() <= 300
+        && data.createdAt is number && data.createdAt > 0
+        && (isAdmin()
+          || (data.targetType != 'doctor-badge'
+            && !(data.action in ['verify-doctor', 'revoke-doctor'])));
+    }
+
+    match /communityPosts/{postId} {
+      allow read: if resource.data.status == 'approved'
+        || (isAuthenticated() && (resource.data.authorUid == request.auth.uid
+          || isModerator() || isAdmin()));
+      allow create: if isVerifiedUser()
+        && validCommunityPostCreate(postId, request.resource.data);
+      allow update: if (isModerator() || isAdmin())
+        && validCommunityPostModeration(resource.data, request.resource.data);
+      allow delete: if isOwner(resource.data.authorUid) || isAdmin();
+
+      match /comments/{commentId} {
+        allow read: if (resource.data.status == 'approved'
+            && get(communityPostPath(postId)).data.status == 'approved')
+          || (isAuthenticated() && (resource.data.authorUid == request.auth.uid
+            || isModerator() || isAdmin()));
+        allow create: if isVerifiedUser()
+          && validCommunityCommentCreate(postId, commentId, request.resource.data);
+        allow update: if (isModerator() || isAdmin())
+          && validCommunityCommentModeration(resource.data, request.resource.data);
+        allow delete: if isOwner(resource.data.authorUid) || isAdmin();
+      }
+    }
+
+    match /communityVotes/{voteId} {
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && validCommunityVoteCreate(voteId, request.resource.data);
+      allow update: if isVerifiedUser()
+        && validCommunityVoteUpdate(resource.data, request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    match /communityReports/{reportId} {
+      allow read: if isAuthenticated()
+        && (resource.data.reporterUid == request.auth.uid
+          || isModerator() || isAdmin());
+      allow create: if isVerifiedUser()
+        && validCommunityReportCreate(reportId, request.resource.data);
+      allow update: if (isModerator() || isAdmin())
+        && validCommunityReportResolve(resource.data, request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /doctorBadges/{uid} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidDoctorBadge(request.resource.data);
+      // Badges are revoked or expired, never deleted: past comments keep
+      // their author role and the badge record stays auditable.
+      allow delete: if false;
+    }
+
+    match /moderationLogs/{logId} {
+      allow read: if isAdmin()
+        || (isModerator() && resource.data.actorUid == request.auth.uid);
+      allow create: if (isAdmin() || isModerator())
+        && isValidModerationLog(request.resource.data);
+      allow update, delete: if false;
     }
   }
 }
