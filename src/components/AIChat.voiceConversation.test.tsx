@@ -164,11 +164,11 @@ describe('AIChat voice conversation (#344)', () => {
     synth.cancel.mockClear();
     fireEvent.click(mic());
     expect(synth.cancel).toHaveBeenCalled();
-    expect(FakeRecognition.instances.at(-1)?.start).toHaveBeenCalled();
+    expect(FakeRecognition.instances[FakeRecognition.instances.length - 1]?.start).toHaveBeenCalled();
     expect(
       synth.cancel.mock.invocationCallOrder[0],
     ).toBeLessThan(
-      vi.mocked(FakeRecognition.instances.at(-1)!.start).mock
+      vi.mocked(FakeRecognition.instances[FakeRecognition.instances.length - 1]!.start).mock
         .invocationCallOrder[0],
     );
   });
@@ -187,6 +187,6 @@ describe('AIChat voice conversation (#344)', () => {
       for (const u of spoken) u.onend?.();
     });
     expect(FakeRecognition.instances.length).toBeGreaterThan(before);
-    expect(FakeRecognition.instances.at(-1)?.start).toHaveBeenCalled();
+    expect(FakeRecognition.instances[FakeRecognition.instances.length - 1]?.start).toHaveBeenCalled();
   });
 });
