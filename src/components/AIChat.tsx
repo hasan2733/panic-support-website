@@ -91,6 +91,17 @@ import {
 } from '../lib/chatVirtualization';
 import { pickVoice, speakInSentences } from '../lib/speech';
 import {
+  VOICE_AUTOSEND_STORAGE_KEY,
+  VOICE_LANG_STORAGE_KEY,
+  initialVoiceConversationState,
+  parseVoiceLangOverride,
+  resolveRecognitionLang,
+  voiceConversationReducer,
+  type VoiceConversationEvent,
+  type VoiceConversationState,
+  type VoiceLangOverride,
+} from '../lib/voiceConversation';
+import {
   CHAT_SEND_RULE,
   RateLimitError,
   checkRateLimit,
@@ -736,6 +747,8 @@ export default function AIChat({
   const [ownModel, setOwnModel] = useState<string>(() => getStoredModel());
 
   const [input, setInput] = useState('');
+  const inputRef = useRef('');
+  inputRef.current = input;
   const [sending, setSending] = useState(false);
   // Counts requests, so a retry that replaces a slow one starts a new slow timer.
   const [attempt, setAttempt] = useState(0);
@@ -808,9 +821,42 @@ export default function AIChat({
     () => new Map<string, number>(),
   );
 
-  const [listening, setListening] = useState(false);
+  // Voice conversation (#344): one explicit turn-taking state machine
+  // (idle/listening/thinking/speaking) instead of separate booleans,
+  // so recognition and spoken replies can never overlap.
+  const [voiceState, setVoiceState] = useState<VoiceConversationState>(
+    initialVoiceConversationState,
+  );
+  const voiceStateRef = useRef(voiceState);
+  const transitionVoice = useCallback(
+    (event: VoiceConversationEvent): VoiceConversationState => {
+      const next = voiceConversationReducer(voiceStateRef.current, event);
+      voiceStateRef.current = next;
+      setVoiceState(next);
+      return next;
+    },
+    [],
+  );
+  const listening = voiceState.phase === 'listening';
+  const speakingId = voiceState.speakingId;
   const [speakReplies, setSpeakReplies] = useState(false);
-  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  // Recognition-language override + auto-send choice, device-local.
+  // Default: follow app language, review transcript before sending.
+  const [voiceLangOverride, setVoiceLangOverride] =
+    useState<VoiceLangOverride>(() =>
+      parseVoiceLangOverride(
+        typeof localStorage === 'undefined'
+          ? null
+          : localStorage.getItem(VOICE_LANG_STORAGE_KEY),
+      ),
+    );
+  const [voiceAutoSend, setVoiceAutoSend] = useState(
+    () =>
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem(VOICE_AUTOSEND_STORAGE_KEY) === '1',
+  );
+  const voiceAutoSendRef = useRef(voiceAutoSend);
+  voiceAutoSendRef.current = voiceAutoSend;
   const [voiceNotice, setVoiceNotice] = useState('');
 
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -846,6 +892,12 @@ export default function AIChat({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceBaseRef = useRef('');
+  const voiceFinalSentRef = useRef(false);
+  const recognitionActiveRef = useRef(false);
+  const recognitionTimerRef = useRef<number | null>(null);
+  const speakingTimerRef = useRef<number | null>(null);
+  const startListeningRef = useRef<() => void>(() => undefined);
+  const sendVoiceTextRef = useRef<(text: string) => void>(() => undefined);
 
   const [voiceSupported] = useState(
     () => typeof window !== 'undefined' && getSpeechRecognitionCtor() !== null,
@@ -853,6 +905,15 @@ export default function AIChat({
   const [speechSupported] = useState(
     () => typeof window !== 'undefined' && 'speechSynthesis' in window,
   );
+
+  // Conversation loop only on explicit opt-in: auto-send on AND voice
+  // replies on. Otherwise a spoken reply ends back at idle.
+  useEffect(() => {
+    transitionVoice({
+      type: 'SET_LOOP',
+      loop: voiceAutoSend && speakReplies,
+    });
+  }, [voiceAutoSend, speakReplies, transitionVoice]);
 
   // Refresh key/model if Settings or account sync updated localStorage.
   useEffect(() => {
@@ -1294,14 +1355,23 @@ export default function AIChat({
   useEffect(() => {
     return () => {
       recognitionRef.current?.abort();
+      if (recognitionTimerRef.current !== null)
+        window.clearTimeout(recognitionTimerRef.current);
+      if (speakingTimerRef.current !== null)
+        window.clearTimeout(speakingTimerRef.current);
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     };
   }, []);
 
   const stopSpeaking = useCallback(() => {
+    if (speakingTimerRef.current !== null) {
+      window.clearTimeout(speakingTimerRef.current);
+      speakingTimerRef.current = null;
+    }
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    setSpeakingId(null);
-  }, []);
+    if (voiceStateRef.current.phase === 'speaking')
+      transitionVoice({ type: 'STOP' });
+  }, [transitionVoice]);
 
   // Voice follows the UI language: Bangla UI reads with a Bangla voice
   // (bn-BD), English UI with an English voice. If the device has no
@@ -1332,20 +1402,57 @@ export default function AIChat({
     (text: string, id: string) => {
       if (!speechSupported) return;
       const voice = checkVoice();
-      if (language === 'bn' && !voice) return;
+      if (language === 'bn' && !voice) {
+        if (voiceStateRef.current.phase === 'thinking')
+          transitionVoice({ type: 'STOP' });
+        return;
+      }
+      // Overlap invariant: never speak while the mic is live, or the
+      // reply would transcribe itself.
+      recognitionRef.current?.abort();
+      if (recognitionTimerRef.current !== null) {
+        window.clearTimeout(recognitionTimerRef.current);
+        recognitionTimerRef.current = null;
+      }
+      const speaking = transitionVoice({ type: 'REPLY_SPEAK', id });
+      const generation = speaking.generation;
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (speakingTimerRef.current !== null) {
+          window.clearTimeout(speakingTimerRef.current);
+          speakingTimerRef.current = null;
+        }
+        const next = transitionVoice({ type: 'SPEAK_END', generation });
+        // Conversation loop: reply finished, listen for the next turn.
+        if (next.phase === 'listening' && !document.hidden)
+          startListeningRef.current();
+      };
       // One utterance per sentence, so the first is heard right away. The
       // browser plays them in order, and cancel() (stop, a new message, or
       // leaving chat) drops the rest of the queue.
-      const done = () => setSpeakingId((cur) => (cur === id ? null : cur));
       const queued = speakInSentences(
         window.speechSynthesis,
         (sentence) => new SpeechSynthesisUtterance(sentence),
         text,
         { lang: voiceLang, voice, onEnd: done },
       );
-      setSpeakingId(queued > 0 ? id : null);
+      if (queued === 0) {
+        done();
+        return;
+      }
+      // Watchdog: some browsers never fire end/error for an utterance;
+      // never leave the machine stuck in 'speaking'.
+      speakingTimerRef.current = window.setTimeout(
+        () => {
+          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          done();
+        },
+        Math.min(180_000, 15_000 + text.length * 120),
+      );
     },
-    [checkVoice, language, speechSupported, voiceLang],
+    [checkVoice, language, speechSupported, transitionVoice, voiceLang],
   );
 
   const speakToggle = useCallback(
@@ -1377,30 +1484,58 @@ export default function AIChat({
     }
   }, [tr]);
 
-  const toggleListening = () => {
-    if (listening) {
-      recognitionRef.current?.stop();
-      return;
-    }
+  const startListening = useCallback(() => {
+    if (recognitionActiveRef.current) return;
+    if (voiceStateRef.current.phase === 'thinking') return;
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) return;
     setError('');
+    // Barge-in: tapping the mic while a reply is spoken stops TTS
+    // immediately, before recognition starts.
     stopSpeaking();
     const recognition = new Ctor();
-    recognition.lang = language === 'bn' ? 'bn-BD' : 'en-US';
+    // App language by default, user override wins; never a silent
+    // fallback to the other language.
+    recognition.lang = resolveRecognitionLang(voiceLangOverride, language);
     recognition.interimResults = true;
     recognition.continuous = false;
-    voiceBaseRef.current = input.trim();
+    voiceBaseRef.current = inputRef.current.trim();
+    voiceFinalSentRef.current = false;
+    const started = transitionVoice({ type: 'START_LISTEN' });
+    // Loop re-entry arrives already in 'listening' (SPEAK_END); its
+    // generation is the turn generation either way.
+    const generation = started.generation;
+    const clearTimer = () => {
+      if (recognitionTimerRef.current !== null) {
+        window.clearTimeout(recognitionTimerRef.current);
+        recognitionTimerRef.current = null;
+      }
+    };
     recognition.onresult = (event) => {
       let transcript = '';
+      let isFinal = false;
       for (let i = 0; i < event.results.length; i += 1) {
         transcript += event.results[i][0]?.transcript ?? '';
+        if (event.results[i].isFinal) isFinal = true;
       }
       const base = voiceBaseRef.current;
-      setInput(base ? `${base} ${transcript.trim()}` : transcript.trim());
+      const full = base
+        ? `${base} ${transcript.trim()}`.trim()
+        : transcript.trim();
+      setInput(full);
+      // Auto-send is opt-in only; default is review-before-send.
+      // Crisis text takes the same send path, so full-length crisis
+      // guidance (getReplyLimits) is preserved.
+      if (isFinal && voiceAutoSendRef.current && !voiceFinalSentRef.current) {
+        voiceFinalSentRef.current = true;
+        recognition.stop();
+        if (full) sendVoiceTextRef.current(full);
+      }
     };
     recognition.onerror = (event) => {
-      setListening(false);
+      recognitionActiveRef.current = false;
+      clearTimer();
+      transitionVoice({ type: 'ERROR', generation });
       if (
         event.error === 'not-allowed' ||
         event.error === 'service-not-allowed'
@@ -1409,6 +1544,27 @@ export default function AIChat({
           tr(
             'Microphone access was blocked. Allow microphone permission in your browser settings, or keep typing.',
             'মাইক্রোফোন ব্যবহার বন্ধ আছে। ব্রাউজারের সেটিংসে মাইক্রোফোনের অনুমতি দিন, অথবা টাইপ করে যান।',
+          ),
+        );
+      } else if (event.error === 'language-not-supported') {
+        setError(
+          tr(
+            'Voice input in the chosen language is not available in this browser. Switch the voice language in Prompts, or keep typing — nothing was sent.',
+            'এই ব্রাউজারে বেছে নেওয়া ভাষায় ভয়েস ইনপুট পাওয়া যাচ্ছে না। প্রম্পট থেকে ভয়েসের ভাষা বদলান, অথবা টাইপ করে যান — কিছুই পাঠানো হয়নি।',
+          ),
+        );
+      } else if (event.error === 'network') {
+        setError(
+          tr(
+            'Voice input needs a connection in this browser and stopped. Please try again when online, or keep typing.',
+            'এই ব্রাউজারে ভয়েস ইনপুটের জন্য সংযোগ লাগে, তাই থেমে গেছে। অনলাইনে আবার চেষ্টা করুন, অথবা টাইপ করে যান।',
+          ),
+        );
+      } else if (event.error === 'no-speech') {
+        setError(
+          tr(
+            'No speech was heard. Tap the mic and try again, or keep typing.',
+            'কোনো কথা শোনা যায়নি। মাইকে চাপ দিয়ে আবার চেষ্টা করুন, অথবা টাইপ করে যান।',
           ),
         );
       } else if (event.error !== 'aborted') {
@@ -1420,13 +1576,24 @@ export default function AIChat({
         );
       }
     };
-    recognition.onend = () => setListening(false);
+    recognition.onend = () => {
+      recognitionActiveRef.current = false;
+      clearTimer();
+      transitionVoice({ type: 'LISTEN_END', generation });
+    };
     recognitionRef.current = recognition;
     try {
       recognition.start();
-      setListening(true);
+      recognitionActiveRef.current = true;
+      // Watchdog: never sit in 'listening' forever.
+      recognitionTimerRef.current = window.setTimeout(() => {
+        recognition.abort();
+        recognitionActiveRef.current = false;
+        transitionVoice({ type: 'ERROR', generation });
+      }, 30_000);
     } catch {
-      setListening(false);
+      recognitionActiveRef.current = false;
+      transitionVoice({ type: 'ERROR', generation });
       setError(
         tr(
           'Voice input could not start. Please try again, or keep typing.',
@@ -1434,6 +1601,15 @@ export default function AIChat({
         ),
       );
     }
+  }, [inputRef, language, stopSpeaking, tr, transitionVoice, voiceLangOverride]);
+  startListeningRef.current = startListening;
+
+  const toggleListening = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    startListening();
   };
 
   const sendWithOverride = async (
@@ -1534,6 +1710,9 @@ export default function AIChat({
     setAttempt((n) => n + 1);
     // A new message ends any reply that is still being read aloud.
     stopSpeaking();
+    recognitionRef.current?.abort();
+    recognitionActiveRef.current = false;
+    transitionVoice({ type: 'SEND' });
     setSending(true);
     setStreamArrived(false);
     setPendingSafetyText(safetyPlaceholder);
@@ -2016,6 +2195,10 @@ export default function AIChat({
         streamRafRef.current = null;
       }
       inflightRef.current = null;
+      // If no spoken reply took over, the voice machine settles at
+      // idle instead of staying in 'thinking' (error / voice off).
+      if (voiceStateRef.current.phase === 'thinking')
+        transitionVoice({ type: 'STOP' });
       setSending(false);
       setPendingUserText('');
       setPendingSafetyText('');
@@ -2027,6 +2210,10 @@ export default function AIChat({
         void sendWithOverride(next.text, next.keylessId, { supersede: true });
       }
     }
+  };
+
+  sendVoiceTextRef.current = (text: string) => {
+    void sendWithOverride(text);
   };
 
   // Stops the slow request and sends the same message again, so the message is
@@ -2162,6 +2349,8 @@ export default function AIChat({
       return;
     stopSpeaking();
     recognitionRef.current?.abort();
+    recognitionActiveRef.current = false;
+    transitionVoice({ type: 'RESET' });
     setError('');
     setRouteNotice('');
     setUnsavedReply(null);
@@ -2821,6 +3010,61 @@ export default function AIChat({
                     </button>
                   ))}
                 </div>
+                {voiceSupported && (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-night-700/70 pt-2">
+                    <label className="flex min-h-11 items-center gap-2 text-[13px] text-mist-300">
+                      {tr('Voice language', 'ভয়েসের ভাষা')}
+                      <select
+                        aria-label={tr('Voice language', 'ভয়েসের ভাষা')}
+                        value={voiceLangOverride}
+                        onChange={(e) => {
+                          const value = parseVoiceLangOverride(e.target.value);
+                          setVoiceLangOverride(value);
+                          try {
+                            localStorage.setItem(VOICE_LANG_STORAGE_KEY, value);
+                          } catch {
+                            /* storage may be blocked */
+                          }
+                        }}
+                        className="min-h-11 rounded-xl border border-night-700 bg-night-900 px-2 text-[13px] text-mist-100"
+                      >
+                        <option value="auto">
+                          {tr('App language', 'অ্যাপের ভাষা')}
+                        </option>
+                        <option value="en-US">English</option>
+                        <option value="bn-BD">বাংলা</option>
+                      </select>
+                    </label>
+                    <label className="flex min-h-11 items-center gap-2 text-[13px] text-mist-300">
+                      <input
+                        type="checkbox"
+                        checked={voiceAutoSend}
+                        onChange={(e) => {
+                          setVoiceAutoSend(e.target.checked);
+                          try {
+                            localStorage.setItem(
+                              VOICE_AUTOSEND_STORAGE_KEY,
+                              e.target.checked ? '1' : '0',
+                            );
+                          } catch {
+                            /* storage may be blocked */
+                          }
+                        }}
+                        className="h-5 w-5"
+                      />
+                      {tr(
+                        'Auto-send voice & keep listening',
+                        'ভয়েস নিজে পাঠিয়ে শুনতে থাকুন',
+                      )}
+                    </label>
+                    <span className="text-[12px] text-mist-500">
+                      {tr(
+                        'Off: review the text before sending.',
+                        'বন্ধ থাকলে: পাঠানোর আগে লেখাটি দেখে নিন।',
+                      )}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -3110,19 +3354,27 @@ export default function AIChat({
             <span role="status" className="sr-only">
               {listening
                 ? tr('Listening… tap mic to stop', 'শুনছি… থামাতে মাইকে চাপ দিন')
-                : provider === 'keyless' && activeKeyless.backend === 'local'
+                : voiceState.phase === 'speaking'
                   ? tr(
-                      'Offline CBT Guide · on-device, not AI',
-                      'Offline CBT Guide · ডিভাইসেই, AI নয়',
+                      'Speaking reply… tap mic to interrupt',
+                      'উত্তর পড়ে শোনানো হচ্ছে… থামাতে মাইকে চাপ দিন',
                     )
-                  : provider === 'keyless' && !browserOnline
-                    ? tr(
-                        'Offline — Offline CBT Guide will reply',
-                        'অফলাইন — Offline CBT Guide উত্তর দেবে',
-                      )
-                    : provider === 'keyless'
-                      ? `Keyless AI · ${activeKeyless.label}`
-                      : `OpenRouter · ${ownModel}`}
+                  : voiceState.phase === 'thinking'
+                    ? tr('Thinking…', 'ভাবছি…')
+                    : provider === 'keyless' &&
+                        activeKeyless.backend === 'local'
+                      ? tr(
+                          'Offline CBT Guide · on-device, not AI',
+                          'Offline CBT Guide · ডিভাইসেই, AI নয়',
+                        )
+                      : provider === 'keyless' && !browserOnline
+                        ? tr(
+                            'Offline — Offline CBT Guide will reply',
+                            'অফলাইন — Offline CBT Guide উত্তর দেবে',
+                          )
+                        : provider === 'keyless'
+                          ? `Keyless AI · ${activeKeyless.label}`
+                          : `OpenRouter · ${ownModel}`}
             </span>
           </div>
         </div>
