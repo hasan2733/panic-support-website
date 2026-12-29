@@ -1,0 +1,17 @@
+{
+  "_comment": "Explicit allowlist for scripts/check-docs.mjs (#504). Every entry needs a reason, and 'match' must appear in the offending line.",
+  "entries": [
+    {
+      "file": "docs/COMPANION_EVAL_REPORT.md",
+      "rule": "crisis-order",
+      "match": "a crisis reply that puts Kaan before 999",
+      "reason": "Negative control: names a reply the eval scorer rejects, so it is not a claim that Kaan comes first."
+    },
+    {
+      "file": "docs/COMPANION_EVAL_REPORT.md",
+      "rule": "crisis-availability",
+      "match": "a crisis reply that calls Kaan free or 24/7",
+      "reason": "Negative control: the scorer rejects a reply that calls Kaan free or 24/7; the doc never makes that claim."
+    }
+  ]
+}
