@@ -16,6 +16,17 @@ vi.mock('./turnEngine', async (importOriginal) => {
 });
 
 function renderPanel() {
+  // Device QA runs after AI consent; the consent card has its own test.
+  try {
+    const raw = localStorage.getItem('psw_companion_prefs');
+    const prefs = raw ? JSON.parse(raw) : {};
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ ...prefs, aiConsentSeen: true }),
+    );
+  } catch {
+    /* storage unavailable */
+  }
   return render(
     <AuthProvider>
       <LanguageProvider>

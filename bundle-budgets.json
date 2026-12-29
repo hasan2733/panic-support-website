@@ -20,8 +20,8 @@
     "reason": "Data-saver crisis route (#388) must stay under 50KB transferred for 2G: public/crisis.html + public/crisis.js are the entire critical path (no images, audio, AI or maps). Measured about 17kB raw / 6kB gzip with all verified helplines in EN+BN; the limit is the issue budget, not a growth allowance."
   },
   "companionChunk": {
-    "limitBytes": 90000,
-    "reason": "Joya/Joy companion lazy chunk, downloaded only on explicit open, never precached. Measured 74.9 kB gzip at big-update integration; limit leaves headroom for safety copy, not new heavy dependencies."
+    "limitBytes": 95000,
+    "reason": "Joya/Joy companion lazy chunk, downloaded only on explicit open, never precached. Measured 74.9 kB gzip at big-update integration; raised 90 to 95 kB for the fast/real pass (sentence streaming, first-send AI consent copy, reply provenance and dev-only latency labels; no new dependency), measured 93.3 kB. Still leaves no room for heavy dependencies."
   },
   "companionJsCss": {
     "limitBytes": 95000,

@@ -59,6 +59,12 @@ export interface CompanionPrefs {
   /** Live-mic opt-in remembered on device; a session still only
    *  starts on an explicit tap, never on load. Default off. */
   liveMic: boolean;
+  /** AI replies: may the current message/history go to the free
+   *  keyless AI services? OFF = on-device replies only. */
+  aiSending: boolean;
+  /** True once the calm first-use AI consent was answered (either
+   *  way). Missing on legacy prefs, so those users are asked once. */
+  aiConsentSeen: boolean;
 }
 
 export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
@@ -72,6 +78,11 @@ export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
   avatar3d: false,
   replyLanguage: 'auto',
   liveMic: false,
+  // Defaults are used only until the first-send consent is answered
+  // or the Settings toggle is changed. `aiConsentSeen:false` is what
+  // triggers the one-time calm ask, not `aiSending` itself.
+  aiSending: true,
+  aiConsentSeen: false,
 };
 
 export const companionChoiceStorageKey = (
@@ -153,6 +164,10 @@ export function readCompanionPrefs(
           ? parsed.replyLanguage
           : 'auto',
       liveMic: parsed.liveMic === true,
+      // Additive fields: legacy stored prefs keep the safe default
+      // (AI sending on, consent not yet seen -> asked once).
+      aiSending: parsed.aiSending !== false,
+      aiConsentSeen: parsed.aiConsentSeen === true,
     };
   } catch {
     return { ...DEFAULT_COMPANION_PREFS };

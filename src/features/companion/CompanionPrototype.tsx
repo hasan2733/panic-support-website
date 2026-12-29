@@ -78,11 +78,21 @@ import { SCRIPT_LINES, lineText, type ScriptLine } from './scriptLibrary';
 import { HELP_FAQ, HELP_SECTIONS } from './helpContent';
 import {
   COMPANION_MESSAGE_CHAR_CAP,
+  classifyCompanionRoute,
   classifyMicAlternatives,
   isRomanBangla,
   runCompanionTurn,
+  type CompanionStreamMeta,
   type CompanionTurnResult,
 } from './turnEngine';
+import { AI_CONSENT_COPY } from './aiConsent';
+import { createLatencyTrace, type LatencyTrace } from './latency';
+import { replySourceLabel } from './replySource';
+import {
+  createSentenceQueue,
+  splitReplySentences,
+  type SentenceQueue,
+} from './sentenceStream';
 import {
   VOICE_AUTO_ON_CONSENT_COPY_EN,
   fixedLineText,
@@ -158,6 +168,9 @@ interface ChatMessage {
   citations?: Citation[];
   /** Reply provenance: AI+RAG vs on-device fallback vs fixed safety. */
   source?: CompanionTurnResult['source'];
+  /** Mode keeps fixed safety scripts distinguishable from other
+   *  on-device fixed lines (faith, offline notice). */
+  mode?: CompanionTurnResult['mode'];
   excludeFromProvider?: boolean;
 }
 
@@ -500,6 +513,14 @@ function SafetyCluster({ tr }: { tr: Tr }) {
 function captionSentences(text: string): string[] {
   const parts = text.match(/[^.!?…।]+[.!?…।]+["'”’)]?\s*|[^.!?…।]+$/g);
   return (parts ?? [text]).map((x) => x.trim()).filter(Boolean);
+}
+
+/** Compare streamed vs final sentences without punctuation/space noise. */
+function speechKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 }
 
 /**
@@ -887,6 +908,10 @@ export default function CompanionPrototype({
       return false;
     }
   });
+  // First-send AI consent: nothing leaves the device until answered.
+  // The pending text is held in memory only and sent after the choice.
+  const [aiConsentOpen, setAiConsentOpen] = useState(false);
+  const aiPendingSendRef = useRef<string | null>(null);
   /** Chooser voice consent: auto-on is the highlighted default, the
    *  consent copy sits above Continue, and Continue is the gesture. */
   const [voiceStartChoice, setVoiceStartChoice] =
@@ -1060,6 +1085,8 @@ export default function CompanionPrototype({
   const mouthRef = useRef(0);
   const progressRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechHandle | null>(null);
+  const sentenceQueueRef = useRef<SentenceQueue | null>(null);
+  const latencyRef = useRef<LatencyTrace | null>(null);
   const lastReplayRef = useRef<LastReplay | null>(null);
   const [hasReplay, setHasReplay] = useState(false);
   const [interrupted, setInterrupted] = useState(false);
@@ -1112,6 +1139,8 @@ export default function CompanionPrototype({
   const name = profile?.name[language] ?? '';
 
   const stopSpeech = useCallback(() => {
+    sentenceQueueRef.current?.stop();
+    sentenceQueueRef.current = null;
     speechRef.current?.stop();
     speechRef.current = null;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -1448,7 +1477,10 @@ export default function CompanionPrototype({
   }, []);
 
   const speakFixed = useCallback(
-    (kind: FixedLineKind, opts: { forceUnmuted?: boolean; lowData?: boolean } = {}) => {
+    (
+      kind: FixedLineKind,
+      opts: { forceUnmuted?: boolean; lowData?: boolean } = {},
+    ) => {
       unlockVoice();
       if (!choice) return;
       stopMic(); // zero overlap: TTS stops mic
@@ -1645,6 +1677,119 @@ export default function CompanionPrototype({
     ],
   );
 
+  /**
+   * Streaming reply player: the first guarded sentence starts speaking
+   * as soon as it arrives; later sentences queue behind it. Captions
+   * show exactly the sentence being spoken, and barge-in clears both
+   * the current utterance and everything pending.
+   */
+  const startStreamingReply = useCallback(
+    (meta: CompanionStreamMeta | null): SentenceQueue | null => {
+      if (!choice) return null;
+      const pace: SpeechPace = meta
+        ? meta.emotion === 'calm-guide'
+          ? 'panic-guide'
+          : meta.emotion === 'gentle-boundary'
+            ? 'crisis'
+            : meta.emotion === 'concerned'
+              ? 'gentle'
+              : 'normal'
+        : 'normal';
+      const queue = createSentenceQueue({
+        speak: (sentence, done) => {
+          captionSourceRef.current = { kind: 'text' };
+          setCaption(sentence);
+          setThinking(false);
+          if (prefs.muted) {
+            // Caption-only: hold each sentence long enough to read.
+            const timer = window.setTimeout(
+              done,
+              Math.min(6000, Math.max(1400, 700 + 55 * sentence.length)),
+            );
+            return () => window.clearTimeout(timer);
+          }
+          const speakLang = /[\u0980-\u09FF]/.test(sentence) ? 'bn' : language;
+          const { handle } = speakDynamic(
+            sentence,
+            choice,
+            speakLang,
+            {
+              onAmplitude: (v) => {
+                mouthRef.current = v;
+              },
+              onProgress: (p) => {
+                progressRef.current = p;
+              },
+              onStart: () => {
+                progressRef.current = 0;
+                setSpeechStartedAt(performance.now());
+                setSpeaking(true);
+                latencyRef.current?.mark('voice-start');
+                latencyRef.current?.mark('lips');
+              },
+              onEnd: done,
+              onError: () =>
+                setNoticePair(
+                  'The voice could not play this reply. The caption above has the same words, and you can keep typing or talking.',
+                  'এই উত্তরটি কণ্ঠে শোনানো যায়নি। উপরের ক্যাপশনে একই কথা লেখা আছে, এবং আপনি লিখে বা কথা বলে চালিয়ে যেতে পারেন।',
+                ),
+              onNoVoice: (outcome) =>
+                setNoticePair(
+                  outcome === 'no-bangla-voice'
+                    ? 'No Bangla voice on this device — replies are shown as text.'
+                    : 'No English voice on this device — replies are shown as text.',
+                  outcome === 'no-bangla-voice'
+                    ? 'এই ডিভাইসে বাংলা কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।'
+                    : 'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
+                  'voice',
+                ),
+              onRoute: (provider) => {
+                if (provider === 'google-translate') {
+                  setNoticePair(
+                    'This reply is being spoken through Google Translate, so its text was sent to Google. Mute the voice in controls to avoid this route.',
+                    'এই উত্তরটি Google Translate দিয়ে শোনানো হচ্ছে, তাই এর লেখা Google-এর কাছে পাঠানো হয়েছে। এই পথ এড়াতে নিয়ন্ত্রণ থেকে কণ্ঠ বন্ধ করুন।',
+                  );
+                }
+              },
+            },
+            pace,
+            {
+              lowData: prefs.lowData,
+              allowOnlineVoice: prefs.onlineVoice,
+            },
+          );
+          return handle.stop;
+        },
+        onSentence: () => {
+          setThinking(false);
+          latencyRef.current?.mark('first-sentence');
+        },
+        onIdle: () => {
+          progressRef.current = null;
+          setSpeaking(false);
+          setSpeechStartedAt(undefined);
+          if (sentenceQueueRef.current === queue) {
+            sentenceQueueRef.current = null;
+            speechRef.current = null;
+          }
+          latencyRef.current?.mark('done');
+          latencyRef.current?.log();
+        },
+      });
+      sentenceQueueRef.current = queue;
+      speechRef.current = { stop: () => queue.stop() };
+      return queue;
+    },
+    [
+      choice,
+      language,
+      prefs.muted,
+      prefs.lowData,
+      prefs.onlineVoice,
+      setNoticePair,
+    ],
+  );
+
   const enterCrisis = useCallback(
     (
       kind: 'crisis' | 'medical' = 'crisis',
@@ -1766,9 +1911,34 @@ export default function CompanionPrototype({
   );
 
   const send = useCallback(
-    async (rawText: string) => {
+    async (
+      rawText: string,
+      opts: { skipAiConsent?: boolean; aiSending?: boolean } = {},
+    ) => {
       const text = rawText.trim();
       if (!choice || !text) return;
+      const aiSending = opts.aiSending ?? prefs.aiSending;
+      // First-send consent. A crisis/medical/panic/fixed turn never
+      // uses a provider, so it is allowed through immediately; only
+      // a friend turn waits for the calm choice.
+      if (!prefs.aiConsentSeen && !opts.skipAiConsent) {
+        const lastUser =
+          [...messages]
+            .reverse()
+            .find((m) => m.role === 'user' && (!m.kind || m.kind === 'message'))
+            ?.text ?? null;
+        const route = classifyCompanionRoute(text, {
+          previousUserText: lastUser,
+        }).route;
+        if (route === 'rag_friend') {
+          aiPendingSendRef.current = text;
+          setAiConsentOpen(true);
+          dismissKeyboard();
+          return;
+        }
+      }
+      setAiConsentOpen(false);
+      aiPendingSendRef.current = null;
       // Crisis/typed pre-emption: abort any in-flight generation so a
       // slow turn never queues ahead of this message or talks over it.
       abortRef.current?.abort();
@@ -1791,6 +1961,14 @@ export default function CompanionPrototype({
           excludeFromProvider: m.excludeFromProvider,
         }));
       const langAtSend = language;
+      const trace = createLatencyTrace({ label: 'companion-turn' });
+      latencyRef.current = trace;
+      trace.mark('submit');
+      let streamMeta: CompanionStreamMeta | null = null;
+      let streamVoiceOk = true;
+      const streamedSentences: string[] = [];
+      let streamUid: string | null = null;
+      const streamBox: { current: SentenceQueue | null } = { current: null };
       const turnId = ++turnIdRef.current;
       setMessages((prev) => [
         ...prev,
@@ -1819,6 +1997,48 @@ export default function CompanionPrototype({
           faithChoice: readFaithChoice(),
           signal: controller.signal,
           lowData: prefs.lowData,
+          aiSending,
+          onMeta: (meta) => {
+            streamMeta = meta;
+            // Roman Bangla is captioned in Roman but spoken in the
+            // BN-script twin only at the end; never speak Roman text.
+            streamVoiceOk = meta.replyLanguage !== 'rb';
+            setExpression(meta.expression);
+            setEmotion(meta.emotion);
+            if (meta.mode === 'panic-guide') setGuideMode(true);
+          },
+          onSentence: (sentence) => {
+            if (!streamVoiceOk) return;
+            if (!streamBox.current)
+              streamBox.current = startStreamingReply(streamMeta);
+            streamBox.current?.push(sentence);
+            streamedSentences.push(sentence);
+            // The transcript grows with the voice, not after it.
+            if (!streamUid) {
+              streamUid = nextUid();
+              const uid = streamUid;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  uid,
+                  id: turnId,
+                  role: 'assistant' as const,
+                  text: sentence,
+                  source: 'rag-llm',
+                  mode: 'friend',
+                  excludeFromProvider: false,
+                },
+              ]);
+            } else {
+              const uid = streamUid;
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.uid === uid ? { ...m, text: `${m.text} ${sentence}` } : m,
+                ),
+              );
+            }
+            trace.mark('first-sentence');
+          },
         });
         if (controller.signal.aborted) return;
         const exclude =
@@ -1826,26 +2046,34 @@ export default function CompanionPrototype({
           result.mode === 'crisis' ||
           result.mode === 'medical' ||
           result.mode === 'panic-guide';
-        setMessages((prev) => [
-          ...prev.map((m) =>
+        setMessages((prev) => {
+          const withUserExclusion = prev.map((m) =>
             m.id === turnId ? { ...m, excludeFromProvider: exclude } : m,
-          ),
-          {
-            uid: nextUid(),
+          );
+          const assistant = {
+            uid: streamUid ?? nextUid(),
             id: turnId,
             role: 'assistant' as const,
             text: result.reply,
             citations: result.citations.slice(0, 2),
             source: result.source,
+            mode: result.mode,
             excludeFromProvider: exclude,
-          },
-        ]);
+          };
+          return streamUid
+            ? withUserExclusion.map((m) =>
+                m.uid === streamUid ? assistant : m,
+              )
+            : [...withUserExclusion, assistant];
+        });
         // Mid-thinking language switch: never land old-language voice.
         if (
           languageRef.current !== langAtSend &&
           result.mode !== 'crisis' &&
           result.mode !== 'medical'
         ) {
+          streamBox.current?.stop();
+          streamBox.current = null;
           setThinking(false);
           return;
         }
@@ -1857,21 +2085,67 @@ export default function CompanionPrototype({
           turnFlagsRef.current.justHadMedical = true;
         setGuideMode(result.mode === 'panic-guide');
         if (result.mode === 'crisis') {
+          streamBox.current?.stop();
+          streamBox.current = null;
           enterCrisis(
             'crisis',
             undefined,
             result.spokenReply ? result.reply : undefined,
           );
         } else if (result.mode === 'medical') {
+          streamBox.current?.stop();
+          streamBox.current = null;
           enterCrisis(
             'medical',
             result.spokenReply ?? result.reply,
             result.spokenReply ? result.reply : undefined,
           );
         } else if (result.mode === 'panic-guide') {
+          streamBox.current?.stop();
+          streamBox.current = null;
           // Caption stays the exact fixed panic-guide words being
           // spoken; the longer guide reply is in the chat bubble.
           speakFixed('panic-guide');
+        } else if (streamBox.current) {
+          const finalSentences = splitReplySentences(result.reply);
+          const headMatches =
+            streamedSentences.length > 0 &&
+            streamedSentences.every(
+              (sentence, i) =>
+                finalSentences[i] !== undefined &&
+                speechKey(sentence) === speechKey(finalSentences[i]),
+            );
+          if (headMatches) {
+            // Streamed prefix is the real reply: append the guarded
+            // tail (e.g. a final sentence without punctuation).
+            const remainder = finalSentences
+              .slice(streamedSentences.length)
+              .join(' ')
+              .trim();
+            if (remainder) streamBox.current.push(remainder);
+            streamBox.current.finish();
+            setLastReplay({
+              kind: 'text',
+              text: result.spokenReply ?? result.reply,
+              displayText: result.spokenReply ? result.reply : undefined,
+              pace: 'normal',
+              emotion: result.emotion,
+              onlineAllowed: true,
+            });
+          } else {
+            // The turn fell back after a first sentence had already
+            // played. Never mix two replies: clear and speak the
+            // on-device fallback honestly.
+            streamBox.current.stop();
+            streamBox.current = null;
+            setCaption('');
+            speakText(
+              result.spokenReply ?? result.reply,
+              'normal',
+              result.spokenReply ? result.reply : undefined,
+              result.emotion,
+            );
+          }
         } else {
           speakText(
             result.spokenReply ?? result.reply,
@@ -1898,19 +2172,36 @@ export default function CompanionPrototype({
     },
     [
       choice,
+      dismissKeyboard,
       enterCrisis,
       language,
       messages,
       speakFixed,
       speakText,
+      startStreamingReply,
       stopMic,
       stopSpeech,
+      prefs.aiConsentSeen,
+      prefs.aiSending,
       prefs.lowData,
       prefs.replyLanguage,
       journey,
+      setLastReplay,
       setNoticePair,
       nextUid,
     ],
+  );
+
+  const answerAiConsent = useCallback(
+    (allow: boolean) => {
+      updatePrefs({ aiSending: allow, aiConsentSeen: true });
+      setAiConsentOpen(false);
+      const pending = aiPendingSendRef.current;
+      aiPendingSendRef.current = null;
+      if (pending)
+        void send(pending, { skipAiConsent: true, aiSending: allow });
+    },
+    [send, updatePrefs],
   );
 
   const pickCompanion = (id: CompanionId) => {
@@ -2168,7 +2459,10 @@ export default function CompanionPrototype({
           },
         );
       } else {
-        speakFixed('greeting', { forceUnmuted: true, lowData: lowDataOverride });
+        speakFixed('greeting', {
+          forceUnmuted: true,
+          lowData: lowDataOverride,
+        });
       }
     } else {
       speakText(
@@ -3144,18 +3438,19 @@ export default function CompanionPrototype({
                       });
                     }}
                   >
-<span>
-                    {prefs.muted
-                      ? tr(
-                          'Voice: OFF (captions only) · tap to turn voice on',
-                          'কণ্ঠ: বন্ধ (শুধু ক্যাপশন) · চালু করতে ট্যাপ করুন',
-                        )
-                      : tr(
-                          'Voice: ON · tap to mute (captions only)',
-                          'কণ্ঠ: চালু · বন্ধ করতে ট্যাপ করুন (শুধু ক্যাপশন)',
-                        )}
+                    <span>
+                      {prefs.muted
+                        ? tr(
+                            'Voice: OFF (captions only) · tap to turn voice on',
+                            'কণ্ঠ: বন্ধ (শুধু ক্যাপশন) · চালু করতে ট্যাপ করুন',
+                          )
+                        : tr(
+                            'Voice: ON · tap to mute (captions only)',
+                            'কণ্ঠ: চালু · বন্ধ করতে ট্যাপ করুন (শুধু ক্যাপশন)',
+                          )}
                     </span>
-                    {statePill(!prefs.muted)}                  </button>
+                    {statePill(!prefs.muted)}{' '}
+                  </button>
                   <button
                     type="button"
                     className="cp-toggle"
@@ -3187,23 +3482,60 @@ export default function CompanionPrototype({
                       }
                     }}
                   >
-<span>
-                    {prefs.onlineVoice && !prefs.muted
-                      ? tr(
-                          'Online voice: ON · tap to turn off (device voice only)',
-                          'অনলাইন কণ্ঠ: চালু · বন্ধ করতে ট্যাপ করুন (শুধু ডিভাইসের কণ্ঠ)',
-                        )
-                      : prefs.onlineVoice
+                    <span>
+                      {prefs.onlineVoice && !prefs.muted
                         ? tr(
-                            'Online voice: ON but muted · tap to unmute and listen',
-                            'অনলাইন কণ্ঠ: চালু কিন্তু কণ্ঠ বন্ধ · শুনতে ট্যাপ করুন',
+                            'Online voice: ON · tap to turn off (device voice only)',
+                            'অনলাইন কণ্ঠ: চালু · বন্ধ করতে ট্যাপ করুন (শুধু ডিভাইসের কণ্ঠ)',
+                          )
+                        : prefs.onlineVoice
+                          ? tr(
+                              'Online voice: ON but muted · tap to unmute and listen',
+                              'অনলাইন কণ্ঠ: চালু কিন্তু কণ্ঠ বন্ধ · শুনতে ট্যাপ করুন',
+                            )
+                          : tr(
+                              'Online voice: OFF · tap to turn on and listen',
+                              'অনলাইন কণ্ঠ: বন্ধ · চালু করে শুনতে ট্যাপ করুন',
+                            )}
+                    </span>
+                    {statePill(prefs.onlineVoice && !prefs.muted)}{' '}
+                  </button>
+                </div>
+              </section>
+
+              <section className="cp-group" aria-labelledby="cp-g-ai">
+                <h3 id="cp-g-ai">{tr('AI replies', 'এআই উত্তর')}</h3>
+                <div className="cp-group-rows">
+                  <button
+                    type="button"
+                    className="cp-toggle"
+                    aria-pressed={prefs.aiSending}
+                    onClick={() =>
+                      updatePrefs({
+                        aiSending: !prefs.aiSending,
+                        aiConsentSeen: true,
+                      })
+                    }
+                  >
+                    <span>
+                      {prefs.aiSending
+                        ? tr(
+                            'AI replies: ON · my text goes to free AI services',
+                            'এআই উত্তর: চালু · আমার লেখা ফ্রি এআই সেবায় যায়',
                           )
                         : tr(
-                            'Online voice: OFF · tap to turn on and listen',
-                            'অনলাইন কণ্ঠ: বন্ধ · চালু করে শুনতে ট্যাপ করুন',
+                            'AI replies: OFF · on-device replies only',
+                            'এআই উত্তর: বন্ধ · উত্তর শুধু এই ডিভাইসেই',
                           )}
                     </span>
-                    {statePill(prefs.onlineVoice && !prefs.muted)}                  </button>
+                    {statePill(prefs.aiSending)}
+                  </button>
+                  <p className="text-xs leading-relaxed text-[var(--cp-muted)]">
+                    {tr(
+                      'Fixed crisis, medical and calming scripts never leave this device. Turning this off keeps every friend reply on device too; calling 999 and the calming steps still work.',
+                      'নির্দিষ্ট সংকট, চিকিৎসা-জরুরি আর শান্ত করার স্ক্রিপ্ট কখনো এই ডিভাইস ছাড়ে না। এটি বন্ধ করলে বন্ধুর প্রতিটি উত্তরও ডিভাইসেই থাকে; ৯৯৯-এ কল আর শান্ত হওয়ার ধাপগুলো তবুও কাজ করে।',
+                    )}
+                  </p>
                 </div>
               </section>
 
@@ -3941,7 +4273,10 @@ export default function CompanionPrototype({
                     : listening
                       ? tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')
                       : interrupted
-                        ? tr(`${name} paused — go ahead`, `${name} থেমেছে — বলুন`)
+                        ? tr(
+                            `${name} paused — go ahead`,
+                            `${name} থেমেছে — বলুন`,
+                          )
                         : ''}
               </p>
             </div>
@@ -4040,11 +4375,9 @@ export default function CompanionPrototype({
                         )}
                       </p>
                     )}
-                    {m.role === 'assistant' && m.source && m.source !== 'fixed' && (
+                    {m.role === 'assistant' && m.source && (
                       <p className="mt-1 text-[11px] font-semibold text-[var(--cp-muted)]">
-                        {m.source === 'rag-llm'
-                          ? tr('AI reply · app library', 'এআই উত্তর · অ্যাপের লাইব্রেরি')
-                          : tr('On-device reply', 'ডিভাইসেই তৈরি উত্তর')}
+                        {replySourceLabel(m.source, m.mode, language)}
                       </p>
                     )}
                     {m.citations && m.citations.length > 0 && (
@@ -4302,6 +4635,42 @@ export default function CompanionPrototype({
                 </button>
               </p>
             ) : null}
+            {aiConsentOpen && (
+              <div
+                role="group"
+                aria-labelledby="cp-ai-consent-title"
+                className="mb-2 rounded-2xl bg-[var(--cp-surface)] p-3 ring-1 ring-[var(--cp-border)]"
+              >
+                <h3
+                  id="cp-ai-consent-title"
+                  className="text-sm font-bold text-[var(--cp-ink)]"
+                >
+                  {AI_CONSENT_COPY[language].title}
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-[var(--cp-ink)]">
+                  {AI_CONSENT_COPY[language].body}
+                </p>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--cp-muted)]">
+                  {AI_CONSENT_COPY[language].note}
+                </p>
+                <div className="mt-2.5 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => answerAiConsent(true)}
+                    className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-sm font-bold text-[var(--cp-on-primary)]"
+                  >
+                    {AI_CONSENT_COPY[language].accept}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => answerAiConsent(false)}
+                    className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                  >
+                    {AI_CONSENT_COPY[language].decline}
+                  </button>
+                </div>
+              </div>
+            )}
             <form
               data-companion-composer
               style={{ bottom: 'var(--keyboard-height, 0px)' }}
