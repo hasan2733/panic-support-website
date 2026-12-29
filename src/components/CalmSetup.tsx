@@ -399,7 +399,7 @@ export default function CalmSetupScreen({
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <SectionTitle sub={tr(`Choose 2–${PLAN_MAX_STEPS} steps, in your order.`, `আপনার ক্রমে ২–${PLAN_MAX_STEPS}টি ধাপ বেছে নিন।`)}>
+          <SectionTitle sub={tr(`Choose 2–${PLAN_MAX_STEPS} steps, in your order.`, `আপনার ক্রমে ২–${String(PLAN_MAX_STEPS).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)])}টি ধাপ বেছে নিন।`)}>
             {tr('My steps', 'আমার ধাপ')}
           </SectionTitle>
           <div className="flex flex-wrap gap-2">

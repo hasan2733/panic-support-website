@@ -13,8 +13,10 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: './tests/visual',
   // Deliberately not *.spec.ts / *.test.ts so Vitest never picks
-  // this file up during `npm test`.
-  testMatch: /visual\.suite\.ts/,
+  // these files up during `npm test`. Both the pixel matrix
+  // (`visual.suite.ts`) and the companion screenshot + voice proof
+  // (`companion.suite.ts`) run here.
+  testMatch: /.*\.suite\.ts/,
   timeout: 90_000,
   expect: {
     timeout: 15_000,
@@ -53,6 +55,13 @@ export default defineConfig({
     timezoneId: 'Asia/Dhaka',
     deviceScaleFactor: 1,
     trace: 'retain-on-failure',
+    // Companion voice proof plays the first-run greeting inside the
+    // Continue click. The click is a real gesture, but the greeting
+    // audio is created asynchronously, so relax autoplay for the
+    // proof run (no effect on the pixel matrix).
+    launchOptions: {
+      args: ['--autoplay-policy=no-user-gesture-required'],
+    },
   },
   projects: [
     {

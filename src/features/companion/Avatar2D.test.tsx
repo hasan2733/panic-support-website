@@ -5,6 +5,7 @@ import Avatar2D, {
   estimateSpeechMs,
   gazeSequence,
   mouthLayerForShape,
+  mouthTarget2D,
   preferredPortraitWidth,
   visemeAtProgress,
   visemeSequence,
@@ -36,7 +37,20 @@ function mockConnection(value: unknown) {
 
 afterEach(() => {
   mockConnection(undefined);
+  Object.defineProperty(window, 'innerWidth', {
+    value: 1024,
+    configurable: true,
+  });
 });
+
+// Mobile width: 480w policy at DPR 1 (desktop immersive stage uses
+// 720w even at DPR 1 — covered in the first-paint test below).
+function mockMobileWidth() {
+  Object.defineProperty(window, 'innerWidth', {
+    value: 390,
+    configurable: true,
+  });
+}
 
 describe('viseme-lite mapping', () => {
   it('maps English rounded / spread / closed / open shapes', () => {
@@ -70,11 +84,15 @@ describe('viseme-lite mapping', () => {
     expect(amplitudeViseme(0.9)).toBe('open');
     expect(mouthLayerForShape('open')).toBe('speaking');
     expect(mouthLayerForShape('oo')).toBe('oo');
+    // Bengali dari (।) closes the mouth for a sentence-end breath pause.
+    const bn = visemeSequence('হ্যাঁ। হ্যাঁ');
+    expect(bn.some((s) => s.shape === 'closed' && s.weight >= 1.6)).toBe(true);
   });
 });
 
 describe('Avatar2D perf architecture', () => {
-  it('first paint mounts only the neutral, fetchPriority high, 480w-capped srcset at DPR 1', () => {
+  it('first paint mounts only the neutral, fetchPriority high, 480w-capped srcset at DPR 1 (mobile)', () => {
+    mockMobileWidth();
     const { container } = render(<Avatar2D {...baseProps} />);
     expect(imgs(container)).toHaveLength(1);
     const [base] = imgs(container);
@@ -86,9 +104,16 @@ describe('Avatar2D perf architecture', () => {
     expect(base.getAttribute('sizes')).toBe('240px'); // DPR 1 → 480w policy
     expect(base.getAttribute('fetchpriority')).toBe('high');
     expect(preferredPortraitWidth()).toBe(480);
+    // Desktop immersive stage: 720w even at DPR 1 (no soft upscale).
+    Object.defineProperty(window, 'innerWidth', {
+      value: 1920,
+      configurable: true,
+    });
+    expect(preferredPortraitWidth()).toBe(720);
   });
 
-  it('speaking mounts at most 3 layers, mouth is one src-swapped img, chosen character only', () => {
+  it('speaking mounts at most 4 layers (incl. eye-band blink overlay), mouth is one src-swapped img, chosen character only', () => {
+    mockMobileWidth();
     const { container } = render(
       <Avatar2D
         {...baseProps}
@@ -97,7 +122,7 @@ describe('Avatar2D perf architecture', () => {
         mouthRef={{ current: 0.8 }}
       />,
     );
-    expect(imgs(container).length).toBeLessThanOrEqual(3);
+    expect(imgs(container).length).toBeLessThanOrEqual(4); // incl. eye-band blink overlay
     expect(srcs(container).some((s) => s.includes('joya-speaking-480w'))).toBe(
       true,
     );
@@ -107,6 +132,7 @@ describe('Avatar2D perf architecture', () => {
   });
 
   it('guide mode speaking uses concerned-speaking, never a smiling viseme', () => {
+    mockMobileWidth();
     const { container } = render(
       <Avatar2D
         {...baseProps}
@@ -117,7 +143,7 @@ describe('Avatar2D perf architecture', () => {
         mouthRef={{ current: 0.8 }}
       />,
     );
-    expect(imgs(container).length).toBeLessThanOrEqual(3);
+    expect(imgs(container).length).toBeLessThanOrEqual(4);
     expect(srcs(container)).toContain(
       '/companion/joy-concerned-speaking-480w.webp',
     );
@@ -242,5 +268,62 @@ describe('gaze / listening presence', () => {
       (i.getAttribute('src') ?? '').includes('speaking'),
     );
     if (mouthAfter) expect(mouthAfter.style.opacity).toBe('0');
+  });
+
+  it('mouthTarget2D closes cleanly on silence/guide pauses/failed closed layer and supports interrupted', () => {
+    // Silence before audio starts -> closed (opacity 0), not a ghosted open mouth.
+    expect(
+      mouthTarget2D({
+        amplitude: 0,
+        amplitudeSeen: false,
+        audioActive: false,
+        guideSpeaking: false,
+        visemeAllowed: true,
+        shape: 'open',
+        closedFailed: false,
+      }).opacity,
+    ).toBe(0);
+    // Panic-guide pause -> opacity 0 (no 0.55 frozen mouth).
+    expect(
+      mouthTarget2D({
+        amplitude: 0,
+        amplitudeSeen: true,
+        audioActive: false,
+        guideSpeaking: true,
+        visemeAllowed: true,
+        shape: 'open',
+        closedFailed: false,
+      }).opacity,
+    ).toBe(0);
+    // Failed closed.webp -> opacity 0 instead of wide-open speaking fallback.
+    expect(
+      mouthTarget2D({
+        amplitude: 0.4,
+        amplitudeSeen: true,
+        audioActive: true,
+        guideSpeaking: false,
+        visemeAllowed: true,
+        shape: 'closed',
+        closedFailed: true,
+      }).opacity,
+    ).toBe(0);
+    // Active vowel -> matching viseme layer with amplitude-scaled opacity.
+    const active = mouthTarget2D({
+      amplitude: 0.8,
+      amplitudeSeen: true,
+      audioActive: true,
+      guideSpeaking: false,
+      visemeAllowed: true,
+      shape: 'oo',
+      closedFailed: false,
+    });
+    expect(active.layer).toBe('oo');
+    expect(active.opacity).toBeGreaterThan(0.9);
+    // Interrupted state centres gaze and sets marker attribute.
+    const { container } = render(
+      <Avatar2D {...baseProps} listening interrupted />,
+    );
+    expect(container.querySelector('[data-interrupted="1"]')).not.toBeNull();
+    expect(container.querySelector('[data-gaze="center"]')).not.toBeNull();
   });
 });

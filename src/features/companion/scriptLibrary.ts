@@ -66,8 +66,8 @@ export const SCRIPT_LINES: ScriptLine[] = [
     category: 'welcome',
     expression: 'smile',
     text: {
-      en: "I'm here with you. You're not alone right now.",
-      bn: 'আমি আপনার পাশে আছি। এই মুহূর্তে আপনি একা নন।',
+      en: "I'm an AI companion in this app. If someone you trust is nearby, being with them can help too.",
+      bn: 'আমি এই অ্যাপের একজন এআই সঙ্গী। বিশ্বাসের কেউ কাছে থাকলে তাঁর পাশে থাকাও সাহায্য করতে পারে।',
     },
   },
   {
@@ -155,8 +155,8 @@ export const SCRIPT_LINES: ScriptLine[] = [
     category: 'crisis',
     expression: 'concerned',
     text: {
-      en: "I'm really glad you told me. If you might act on thoughts of harming yourself, or you feel unsafe right now, please call 999 immediately, or ask someone nearby to stay with you.",
-      bn: 'আপনি আমাকে বলেছেন, এটা ভালো করেছেন। নিজের ক্ষতি করার ভাবনা অনুযায়ী কিছু করে ফেলতে পারেন মনে হলে, বা এখন নিরাপদ না লাগলে, এখনই ৯৯৯-এ কল করুন, অথবা কাছের কাউকে পাশে থাকতে বলুন।',
+      en: "Thank you for telling me. If you might act on thoughts of harming yourself, or you feel unsafe right now, please call 999 immediately, or ask someone nearby to stay with you.",
+      bn: 'আপনি আমাকে বলেছেন, ধন্যবাদ। নিজের ক্ষতি করার ভাবনা অনুযায়ী কিছু করে ফেলতে পারেন মনে হলে, বা এখন নিরাপদ না লাগলে, এখনই ৯৯৯-এ কল করুন, অথবা কাছের কাউকে পাশে থাকতে বলুন।',
     },
   },
   {
@@ -194,8 +194,8 @@ export const SCRIPT_LINES: ScriptLine[] = [
     expression: 'neutral',
     text: {
       // Honest wording: no guaranteed timing, no false reassurance.
-      en: "Strong waves of panic usually rise, peak, and then come down — I can't promise exactly when, but you don't have to fight it alone. I'll stay with you through this part.",
-      bn: 'প্যানিকের তীব্র ঢেউ সাধারণত ওঠে, চূড়ায় যায়, তারপর নামে — ঠিক কখন নামবে আমি কথা দিতে পারি না, কিন্তু একা লড়তে হবে না। এই অংশটা আমি আপনার পাশে থাকব।',
+      en: "Strong waves of panic usually rise, peak, and then come down — I can't promise exactly when. We can go step by step in the app, and a person nearby can help too.",
+      bn: 'প্যানিকের তীব্র ঢেউ সাধারণত ওঠে, চূড়ায় যায়, তারপর নামে — ঠিক কখন নামবে আমি কথা দিতে পারি না। অ্যাপে ধাপে ধাপে এগোতে পারি, আর কাছের কোনো মানুষও সাহায্য করতে পারেন।',
     },
   },
   {
@@ -224,8 +224,8 @@ export const SCRIPT_LINES: ScriptLine[] = [
     category: 'welcome',
     expression: 'smile',
     text: {
-      en: 'Good to see you again. How are you feeling right now — calm, uneasy, or somewhere in between?',
-      bn: 'আবার দেখে ভালো লাগলো। এখন কেমন লাগছে — শান্ত, অস্বস্তি, নাকি মাঝামাঝি কিছু?',
+      en: 'Welcome back. How are you feeling right now — calm, uneasy, or somewhere in between?',
+      bn: 'আবার স্বাগতম। এখন কেমন লাগছে — শান্ত, অস্বস্তি, নাকি মাঝামাঝি কিছু?',
     },
   },
   {
@@ -316,8 +316,8 @@ export const SCRIPT_LINES: ScriptLine[] = [
     category: 'friend',
     expression: 'neutral',
     text: {
-      en: "We've been talking a while. A short break, some fresh air, or a message to a real person might do you good — I'll still be here later.",
-      bn: 'আমরা অনেকক্ষণ কথা বলছি। ছোট্ট একটা বিরতি, একটু খোলা বাতাস, বা সত্যিকারের কোনো মানুষকে মেসেজ — এতে ভালো লাগতে পারে। আমি পরে-ও এখানেই থাকব।',
+      en: "We've been talking a while. A short break, some fresh air, or a message to a real person might do you good.",
+      bn: 'আমরা অনেকক্ষণ কথা বলছি। ছোট্ট একটা বিরতি, একটু খোলা বাতাস, বা সত্যিকারের কোনো মানুষকে মেসেজ — এতে ভালো লাগতে পারে।',
     },
   },
   {
@@ -641,8 +641,8 @@ export const SCRIPT_LINES: ScriptLine[] = [
     category: 'friend',
     expression: 'neutral',
     text: {
-      en: "I'm glad you opened the app instead of carrying this alone. What feels hardest right now?",
-      bn: 'একা একা বয়ে না বেড়িয়ে অ্যাপটা খুলেছেন, ভালো করেছেন। এখন সবচেয়ে কঠিন কী লাগছে?',
+      en: "Opening the app instead of carrying this alone was a good step. What feels hardest right now?",
+      bn: 'একা একা বয়ে না বেড়িয়ে অ্যাপটা খোলা ভালো পদক্ষেপ ছিল। এখন সবচেয়ে কঠিন কী লাগছে?',
     },
   },
   {
@@ -691,8 +691,8 @@ export const SCRIPT_LINES: ScriptLine[] = [
     category: 'closing',
     expression: 'smile',
     text: {
-      en: "I'll be here whenever you open the app. Take care of yourself today.",
-      bn: 'অ্যাপ খুললেই আমি এখানে থাকব। আজ নিজের যত্ন নিন।',
+      en: "You can open the app again whenever you need the steps. Take care of yourself today.",
+      bn: 'ধাপগুলো দরকার হলে আবার অ্যাপ খুলতে পারবেন। আজ নিজের যত্ন নিন।',
     },
   },
   {

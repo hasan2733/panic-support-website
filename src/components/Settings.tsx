@@ -71,6 +71,7 @@ import PinLockSettings from './PinLockSettings';
 import EmergencyContacts from './EmergencyContacts';
 const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
 const E2eeSettings = lazy(() => import('./E2eeSettings'));
+const SecureExportCard = lazy(() => import('./SecureExportCard'));
 import ShareCards from './ShareCards';
 import {
   DEFAULT_REMINDER,
@@ -279,7 +280,7 @@ function CompanionSettingsCard({
       </h3>
       <p className="mb-3 text-xs leading-relaxed text-mist-400">
         {tr(
-          'A calm voice companion, not a counsellor or emergency service. Your choice stays on this device only — it is never synced or shared. Avatar and voice files load only when you open the companion, so they use no data before that.',
+          'A calm voice companion, not a counsellor or emergency service. Your companion choice stays on this device and is not synced to your account or named to the AI service. Avatar and voice files load only when you open the companion, so they use no data before that.',
           'একটি শান্ত ভয়েস সঙ্গী, পরামর্শদাতা বা জরুরি সেবা নয়। আপনার পছন্দ শুধু এই ডিভাইসেই থাকে — কখনো সিঙ্ক বা শেয়ার হয় না। অ্যাভাটার ও ভয়েস ফাইল শুধু সঙ্গী খুললেই লোড হয়, তার আগে কোনো ডেটা খরচ হয় না।',
         )}
       </p>
@@ -1818,7 +1819,7 @@ export default function Settings({
                     type="button"
                     onClick={() => setFontSize(f)}
                     aria-pressed={fontSize === f}
-                    className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
+                    className={`flex items-center gap-3 rounded-xl p-3 text-left transition-colors ${
                       fontSize === f
                         ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
                         : 'border border-night-600/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
@@ -3022,6 +3023,10 @@ export default function Settings({
               )}
             </div>
           </Card>
+
+          <Suspense fallback={null}>
+            <SecureExportCard uid={uid} />
+          </Suspense>
 
           {/* Disclaimer + Account */}
           <Card>

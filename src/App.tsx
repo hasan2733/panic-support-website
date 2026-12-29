@@ -49,7 +49,15 @@ import {
 } from './lib/pinLock';
 import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
-import { isShareLocation, wantsPanicDeepLink } from './lib/appRoutes';
+import {
+  isShareLocation,
+  wantsCommunityDeepLink,
+  wantsCompanionDeepLink,
+  wantsPanicDeepLink,
+  wantsSkillsPathDeepLink,
+} from './lib/appRoutes';
+import type { PracticeTarget } from './features/skillsPath/calmSkillsContent';
+import type { CompanionExitKind } from './features/companion/companionTypes';
 import { readGuestMode, writeGuestMode } from './lib/guestMode';
 import GuestSignInPrompt from './components/GuestSignInPrompt';
 import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
@@ -91,6 +99,20 @@ const DataSaverSuggestion = lazy(() =>
 const CompanionHost = lazy(
   () => import('./features/companion/CompanionHost'),
 );
+// Community (/?community=1): signed-in viewers use the live Firestore
+// backend; guests keep the device-local prototype. Lazy-loaded and
+// excluded from the SW precache (see src/pwa/precache.ts guard).
+const CommunityHost = lazy(
+  () => import('./features/community/CommunityHost'),
+);
+// Calm Skills Path (/?skills=1): 14-day guided CBT-style journey,
+// lazy-loaded and guest-accessible (no duplicate practice engines).
+const CalmSkillsPath = lazy(
+  () => import('./features/skillsPath/CalmSkillsPath'),
+);
+
+/** Single rollback flag for the Community route. */
+export const COMMUNITY_ENABLED = true;
 
 /**
  * Single rollback flag for the companion: set to false and every
@@ -183,6 +205,20 @@ function Shell() {
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
   const [shareRoute, setShareRoute] = useState(() => isShareLocation());
+  const [companionRoute, setCompanionRoute] = useState(() =>
+    wantsCompanionDeepLink(),
+  );
+  const [communityRoute, setCommunityRoute] = useState(() =>
+    wantsCommunityDeepLink(),
+  );
+  const [skillsRoute, setSkillsRoute] = useState(() =>
+    wantsSkillsPathDeepLink(),
+  );
+  const [practiceLaunch, setPracticeLaunch] = useState<{
+    section?: 'all' | 'meditations' | 'techniques' | 'games';
+    search?: string;
+    seq: number;
+  }>({ seq: 0 });
   // Optional device PIN lock (#80): locked on fresh load until unlocked
   // for this tab session. Guest calm tools stay reachable while locked.
   const [pinLocked, setPinLocked] = useState(
@@ -252,6 +288,9 @@ function Shell() {
       setAdminRoute(isAdminLocation());
       setAboutRoute(isAboutLocation());
       setShareRoute(isShareLocation());
+      setCompanionRoute(wantsCompanionDeepLink());
+      setCommunityRoute(wantsCommunityDeepLink());
+      setSkillsRoute(wantsSkillsPathDeepLink());
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -470,12 +509,16 @@ function Shell() {
     COMPANION_ENABLED && signedInScreen
       ? () => setCompanionOpen(true)
       : undefined;
-  const companionScreen = (onClose?: () => void, overlay = true) => (
+  const companionScreen = (
+    onClose?: () => void,
+    overlay = true,
+    exitKind: CompanionExitKind = 'back',
+  ) => (
     <ErrorBoundary>
       <Suspense
         fallback={<CrisisFallback />}
       >
-        <CompanionHost onClose={onClose} overlay={overlay} />
+        <CompanionHost onClose={onClose} overlay={overlay} exitKind={exitKind} />
       </Suspense>
     </ErrorBoundary>
   );
@@ -567,18 +610,110 @@ function Shell() {
     );
   }
 
-  // Companion deep link: guest-first, no account needed. The one
-  // gate it does not bypass is the PIN lock: a locked signed-in
-  // session falls through to the PIN screen below instead, so the
-  // companion (and its stored choice) stays unreachable while locked.
-  if (
-    COMPANION_ENABLED &&
-    !(user && pinLocked) &&
-    new URLSearchParams(window.location.search).get('companion') === '1'
-  ) {
-    // No OfflineNotice here: the companion's own sticky crisis bar
-    // is the single visible tel:999 on this screen, offline too.
-    return <>{companionScreen(undefined, false)}</>;
+  // Companion deep link: guest-first, no account needed, and no
+  // guest-mode flag is set by arriving (shared link must not change
+  // device mode). PIN lock is the one gate not bypassed. Email-
+  // unverified users deliberately reach it too (guest feature;
+  // gating would wall off a person in distress) — choice persists
+  // under uid scope, no chooser repeat after verifying.
+  if (COMPANION_ENABLED && !(user && pinLocked) && companionRoute) {
+    const exitKind: CompanionExitKind = !user
+      ? 'guest'
+      : needsEmailVerification(user)
+        ? 'verify'
+        : 'back';
+    const exitCompanion = () => {
+      if (!user) {
+        writeGuestMode(true);
+        setGuestMode(true);
+        setAuthOpen(false);
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('companion');
+      window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      setCompanionRoute(false);
+      window.scrollTo({ top: 0 });
+    };
+    // No OfflineNotice: companion crisis bar is the single tel:999.
+    return <>{companionScreen(exitCompanion, false, exitKind)}</>;
+  }
+
+  // Community (/?community=1): guest-accessible and PIN-lock gated like
+  // CompanionHost. Signed-in viewers use the live Firestore backend; guests
+  // keep the device-local prototype. No OfflineNotice because CommunityHost
+  // keeps the single visible tel:999 pill in its header.
+  if (COMMUNITY_ENABLED && !(user && pinLocked) && communityRoute) {
+    const exitCommunity = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('community');
+      window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      setCommunityRoute(false);
+      window.scrollTo({ top: 0 });
+    };
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<CrisisFallback />}>
+          <CommunityHost onClose={exitCommunity} />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
+  // Calm Skills Path (/?skills=1): guest-accessible 14-day journey,
+  // PIN-lock gated like Community/Companion. No OfflineNotice because
+  // CalmSkillsPath keeps the single CrisisPillStrip (1 tel:999 + Kaan).
+  if (!(user && pinLocked) && skillsRoute) {
+    const exitSkills = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('skills');
+      window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      setSkillsRoute(false);
+      window.scrollTo({ top: 0 });
+    };
+    const handleOpenSkillsPractice = (target: PracticeTarget) => {
+      exitSkills();
+      if (!user) {
+        writeGuestMode(true);
+        setGuestMode(true);
+        setAuthOpen(false);
+      }
+      if (target.kind === 'practice-technique') {
+        setPracticeLaunch((prev) => ({
+          section: 'techniques',
+          search: target.searchHint,
+          seq: prev.seq + 1,
+        }));
+        goTab('practice');
+      } else if (target.kind === 'practice-meditation') {
+        setPracticeLaunch((prev) => ({
+          section: 'meditations',
+          search: target.searchHint,
+          seq: prev.seq + 1,
+        }));
+        goTab('practice');
+      } else if (target.kind === 'practice-games') {
+        setPracticeLaunch((prev) => ({
+          section: 'games',
+          search: '',
+          seq: prev.seq + 1,
+        }));
+        goTab('practice');
+      } else if (target.kind === 'tab') {
+        goTab(target.tab);
+      } else if (target.kind === 'more') {
+        goMore(target.view);
+      }
+    };
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<LoadingFallback />}>
+          <CalmSkillsPath
+            onClose={exitSkills}
+            onOpenPractice={handleOpenSkillsPractice}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    );
   }
 
   if (adminRoute) {
@@ -765,7 +900,25 @@ function Shell() {
           <ThoughtJournal />
         );
       case 'practice':
-        return <PracticeStudio onSignIn={() => setAuthOpen(true)} />;
+        return (
+          <PracticeStudio
+            onSignIn={() => setAuthOpen(true)}
+            onOpenSkillsPath={() => {
+              const url = new URL(window.location.href);
+              url.searchParams.set('skills', '1');
+              window.history.pushState(
+                {},
+                '',
+                `${url.pathname}${url.search}${url.hash}`,
+              );
+              setSkillsRoute(true);
+              window.scrollTo({ top: 0 });
+            }}
+            initialSection={practiceLaunch.section}
+            initialSearch={practiceLaunch.search}
+            launchSeq={practiceLaunch.seq}
+          />
+        );
       case 'learn':
         return <LearningLibrary />;
       case 'chat':
@@ -857,6 +1010,17 @@ function Shell() {
         onNavToggle={() => setNavExpanded((expanded) => !expanded)}
         onPanic={openPanic}
         onEmergency={() => setShowEmergencyAlert(true)}
+        onCommunity={
+          COMMUNITY_ENABLED
+            ? () => {
+                const url = new URL(window.location.href);
+                url.searchParams.set('community', '1');
+                window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+                setCommunityRoute(true);
+                window.scrollTo({ top: 0 });
+              }
+            : undefined
+        }
         emergencyUid={user?.uid ?? null}
         emergencySenderName={user?.displayName ?? undefined}
         emergencySenderEmail={user?.email ?? undefined}

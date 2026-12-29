@@ -14,6 +14,8 @@ const budgets = {
   largestLazyChunk: budget(500),
   precache: budget(1200),
   crisisRoute: budget(50000),
+  companionChunk: budget(90000),
+  companionJsCss: budget(95000),
 };
 const build = {
   entry: 'assets/index-a.js',
@@ -23,6 +25,7 @@ const build = {
     'assets/index-a.js': 1000,
     'assets/PanicMode-b.js': 100,
     'assets/AIChat-c.js': 500,
+    'assets/CompanionHost-e.js': 400,
     'assets/index-d.css': 900,
     'crisis.html': 6000,
     'crisis.js': 800,

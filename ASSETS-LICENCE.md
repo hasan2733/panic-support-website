@@ -36,8 +36,8 @@ rights yourself.
 
 ## Companion fixed-line voice audio
 
-- **Files:** `public/companion/` fixed-line MP3s (252 lines: Joya/Joy ×
-  English/Bangla). `[PLACEHOLDER: confirm final paths/count]`
+- **Files:** `public/companion/` fixed-line MP3s (264 files counted
+  2026-12-29: Joya/Joy × English/Bangla). `[PLACEHOLDER: confirm final paths]`
 - **What they are:** synthetic speech, not recordings of any real
   person. Voices: Microsoft neural voices Aria and Andrew (English),
   Nabanita and Pradeep (Bangla, bn-BD). The app labels these voices as
@@ -62,8 +62,47 @@ rights yourself.
 ## Other audio
 
 Learn-chapter audio elsewhere in this repository follows the same
-posture as the companion voice option chosen above.
-`[PLACEHOLDER: link docs/AUDIO-LICENSING.md once updated]`
+posture as the companion voice option chosen above. See
+[docs/AUDIO-LICENSING.md](docs/AUDIO-LICENSING.md) for the current
+inventory, the 252-line fixed-voice manifest, and the dry-run
+regeneration/validation pipeline. The voice-route decision above
+remains pending; the pipeline does not change it.
+
+## Companion 3D models — Joya and Joy (opt-in beta, not default)
+
+- **Files:** `public/companion/3d/joya.glb.b64` (1.93 MB) and
+  `public/companion/3d/joy.glb.b64` (1.68 MB). Lazy-loaded only if the
+  user opts in to 3D; never precached. The shipped 2.5D portraits
+  remain the default and fallback. Full build/provenance record:
+  `docs/companion-3d-avatar.md`.
+- **What they are:** original fictional Bengali adult characters,
+  built parametrically by the maintainer in Blender 4.2.8 with the
+  MPFB2 add-on (add-on code GPLv3, used at build time only; no MPFB
+  code ships in the app). Not based on any real person's photo,
+  scan or likeness. No anime/VRoid, Mixamo, MetaHuman, Ready
+  Player Me, Rocketbox or marketplace models are used.
+- **Base assets (CC0 1.0, no attribution required):** MPFB2 bundled
+  base mesh/targets; MakeHuman system assets (hair `long01` /
+  `short02`, high-poly eyes, eyebrows, eyelashes, teeth, tongue,
+  Joy skin `young_asian_male`); Skins 01 pack (Joya skin
+  `cutoff3d_indian_female_enhanced`); Shirts 01 pack (Joy polo
+  `namuhekam_male_polo_shirt`); Dress 01 pack (Joya kurti-top
+  geometry from `toigo_shift_dress`); Visemes 02 and Faceunits 01
+  packs (face morph targets). Source:
+  files.makehumancommunity.org asset packs (CC0 stated on the pack
+  pages; per-asset CC0 headers verified in-file where present —
+  the Indian-female skin's `.mhmat` carries no in-file header, so
+  reliance there is on the Skins 01 pack page).
+- **Original work on top:** recorded parametric slider values,
+  retoned skin/hair/eye textures, original kurti jamdani-motif and
+  polo repaint textures, posed/cropped bust geometry. Credits line
+  shipped with the feature if it leaves beta: "Joya and Joy are
+  original fictional characters built from CC0 MakeHuman/MPFB
+  assets; their voices are AI-generated."
+- **Redistribution posture:** the CC0 base assets may be reused by
+  anyone under CC0; the character designs as assembled are project
+  assets under the same posture as the portraits above — replace
+  them in forks rather than assuming a grant.
 
 ## Provenance records
 
@@ -77,7 +116,7 @@ terms URLs/dates relied on are kept by the maintainer.
 - [ ] Voice option chosen and recorded by Abid (V2 grey acceptance or V1 regeneration).
 - [ ] File lists/paths confirmed against the committed tree.
 - [ ] Portrait AI marking/metadata check done.
-- [ ] README licence section links to this file.
+- [x] README licence section links to this file (2026-12-29, wording approval still pending).
 - [ ] Re-check Muse terms and Azure Product Terms on any
       commercialisation.
 

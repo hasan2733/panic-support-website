@@ -27,3 +27,9 @@ Thumbs.db
 # Playwright visual regression (#337)
 playwright-report/
 test-results/
+
+# Companion POC/evidence, not shipped (2.5D ships)
+voice-samples/
+avatar3d-poc.html
+public/companion3d-poc/
+docs/companion-3d-poc.md

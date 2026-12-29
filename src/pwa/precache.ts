@@ -92,20 +92,59 @@ export function selectPrecacheAssets(
     ) ||
     /(^|\/)[Cc]ompanion[^/]*\.(js|css)$/.test(e.fileName) ||
     /(^|\/)companion\//.test(e.fileName);
+  const isCommunity = (e: BundleEntryLike) =>
+    (e.facadeModuleId ?? '').replace(/\\/g, '/').includes('/src/features/community/') ||
+    (e.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').includes('/src/features/community/'),
+    ) ||
+    /(^|\/)[Cc]ommunity[^/]*\.(js|css)$/.test(e.fileName) ||
+    /(^|\/)community\//.test(e.fileName);
   const seeds = entries.filter(
     (e) =>
       e.type === 'chunk' &&
       !isCompanion(e) &&
+      !isCommunity(e) &&
       (e.isEntry || isPanic(e) || isPanicChild(e)),
   );
   if (!seeds.some(isPanic)) {
     throw new Error('PWA precache: PanicMode chunk not found in bundle');
   }
+  // Loud contamination guard: a shell seed that statically imports
+  // (or has merged in) companion or community code is a build error,
+  // not a silent skip — both must stay lazy and unprecached.
+  const companionFiles = new Set(
+    entries.filter(isCompanion).map((e) => e.fileName),
+  );
+  const communityFiles = new Set(
+    entries.filter(isCommunity).map((e) => e.fileName),
+  );
+  for (const seed of entries.filter(
+    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e) || isPanicChild(e)),
+  )) {
+    const merged = (seed.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').includes('/src/features/companion/'),
+    );
+    const imported = (seed.imports ?? []).some((f) => companionFiles.has(f));
+    if (merged || imported) {
+      throw new Error(
+        `PWA precache: shell chunk ${seed.fileName} statically pulls in companion code; keep the companion lazy`,
+      );
+    }
+    const mergedCommunity = (seed.moduleIds ?? []).some((id) =>
+      id.replace(/\\/g, '/').includes('/src/features/community/'),
+    );
+    const importedCommunity = (seed.imports ?? []).some((f) => communityFiles.has(f));
+    if (mergedCommunity || importedCommunity) {
+      throw new Error(
+        `PWA precache: shell chunk ${seed.fileName} statically pulls in community code; keep community lazy`,
+      );
+    }
+  }
   const picked = new Set<string>();
   const queue = [...seeds];
   while (queue.length) {
     const entry = queue.pop()!;
-    if (picked.has(entry.fileName) || isCompanion(entry)) continue;
+    if (picked.has(entry.fileName) || isCompanion(entry) || isCommunity(entry)) continue;
     picked.add(entry.fileName);
     for (const dep of entry.imports ?? []) {
       const depEntry = bundle[dep];
@@ -125,7 +164,7 @@ export function selectPrecacheAssets(
   }
   for (const e of entries) {
     if (e.type !== 'asset' || !e.fileName.endsWith('.css')) continue;
-    if (isCompanion(e)) continue;
+    if (isCompanion(e) || isCommunity(e)) continue;
     if (importedCss.size === 0 || importedCss.has(e.fileName)) {
       picked.add(e.fileName);
     }
@@ -433,19 +472,9 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '          cached = undefined;',
     '        }',
     '        if (cached) {',
-    '          // corpus.json is the one non-immutable pack file:',
-    '          // stale-while-revalidate online, replace only on 200',
-    '          // basic, and only if the pack still exists (a purge',
-    '          // must never be resurrected by a late revalidate).',
-    "          if (url.pathname === '/companion/corpus.json') {",
-    '            event.waitUntil(fetch(request).then(async (response) => {',
-    "              if (response.status !== 200 || response.type !== 'basic') return;",
-    '              const names = await caches.keys();',
-    '              if (!names.includes(COMPANION_CACHE)) return;',
-    '              const still = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
-    '              if (still) await cache.put(request, response.clone());',
-    '            }).catch(() => {}));',
-    '          }',
+    '          // Cache-first only: no stale-while-revalidate, so a',
+    '          // low-data user never spends data revalidating the',
+    '          // corpus; explicit re-download replaces it.',
     '          return cached;',
     '        }',
     '        try {',
@@ -607,6 +636,20 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '      );',
     '      return;',
     '    }',
+    '',
+    '  // Companion chunk: pack cache only (explicit offline download),',
+    '  // never the shell runtime cache — opening the companion must not',
+    '  // silently store it. Network otherwise, without caching.',
+    "  if (/^\\/assets\\/[^/]*[Cc]ompanion[^/]*\\.js$/.test(url.pathname)) {",
+    '    event.respondWith(',
+    '      caches.open(COMPANION_CACHE).then(async (cache) => {',
+    '        const cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
+    '        if (cached) return cached;',
+    '        return fetch(request);',
+    '      }),',
+    '    );',
+    '    return;',
+    '  }',
     '',
     '  const cacheable =',
     '    PRECACHE.includes(url.pathname) ||',

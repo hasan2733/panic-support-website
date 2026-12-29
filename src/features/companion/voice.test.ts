@@ -1,11 +1,12 @@
 // @ts-expect-error node builtins have no types in this project
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 // @ts-expect-error node builtins have no types in this project
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SCRIPT_LINES } from './scriptLibrary';
 import {
   SCRIPT_AUDIO_GROUPS,
+  SPEECH_CHUNK_PAUSE_MS,
   lineAudioUrl,
   scriptAudioGroup,
   scriptAudioUrl,
@@ -50,9 +51,7 @@ describe('fixed script audio pack', () => {
           const url = lineAudioUrl(companion, lang, line);
           if (!url) continue;
           files += 1;
-          expect(existsSync(join('public', url)), url).toBe(
-            true,
-          );
+          expect(existsSync(join('public', url)), url).toBe(true);
         }
       }
     }
@@ -84,37 +83,253 @@ describe('fixed script audio pack', () => {
 import { SPEECH_PACE_RATE, pickVoice, speakDynamic } from './voice';
 import { vi } from 'vitest';
 describe('voice picking scoring (VP-01..24)', () => {
-  const CASES: [string, 'joya'|'joy', 'en'|'bn', {name:string;lang:string;localService?:boolean}[], string|null][] = [
-  ["VP-01","joy","en",[{"name": "Google UK English Female", "lang": "en-GB"}, {"name": "Google UK English Male", "lang": "en-GB"}],"Google UK English Male"],
-  ["VP-02","joya","en",[{"name": "Google UK English Male", "lang": "en-GB"}, {"name": "Google UK English Female", "lang": "en-GB"}],"Google UK English Female"],
-  ["VP-03","joya","bn",[{"name": "Microsoft Tanishaa Online (Natural)", "lang": "bn-IN"}, {"name": "Microsoft Nabanita Online (Natural)", "lang": "bn-BD"}],"Microsoft Nabanita Online (Natural)"],
-  ["VP-04","joy","bn",[{"name": "Microsoft Bashkar Online (Natural)", "lang": "bn-IN"}, {"name": "Microsoft Pradeep Online (Natural)", "lang": "bn-BD"}],"Microsoft Pradeep Online (Natural)"],
-  ["VP-05","joya","bn",[{"name": "Google US English", "lang": "en-US"}, {"name": "Samantha", "lang": "en-US"}],null],
-  ["VP-06","joy","en",[{"name": "Microsoft Nabanita Online (Natural)", "lang": "bn-BD"}],null],
-  ["VP-07","joya","en",[{"name": "Microsoft Zira Desktop", "lang": "en-US"}, {"name": "Microsoft Aria Online (Natural)", "lang": "en-US"}],"Microsoft Aria Online (Natural)"],
-  ["VP-08","joy","en",[{"name": "Microsoft David Desktop", "lang": "en-US"}, {"name": "Microsoft Andrew Online (Natural)", "lang": "en-US"}],"Microsoft Andrew Online (Natural)"],
-  ["VP-09","joya","en",[{"name": "Daniel", "lang": "en-GB"}, {"name": "Samantha", "lang": "en-US"}],"Samantha"],
-  ["VP-10","joy","en",[{"name": "Samantha", "lang": "en-US"}, {"name": "Daniel", "lang": "en-GB"}],"Daniel"],
-  ["VP-11","joya","bn",[{"name": "\u09ac\u09be\u0982\u09b2\u09be", "lang": "bn_BD"}, {"name": "\u09ac\u09be\u0982\u09b2\u09be", "lang": "bn_IN"}],"bn_BD"],
-  ["VP-12","joy","bn",[{"name": "Bengali", "lang": "bn-IN"}, {"name": "Bengali (Bangladesh)", "lang": "bn-BD"}],"Bengali (Bangladesh)"],
-  ["VP-13","joya","bn",[{"name": "Microsoft Pradeep Online (Natural)", "lang": "bn-BD"}, {"name": "Microsoft Tanishaa Online (Natural)", "lang": "bn-IN"}],"Microsoft Tanishaa Online (Natural)"],
-  ["VP-14","joy","bn",[{"name": "Microsoft Nabanita Online (Natural)", "lang": "bn-BD"}, {"name": "Microsoft Bashkar Online (Natural)", "lang": "bn-IN"}],"Microsoft Bashkar Online (Natural)"],
-  ["VP-15","joya","en",[{"name": "Microsoft Maria Online (Natural)", "lang": "en-US"}, {"name": "Microsoft Zira Desktop", "lang": "en-US"}],"Microsoft Zira Desktop"],
-  ["VP-16","joya","en",[],null],
-  ["VP-17","joy","en",[{"name": "Google US English", "lang": "en-US"}],"Google US English"],
-  ["VP-18","joya","en",[{"name": "Karen", "lang": "en-AU"}, {"name": "Moira", "lang": "en-IE"}],"Karen"],
-  ["VP-19","joy","en",[{"name": "Rishi", "lang": "en-IN"}, {"name": "Karen", "lang": "en-AU"}],"Rishi"],
-  ["VP-20","joya","bn",[{"name": "Google \u09ac\u09be\u0982\u09b2\u09be", "lang": "bn-IN"}],"Google \u09ac\u09be\u0982\u09b2\u09be"],
-  ["VP-21","joya","en",[{"name": "Microsoft Jenny Online (Natural)", "lang": "en-US"}, {"name": "Microsoft Aria Online (Natural)", "lang": "en-US"}],"Microsoft Jenny Online (Natural)"],
-  ["VP-22","joy","en",[{"name": "Female Male Voice", "lang": "en-US"}, {"name": "Google US English", "lang": "en-US"}],"Google US English"],
-  ["VP-23","joya","bn",[{"name": "Nabanita", "lang": "bn-BD", "localService": true}, {"name": "Microsoft Nabanita Online (Natural)", "lang": "bn-BD", "localService": false}],"Microsoft Nabanita Online (Natural)"],
-  ["VP-24","joy","en",[{"name": "Microsoft Christopher Online (Natural)", "lang": "en-US"}, {"name": "Microsoft David Desktop", "lang": "en-US"}],"Microsoft Christopher Online (Natural)"]
+  const CASES: [
+    string,
+    'joya' | 'joy',
+    'en' | 'bn',
+    { name: string; lang: string; localService?: boolean }[],
+    string | null,
+  ][] = [
+    [
+      'VP-01',
+      'joy',
+      'en',
+      [
+        { name: 'Google UK English Female', lang: 'en-GB' },
+        { name: 'Google UK English Male', lang: 'en-GB' },
+      ],
+      'Google UK English Male',
+    ],
+    [
+      'VP-02',
+      'joya',
+      'en',
+      [
+        { name: 'Google UK English Male', lang: 'en-GB' },
+        { name: 'Google UK English Female', lang: 'en-GB' },
+      ],
+      'Google UK English Female',
+    ],
+    [
+      'VP-03',
+      'joya',
+      'bn',
+      [
+        { name: 'Microsoft Tanishaa Online (Natural)', lang: 'bn-IN' },
+        { name: 'Microsoft Nabanita Online (Natural)', lang: 'bn-BD' },
+      ],
+      'Microsoft Nabanita Online (Natural)',
+    ],
+    [
+      'VP-04',
+      'joy',
+      'bn',
+      [
+        { name: 'Microsoft Bashkar Online (Natural)', lang: 'bn-IN' },
+        { name: 'Microsoft Pradeep Online (Natural)', lang: 'bn-BD' },
+      ],
+      'Microsoft Pradeep Online (Natural)',
+    ],
+    [
+      'VP-05',
+      'joya',
+      'bn',
+      [
+        { name: 'Google US English', lang: 'en-US' },
+        { name: 'Samantha', lang: 'en-US' },
+      ],
+      null,
+    ],
+    [
+      'VP-06',
+      'joy',
+      'en',
+      [{ name: 'Microsoft Nabanita Online (Natural)', lang: 'bn-BD' }],
+      null,
+    ],
+    [
+      'VP-07',
+      'joya',
+      'en',
+      [
+        { name: 'Microsoft Zira Desktop', lang: 'en-US' },
+        {
+          name: 'Microsoft Aria Online (Natural)',
+          lang: 'en-US',
+          localService: true,
+        },
+      ],
+      'Microsoft Aria Online (Natural)',
+    ],
+    [
+      'VP-08',
+      'joy',
+      'en',
+      [
+        { name: 'Microsoft David Desktop', lang: 'en-US' },
+        { name: 'Microsoft Andrew Online (Natural)', lang: 'en-US' },
+      ],
+      'Microsoft Andrew Online (Natural)',
+    ],
+    [
+      'VP-09',
+      'joya',
+      'en',
+      [
+        { name: 'Daniel', lang: 'en-GB' },
+        { name: 'Samantha', lang: 'en-US' },
+      ],
+      'Samantha',
+    ],
+    [
+      'VP-10',
+      'joy',
+      'en',
+      [
+        { name: 'Samantha', lang: 'en-US' },
+        { name: 'Daniel', lang: 'en-GB' },
+      ],
+      'Daniel',
+    ],
+    [
+      'VP-11',
+      'joya',
+      'bn',
+      [
+        { name: '\u09ac\u09be\u0982\u09b2\u09be', lang: 'bn_BD' },
+        { name: '\u09ac\u09be\u0982\u09b2\u09be', lang: 'bn_IN' },
+      ],
+      'bn_BD',
+    ],
+    [
+      'VP-12',
+      'joy',
+      'bn',
+      [
+        { name: 'Bengali', lang: 'bn-IN' },
+        { name: 'Bengali (Bangladesh)', lang: 'bn-BD' },
+      ],
+      'Bengali (Bangladesh)',
+    ],
+    [
+      'VP-13',
+      'joya',
+      'bn',
+      [
+        { name: 'Microsoft Pradeep Online (Natural)', lang: 'bn-BD' },
+        { name: 'Microsoft Tanishaa Online (Natural)', lang: 'bn-IN' },
+      ],
+      'Microsoft Tanishaa Online (Natural)',
+    ],
+    [
+      'VP-14',
+      'joy',
+      'bn',
+      [
+        { name: 'Microsoft Nabanita Online (Natural)', lang: 'bn-BD' },
+        { name: 'Microsoft Bashkar Online (Natural)', lang: 'bn-IN' },
+      ],
+      'Microsoft Bashkar Online (Natural)',
+    ],
+    [
+      'VP-15',
+      'joya',
+      'en',
+      [
+        { name: 'Microsoft Maria Online (Natural)', lang: 'en-US' },
+        { name: 'Microsoft Zira Desktop', lang: 'en-US' },
+      ],
+      'Microsoft Zira Desktop',
+    ],
+    ['VP-16', 'joya', 'en', [], null],
+    [
+      'VP-17',
+      'joy',
+      'en',
+      [{ name: 'Google US English', lang: 'en-US' }],
+      'Google US English',
+    ],
+    [
+      'VP-18',
+      'joya',
+      'en',
+      [
+        { name: 'Karen', lang: 'en-AU' },
+        { name: 'Moira', lang: 'en-IE' },
+      ],
+      'Karen',
+    ],
+    [
+      'VP-19',
+      'joy',
+      'en',
+      [
+        { name: 'Rishi', lang: 'en-IN' },
+        { name: 'Karen', lang: 'en-AU' },
+      ],
+      'Rishi',
+    ],
+    [
+      'VP-20',
+      'joya',
+      'bn',
+      [{ name: 'Google \u09ac\u09be\u0982\u09b2\u09be', lang: 'bn-IN' }],
+      'Google \u09ac\u09be\u0982\u09b2\u09be',
+    ],
+    [
+      'VP-21',
+      'joya',
+      'en',
+      [
+        { name: 'Microsoft Jenny Online (Natural)', lang: 'en-US' },
+        { name: 'Microsoft Aria Online (Natural)', lang: 'en-US' },
+      ],
+      'Microsoft Jenny Online (Natural)',
+    ],
+    [
+      'VP-22',
+      'joy',
+      'en',
+      [
+        { name: 'Female Male Voice', lang: 'en-US' },
+        { name: 'Google US English', lang: 'en-US' },
+      ],
+      'Google US English',
+    ],
+    [
+      'VP-23',
+      'joya',
+      'bn',
+      [
+        { name: 'Nabanita', lang: 'bn-BD', localService: true },
+        {
+          name: 'Microsoft Nabanita Online (Natural)',
+          lang: 'bn-BD',
+          localService: false,
+        },
+      ],
+      'Microsoft Nabanita Online (Natural)',
+    ],
+    [
+      'VP-24',
+      'joy',
+      'en',
+      [
+        { name: 'Microsoft Christopher Online (Natural)', lang: 'en-US' },
+        { name: 'Microsoft David Desktop', lang: 'en-US' },
+      ],
+      'Microsoft Christopher Online (Natural)',
+    ],
   ];
   it('24/24: exact gender tokens, bn-BD>bn-IN, approved names, no fake language', () => {
     const failures: string[] = [];
     for (const [id, companion, lang, voices, expected] of CASES) {
       const picked = pickVoice(voices, companion, lang);
-      const got = picked ? (expected?.startsWith('bn_') ? picked.lang : picked.name) : null;
+      const got = picked
+        ? expected?.startsWith('bn_')
+          ? picked.lang
+          : picked.name
+        : null;
       if (got !== expected) failures.push(`${id}: got ${got} want ${expected}`);
     }
     expect(failures).toEqual([]);
@@ -127,8 +342,17 @@ describe('voice picking scoring (VP-01..24)', () => {
     } | null = null;
     const cancel = vi.fn();
     vi.stubGlobal('speechSynthesis', {
-      getVoices: () => [{ name: 'Microsoft Aria Online (Natural)', lang: 'en-US' }],
-      speak: (u: { rate: number; onboundary?: (e: { charIndex: number }) => void }) => {
+      getVoices: () => [
+        {
+          name: 'Microsoft Aria Online (Natural)',
+          lang: 'en-US',
+          localService: true,
+        },
+      ],
+      speak: (u: {
+        rate: number;
+        onboundary?: (e: { charIndex: number }) => void;
+      }) => {
         captured = u;
       },
       cancel,
@@ -160,7 +384,9 @@ describe('voice picking scoring (VP-01..24)', () => {
       );
       expect(outcome).toBe('speaking');
       expect(captured!.rate).toBe(SPEECH_PACE_RATE['panic-guide']);
-      expect(SPEECH_PACE_RATE['panic-guide']).toBeLessThan(SPEECH_PACE_RATE.greeting);
+      expect(SPEECH_PACE_RATE['panic-guide']).toBeLessThan(
+        SPEECH_PACE_RATE.greeting,
+      );
       expect(SPEECH_PACE_RATE.crisis).toBeLessThan(SPEECH_PACE_RATE.greeting);
       captured!.onboundary?.({ charIndex: 10 });
       expect(progress.some((p) => p > 0.4 && p < 0.6)).toBe(true);
@@ -171,5 +397,852 @@ describe('voice picking scoring (VP-01..24)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+import {
+  VadDetector,
+  configureVoiceProviders,
+  createStreamingSpeaker,
+  detectVoiceCapability,
+  googleTranslateTtsUrl,
+  isApprovedNeuralVoice,
+  isEdgeBrowser,
+  planDynamicRoute,
+  splitSentences,
+} from './voice';
+
+describe('provider routing (natural voice, honest fallback)', () => {
+  it('device voice first; BN without device voice falls to Google, never English TTS', () => {
+    const optIn = {
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+      allowGoogleTranslate: true,
+    };
+    expect(
+      planDynamicRoute({ lang: 'bn', hasDeviceVoice: true, config: optIn }),
+    ).toEqual(['device', 'google-translate']);
+    expect(
+      planDynamicRoute({ lang: 'bn', hasDeviceVoice: false, config: optIn }),
+    ).toEqual(['google-translate']);
+    // Default is opt-in: no Google route without consent.
+    expect(planDynamicRoute({ lang: 'bn', hasDeviceVoice: false })).toEqual([
+      'none',
+    ]);
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        hasDeviceVoice: false,
+        config: optIn,
+        lowData: true,
+      }),
+    ).toEqual(['none']);
+  });
+
+  it('configured exact-voice proxies outrank Google; crisis never leaves device', () => {
+    const config = {
+      edgeProxyUrl: 'https://proxy.example/edge',
+      azureProxyUrl: 'https://proxy.example/azure',
+      allowGoogleTranslate: true,
+    };
+    expect(
+      planDynamicRoute({ lang: 'bn', hasDeviceVoice: false, config }),
+    ).toEqual(['edge-proxy', 'azure-proxy', 'google-translate']);
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        hasDeviceVoice: false,
+        pace: 'crisis',
+        config,
+      }),
+    ).toEqual(['none']);
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        hasDeviceVoice: true,
+        pace: 'crisis',
+        config,
+      }),
+    ).toEqual(['device']);
+  });
+
+  it('offline or Google disabled with no device voice = no route (caption only)', () => {
+    expect(
+      planDynamicRoute({ lang: 'bn', hasDeviceVoice: false, online: false }),
+    ).toEqual(['none']);
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        hasDeviceVoice: false,
+        config: {
+          edgeProxyUrl: null,
+          azureProxyUrl: null,
+          allowGoogleTranslate: false,
+        },
+      }),
+    ).toEqual(['none']);
+  });
+
+  it('Edge native approved neural voices are detected', () => {
+    const nabanita = {
+      name: 'Microsoft Nabanita Online (Natural) - Bengali (Bangladesh)',
+      lang: 'bn-BD',
+    };
+    expect(isApprovedNeuralVoice(nabanita, 'joya', 'bn')).toBe(true);
+    expect(isApprovedNeuralVoice(nabanita, 'joy', 'bn')).toBe(false);
+    expect(
+      isApprovedNeuralVoice(
+        { name: 'Microsoft David Desktop', lang: 'en-US' },
+        'joy',
+        'en',
+      ),
+    ).toBe(false);
+    expect(
+      isEdgeBrowser('Mozilla/5.0 Chrome/143 Safari/537.36 Edg/143.0'),
+    ).toBe(true);
+    expect(isEdgeBrowser('Mozilla/5.0 Chrome/143 Mobile Safari/537.36')).toBe(
+      false,
+    );
+    const cap = detectVoiceCapability([nabanita], 'joya', 'bn', {
+      userAgent: 'Edg/143.0',
+      allowOnlineVoice: true,
+    });
+    expect(cap.approvedNeural).toBe(true);
+    expect(cap.edgeBrowser).toBe(true);
+    expect(cap.plan[0]).toBe('device');
+    // Fail-closed: without explicit online consent an online-only
+    // voice (localService not true) is not a device voice and no
+    // cloud route is planned.
+    const gated = detectVoiceCapability([nabanita], 'joya', 'bn', {
+      userAgent: 'Edg/143.0',
+    });
+    expect(gated.deviceVoice).toBeNull();
+    expect(gated.plan).toEqual(['none']);
+    const crisis = detectVoiceCapability([nabanita], 'joya', 'bn', {
+      allowOnlineVoice: true,
+      pace: 'crisis',
+    });
+    expect(crisis.deviceVoice).toBeNull();
+    expect(crisis.plan).toEqual(['none']);
+  });
+
+  it('google URL carries tl=bn and the exact chunk text', () => {
+    const url = googleTranslateTtsUrl('আমি পাশে আছি।', 'bn');
+    expect(url).toContain('tl=bn');
+    expect(decodeURIComponent(url.split('&q=')[1])).toBe('আমি পাশে আছি।');
+  });
+});
+
+describe('sentence chunking', () => {
+  it('splits Bangla on danda and English on full stops', () => {
+    expect(splitSentences('আমি পাশে আছি। ধীরে শ্বাস নিন।')).toEqual([
+      'আমি পাশে আছি।',
+      'ধীরে শ্বাস নিন।',
+    ]);
+    expect(splitSentences('I am here. Breathe slowly!')).toEqual([
+      'I am here.',
+      'Breathe slowly!',
+    ]);
+  });
+
+  it('long sentences chunk under the limit without losing words', () => {
+    const long = 'word '.repeat(80).trim() + '.';
+    const chunks = splitSentences(long, 180);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(180);
+    expect(chunks.join(' ').replace(/\s+/g, ' ')).toBe(long);
+  });
+});
+
+describe('VAD state machine', () => {
+  it('speech-start once, silence-end after endpoint, blips ignored', () => {
+    const events: string[] = [];
+    const vad = new VadDetector({
+      threshold: 0.02,
+      silenceMs: 900,
+      minSpeechMs: 180,
+      onSpeechStart: () => events.push('start'),
+      onSilenceEnd: () => events.push('end'),
+    });
+    expect(vad.feed(0.001, 0)).toBeNull();
+    // confirmMs 220: sustained speech before barge-in fires.
+    expect(vad.feed(0.1, 100)).toBeNull();
+    expect(vad.feed(0.1, 400)).toBe('speech-start');
+    expect(vad.feed(0.001, 800)).toBeNull();
+    expect(vad.feed(0.001, 1400)).toBe('silence-end');
+    // 50ms blip: no barge-in, no turn endpoint.
+    expect(vad.feed(0.1, 2000)).toBeNull();
+    expect(vad.feed(0.001, 3000)).toBeNull();
+    expect(events).toEqual(['start', 'end']);
+  });
+});
+
+describe('speakDynamic routing in a browser-like stub', () => {
+  class FakeAudio {
+    static instances: FakeAudio[] = [];
+    preload = '';
+    playbackRate = 1;
+    preservesPitch = true;
+    duration = 2;
+    currentTime = 0;
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    paused = false;
+    constructor(public src: string) {
+      FakeAudio.instances.push(this);
+    }
+    play() {
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+    removeAttribute() {}
+  }
+
+  const stubBrowser = (
+    voices: { name: string; lang: string; localService?: boolean }[],
+  ) => {
+    configureVoiceProviders({ allowGoogleTranslate: true });
+    const utterances: { text: string }[] = [];
+    voices = voices.map((v) => ({ localService: true, ...v }));
+    vi.stubGlobal('Audio', FakeAudio);
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => voices,
+      speak: (u: { text: string }) => utterances.push(u),
+      cancel: vi.fn(),
+      resume: vi.fn(),
+      paused: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        rate = 1;
+        pitch = 1;
+        lang = '';
+        voice: unknown = null;
+        onstart: unknown = null;
+        onend: unknown = null;
+        onerror: unknown = null;
+        onboundary: unknown = null;
+        constructor(public text: string) {}
+      },
+    );
+    return utterances;
+  };
+
+  it('BN reply with only an English device voice speaks via Google BN, never the English voice', async () => {
+    FakeAudio.instances = [];
+    const utterances = stubBrowser([
+      { name: 'Google US English', lang: 'en-US' },
+    ]);
+    try {
+      const routes: string[] = [];
+      const { outcome, plan } = speakDynamic(
+        'আমি আপনার পাশে আছি।',
+        'joya',
+        'bn',
+        { onRoute: (r) => routes.push(r) },
+        'normal',
+        { allowOnlineVoice: true },
+      );
+      expect(outcome).toBe('speaking');
+      expect(plan).toEqual(['google-translate']);
+      expect(utterances).toHaveLength(0);
+      await vi.waitFor(() =>
+        expect(FakeAudio.instances.length).toBeGreaterThan(0),
+      );
+      expect(FakeAudio.instances[0].src).toContain('tl=bn');
+      expect(routes).toContain('google-translate');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('BN crisis pace with no Bangla voice does not go to cloud', () => {
+    FakeAudio.instances = [];
+    stubBrowser([{ name: 'Google US English', lang: 'en-US' }]);
+    try {
+      const { outcome, plan } = speakDynamic(
+        'নিরাপদ না লাগলে ৯৯৯-এ কল করুন।',
+        'joya',
+        'bn',
+        {},
+        'crisis',
+      );
+      expect(outcome).toBe('no-bangla-voice');
+      expect(plan).toEqual(['none']);
+      expect(FakeAudio.instances).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('async empty voice list reports no-Bangla-voice, not a generic error', async () => {
+    FakeAudio.instances = [];
+    stubBrowser([]);
+    try {
+      const onNoVoice = vi.fn();
+      const onError = vi.fn();
+      speakDynamic('আমি পাশে আছি।', 'joy', 'bn', { onNoVoice, onError });
+      await vi.waitFor(() => expect(onNoVoice).toHaveBeenCalledWith('no-bangla-voice'), { timeout: 2000 });
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('EN multi-sentence reply chunks into sequential utterances; stop cancels instantly', () => {
+    const utterances = stubBrowser([
+      {
+        name: 'Microsoft Aria Online (Natural)',
+        lang: 'en-US',
+        localService: true,
+      },
+    ]);
+    try {
+      const { outcome, handle } = speakDynamic(
+        'I am here with you. Breathe slowly.',
+        'joya',
+        'en',
+      );
+      expect(outcome).toBe('speaking');
+      expect(utterances).toHaveLength(1);
+      expect(utterances[0].text).toBe('I am here with you.');
+      handle.stop();
+      const synth = window.speechSynthesis as unknown as {
+        cancel: ReturnType<typeof vi.fn>;
+      };
+      expect(synth.cancel).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('Google audio error falls through to onError (caption stays)', async () => {
+    FakeAudio.instances = [];
+    stubBrowser([{ name: 'Google US English', lang: 'en-US' }]);
+    try {
+      const onError = vi.fn();
+      const onEnd = vi.fn();
+      speakDynamic('আমি পাশে আছি।', 'joy', 'bn', { onError, onEnd }, 'normal', {
+        allowOnlineVoice: true,
+      });
+      await vi.waitFor(() => expect(FakeAudio.instances.length).toBe(1));
+      // Joy over the single Google voice: slower pace only, pitch
+      // preserved so Bangla stays intelligible (not muffled).
+      expect(FakeAudio.instances[0].playbackRate).toBe(0.9);
+      expect(FakeAudio.instances[0].preservesPitch).toBe(true);
+      FakeAudio.instances[0].onerror?.();
+      expect(onError).toHaveBeenCalled();
+      expect(onEnd).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('configured edge proxy is used with the exact approved voice name', async () => {
+    FakeAudio.instances = [];
+    stubBrowser([{ name: 'Google US English', lang: 'en-US' }]);
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      blob: async () => new Blob(['x'], { type: 'audio/mpeg' }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: () => 'blob:fake',
+      revokeObjectURL: vi.fn(),
+    });
+    configureVoiceProviders({ edgeProxyUrl: 'https://proxy.example/tts' });
+    try {
+      const { plan } = speakDynamic(
+        'আমি পাশে আছি।',
+        'joy',
+        'bn',
+        {},
+        'normal',
+        { allowOnlineVoice: true },
+      );
+      expect(plan[0]).toBe('edge-proxy');
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const body = JSON.parse(
+        (fetchMock.mock.calls as unknown as [string, { body: string }][])[0][1]
+          .body,
+      );
+      expect(body.voice).toBe('bn-BD-PradeepNeural');
+      expect(body.text).toBe('আমি পাশে আছি।');
+    } finally {
+      configureVoiceProviders({ edgeProxyUrl: null });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('streaming speaker speaks complete sentences as they arrive, stop = barge-in', () => {
+    const utterances = stubBrowser([
+      { name: 'Microsoft Andrew Online (Natural)', lang: 'en-US' },
+    ]);
+    try {
+      const speaker = createStreamingSpeaker('joy', 'en');
+      speaker.push('I am here with you. Breathe ');
+      expect(utterances).toHaveLength(1);
+      expect(utterances[0].text).toBe('I am here with you.');
+      speaker.stop();
+      expect(speaker.speaking).toBe(false);
+      speaker.push('slowly.');
+      expect(utterances).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+import {
+  LIVE_MIC_CONSTRAINTS,
+  clearSpeechDedupe,
+  createSpeechOwner,
+  introSpeechKey,
+  liveMicVadGate,
+  playFixedLine,
+  playScriptLine,
+  resolveVoiceAutoOn,
+  startLiveMic,
+} from './voice';
+import { afterEach } from 'vitest';
+
+describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
+  class FakeAudio2 {
+    static instances: FakeAudio2[] = [];
+    preload = '';
+    playbackRate = 1;
+    preservesPitch = true;
+    volume = 1;
+    duration = 2;
+    currentTime = 0;
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(public src: string) {
+      FakeAudio2.instances.push(this);
+    }
+    play() {
+      return Promise.resolve();
+    }
+    pause() {}
+    removeAttribute() {}
+  }
+
+  const stub = (
+    voices: { name: string; lang: string; localService?: boolean }[],
+    order?: string[],
+  ) => {
+    FakeAudio2.instances = [];
+    clearSpeechDedupe();
+    configureVoiceProviders({
+      allowGoogleTranslate: true,
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+    });
+    const utterances: { text: string }[] = [];
+    vi.stubGlobal('Audio', FakeAudio2);
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => voices,
+      speak: (u: { text: string }) => {
+        order?.push('speak');
+        utterances.push(u);
+      },
+      cancel: vi.fn(),
+      resume: vi.fn(),
+      paused: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        rate = 1;
+        pitch = 1;
+        lang = '';
+        voice: unknown = null;
+        onstart: unknown = null;
+        onend: unknown = null;
+        onerror: unknown = null;
+        onboundary: unknown = null;
+        constructor(public text: string) {}
+      },
+    );
+    return utterances;
+  };
+
+  afterEach(() => {
+    configureVoiceProviders({
+      allowGoogleTranslate: false,
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+    });
+    clearSpeechDedupe();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('firebase sends no-referrer (Google BN route 404s with a Referer) and allows translate media', () => {
+    const firebase = readFileSync('firebase.json', 'utf8');
+    expect(firebase).toContain('"value": "no-referrer"');
+    expect(firebase).toContain('https://translate.google.com');
+    expect(firebase).toContain('microphone=(self)');
+  });
+
+  it('auto-on: stored prefs never flipped; first-run choice is the consent', () => {
+    expect(
+      resolveVoiceAutoOn({
+        storedPrefs: { muted: true, onlineVoice: false },
+        choice: 'start-with-voice',
+      }),
+    ).toEqual({
+      onlineVoice: false,
+      muted: true,
+      speakGreeting: false,
+      consentRecorded: true,
+    });
+    expect(
+      resolveVoiceAutoOn({ storedPrefs: null, choice: 'start-with-voice' }),
+    ).toEqual({
+      onlineVoice: true,
+      muted: false,
+      speakGreeting: true,
+      consentRecorded: true,
+    });
+    expect(
+      resolveVoiceAutoOn({ storedPrefs: null, choice: 'device-only' }),
+    ).toEqual({
+      onlineVoice: false,
+      muted: false,
+      speakGreeting: true,
+      consentRecorded: true,
+    });
+    expect(resolveVoiceAutoOn({ storedPrefs: null, choice: null })).toEqual({
+      onlineVoice: false,
+      muted: false,
+      speakGreeting: false,
+      consentRecorded: false,
+    });
+  });
+
+  it('pickVoice: local bn-BD right-gender beats online bn-IN; device-only pool is strict', () => {
+    const voices = [
+      {
+        name: 'Microsoft Tanishaa Online (Natural)',
+        lang: 'bn-IN',
+        localService: false,
+      },
+      { name: 'Bengali Female', lang: 'bn-BD', localService: true },
+    ];
+    expect(
+      pickVoice(voices, 'joya', 'bn', { allowOnlineVoice: true })?.lang,
+    ).toBe('bn-BD');
+    expect(
+      pickVoice(voices, 'joya', 'bn', { allowOnlineVoice: false })?.lang,
+    ).toBe('bn-BD');
+    expect(
+      pickVoice([voices[0]], 'joya', 'bn', { allowOnlineVoice: false }),
+    ).toBeNull();
+    // localService undefined is not local (fail-closed).
+    expect(
+      pickVoice([{ name: 'Bengali', lang: 'bn-BD' }], 'joya', 'bn', {
+        allowOnlineVoice: false,
+      }),
+    ).toBeNull();
+  });
+
+  it('VAD: candidate fires for ducking; two coughs cannot combine into barge-in', () => {
+    const events: string[] = [];
+    const vad = new VadDetector({
+      threshold: 0.02,
+      confirmMs: 400,
+      onCandidate: () => events.push('candidate'),
+      onSpeechStart: () => events.push('start'),
+    });
+    vad.feed(0.1, 0); // cough 1
+    vad.feed(0.001, 200); // quiet gap >120ms resets candidate
+    vad.feed(0.1, 600); // cough 2
+    vad.feed(0.001, 800);
+    expect(events).toEqual(['candidate', 'candidate']);
+    // Sustained speech confirms; stricter live gate via updateOptions.
+    vad.updateOptions(liveMicVadGate('speaking'));
+    vad.feed(0.1, 1000);
+    expect(vad.feed(0.1, 1300)).toBeNull(); // 300ms < 400ms confirm
+    expect(vad.feed(0.1, 1450)).toBe('speech-start');
+    expect(events).toContain('start');
+  });
+
+  it('speech owner: duplicate intro dropped, switch stops previous, stale seq guarded', () => {
+    const owner = createSpeechOwner();
+    const stops: string[] = [];
+    const start = (label: string) => () => ({
+      stop: () => stops.push(label),
+    });
+    const key1 = introSpeechKey('greeting', 'joya', 'en', 1);
+    const first = owner.speak(key1, start('greeting'));
+    const dup = owner.speak(key1, start('greeting-again'));
+    expect(first.started).toBe(true);
+    expect(dup.started).toBe(false);
+    expect(stops).toEqual([]);
+    const sw = owner.speak(
+      introSpeechKey('switch-companion', 'joy', 'en', 2),
+      start('switch'),
+    );
+    expect(sw.started).toBe(true);
+    expect(stops).toEqual(['greeting']); // only the switch line audible
+    expect(owner.isCurrent(first.seq)).toBe(false);
+    expect(owner.isCurrent(sw.seq)).toBe(true);
+    owner.stop();
+    expect(stops).toEqual(['greeting', 'switch']);
+    // Explicit stop clears dedupe so a restart can speak again.
+    expect(owner.speak(key1, start('greeting')).started).toBe(true);
+  });
+
+  it('live mic constraints request AEC; speaking gate is stricter than listening', () => {
+    const audio = LIVE_MIC_CONSTRAINTS.audio as MediaTrackConstraints;
+    expect(audio.echoCancellation).toEqual({ ideal: true });
+    expect(audio.autoGainControl).toEqual({ ideal: false });
+    expect(liveMicVadGate('speaking').confirmMs).toBeGreaterThan(
+      liveMicVadGate('listening').confirmMs,
+    );
+    expect(liveMicVadGate('thinking').threshold).toBeGreaterThan(
+      liveMicVadGate('listening').threshold,
+    );
+  });
+
+  it('live mic: permission denial maps to not-allowed, nothing held open', async () => {
+    const onError = vi.fn();
+    const handle = await startLiveMic(
+      { onError },
+      {
+        getUserMedia: async () => {
+          throw Object.assign(new Error('denied'), {
+            name: 'NotAllowedError',
+          });
+        },
+      },
+    );
+    expect(onError).toHaveBeenCalledWith('not-allowed');
+    expect(handle.live).toBe(false);
+  });
+
+  it('live mic: no analyser = vad-unavailable and tracks released', async () => {
+    const track = { stop: vi.fn(), getSettings: () => ({}) };
+    const stream = {
+      getTracks: () => [track],
+      getAudioTracks: () => [track],
+    } as unknown as MediaStream;
+    const onError = vi.fn();
+    // jsdom has no AudioContext unless a previous stub leaked one.
+    vi.stubGlobal('AudioContext', undefined);
+    const handle = await startLiveMic(
+      { onError },
+      { getUserMedia: async () => stream },
+    );
+    expect(onError).toHaveBeenCalledWith('vad-unavailable');
+    expect(track.stop).toHaveBeenCalled();
+    expect(handle.live).toBe(false);
+  });
+
+  it('live mic: session runs, mode switches gate, crisis stop releases mic', async () => {
+    const track = {
+      stop: vi.fn(),
+      getSettings: () => ({ echoCancellation: true }),
+    };
+    const stream = {
+      getTracks: () => [track],
+      getAudioTracks: () => [track],
+    } as unknown as MediaStream;
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'running';
+        resume = async () => undefined;
+        close = async () => undefined;
+        createMediaStreamSource = () => ({ connect: vi.fn() });
+        createAnalyser = () => ({
+          fftSize: 512,
+          frequencyBinCount: 256,
+          getByteTimeDomainData: (a: Uint8Array) => a.fill(128),
+        });
+      },
+    );
+    const states: boolean[] = [];
+    const onSettings = vi.fn();
+    const onStop = vi.fn();
+    const handle = await startLiveMic(
+      {
+        onStateChange: (live) => states.push(live),
+        onSettings,
+        onStop,
+      },
+      { getUserMedia: async () => stream, sessionCapMs: 60_000 },
+    );
+    expect(handle.live).toBe(true);
+    expect(onSettings).toHaveBeenCalledWith({ echoCancellation: true });
+    handle.setMode('speaking');
+    expect(handle.mode).toBe('speaking');
+    handle.stop('crisis');
+    expect(handle.live).toBe(false);
+    expect(track.stop).toHaveBeenCalled();
+    expect(states).toEqual([true, false]);
+    expect(onStop).toHaveBeenCalledWith('crisis');
+  });
+
+  it('device-online route is disclosed before the utterance is spoken', () => {
+    const order: string[] = [];
+    stub(
+      [
+        {
+          name: 'Microsoft Aria Online (Natural)',
+          lang: 'en-US',
+          localService: false,
+        },
+      ],
+      order,
+    );
+    const { handle } = speakDynamic(
+      'I am here with you.',
+      'joya',
+      'en',
+      { onRoute: (r) => order.push(`route:${r}`) },
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    expect(order).toEqual(['route:device-online', 'speak']);
+    handle.stop();
+  });
+
+  it('crisis/low-data/default-off never construct a Google URL or use an online voice', () => {
+    const utterances = stub([
+      {
+        name: 'Microsoft Nabanita Online (Natural)',
+        lang: 'bn-BD',
+        localService: false,
+      },
+    ]);
+    const crisis = speakDynamic(
+      'নিরাপদ না লাগলে ৯৯৯।',
+      'joya',
+      'bn',
+      {},
+      'crisis',
+      {
+        allowOnlineVoice: true,
+      },
+    );
+    expect(crisis.outcome).toBe('no-bangla-voice');
+    const lowData = speakDynamic('আমি পাশে আছি।', 'joya', 'bn', {}, 'normal', {
+      allowOnlineVoice: true,
+      lowData: true,
+    });
+    expect(lowData.outcome).toBe('no-bangla-voice');
+    const defaultOff = speakDynamic('আমি পাশে আছি।', 'joya', 'bn');
+    expect(defaultOff.outcome).toBe('no-bangla-voice');
+    expect(FakeAudio2.instances).toHaveLength(0);
+    expect(utterances).toHaveLength(0);
+  });
+
+  it('Google route disclosed before preload; preloaded chunk reused, ducking works', async () => {
+    stub([{ name: 'Google US English', lang: 'en-US', localService: true }]);
+    let instancesAtRoute = -1;
+    const { handle } = speakDynamic(
+      'আমি আপনার পাশে আছি। ধীরে শ্বাস নিন।',
+      'joya',
+      'bn',
+      {
+        onRoute: (r) => {
+          if (r === 'google-translate')
+            instancesAtRoute = FakeAudio2.instances.length;
+        },
+      },
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    // Disclosure fired before preload/current Audio were created.
+    expect(instancesAtRoute).toBe(0);
+    await vi.waitFor(() => expect(FakeAudio2.instances.length).toBe(2));
+    const [preloadedNext, current] = FakeAudio2.instances;
+    expect(decodeURIComponent(preloadedNext.src.split('&q=')[1])).toContain(
+      'ধীরে',
+    );
+    handle.setVolume?.(0.3);
+    expect(current.volume).toBe(0.3);
+    current.onended?.();
+    // Chunk 2 plays the preloaded element: no third Audio, so the
+    // chunk text was sent to Google exactly once.
+    expect(FakeAudio2.instances).toHaveLength(2);
+    handle.stop();
+  });
+
+  it('watchdog: device utterance that never starts falls through to Google', () => {
+    vi.useFakeTimers();
+    stub([
+      { name: 'Microsoft Aria Desktop', lang: 'en-US', localService: true },
+    ]);
+    const { plan } = speakDynamic(
+      'I am here with you.',
+      'joya',
+      'en',
+      {},
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    expect(plan).toEqual(['device', 'google-translate']);
+    expect(FakeAudio2.instances).toHaveLength(0);
+    vi.advanceTimersByTime(3001);
+    expect(FakeAudio2.instances.length).toBeGreaterThan(0);
+    expect(FakeAudio2.instances[0].src).toContain('tl=en');
+  });
+
+  it('duplicate switch/greeting speech dropped at engine; crisis never deduped', () => {
+    stub([]);
+    const switchLine = SCRIPT_LINES.find(
+      (l) => l.audioId === 'switch_to_joya',
+    )!;
+    const a = playScriptLine('joya', 'en', switchLine);
+    const b = playScriptLine('joya', 'en', switchLine);
+    expect(FakeAudio2.instances).toHaveLength(1);
+    expect(b.handle).toBe(a.handle);
+    const g1 = playFixedLine('joy', 'en', 'greeting');
+    const g2 = playFixedLine('joy', 'en', 'greeting');
+    expect(g2).toBe(g1);
+    const before = FakeAudio2.instances.length;
+    playFixedLine('joy', 'en', 'crisis');
+    playFixedLine('joy', 'en', 'crisis');
+    expect(FakeAudio2.instances.length).toBe(before + 2);
+    a.handle.stop();
+    g1.stop();
+  });
+
+  it('streaming speaker passes consent opts through (online BN can speak)', async () => {
+    stub([{ name: 'Google US English', lang: 'en-US', localService: true }]);
+    const optOut = createStreamingSpeaker('joya', 'bn');
+    optOut.push('আমি পাশে আছি।');
+    expect(FakeAudio2.instances).toHaveLength(0);
+    optOut.stop();
+    const optIn = createStreamingSpeaker('joya', 'bn', {}, 'normal', {
+      allowOnlineVoice: true,
+    });
+    optIn.push('আমি পাশে আছি।');
+    await vi.waitFor(() => expect(FakeAudio2.instances.length).toBe(1));
+    expect(FakeAudio2.instances[0].src).toContain('tl=bn');
+    optIn.stop();
+  });
+
+  it('orders inter-sentence breath pauses calmly (panic-guide slowest)', () => {
+    expect(SPEECH_CHUNK_PAUSE_MS['panic-guide']).toBeGreaterThan(
+      SPEECH_CHUNK_PAUSE_MS.crisis,
+    );
+    expect(SPEECH_CHUNK_PAUSE_MS.crisis).toBeGreaterThanOrEqual(
+      SPEECH_CHUNK_PAUSE_MS.gentle,
+    );
+    expect(SPEECH_CHUNK_PAUSE_MS.gentle).toBeGreaterThan(
+      SPEECH_CHUNK_PAUSE_MS.normal,
+    );
   });
 });

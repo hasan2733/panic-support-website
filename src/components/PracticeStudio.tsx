@@ -250,7 +250,7 @@ function SyncedMeditationCard({
             {tr(`${m.minutes} min`, `${m.minutes} মিনিট`)}{` · ${ttsIdx + 1}/${transcript.length}`}
           </p>
         </div>
-        <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] font-medium text-glow-300">
+        <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-xs font-medium text-glow-300">
           {isPlaying ? tr('Playing synced', 'সিঙ্ক করে চলছে') : tr('Audio + transcript', 'অডিও + ট্রান্সক্রিপ্ট')}
         </span>
       </div>
@@ -402,7 +402,7 @@ function SyncedMeditationCard({
             {history.map(([date, count]) => (
               <span
                 key={date}
-                className="rounded-full border border-night-700/60 px-2.5 py-1 text-[11px] text-mist-300"
+                className="rounded-full border border-night-700/60 px-2.5 py-1 text-xs text-mist-300"
               >
                 {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
                   month: 'short',
@@ -501,7 +501,7 @@ export function Timer({
       </div>
       <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-night-600">
         <div
-          className="h-full rounded-full bg-glow-400 transition-all duration-1000"
+          className="h-full rounded-full bg-glow-400 transition-[width] duration-1000"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -510,21 +510,21 @@ export function Timer({
           <button
             onClick={start}
             disabled={done && left === 0}
-            className="flex-1 rounded-xl border border-glow-400/30 bg-glow-500/15 py-2 text-sm font-medium text-glow-300 disabled:opacity-40"
+            className="min-h-11 flex-1 rounded-xl border border-glow-400/30 bg-glow-500/15 py-2 text-sm font-medium text-glow-300 disabled:opacity-40"
           >
             {done ? tr('Done ✓', 'হয়ে গেছে ✓') : left < total ? tr('Resume', 'আবার শুরু করুন') : tr('Start', 'শুরু করুন')}
           </button>
         ) : (
           <button
             onClick={pause}
-            className="flex-1 rounded-xl border border-night-700/60 py-2 text-sm font-medium text-mist-300"
+            className="min-h-11 flex-1 rounded-xl border border-night-700/60 py-2 text-sm font-medium text-mist-300"
           >
             {tr('Pause', 'বিরতি দিন')}
           </button>
         )}
         <button
           onClick={reset}
-          className="rounded-xl border border-night-700/60 px-4 py-2 text-sm text-mist-500"
+          className="min-h-11 rounded-xl border border-night-700/60 px-4 py-2 text-sm text-mist-500"
         >
           {tr('Reset', 'রিসেট করুন')}
         </button>
@@ -704,7 +704,7 @@ function TechniqueCard({
           <h3 lang={bn ? 'bn' : undefined} className={`font-semibold text-mist-100 ${bn ? 'font-bengali' : ''}`}>{name}</h3>
           <p lang={bn ? 'bn' : undefined} className={`mt-1 text-sm leading-relaxed text-mist-500 ${bn ? 'font-bengali' : ''}`}>{short}</p>
         </div>
-        <span className="whitespace-nowrap rounded-full border border-night-700/50 bg-night-900/80 px-2.5 py-1 text-[11px] text-mist-500">
+        <span className="whitespace-nowrap rounded-full border border-night-700/50 bg-night-900/80 px-2.5 py-1 text-xs text-mist-500">
           {tr(t.category, { breathing: 'শ্বাস-প্রশ্বাস', grounding: 'গ্রাউন্ডিং', muscle: 'পেশি', mindfulness: 'মননশীলতা', cbt: 'CBT' }[t.category])}
         </span>
       </div>
@@ -763,13 +763,13 @@ function TechniqueCard({
                 <button
                   type="button"
                   onClick={() => speakFromStep(i)}
-                  className={`flex w-full items-start gap-2 rounded-xl border px-3 py-2 text-left text-xs leading-relaxed transition-colors ${
+                  className={`flex min-h-11 w-full items-start gap-2 rounded-xl border px-3 py-2 text-left text-xs leading-relaxed transition-colors ${
                     active
                       ? 'border-glow-400/60 bg-glow-500/15 font-medium text-mist-50'
                       : 'border-transparent bg-night-950/35 text-mist-300 hover:border-night-700'
                   }`}
                 >
-                  <span className="font-mono text-[11px] text-glow-300">
+                  <span className="font-mono text-xs text-glow-300">
                     {i + 1}.
                   </span>
                   <span lang={bn ? 'bn' : undefined} className={bn ? 'font-bengali' : undefined}>{s}</span>
@@ -782,14 +782,14 @@ function TechniqueCard({
 
       {history.length > 0 && (
         <div className="mt-3 rounded-2xl border border-night-700/50 bg-night-950/40 p-3">
-          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-mist-500">
+          <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-mist-500">
             {tr('Recent practice days', 'সাম্প্রতিক অনুশীলনের দিন')}
           </p>
           <ul className="flex flex-wrap gap-1.5">
             {history.map(([date, count]) => (
               <li
                 key={date}
-                className="rounded-full border border-night-700/60 px-2.5 py-0.5 text-[11px] text-mist-300"
+                className="rounded-full border border-night-700/60 px-2.5 py-0.5 text-xs text-mist-300"
               >
                 {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
                   month: 'short',
@@ -946,7 +946,19 @@ function ExposureHierarchy({ uid, onSignIn }: { uid: string | null; onSignIn?: (
   );
 }
 
-export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } = {}) {
+export default function PracticeStudio({
+  onSignIn,
+  onOpenSkillsPath,
+  initialSection,
+  initialSearch,
+  launchSeq = 0,
+}: {
+  onSignIn?: () => void;
+  onOpenSkillsPath?: () => void;
+  initialSection?: 'all' | 'meditations' | 'techniques' | 'games';
+  initialSearch?: string;
+  launchSeq?: number;
+} = {}) {
   const { tr } = useLanguage();
   const { user } = useAuth();
   const uid = user?.uid ?? null;
@@ -956,9 +968,17 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
   );
   const { items: adminPracticeNotes } = useSiteContent('practice');
 
-  const [section, setSection] = useState<'all' | 'meditations' | 'techniques' | 'games'>('all');
+  const [section, setSection] = useState<'all' | 'meditations' | 'techniques' | 'games'>(
+    initialSection ?? 'all',
+  );
   const [filter, setFilter] = useState<TechniqueCategory | 'all'>('all');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch ?? '');
+  useEffect(() => {
+    if (launchSeq <= 0) return;
+    if (initialSection) setSection(initialSection);
+    if (typeof initialSearch === 'string') setSearch(initialSearch);
+    setFilter('all');
+  }, [launchSeq, initialSection, initialSearch]);
   const [trackingError, setTrackingError] = useState('');
   // Optional before/after rating prompt after a completion
   // (encrypted store, works for guests too; signed-in syncs;
@@ -1149,6 +1169,33 @@ export default function PracticeStudio({ onSignIn }: { onSignIn?: () => void } =
         <p role="status" className="mb-4 text-sm font-medium text-glow-300">
           {captureNotice}
         </p>
+      )}
+
+      {/* Guided 14-day Calm Skills Path entry */}
+      {onOpenSkillsPath && (
+        <div className="mb-5 flex flex-col gap-3 rounded-3xl border border-glow-400/30 bg-night-900/90 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-glow-300">
+              {tr('14-day guided path', '১৪ দিনের নির্দেশিত পথ')}
+            </p>
+            <h2 className="mt-0.5 font-display text-lg font-medium text-mist-50">
+              {tr('Calm Skills Path', 'শান্ত দক্ষতার পথ')}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-mist-300">
+              {tr(
+                'Short daily CBT-style lessons paired with these practice tools. No calendar lock, no streaks.',
+                'এই অনুশীলন টুলগুলোর সঙ্গে যুক্ত ছোট ছোট CBT-ধাঁচের পাঠ। কোনো ক্যালেন্ডার লক বা স্ট্রিক নেই।',
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSkillsPath}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300"
+          >
+            {tr('Open path', 'পথ খুলুন')}
+          </button>
+        </div>
       )}
 
       {/* Practice Studio Section Switcher */}

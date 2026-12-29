@@ -147,6 +147,13 @@ const EN_CRISIS = phrases([
   '(?:sucid|suicd|suecid|suesid|susaid)(?:e|al)?',
   'kms',
   '(?:kill|killing|killed|finish|finishing|hang|hanging|drown|drowning|shoot|shooting) (?:myself|my self|himself|herself|themselves|themself)',
+  // A plea to be killed. "kill me now" anywhere, plus the standalone
+  // plea; "this exam / my boss will kill me" (no "now", not standalone)
+  // stays an everyday phrase.
+  'kill me now',
+  '(?:please|pls|plz) kill me',
+  'kill me (?:please|pls|plz)',
+  alone('kill me'),
   `(?:end|ending|take|taking) (?:my|my own|this|his|her|their|his own|her own|their own) life`,
   '(?:end|ending) (?:it all|everything)',
   'self ?harm(?:ing|ed)?',
@@ -737,10 +744,16 @@ const PHYSICAL_PATTERNS: RegExp[] = [
   // Bangla script.
   /(?:বুকে ব্যথা|বুকে চাপ|বুক ব্যথা|বুকের ব্যথা|বুকে ব্যাথা|বুক চাপ)/u,
   /(?:শ্বাসকষ্ট|সাসকস্ট|শ্বাস নিতে পারছি না|শ্বাস নিতে পারি না|শ্বাস নিতে কষ্ট|দম নিতে পারছি না|দম নিতে পারি না|নিঃশ্বাস নিতে কষ্ট|শ্বাস আটকে)/u,
+  // "শ্বাস বন্ধ হয়ে আসছে" — breathing stopping. Raw + folded spellings
+  // (foldBangla turns শ্বাস into স্বাস).
+  /(?:শ্বাস|স্বাস|সাস|দম|নিঃশ্বাস|নিশ্বাস) বন্ধ/u,
   /(?:অজ্ঞান হয়ে|অজ্ঞান লাগছে|অজ্ঞান হয়ে গেছি|অজ্ঞান হয়ে পড়ে|মাথা ঘুরে পড়ে|কথা জড়িয়ে|একদিকে দুর্বল|একদিকে অবশ|মুখ বেঁকে)/u,
   // Romanized Bangla (raw + folded).
   /\b(?:buke betha|buke byatha|buke batha|buk betha|buker betha|buke chap|buk chap|buke chapa)\b/,
   /\b(?:dom nite parchi na|dom nite parsi na|dom nite pari na|shash nite parchi na|shash nite parsi na|sash nite parchi na|shashkoshto|saskosto|shash koshto|dom bondho|shash atke|sash atke)\b/,
+  // "shash bondho hoye asche" — breathing stopping (raw + folded:
+  // shash -> sas). "dom bondho" is already covered above.
+  /\b(?:shash|sash|shas|sas|nishash|nisas|nissash) bondho\b/,
   /\b(?:oggan hoye|oggan lagche|ojnan hoye|matha ghure pore|kotha joriye|ekdike durbol|ekdike obosh|mukh beke)\b/,
 ];
 

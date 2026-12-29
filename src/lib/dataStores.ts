@@ -335,6 +335,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
       ['companionPrefs', 'json', 'psw_companion_prefs'],
       ['companionMicConsent', 'string', 'psw_companion_mic_consent_v1'],
       ['companionBetaAck', 'string', 'psw_companion_beta_ack'],
+      // Day-wise journey progress (companion/dayJourney.ts): dates,
+      // completion, homework ticks and optional check-in ratings only,
+      // device-local per scope, never synced/exported.
+      ['companionDayJourney', 'json', 'psw_companion_day_journey_v1'],
+      // Dismissed no-voice notice languages (CompanionPrototype).
+      [
+        'companionVoiceNotice',
+        'json',
+        'psw_companion_voice_notice_dismissed_v1',
+      ],
     ] as const
   ).map(([id, kind, key]) => ({
     id,
@@ -347,6 +357,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnWipe: true,
     clearOnLogout: true,
   })),
+  // Local-only Community prototype state: never synced or exported,
+  // cleared on delete-all and logout like other device-local prefs.
+  {
+    id: 'communityPrototype',
+    kind: 'json',
+    key: guestBase('psw_community_prototype_v1'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
   {
     id: 'checkinReminder',
     kind: 'json',
@@ -459,9 +479,31 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Calm Skills Path 14-day progress (features/skillsPath): guest
+    // stays device-local under psw_calm_skills_path_guest; signed-in
+    // syncs to users/{uid}/settings/calmSkillsPath. Cleared on logout
+    // so reflections never leak on a shared device.
+    id: 'calmSkillsPath',
+    kind: 'json',
+    key: always('psw_calm_skills_path'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'chatProvider',
     kind: 'string',
     key: guestBase('psw_chat_provider'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Conversation memory summary override (#341): user-edited older-turn
+    // summary, scoped per account; guest copy lives in sessionStorage.
+    id: 'chatMemory',
+    kind: 'string',
+    key: (scope) => `psw_chat_memory_v1:${scopeName(scope)}`,
     exportable: true,
     clearOnWipe: true,
     clearOnLogout: true,
@@ -510,6 +552,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'language',
     kind: 'device-only',
     key: () => 'psw_language',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    // One-hand Panic Mode thumb side: device accessibility
+    // preference, like appearance/language.
+    id: 'oneHandSide',
+    kind: 'device-only',
+    key: () => 'psw_one_hand',
     exportable: true,
     clearOnWipe: false,
     clearOnLogout: false,
@@ -800,7 +852,9 @@ export async function purgeCompanionCaches(): Promise<void> {
     if (typeof caches === 'undefined') return;
     const keys = await caches.keys();
     await Promise.all(
-      keys.filter((k) => k.startsWith('psw-companion-')).map((k) => caches.delete(k)),
+      keys
+        .filter((k) => k.startsWith('psw-companion-'))
+        .map((k) => caches.delete(k)),
     );
   } catch {
     /* Cache Storage unavailable */
@@ -962,6 +1016,8 @@ export const LOCAL_ONLY_STORE_IDS = [
   'companionPrefs',
   'companionMicConsent',
   'companionBetaAck',
+  'companionDayJourney',
+  'companionVoiceNotice',
   'checkinReminder',
   'chatProvider',
   'keylessModel',
@@ -1134,6 +1190,7 @@ const COLLECTION_SCHEMAS: Record<
       timezone: { type: 'string' },
       linkedCheckinDate: { type: 'string' },
       checkinPanic: { type: 'any' },
+      reflection: { type: 'any' },
       updatedAt: { type: 'number', min: 0 },
     },
   },
@@ -1443,6 +1500,25 @@ function validateRow(collection: string, row: unknown): ImportRow {
   if (collection === 'episodes' && row.checkinPanic !== undefined) {
     if (!isPlainObject(row.checkinPanic)) {
       fail('An episode row has invalid check-in panic fields.');
+    }
+  }
+  if (collection === 'episodes' && row.reflection !== undefined) {
+    // Reflective-check summary: plain object with bounded chip lists;
+    // sanitizeReflection re-derives the result on read, so a poison
+    // row must still not carry unbounded or wrong-typed payloads.
+    const r = row.reflection;
+    if (
+      !isPlainObject(r) ||
+      ['thoughts', 'triggers', 'actions', 'redFlags', 'reasons'].some(
+        (field) =>
+          r[field] !== undefined &&
+          (!Array.isArray(r[field]) ||
+            (r[field] as unknown[]).length > 50 ||
+            (r[field] as unknown[]).some((v) => typeof v !== 'string')),
+      ) ||
+      (r.thoughtText !== undefined && typeof r.thoughtText !== 'string')
+    ) {
+      fail('An episode row has invalid reflection fields.');
     }
   }
   if (collection === 'exposureSteps' && row.attempts !== undefined) {
@@ -1901,6 +1977,22 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       if (store.id === 'learningProgress') {
         const v = value as Record<string, unknown>;
         if (v.docs !== undefined && !isPlainObject(v.docs)) bad();
+      }
+      if (store.id === 'calmSkillsPath') {
+        const v = value as Record<string, unknown>;
+        if (v.v !== undefined && v.v !== 1) bad();
+        if (v.completedDays !== undefined) {
+          if (!isPlainObject(v.completedDays)) bad();
+          for (const [dayKey, entry] of Object.entries(
+            v.completedDays as Record<string, unknown>,
+          )) {
+            const n = Number(dayKey);
+            if (!Number.isInteger(n) || n < 1 || n > 14 || !isPlainObject(entry)) {
+              bad();
+            }
+          }
+        }
+        if (v.reflections !== undefined && !isPlainObject(v.reflections)) bad();
       }
       if (
         store.id === 'companionPrefs' &&
@@ -2591,7 +2683,47 @@ export async function importLocalData(
         break;
       }
       case 'json': {
-        if (id === 'learningProgress' && isRecord(value)) {
+        if (id === 'calmSkillsPath' && isRecord(value)) {
+          // Union-merge completed days so backup imports never drop progress.
+          const raw = readRaw(store.key(scope));
+          let existing: Record<string, unknown> = {};
+          try {
+            const parsed: unknown = raw ? JSON.parse(raw) : {};
+            if (isRecord(parsed)) existing = parsed;
+          } catch {
+            /* start fresh */
+          }
+          const completedDays: Record<string, unknown> = {
+            ...(isRecord(existing.completedDays) ? existing.completedDays : {}),
+          };
+          const incomingCompleted = isRecord(value.completedDays)
+            ? value.completedDays
+            : {};
+          const existingUpdatedAt =
+            typeof existing.updatedAt === 'number' ? existing.updatedAt : 0;
+          const incomingUpdatedAt =
+            typeof value.updatedAt === 'number' ? value.updatedAt : 0;
+          for (const [k, entry] of Object.entries(incomingCompleted)) {
+            const cur = completedDays[k];
+            if (!cur || incomingUpdatedAt >= existingUpdatedAt) {
+              completedDays[k] = entry;
+            }
+          }
+          const reflections: Record<string, unknown> = {
+            ...(isRecord(existing.reflections) ? existing.reflections : {}),
+            ...(isRecord(value.reflections) ? value.reflections : {}),
+          };
+          writeRaw(
+            store.key(scope),
+            JSON.stringify({
+              v: 1,
+              completedDays,
+              reflections,
+              updatedAt: Math.max(existingUpdatedAt, incomingUpdatedAt),
+              lastOpenedDay: value.lastOpenedDay ?? existing.lastOpenedDay ?? null,
+            }),
+          );
+        } else if (id === 'learningProgress' && isRecord(value)) {
           // Merge per-document progress; newer updatedAt wins per doc.
           const raw = readRaw(store.key(scope));
           let existing: Record<string, unknown> = {};

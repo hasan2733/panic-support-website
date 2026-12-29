@@ -11,7 +11,7 @@
  * Decoded memory: 3 × 720×900 ≈ 7.8 MB, 3 × 480×600 ≈ 3.5 MB
  * (8 mounted 720w layers would be ≈20.7 MB — tab-discard risk).
  * First paint mounts only the neutral (fetchPriority high; chunk +
- * neutral ≤ ~90 KB). Expression/mouth layers idle-prefetch after
+ * neutral portrait; see bundle budgets for measured sizes). Expression/mouth layers idle-prefetch after
  * first paint, chosen character only, never precached; concerned
  * loads only on guide/concerned entry, concerned-speaking only on
  * guide entry. Viseme shapes (oo/ee/closed) idle-prefetch into the
@@ -65,6 +65,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   COMPANIONS,
+  PERSONA_FRAMING,
   type AvatarExpression,
   type AvatarState,
   type CompanionId,
@@ -93,6 +94,8 @@ export interface Avatar2DProps {
   mouthRef: React.RefObject<number>;
   reducedMotion: boolean;
   lowData: boolean;
+  /** Offline: force packed 480w still, never unpacked layers. */
+  offline?: boolean;
   ariaLabel: string;
   /** Exact text currently being spoken; enables viseme selection. */
   spokenText?: string;
@@ -110,10 +113,13 @@ export interface Avatar2DProps {
   speechDurationMs?: number;
   /** User is talking (mic live): attentive gaze + gentle nod cycle. */
   listening?: boolean;
-  /** Hero: contain shows the whole body, cover crops to fill. */
+  /** Stage plate: cover fills the full-bleed room plate (face-focal);
+   *  contain shows the whole body. */
   fit?: 'cover' | 'contain';
   /** Companion is thinking: gaze drifts down/side, then back. */
   thinking?: boolean;
+  /** True briefly after user interrupts speech (barge-in / Stop). */
+  interrupted?: boolean;
 }
 
 /** Gaze poses: subtle head/eye-region shift (2.5D, not eye tracking). */
@@ -160,8 +166,10 @@ export const gazeSequence = (
 export const COMPANION_DARK_PORTRAIT_FILTER =
   'brightness(.84) saturate(.92) contrast(1.02)';
 
-/** Panel is max-w-md (448px); stage is viewport minus padding below that. */
-export const AVATAR_SIZES = '(max-width: 448px) calc(100vw - 24px), 448px';
+/** Immersive stage: avatar fills viewport height (4:5), so on
+ * desktop it renders ~0.8x viewport-height wide; mobile full width. */
+export const AVATAR_SIZES =
+  '(max-width: 1023px) calc(100vw - 24px), (max-height: 900px) 720px, 864px';
 /** Capped sizes so srcset can never pick 720w on the 480w policy. */
 const AVATAR_SIZES_480 = '240px';
 
@@ -207,7 +215,7 @@ const LATIN_DIGRAPHS: Record<string, [MouthShape, number]> = {
   sh: ['ee', 0.6],
   ch: ['ee', 0.6],
   jh: ['ee', 0.6],
-  ph: ['ee', 0.6],
+  ph: ['closed', 0.6], // Roman ph = ফ closure; EN ph near-closure too
   bh: ['closed', 0.6],
   kh: ['open', 0.6],
   gh: ['open', 0.6],
@@ -227,12 +235,12 @@ function latinShape(ch: string): [MouthShape, number] {
 function bengaliShape(ch: string): [MouthShape, number] | null {
   const code = ch.codePointAt(0) ?? 0;
   if (code < 0x0980 || code > 0x09fe) return null;
-  if ('মবপ'.includes(ch)) return ['closed', 0.7];
+  if ('মবপফভ'.includes(ch)) return ['closed', 0.65]; // MBP-family incl ফ/ভ, never ee
   if ('উঊওঔুূোৌ'.includes(ch)) return ['oo', 1];
   if ('ইঈএঐিীেৈ'.includes(ch)) return ['ee', 1];
   if ('অআা'.includes(ch)) return ['open', 1];
-  if ('ফভশষসজচছঝয'.includes(ch)) return ['ee', 0.55];
-  if (ch === '্') return ['closed', 0.3]; // virama: cluster closure
+  if ('শষসজচছঝয'.includes(ch)) return ['ee', 0.55];
+  if (ch === '্') return null; // virama: keep previous consonant shape
   if ('ংঃঁ'.includes(ch)) return ['closed', 0.45];
   if (ch === '।') return ['closed', 1.6]; // danda: sentence pause
   return ['open', 0.55];
@@ -254,26 +262,59 @@ export function visemeSequence(text: string): VisemeSegment[] {
   for (let i = 0; i < chars.length; i += 1) {
     const ch = chars[i];
     const pair = ch + (chars[i + 1] ?? '');
+    // Diphthongs glide through two shapes.
+    const glide: Record<string, [MouthShape, number][]> = {
+      oi: [['open', 0.7], ['ee', 0.5]],
+      ou: [['open', 0.6], ['oo', 0.6]],
+      ai: [['open', 0.7], ['ee', 0.5]],
+    };
+    if (glide[pair]) {
+      for (const [s, w] of glide[pair]) push(s, w);
+      i += 1;
+      continue;
+    }
     const digraph = LATIN_DIGRAPHS[pair];
     if (digraph && /^[a-z]{2}$/.test(pair)) {
       push(digraph[0], digraph[1]);
       i += 1;
       continue;
     }
+    // Digits get spoken-name segments (999 must not compress away).
+    const digitShape: Record<string, MouthShape> = {
+      '0': 'ee', '1': 'oo', '2': 'oo', '3': 'ee', '4': 'oo',
+      '5': 'ee', '6': 'ee', '7': 'ee', '8': 'ee', '9': 'ee',
+      '০': 'ee', '১': 'oo', '২': 'oo', '৩': 'ee', '৪': 'oo',
+      '৫': 'ee', '৬': 'ee', '৭': 'ee', '৮': 'ee', '৯': 'ee',
+    };
+    if (digitShape[ch]) {
+      push(digitShape[ch], 1.2);
+      continue;
+    }
+    const next = chars[i + 1];
+    const wordFinal = next === undefined || /[\s.,;:!?…।]/.test(next);
     if (/[a-z]/.test(ch)) {
       const [shape, weight] = latinShape(ch);
-      push(shape, weight);
+      // No phantom final vowel: bare final consonant closes.
+      if (wordFinal && !'aeiouwy'.includes(ch)) push('closed', 0.35);
+      else push(shape, weight);
+      continue;
+    }
+    if (ch === '্') {
+      // Virama keeps previous consonant shape, slight hold.
+      const last = segments[segments.length - 1];
+      if (last) last.weight += 0.2;
       continue;
     }
     const bn = bengaliShape(ch);
     if (bn) {
-      push(bn[0], bn[1]);
+      const isBareConsonant = bn[1] === 0.55 && bn[0] === 'open';
+      if (wordFinal && isBareConsonant) push('closed', 0.35);
+      else push(bn[0], bn[1]);
       continue;
     }
     if (/\s/.test(ch)) push('closed', 0.35);
     else if (',;:'.includes(ch)) push('closed', 0.8);
-    else if ('.!?…'.includes(ch)) push('closed', 1.6);
-    // Digits / quotes / dashes: no shape of their own.
+    else if ('.!?…।॥'.includes(ch)) push('closed', 1.6);
   }
   return segments;
 }
@@ -308,6 +349,50 @@ export function amplitudeViseme(amplitude: number): MouthShape {
   if (amplitude < 0.12) return 'closed';
   if (amplitude < 0.45) return 'ee';
   return 'open';
+}
+
+/**
+ * Pure 2.5D lip-sync target selector (parity with Avatar3D):
+ * - Closes cleanly (opacity 0) before audio starts, during pauses,
+ *   or when muted/silent — including guideSpeaking (no 0.55 ghost).
+ * - If a shape (e.g. `closed`) failed to load, closed hides the
+ *   open mouth layer (opacity 0) instead of keeping `speaking` open.
+ */
+export function mouthTarget2D(input: {
+  amplitude: number;
+  amplitudeSeen: boolean;
+  audioActive: boolean;
+  guideSpeaking: boolean;
+  visemeAllowed: boolean;
+  shape: MouthShape;
+  closedFailed: boolean;
+}): { layer: AvatarLayer; opacity: number } {
+  const amp = Math.max(0, Math.min(1, input.amplitude));
+  const silent = (input.amplitudeSeen && amp < 0.035) || !input.audioActive;
+  if (input.guideSpeaking) {
+    return {
+      layer: 'concerned-speaking',
+      opacity: silent ? 0 : Math.min(1, 0.72 + 0.35 * amp),
+    };
+  }
+  if (silent) {
+    return { layer: 'speaking', opacity: 0 };
+  }
+  if (!input.visemeAllowed) {
+    return {
+      layer: 'speaking',
+      opacity: amp < 0.05 ? 0 : Math.min(1, 0.32 + 0.75 * amp),
+    };
+  }
+  if (input.shape === 'closed') {
+    return input.closedFailed
+      ? { layer: 'speaking', opacity: 0 }
+      : { layer: 'closed', opacity: 1 };
+  }
+  return {
+    layer: mouthLayerForShape(input.shape),
+    opacity: Math.min(1, 0.72 + 0.32 * amp),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -351,8 +436,12 @@ const slowConnection = (): boolean => {
 
 /** 720w only for DPR ≥ 2 on a fast/unknown connection; else 480w. */
 export function preferredPortraitWidth(): 480 | 720 {
+  if (slowConnection()) return 480;
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  if (dpr < 2 || slowConnection()) return 480;
+  // Desktop immersive stage renders the portrait ~720-864px wide, so
+  // 480w would upscale soft even at DPR 1; mobile keeps the 480w cap.
+  const desktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+  if (dpr < 2 && !desktop) return 480;
   return 720;
 }
 
@@ -406,6 +495,7 @@ export default function Avatar2D({
   mouthRef,
   reducedMotion,
   lowData,
+  offline = false,
   ariaLabel,
   spokenText,
   guideMode = false,
@@ -417,16 +507,21 @@ export default function Avatar2D({
   listening = false,
   fit = 'cover',
   thinking = false,
+  interrupted = false,
 }: Avatar2DProps) {
   const profile = COMPANIONS[companion];
   const connectionTick = useConnectionTick();
   // Recomputed on connection change; DPR is read fresh each render.
   void connectionTick;
-  const still = lowData || stillConnection();
+  const still = lowData || offline || stillConnection();
   const width = still ? 480 : preferredPortraitWidth();
   const sizes = width === 480 ? AVATAR_SIZES_480 : AVATAR_SIZES;
   const speaking = state === 'speaking';
   const concerned = expression === 'concerned' || guideMode;
+  // Smile asset does not exist yet: 'smile' honestly renders neutral
+  // (never a fake smile layer). Guide/crisis always concerned, so a
+  // mis-tagged smile line can never smile in crisis.
+  const effectiveExpression = concerned ? 'concerned' : 'neutral';
   const guideSpeaking = speaking && concerned;
   const visemeAllowed = !slowConnection();
 
@@ -441,6 +536,7 @@ export default function Avatar2D({
   const [mouthFailed, setMouthFailed] = useState(false);
   const [extrasReady, setExtrasReady] = useState(false);
   const mouthEl = useRef<HTMLImageElement | null>(null);
+  const nodEl = useRef<HTMLDivElement | null>(null);
   const mouthShape = useRef<AvatarLayer>('speaking');
   const failedShapes = useRef(new Set<AvatarLayer>());
 
@@ -477,7 +573,7 @@ export default function Avatar2D({
       }
       setExtrasReady(true);
       if (!reducedMotion && visemeAllowed) {
-        (['oo', 'ee', 'closed'] as AvatarLayer[]).forEach((layer, i) => {
+        (['oo', 'ee', 'closed', 'concerned-speaking', 'speaking'] as AvatarLayer[]).forEach((layer, i) => {
           window.setTimeout(() => {
             if (cancelled) return;
             const img = new Image();
@@ -504,24 +600,32 @@ export default function Avatar2D({
   // A failed blink must not block the concerned layer later (or v.v.).
   useEffect(() => setExpressionFailed(false), [concerned]);
 
-  // Blink loop (never while speaking, concerned/guide, still, reduced,
-  // hidden or off-screen). 180ms hold with crisp 75ms fade closes eyelids
-  // fully with no half-blink glitch; 2-6s irregular interval, faster when listening.
+  // Blink loop in every expression/state (speaking + concerned too):
+  // the blink overlay is clipped to the eye band, so the concerned /
+  // speaking mouth below never swaps to a neutral face. Still/reduced/
+  // hidden/off-screen pause via animate.
   useEffect(() => {
-    if (!animate || speaking || concerned) return;
+    if (!animate) return;
     let alive = true;
     let timer = 0;
     let openTimer = 0;
+    let pendingDouble = false;
     const loop = () => {
-      timer = window.setTimeout(
-        () => {
+      const delay = pendingDouble
+        ? 300 + Math.random() * 140
+        : listening
+          ? 2000 + Math.random() * 1800
+          : 2800 + Math.random() * 3000;
+      timer = window.setTimeout(() => {
+        if (!alive) return;
+        setBlinking(true);
+        openTimer = window.setTimeout(() => {
           if (!alive) return;
-          setBlinking(true);
-          openTimer = window.setTimeout(() => alive && setBlinking(false), 180);
+          setBlinking(false);
+          pendingDouble = !pendingDouble && Math.random() < 0.18;
           loop();
-        },
-        listening ? 2000 + Math.random() * 1800 : 2800 + Math.random() * 3000,
-      );
+        }, 155);
+      }, delay);
     };
     loop();
     return () => {
@@ -529,14 +633,13 @@ export default function Avatar2D({
       window.clearTimeout(timer);
       window.clearTimeout(openTimer);
     };
-  }, [animate, speaking, concerned, listening]);
+  }, [animate, listening]);
 
   // Gaze: eye-contact first, brief glances away, nod while listening.
-  // Speaking holds centre (talking to the user); concerned/guide holds
-  // centre too — no wandering eyes in crisis. Reduced motion / still /
-  // hidden: centre, no cycle.
+  // Speaking holds centre (talking to the user); concerned/guide and
+  // interrupted hold centre too — calm presence, never startled.
   useEffect(() => {
-    if (!animate || speaking || concerned) {
+    if (!animate || speaking || concerned || interrupted) {
       setGaze('center');
       return;
     }
@@ -557,20 +660,25 @@ export default function Avatar2D({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [animate, speaking, concerned, listening, thinking]);
+  }, [animate, speaking, concerned, interrupted, listening, thinking]);
 
-  // Mouth: one src-swapped layer. rAF picks the shape, swaps src on
-  // change (old frame stays until the new one loads), and smooths
-  // opacity with a ~100 ms crossfade dip. DOM writes only.
+  // Mouth: one src-swapped layer with audio-gated lip-sync (matches
+  // Avatar3D) + subtle voice-linked head emphasis nod. DOM writes only.
   useEffect(() => {
     const el = mouthEl.current;
+    const nod = nodEl.current;
     if (!el) return;
     if (!speaking || still) {
       el.style.opacity = '0';
+      if (nod) nod.style.transform = '';
+      containerRef.current?.setAttribute('data-mouth-shape', 'closed');
       return;
     }
     // Reduced motion: render style holds one steady frame; no rAF.
-    if (reducedMotion) return;
+    if (reducedMotion) {
+      containerRef.current?.setAttribute('data-mouth-shape', 'open');
+      return;
+    }
     if (!animationActive) return; // paused; resumes in sync via startedAt
     const startedAt = speechStartedAt ?? performance.now();
     const duration =
@@ -580,56 +688,88 @@ export default function Avatar2D({
     let last = performance.now();
     let opacity = Number.parseFloat(el.style.opacity || '0') || 0;
     let fadeStart = 0;
+    let amplitudeSeen = false;
+    let lastProgressValue: number | null = null;
+    let lastProgressChangeAt = 0;
+    let lastShape: MouthShape | null = null;
     const tick = (now: number) => {
       const dt = Math.min(50, Math.max(1, now - last));
       last = now;
       const amplitude = Math.min(1, Math.max(0, mouthRef.current ?? 0));
-      let layer: AvatarLayer;
-      let target: number;
-      if (guideSpeaking) {
-        layer = 'concerned-speaking';
-        target = Math.max(0.85, amplitude);
-      } else if (!visemeAllowed) {
-        layer = 'speaking'; // slow connection: single amplitude frame
-        target = Math.min(1, 0.25 + amplitude);
-      } else {
-        const clockProgress = progressRef?.current;
-        const progress =
-          typeof clockProgress === 'number' && Number.isFinite(clockProgress)
-            ? clockProgress
-            : duration > 0
-              ? (now - startedAt) / duration
-              : 0;
-        const shape: MouthShape =
-          amplitude < 0.08
-            ? 'closed'
-            : sequence.length > 0 && (typeof clockProgress === 'number' || duration > 0)
-              ? visemeAtProgress(sequence, progress)
-              : amplitudeViseme(amplitude);
-        layer = mouthLayerForShape(shape);
-        target = shape === 'closed' ? 1 : Math.min(1, 0.7 + 0.45 * amplitude);
+      if (amplitude >= 0.06) amplitudeSeen = true;
+      const clockProgress = progressRef?.current;
+      const progress =
+        typeof clockProgress === 'number' && Number.isFinite(clockProgress)
+          ? clockProgress
+          : duration > 0
+            ? (now - startedAt) / duration
+            : null;
+      if (progress !== null && progress !== lastProgressValue) {
+        lastProgressValue = progress;
+        lastProgressChangeAt = now;
       }
-      if (failedShapes.current.has(layer)) layer = 'speaking';
-      if (layer !== mouthShape.current) {
+      const clockAdvancing =
+        progress !== null &&
+        progress > 0 &&
+        progress < 1 &&
+        now - lastProgressChangeAt < 600;
+      const audioActive = amplitude >= 0.035 || clockAdvancing;
+      const shape: MouthShape =
+        sequence.length > 0 && progress !== null
+          ? visemeAtProgress(sequence, Math.min(1, progress))
+          : amplitudeViseme(amplitude);
+      if (shape !== lastShape) {
+        lastShape = shape;
+        containerRef.current?.setAttribute('data-mouth-shape', shape);
+      }
+      const picked = mouthTarget2D({
+        amplitude,
+        amplitudeSeen,
+        audioActive,
+        guideSpeaking,
+        visemeAllowed,
+        shape,
+        closedFailed: failedShapes.current.has('closed'),
+      });
+      let layer = picked.layer;
+      let target = picked.opacity;
+      if (failedShapes.current.has(layer)) {
+        layer = 'speaking';
+        if (picked.layer === 'closed') target = 0;
+      }
+      if (layer !== mouthShape.current && target > 0) {
         mouthShape.current = layer;
         el.src = companionLayerSrc(companion, layer, width);
         fadeStart = now;
       }
       const fade =
-        fadeStart > 0 ? 0.55 + 0.45 * Math.min(1, (now - fadeStart) / 100) : 1;
-      const alpha = 1 - Math.exp(-dt / 40); // ≈90% crossfade in ~90 ms
+        fadeStart > 0 ? 0.7 + 0.3 * Math.min(1, (now - fadeStart) / 60) : 1;
+      const tau = target === 0 ? 32 : 40; // slightly firmer close on silence
+      const alpha = 1 - Math.exp(-dt / tau);
       opacity += (target * fade - opacity) * alpha;
-      el.style.opacity = String(opacity);
+      el.style.opacity = String(opacity < 0.008 ? 0 : opacity);
+      if (nod && !concerned) {
+        const energy = audioActive ? Math.max(amplitude, 0.25) : 0;
+        const dy = energy * 0.32 * (0.5 + 0.5 * Math.sin(now * 0.0065));
+        const rot = energy * 0.2 * Math.sin(now * 0.0031);
+        nod.style.transform = `translateY(${dy.toFixed(3)}%) rotate(${rot.toFixed(3)}deg)`;
+      } else if (nod) {
+        nod.style.transform = '';
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (nod) nod.style.transform = '';
+    };
   }, [
     speaking,
     still,
     reducedMotion,
     animationActive,
     guideSpeaking,
+    concerned,
     visemeAllowed,
     sequence,
     spokenText,
@@ -678,7 +818,7 @@ export default function Avatar2D({
   const layerClass = `pointer-events-none absolute inset-0 h-full w-full select-none ${
     fit === 'contain'
       ? 'object-contain object-[50%_0%]'
-      : 'object-cover object-[50%_12%]'
+      : 'object-cover object-[50%_18%]'
   }`;
   // Expression crossfade 200ms (150-250ms smooth transition); blink uses
   // crisp 75ms so eyelids shut fully without half-blink or double image.
@@ -688,7 +828,7 @@ export default function Avatar2D({
       : 'transition-opacity duration-75 ease-out'
     : '';
 
-  // Layer mounting (max 3): base always; expression on idle-prefetch
+  // Layer mounting (max 4 with eye-band blink overlay): base always; expression on idle-prefetch
   // or concerned/guide entry; mouth on idle-prefetch, speaking, or
   // guide entry (preloads concerned-speaking before speech starts).
   const expressionLayer: AvatarLayer = concerned ? 'concerned' : 'blink';
@@ -708,6 +848,11 @@ export default function Avatar2D({
       ref={containerRef}
       role="img"
       aria-label={ariaLabel}
+      data-expression={effectiveExpression}
+      data-avatar-state={state}
+      data-listening={listening ? '1' : undefined}
+      data-mouth-shape="closed"
+      data-interrupted={interrupted ? '1' : undefined}
       className="relative h-full w-full overflow-hidden"
       style={{ contain: 'paint' }}
     >
@@ -723,104 +868,147 @@ export default function Avatar2D({
           willChange: animate ? 'transform' : undefined,
         }}
       >
-      <div
-        aria-hidden
-        className="absolute inset-0 origin-[50%_78%]"
-        style={{
-          filter,
-          ...(animate
-            ? {
-                animation: 'companion-breathe 4.6s ease-in-out infinite',
-                willChange: 'transform',
-              }
-            : undefined),
-        }}
-      >
-        {still ? (
-          // Save-Data / low-data: exactly one 480w still, nothing else.
-          <img
-            src={companionLayerSrc(
-              companion,
-              concerned ? 'concerned' : 'neutral',
-              480,
-            )}
-            alt=""
-            draggable={false}
-            width={480}
-            height={600}
-            fetchPriority="high"
-            decoding="async"
-            onError={() => setFailed(true)}
-            className={layerClass}
-          />
-        ) : (
-          <>
-            {/* 1 — base neutral (first paint, fetchPriority high) */}
+        <div
+          ref={nodEl}
+          aria-hidden
+          className="absolute inset-0 origin-[50%_58%]"
+        >
+        <div
+          aria-hidden
+          className="absolute inset-0 origin-[50%_78%]"
+          style={{
+            filter,
+            ...(animate
+              ? {
+                  animation: 'companion-breathe 4.6s ease-in-out infinite',
+                  willChange: 'transform',
+                }
+              : undefined),
+          }}
+        >
+          {/* Persona framing: ONE wrapper for every layer so crossfades
+              never jump (head equalisation, companionTypes). */}
+          <div
+            aria-hidden
+            data-persona-framing={companion}
+            className="absolute inset-0"
+            style={{
+              transform: PERSONA_FRAMING[companion].stage,
+              transformOrigin: '50% 50%',
+            }}
+          >
+          {still ? (
+            // Save-Data / low-data: exactly one 480w still, nothing else.
             <img
-              src={profile.portraits.neutral}
-              srcSet={layerSrcSet(companion, 'neutral')}
-              sizes={sizes}
+              src={companionLayerSrc(
+                companion,
+                concerned ? 'concerned' : 'neutral',
+                480,
+              )}
               alt=""
               draggable={false}
-              width={720}
-              height={900}
+              width={480}
+              height={600}
               fetchPriority="high"
               decoding="async"
               onError={() => setFailed(true)}
               className={layerClass}
             />
-            {/* 2 — expression: blink ⇄ concerned (src-swap) */}
-            {showExpression && (
+          ) : (
+            <>
+              {/* 1 — base neutral (first paint, fetchPriority high) */}
               <img
-                src={companionLayerSrc(companion, expressionLayer, width)}
-                srcSet={layerSrcSet(companion, expressionLayer)}
+                src={profile.portraits.neutral}
+                srcSet={layerSrcSet(companion, 'neutral')}
                 sizes={sizes}
                 alt=""
                 draggable={false}
                 width={720}
                 height={900}
-                loading="eager"
-                fetchPriority="low"
+                fetchPriority="high"
                 decoding="async"
-                onError={() => setExpressionFailed(true)}
-                className={`${layerClass} ${expressionFadeClass}`}
-                style={{
-                  opacity: concerned || (blinking && !speaking) ? 1 : 0,
-                }}
-              />
-            )}
-            {/* 3 — mouth: speaking/oo/ee/closed/concerned-speaking */}
-            {showMouth && (
-              <img
-                ref={mouthEl}
-                src={companionLayerSrc(companion, mouthInitialLayer, width)}
-                alt=""
-                draggable={false}
-                width={720}
-                height={900}
-                loading="lazy"
-                fetchPriority="low"
-                decoding="async"
-                onError={() => {
-                  // A failed shape never retries; speaking frame stays.
-                  failedShapes.current.add(mouthShape.current);
-                  if (mouthShape.current === 'speaking') setMouthFailed(true);
-                  else if (mouthEl.current) {
-                    mouthShape.current = 'speaking';
-                    mouthEl.current.src = companionLayerSrc(
-                      companion,
-                      'speaking',
-                      width,
-                    );
-                  }
-                }}
+                onError={() => setFailed(true)}
                 className={layerClass}
-                style={{ opacity: steadyMouthOpacity }}
               />
-            )}
-          </>
-        )}
-      </div>
+              {/* 2 — expression: blink ⇄ concerned (src-swap) */}
+              {showExpression && (
+                <img
+                  src={companionLayerSrc(companion, expressionLayer, width)}
+                  srcSet={layerSrcSet(companion, expressionLayer)}
+                  sizes={sizes}
+                  alt=""
+                  draggable={false}
+                  width={720}
+                  height={900}
+                  loading="eager"
+                  fetchPriority="low"
+                  decoding="async"
+                  onError={() => setExpressionFailed(true)}
+                  className={`${layerClass} ${expressionFadeClass}`}
+                  style={{
+                    opacity: concerned || (blinking && !speaking) ? 1 : 0,
+                  }}
+                />
+              )}
+              {/* Eye-band blink overlay while concerned/speaking: only
+                  the eye region of the blink plate shows; mouth and
+                  expression below stay concerned/speaking. */}
+              {showExpression && (concerned || speaking) && (
+                <img
+                  src={companionLayerSrc(companion, 'blink', width)}
+                  srcSet={layerSrcSet(companion, 'blink')}
+                  sizes={sizes}
+                  alt=""
+                  draggable={false}
+                  width={720}
+                  height={900}
+                  loading="eager"
+                  fetchPriority="low"
+                  decoding="async"
+                  onError={() => setExpressionFailed(true)}
+                  className={`${layerClass} ${animate ? 'transition-opacity duration-75 ease-out' : ''}`}
+                  style={{
+                    opacity: blinking ? 1 : 0,
+                    // Eye band only: mouth/chin below never flash
+                    // the neutral plate.
+                    clipPath: 'inset(23% 0 60% 0)',
+                  }}
+                />
+              )}
+              {/* 3 — mouth: speaking/oo/ee/closed/concerned-speaking */}
+              {showMouth && (
+                <img
+                  ref={mouthEl}
+                  src={companionLayerSrc(companion, mouthInitialLayer, width)}
+                  alt=""
+                  draggable={false}
+                  width={720}
+                  height={900}
+                  loading="lazy"
+                  fetchPriority="low"
+                  decoding="async"
+                  onError={() => {
+                    // A failed shape never retries; speaking frame stays.
+                    failedShapes.current.add(mouthShape.current);
+                    if (mouthShape.current === 'speaking') setMouthFailed(true);
+                    else if (mouthEl.current) {
+                      mouthShape.current = 'speaking';
+                      mouthEl.current.src = companionLayerSrc(
+                        companion,
+                        'speaking',
+                        width,
+                      );
+                    }
+                  }}
+                  className={layerClass}
+                  style={{ opacity: steadyMouthOpacity }}
+                />
+              )}
+            </>
+          )}
+          </div>
+        </div>
+        </div>
       </div>
       <style>{`@keyframes companion-breathe{0%,100%{transform:scale(1) rotate(0deg)}50%{transform:scale(1.016) rotate(.35deg)}}`}</style>
     </div>

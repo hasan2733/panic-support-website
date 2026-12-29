@@ -14,6 +14,10 @@
  * picks the entry/PanicMode chunks + PUBLIC_SHELL).
  */
 export type CompanionId = 'joya' | 'joy';
+/** What leaving does, decided by App from auth state (label must
+ * match landing): guest=continue-as-guest, verify=back to verify
+ * screen, back=plain shell back. */
+export type CompanionExitKind = 'guest' | 'verify' | 'back';
 export type CompanionLang = 'en' | 'bn';
 export type AvatarExpression = 'neutral' | 'smile' | 'concerned';
 export type AvatarState = 'idle' | 'speaking';
@@ -85,6 +89,24 @@ export const COMPANIONS: Record<CompanionId, CompanionProfile> = {
 };
 
 export const COMPANION_ORDER: CompanionId[] = ['joya', 'joy'];
+
+/**
+ * Head equalisation (measured 720x900 plates): Joya is a tight bust
+ * close-up, Joy is shot wider (head ~1.53x smaller, left of centre).
+ * One scale+translate per persona/context aligns head size, centre
+ * and eye line; object-position cannot (chooser box is exactly 4:5,
+ * stage is contain). Ambient backdrop stays unframed.
+ */
+export const PERSONA_FRAMING: Record<
+  CompanionId,
+  { chooser: string; stage: string }
+> = {
+  joya: { chooser: 'none', stage: 'translate(0%, -1.2%) scale(0.90)' },
+  joy: {
+    chooser: 'translate(11.9%, 5.4%) scale(1.53)',
+    stage: 'translate(10.6%, 3.6%) scale(1.37)',
+  },
+};
 
 export const isCompanionId = (value: unknown): value is CompanionId =>
   value === 'joya' || value === 'joy';

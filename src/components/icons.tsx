@@ -396,6 +396,17 @@ export function IconMessage({ className }: { className?: string }) {
 }
 
 /** Chevron right — subtle "more" affordance. */
+/** Two people — community. */
+export function IconUsers({ className }: { className?: string }) {
+  return (
+    <Icon className={className}>
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3.5 19.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5" />
+      <path d="M15.5 5.4a3.2 3.2 0 0 1 0 5.9M17.8 15.3c1.6.7 2.5 2.1 2.8 4.2" />
+    </Icon>
+  );
+}
+
 export function IconChevronRight({ className }: { className?: string }) {
   return (
     <Icon className={className}>

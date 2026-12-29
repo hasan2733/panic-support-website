@@ -42,3 +42,13 @@ jobs:
             test-results/
           retention-days: 14
           if-no-files-found: ignore
+      - name: Upload companion screenshot + voice proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-proof-${{ github.run_id }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore

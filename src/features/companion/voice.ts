@@ -9,9 +9,48 @@
  * language only — never precached, never bulk-downloaded. The lazy
  * groups below (core/calm/friend/system) are a classification for
  * reporting/prioritisation only; nothing downloads a whole group.
- * Dynamic replies use device TTS; a Bangla reply is only spoken
- * with a Bangla voice — never faked with an English voice, the
- * panel shows the caption + a notice instead.
+ * Dynamic replies route through the provider chain in
+ * planDynamicRoute(): device TTS first (on Microsoft Edge the
+ * device voices ARE the approved neural Aria/Andrew/Nabanita/
+ * Pradeep — see detectVoiceCapability), then a configured cloud
+ * neural proxy, then Google Translate TTS. A Bangla reply is only
+ * ever spoken by a Bangla-capable route — never faked with an
+ * English voice; if no route can speak it, the caption + a notice
+ * remain the source of truth.
+ *
+ * Route evidence / licence / privacy (checked 2026-12-28):
+ * - Pollinations keyless TTS is dead: legacy text.pollinations.ai
+ *   `model=openai-audio` returns 404 (only a text model is on the
+ *   Classic/anonymous API) and gen.pollinations.ai/audio returns
+ *   401 without an API key. Not used.
+ * - Edge read-aloud (exact approved voices, keyless) rejects
+ *   web-page origins at the WebSocket handshake (403; verified
+ *   against an extension-origin control that returned audio), and
+ *   browsers cannot forge the Origin header. It therefore needs a
+ *   server proxy, and its consumer endpoint is not licensed for
+ *   third-party apps (grey). Azure Speech F0 with the same
+ *   Nabanita/Pradeep/Aria/Andrew voices is the production route;
+ *   both sit behind configureVoiceProviders({edgeProxyUrl /
+ *   azureProxyUrl}) and are OFF until that decision + proxy exist.
+ * - Google Translate TTS (translate_tts, client=tw-ob) is the only
+ *   keyless route that speaks Bangla from a browser today
+ *   (verified: 200 audio/mpeg for bn+en). It is an unofficial
+ *   endpoint — no published licence/SLA for app use, can break or
+ *   rate-limit without notice — and it has ONE female voice per
+ *   language, so Joy's Bangla is pitch-lowered playback, not
+ *   Pradeep. Privacy: the reply text is sent to Google. It is
+ *   used only when the device has no voice for the language,
+ *   never for crisis-pace lines, and can be disabled with
+ *   configureVoiceProviders({allowGoogleTranslate:false}).
+ *   CSP wiring (essential): firebase.json media-src must include
+ *   https://translate.google.com or production blocks playback.
+ *   Referer wiring (essential, 2026-12-29): translate_tts returns
+ *   404 when the request carries a Referer header, and <audio>
+ *   has no referrerPolicy of its own, so firebase.json sends
+ *   Referrer-Policy: no-referrer site-wide. Map tiles set their
+ *   own explicit referrerPolicy and are unaffected. A direct
+ *   fetch (no Referer) returning 200 does NOT prove in-page
+ *   playback — verify audible BN Google audio on the live origin.
  *
  * Both paths report a mouth amplitude (0..1) via onAmplitude so
  * Avatar2D can crossfade the speaking layer in time with speech:
@@ -43,13 +82,67 @@ const APPROVED_VOICES: Record<CompanionId, Record<CompanionLang, string[]>> = {
   joya: { en: ['aria', 'jenny', 'emma'], bn: ['nabanita'] },
   joy: { en: ['andrew', 'christopher', 'brian'], bn: ['pradeep'] },
 };
-const KNOWN_FEMALE = ['zira','samantha','karen','moira','tessa','fiona','veena','lekha','aria','jenny','emma','ava','allison','susan','catherine','hazel','heera','kalpana','nabanita','tanishaa','martha','shelley','flo','grandma'];
-const KNOWN_MALE = ['david','daniel','alex','fred','rishi','george','ravi','andrew','christopher','brian','guy','eric','arthur','eddy','reed','rocko','grandpa','pradeep','bashkar','hemant'];
+const KNOWN_FEMALE = [
+  'zira',
+  'samantha',
+  'karen',
+  'moira',
+  'tessa',
+  'fiona',
+  'veena',
+  'lekha',
+  'aria',
+  'jenny',
+  'emma',
+  'ava',
+  'allison',
+  'susan',
+  'catherine',
+  'hazel',
+  'heera',
+  'kalpana',
+  'nabanita',
+  'tanishaa',
+  'martha',
+  'shelley',
+  'flo',
+  'grandma',
+];
+const KNOWN_MALE = [
+  'david',
+  'daniel',
+  'alex',
+  'fred',
+  'rishi',
+  'george',
+  'ravi',
+  'andrew',
+  'christopher',
+  'brian',
+  'guy',
+  'eric',
+  'arthur',
+  'eddy',
+  'reed',
+  'rocko',
+  'grandpa',
+  'pradeep',
+  'bashkar',
+  'hemant',
+];
 const voiceTokens = (s: string): Set<string> =>
-  new Set(s.toLowerCase().split(/[^a-z]+/).filter(Boolean));
+  new Set(
+    s
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter(Boolean),
+  );
 
 export function voiceGender(voice: VoiceLike): 'female' | 'male' | 'unknown' {
-  const t = new Set([...voiceTokens(voice.name), ...voiceTokens(voice.voiceURI ?? '')]);
+  const t = new Set([
+    ...voiceTokens(voice.name),
+    ...voiceTokens(voice.voiceURI ?? ''),
+  ]);
   const female = t.has('female') || KNOWN_FEMALE.some((n) => t.has(n));
   const male = t.has('male') || KNOWN_MALE.some((n) => t.has(n));
   if (female && !male) return 'female';
@@ -57,29 +150,61 @@ export function voiceGender(voice: VoiceLike): 'female' | 'male' | 'unknown' {
   return 'unknown';
 }
 
+export interface PickVoiceOptions {
+  /**
+   * Explicit online-voice consent. `false` = device-only pool
+   * (localService===true, strictly) and no natural/online bonus.
+   * Omitted = caller already filtered the pool (legacy behaviour:
+   * score what was passed). speakDynamic always passes this.
+   */
+  allowOnlineVoice?: boolean;
+}
+
 export function pickVoice<T extends VoiceLike>(
   voices: T[],
   companion: CompanionId,
   lang: CompanionLang,
+  opts: PickVoiceOptions = {},
 ): T | null {
   const norm = (l: string) => l.toLowerCase().replace(/_/g, '-');
-  const inLang = voices.filter((v) => norm(v.lang).split('-')[0] === lang);
+  const pool =
+    opts.allowOnlineVoice === false
+      ? voices.filter((v) => v.localService === true)
+      : voices;
+  const inLang = pool.filter((v) => norm(v.lang).split('-')[0] === lang);
   if (inLang.length === 0) return null; // never fake another language
   const want = companion === 'joya' ? 'female' : 'male';
   const score = (v: T): number => {
     const l = norm(v.lang);
+    // BN locale gap (20) + local bonus outweigh the online bonus
+    // stack (natural 8 + vendor 5): a local bn-BD voice of the
+    // right gender never loses to an online bn-IN voice. At equal
+    // locale+gender+approved name the online natural voice still
+    // wins (that is where "natural" comes from, consent-gated).
     let s =
       lang === 'bn'
-        ? l.startsWith('bn-bd') ? 40 : l.startsWith('bn-in') ? 25 : 12
-        : l.startsWith('en-us') ? 30 : l.startsWith('en-gb') ? 22 : 10;
+        ? l.startsWith('bn-bd')
+          ? 45
+          : l.startsWith('bn-in')
+            ? 25
+            : 12
+        : l.startsWith('en-us')
+          ? 30
+          : l.startsWith('en-gb')
+            ? 22
+            : 10;
     const gender = voiceGender(v);
     s += gender === want ? 30 : gender === 'unknown' ? 10 : -50;
     const t = voiceTokens(v.name);
     if (APPROVED_VOICES[companion][lang].some((n) => t.has(n))) s += 25;
-    if (/natural|neural|online|premium|enhanced/i.test(v.name)) s += 8;
+    if (
+      opts.allowOnlineVoice !== false &&
+      /natural|neural|online|premium|enhanced/i.test(v.name)
+    )
+      s += 8;
     if (/google|microsoft|apple/i.test(v.name)) s += 5;
     if (v.default) s += 3;
-    if (v.localService) s += 2;
+    if (v.localService === true) s += 6;
     return s;
   };
   return inLang
@@ -89,6 +214,732 @@ export function pickVoice<T extends VoiceLike>(
 
 export function utteranceLang(lang: CompanionLang): string {
   return lang === 'bn' ? 'bn-BD' : 'en-US';
+}
+
+/* ---------------- Provider abstraction ---------------- */
+
+/**
+ * Dynamic-voice providers, best first. `edge-proxy` / `azure-proxy`
+ * are the exact approved neural voices behind a server proxy the
+ * project must deploy (see header: Edge keyless rejects web
+ * origins and is licence-grey; Azure F0 is the production route).
+ * `google-translate` is the keyless in-browser fallback that
+ * speaks today. `scripted-mp3` is the fixed-line pack, not dynamic.
+ */
+export type VoiceProviderId =
+  | 'device'
+  | 'edge-proxy'
+  | 'azure-proxy'
+  | 'google-translate'
+  | 'scripted-mp3'
+  | 'none';
+
+/**
+ * What onRoute reports. `device-online` = a browser voice with
+ * localService===false (Edge natural / Chrome Google voices):
+ * the reply text leaves the device to the browser maker, so it
+ * is disclosed per reply exactly like the Google/proxy routes.
+ * It is a disclosure refinement of 'device', never a plan entry.
+ */
+export type SpeechRouteId = VoiceProviderId | 'device-online';
+
+/** Exact approved neural voice names for a cloud proxy to request. */
+export const CLOUD_NEURAL_VOICES: Record<
+  CompanionId,
+  Record<CompanionLang, string>
+> = {
+  joya: { en: 'en-US-AriaNeural', bn: 'bn-BD-NabanitaNeural' },
+  joy: { en: 'en-US-AndrewNeural', bn: 'bn-BD-PradeepNeural' },
+};
+
+export interface VoiceProviderConfig {
+  /** POST {text, voice, lang, rate} -> audio/* blob. Null = off. */
+  edgeProxyUrl: string | null;
+  azureProxyUrl: string | null;
+  /** Keyless Google Translate TTS fallback (text goes to Google). */
+  allowGoogleTranslate: boolean;
+}
+
+let providerConfig: VoiceProviderConfig = {
+  edgeProxyUrl: null,
+  azureProxyUrl: null,
+  allowGoogleTranslate: false,
+};
+
+export function configureVoiceProviders(
+  patch: Partial<VoiceProviderConfig>,
+): VoiceProviderConfig {
+  providerConfig = { ...providerConfig, ...patch };
+  return providerConfig;
+}
+
+export function getVoiceProviderConfig(): VoiceProviderConfig {
+  return providerConfig;
+}
+
+/**
+ * Ordered fallback chain for one dynamic reply. Device first
+ * (private, lowest latency; on Edge it is the approved neural
+ * voice itself), then configured exact-voice proxies, then the
+ * keyless Google route. Crisis pace never leaves the device:
+ * fixed crisis MP3 / device voice / caption only, no cloud text.
+ */
+export function planDynamicRoute(input: {
+  lang: CompanionLang;
+  hasDeviceVoice: boolean;
+  online?: boolean;
+  pace?: SpeechPace;
+  config?: VoiceProviderConfig;
+  lowData?: boolean;
+}): VoiceProviderId[] {
+  const config = input.config ?? providerConfig;
+  const plan: VoiceProviderId[] = [];
+  if (input.hasDeviceVoice) plan.push('device');
+  if (
+    input.pace !== 'crisis' &&
+    input.online !== false &&
+    !(input as { lowData?: boolean }).lowData
+  ) {
+    if (config.edgeProxyUrl) plan.push('edge-proxy');
+    if (config.azureProxyUrl) plan.push('azure-proxy');
+    if (config.allowGoogleTranslate) plan.push('google-translate');
+  }
+  if (plan.length === 0) plan.push('none');
+  return plan;
+}
+
+/** True when a device voice is the approved neural voice itself. */
+export function isApprovedNeuralVoice(
+  voice: VoiceLike,
+  companion: CompanionId,
+  lang: CompanionLang,
+): boolean {
+  const t = voiceTokens(voice.name);
+  return (
+    APPROVED_VOICES[companion][lang].some((n) => t.has(n)) &&
+    /natural|neural|online/i.test(voice.name)
+  );
+}
+
+export function isEdgeBrowser(userAgent?: string): boolean {
+  const ua =
+    userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  return /\bEdgA?\//.test(ua);
+}
+
+export interface VoiceCapability {
+  deviceVoice: VoiceLike | null;
+  /** Device voice is the approved Aria/Andrew/Nabanita/Pradeep. */
+  approvedNeural: boolean;
+  edgeBrowser: boolean;
+  plan: VoiceProviderId[];
+}
+
+/**
+ * What this device can actually speak with. On Edge, Windows/
+ * Android expose the approved neural voices as device voices —
+ * but those are localService===false, so the text goes to
+ * Microsoft; `approvedNeural` is "best voice", NOT "nothing
+ * leaves the device". Fail-closed like speakDynamic: without
+ * explicit allowOnlineVoice===true (and not crisis/low-data)
+ * only localService===true voices count and no cloud route is
+ * planned, so capability copy can never promise a route the
+ * consent gate would refuse.
+ */
+export function detectVoiceCapability(
+  voices: VoiceLike[],
+  companion: CompanionId,
+  lang: CompanionLang,
+  opts: {
+    userAgent?: string;
+    online?: boolean;
+    pace?: SpeechPace;
+    allowOnlineVoice?: boolean;
+    lowData?: boolean;
+  } = {},
+): VoiceCapability {
+  const onlineOk =
+    opts.allowOnlineVoice === true && opts.pace !== 'crisis' && !opts.lowData;
+  const deviceVoice = pickVoice(voices, companion, lang, {
+    allowOnlineVoice: onlineOk,
+  });
+  return {
+    deviceVoice,
+    approvedNeural: deviceVoice
+      ? isApprovedNeuralVoice(deviceVoice, companion, lang)
+      : false,
+    edgeBrowser: isEdgeBrowser(opts.userAgent),
+    plan: planDynamicRoute({
+      lang,
+      hasDeviceVoice: deviceVoice !== null,
+      online: opts.online,
+      pace: opts.pace,
+      lowData: opts.lowData,
+      config: {
+        edgeProxyUrl: onlineOk ? providerConfig.edgeProxyUrl : null,
+        azureProxyUrl: onlineOk ? providerConfig.azureProxyUrl : null,
+        allowGoogleTranslate:
+          onlineOk && providerConfig.allowGoogleTranslate === true,
+      },
+    }),
+  };
+}
+
+/** Google Translate TTS URL for one short chunk (<= ~200 chars). */
+export function googleTranslateTtsUrl(
+  text: string,
+  lang: CompanionLang,
+): string {
+  const tl = lang === 'bn' ? 'bn' : 'en';
+  return `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${tl}&q=${encodeURIComponent(text)}`;
+}
+
+/* ---------------- Sentence chunking ---------------- */
+
+/**
+ * Split a reply into speakable sentence chunks. Chunking keeps
+ * device TTS under Chrome's long-utterance cutoff, keeps Google
+ * chunks under its ~200-char limit, and lets sentence-streaming
+ * start speaking before the full reply exists. Bangla danda (।)
+ * is a sentence end. Chunks joined with spaces reproduce the text
+ * (modulo whitespace), so captions still match what is spoken.
+ */
+export function splitSentences(text: string, maxChars = 180): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const sentences = clean.match(/[^।.!?…]+[।.!?…]+["')\]]*|[^।.!?…]+$/g) ?? [
+    clean,
+  ];
+  const chunks: string[] = [];
+  for (const raw of sentences) {
+    let rest = raw.trim();
+    while (rest.length > maxChars) {
+      const window = rest.slice(0, maxChars + 1);
+      const cut = Math.max(
+        window.lastIndexOf(','),
+        window.lastIndexOf(';'),
+        window.lastIndexOf('—'),
+        window.lastIndexOf(' '),
+      );
+      const at = cut > maxChars * 0.4 ? cut + 1 : maxChars;
+      chunks.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) chunks.push(rest);
+  }
+  return chunks.filter(Boolean);
+}
+
+/* ---------------- Gesture unlock + voice priming ---------------- */
+
+let unlockInstalled = false;
+
+/**
+ * Call from a user gesture (send / talk tap): resumes
+ * speechSynthesis and primes the voice list so the reply that
+ * arrives seconds later can speak without a fresh gesture
+ * (iOS Safari and Chrome autoplay policies). Safe to call often.
+ */
+let unlockedAudio: HTMLAudioElement | null = null;
+export function unlockVoice(): void {
+  try {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.resume?.();
+      window.speechSynthesis.getVoices();
+    }
+    // iOS: unlock an audio element + AudioContext in the gesture too.
+    if (!unlockedAudio && typeof Audio !== 'undefined') {
+      unlockedAudio = new Audio(
+        'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=',
+      );
+      unlockedAudio.volume = 0;
+      void unlockedAudio
+        .play()
+        .then(() => unlockedAudio?.pause())
+        .catch(() => undefined);
+    }
+    const AC =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (AC) {
+      const ctx = new AC();
+      void ctx
+        .resume()
+        .then(() => ctx.close())
+        .catch(() => undefined);
+    }
+  } catch {
+    /* voice is best-effort; captions remain */
+  }
+}
+
+/**
+ * One-time pointer/key listener so the first real gesture unlocks
+ * voice even if the UI forgets to call unlockVoice(). UI wiring
+ * should still call unlockVoice() in the send/talk handlers.
+ */
+export function installVoiceUnlockOnGesture(): void {
+  if (unlockInstalled || typeof window === 'undefined') return;
+  unlockInstalled = true;
+  const once = () => {
+    window.removeEventListener('pointerdown', once);
+    window.removeEventListener('keydown', once);
+    unlockVoice();
+  };
+  window.addEventListener('pointerdown', once);
+  window.addEventListener('keydown', once);
+}
+
+/** Voices, waiting once for voiceschanged (empty on first call). */
+export function primeVoices(timeoutMs = 900): Promise<VoiceLike[]> {
+  if (!('speechSynthesis' in window)) return Promise.resolve([]);
+  const synth = window.speechSynthesis;
+  const now = synth.getVoices();
+  if (now.length > 0) return Promise.resolve(now as VoiceLike[]);
+  return new Promise((resolve) => {
+    const done = () => {
+      window.clearTimeout(timer);
+      synth.removeEventListener?.('voiceschanged', done);
+      resolve(synth.getVoices() as VoiceLike[]);
+    };
+    const timer = window.setTimeout(done, timeoutMs);
+    synth.addEventListener?.('voiceschanged', done);
+    synth.getVoices();
+  });
+}
+
+/* ---------------- Auto-on after the start gesture ---------------- */
+
+/**
+ * Chooser consent copy (EN). The Bangla twin needs native review
+ * before it ships — do not machine-translate this into the UI.
+ * Shown ON the chooser, so "auto ON" is informed consent at the
+ * start gesture, never silent opt-in.
+ */
+export const VOICE_AUTO_ON_CONSENT_COPY_EN =
+  'Voice is on: replies are spoken aloud. If this device has no Bangla or English voice, the reply text is sent to Google or your browser maker to speak it. Crisis and medical replies never leave this device. You can turn this off any time in controls.';
+
+export type VoiceStartChoice = 'start-with-voice' | 'device-only';
+
+export interface VoiceAutoOnResolution {
+  onlineVoice: boolean;
+  muted: boolean;
+  /** Speak the greeting once, inside the pick gesture handler. */
+  speakGreeting: boolean;
+  /** True when this resolution is a stored/explicit user choice. */
+  consentRecorded: boolean;
+}
+
+/**
+ * Auto-on policy, pure so the chooser wiring is one call:
+ * - Stored prefs are honoured as-is — a stored onlineVoice:false
+ *   or muted:true is NEVER flipped by auto-on, and a returning
+ *   user gets no greeting blast on load/pick (first tap unlocks
+ *   silently; the next reply speaks).
+ * - First run (no stored prefs) + "Start with voice": online
+ *   voice on, unmuted, greeting once in the gesture handler
+ *   (call unlockVoice() in the same handler).
+ * - First run + "Device voice only": online off, still unmuted,
+ *   greeting once (the MP3 is same-origin, no consent needed).
+ * - First run, no choice yet: defaults, no greeting.
+ * Voice-out auto-on is never mic auto-on: the microphone needs
+ * its own consent + tap (live mode below).
+ */
+export function resolveVoiceAutoOn(input: {
+  storedPrefs: { muted: boolean; onlineVoice: boolean } | null;
+  choice: VoiceStartChoice | null;
+}): VoiceAutoOnResolution {
+  if (input.storedPrefs) {
+    return {
+      onlineVoice: input.storedPrefs.onlineVoice === true,
+      muted: input.storedPrefs.muted === true,
+      speakGreeting: false,
+      consentRecorded: true,
+    };
+  }
+  if (input.choice === 'start-with-voice') {
+    return {
+      onlineVoice: true,
+      muted: false,
+      speakGreeting: true,
+      consentRecorded: true,
+    };
+  }
+  if (input.choice === 'device-only') {
+    return {
+      onlineVoice: false,
+      muted: false,
+      speakGreeting: true,
+      consentRecorded: true,
+    };
+  }
+  return {
+    onlineVoice: false,
+    muted: false,
+    speakGreeting: false,
+    consentRecorded: false,
+  };
+}
+
+/* ---------------- VAD (barge-in / endpointing) ---------------- */
+
+export interface VadOptions {
+  /** RMS level 0..1 counted as speech. */
+  threshold?: number;
+  /** Silence after speech that ends the user's turn. */
+  silenceMs?: number;
+  /** Speech shorter than this is treated as noise, not a turn. */
+  minSpeechMs?: number;
+  /** Sustained speech before barge-in fires (default 220ms). */
+  confirmMs?: number;
+  /** First loud frame of a candidate: duck companion audio now. */
+  onCandidate?: () => void;
+  onSpeechStart?: () => void;
+  onSilenceEnd?: () => void;
+}
+
+/**
+ * Pure voice-activity state machine: feed RMS levels, get
+ * speech-start (barge-in: stop TTS instantly) and silence-end
+ * (endpoint: send the turn). Testable without a microphone.
+ */
+export class VadDetector {
+  private speaking = false;
+  private confirmed = false;
+  private speechSince = 0;
+  private lastLoud = 0;
+  private noiseFloor = 0.005;
+  constructor(private opts: VadOptions = {}) {}
+
+  /** Retune live (e.g. stricter gate while the companion speaks). */
+  updateOptions(patch: Partial<VadOptions>): void {
+    this.opts = { ...this.opts, ...patch };
+  }
+
+  feed(
+    level: number,
+    now: number = Date.now(),
+  ): 'speech-start' | 'silence-end' | null {
+    const threshold = Math.max(
+      this.opts.threshold ?? 0.02,
+      this.noiseFloor * 3,
+    );
+    const silenceMs = this.opts.silenceMs ?? 1500;
+    const minSpeechMs = this.opts.minSpeechMs ?? 180;
+    const confirmMs = this.opts.confirmMs ?? 220;
+    if (level >= threshold) {
+      this.lastLoud = now;
+      if (!this.speaking) {
+        this.speaking = true;
+        this.confirmed = false;
+        this.speechSince = now;
+        this.opts.onCandidate?.();
+        return null;
+      }
+      if (!this.confirmed && now - this.speechSince >= confirmMs) {
+        this.confirmed = true;
+        this.opts.onSpeechStart?.();
+        return 'speech-start';
+      }
+      return null;
+    }
+    this.noiseFloor = this.noiseFloor * 0.95 + Math.min(level, 0.05) * 0.05;
+    // Unconfirmed candidate: a quiet gap resets it, so two coughs
+    // 600ms apart cannot combine into a barge-in confirmation.
+    if (this.speaking && !this.confirmed && now - this.lastLoud > 120) {
+      this.speaking = false;
+      this.speechSince = 0;
+      return null;
+    }
+    if (
+      this.speaking &&
+      now - this.lastLoud >= silenceMs &&
+      this.lastLoud - this.speechSince >= minSpeechMs
+    ) {
+      this.speaking = false;
+      this.opts.onSilenceEnd?.();
+      return 'silence-end';
+    }
+    if (this.speaking && now - this.lastLoud >= silenceMs) {
+      this.speaking = false; // blip, not a turn
+    }
+    return null;
+  }
+
+  reset(): void {
+    this.speaking = false;
+    this.confirmed = false;
+    this.speechSince = 0;
+    this.lastLoud = 0;
+  }
+}
+
+/**
+ * Run VAD over a live mic stream. UI wiring: onSpeechStart while
+ * the companion is speaking = barge-in (speechHandle.stop());
+ * onSilenceEnd = endpoint the recognition turn. Returns stop().
+ */
+export function startVad(
+  stream: MediaStream,
+  opts: VadOptions & { stopTracksOnStop?: boolean } = {},
+): SpeechHandle & { updateOptions: (patch: Partial<VadOptions>) => void } {
+  const detector = new VadDetector(opts);
+  let ctx: AudioContext | null = null;
+  let timer: number | null = null;
+  let active = false;
+  const stopTracks = () => {
+    if (opts.stopTracksOnStop === false) return;
+    for (const track of stream.getTracks()) track.stop();
+  };
+  try {
+    const AC =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AC) {
+      // No analyser = no VAD. Release the mic rather than holding
+      // it open with a live indicator and no barge-in.
+      stopTracks();
+      return {
+        active: false,
+        stop: () => undefined,
+        updateOptions: (patch) => detector.updateOptions(patch),
+      };
+    }
+    ctx = new AC();
+    void ctx.resume().catch(() => undefined);
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    // Time-domain data is fftSize long (frequencyBinCount is half).
+    const data = new Uint8Array(analyser.fftSize);
+    timer = window.setInterval(() => {
+      analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (const v of data) {
+        const d = (v - 128) / 128;
+        sum += d * d;
+      }
+      detector.feed(Math.sqrt(sum / data.length));
+    }, 50);
+    active = true;
+  } catch {
+    /* no VAD; push-to-talk still works */
+    stopTracks();
+  }
+  return {
+    active,
+    updateOptions: (patch) => detector.updateOptions(patch),
+    stop: () => {
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+      detector.reset();
+      stopTracks();
+      if (ctx) void ctx.close().catch(() => undefined);
+      ctx = null;
+    },
+  };
+}
+
+/* ---------------- Live mic (realtime interruptible, phase 1) ---------------- */
+
+/**
+ * Capture constraints for live mode. Echo cancellation is the
+ * whole feature: without it the companion hears its own playout
+ * and self-interrupts. autoGainControl off stops gain pumping
+ * faint residual echo over the VAD threshold during pauses
+ * (flip to ideal:true + raise threshold only on real-device
+ * evidence). Constraints are requests — check getSettings().
+ */
+export const LIVE_MIC_CONSTRAINTS: MediaStreamConstraints = {
+  audio: {
+    echoCancellation: { ideal: true },
+    noiseSuppression: { ideal: true },
+    autoGainControl: { ideal: false },
+    channelCount: 1,
+  },
+};
+
+export type LiveMicMode = 'listening' | 'speaking' | 'thinking';
+export type LiveMicStopReason =
+  'user' | 'crisis' | 'hidden' | 'cap' | 'error' | 'switch';
+
+/**
+ * VAD gate per mode. While the companion speaks/thinks the gate
+ * is stricter (confirm 400ms, higher threshold) so backchannels,
+ * coughs and residual echo do not barge in; while listening it
+ * endpoints a turn after ~1.3s of silence. Recognition itself
+ * cannot consume this stream (SpeechRecognition opens its own
+ * capture) — phase 1 runs recognition only in 'listening'.
+ */
+export function liveMicVadGate(
+  mode: LiveMicMode,
+): Required<Pick<VadOptions, 'threshold' | 'confirmMs' | 'silenceMs'>> {
+  return mode === 'listening'
+    ? { threshold: 0.02, confirmMs: 220, silenceMs: 1300 }
+    : { threshold: 0.035, confirmMs: 400, silenceMs: 1300 };
+}
+
+export interface LiveMicCallbacks {
+  /** Candidate speech: duck companion audio (handle.setVolume). */
+  onCandidate?: () => void;
+  /** Confirmed speech while companion speaking/thinking: stop
+   *  speech + abort generation, then start recognition. The
+   *  first ~0.4s of words is not transcribed (recognition was
+   *  off); empty turn -> "I stopped — say that again?" copy. */
+  onBargeIn?: () => void;
+  /** Confirmed speech while listening. */
+  onSpeechStart?: () => void;
+  /** Silence endpoint while listening: stop recognition and
+   *  promote interim text to the review box (never auto-send). */
+  onSilenceEnd?: () => void;
+  /** Mic stream live/off — drive the visible indicator from this. */
+  onStateChange?: (live: boolean) => void;
+  onStop?: (reason: LiveMicStopReason) => void;
+  /** 'not-allowed' | 'audio-capture' | 'vad-unavailable' | ... :
+   *  fall back to push-to-talk + typing and say why. */
+  onError?: (reason: string) => void;
+  /** What the browser actually granted (AEC may be absent). */
+  onSettings?: (settings: MediaTrackSettings) => void;
+}
+
+export interface LiveMicHandle {
+  stop: (reason?: LiveMicStopReason) => void;
+  /** Switch the VAD gate as the turn state changes. */
+  setMode: (mode: LiveMicMode) => void;
+  readonly live: boolean;
+  readonly mode: LiveMicMode;
+}
+
+export const LIVE_MIC_SESSION_CAP_MS = 10 * 60 * 1000;
+
+/**
+ * Start a live-mic session: getUserMedia (AEC) -> VAD only.
+ * The caller owns recognition + speech and reacts to callbacks;
+ * this owns the stream lifecycle. Stop conditions: explicit
+ * stop() (user/crisis/switch), tab hidden / page hide, and the
+ * session cap (default 10 min; UI shows countdown/renew).
+ * Crisis entry must call stop('crisis') and never auto-resume.
+ * Copy must not claim "realtime/hands-free" until the real-
+ * device gate passes (zero self-interruptions on speaker).
+ */
+export async function startLiveMic(
+  callbacks: LiveMicCallbacks = {},
+  opts: {
+    sessionCapMs?: number;
+    /** Injectable for tests; defaults to navigator.mediaDevices. */
+    getUserMedia?: (
+      constraints: MediaStreamConstraints,
+    ) => Promise<MediaStream>;
+  } = {},
+): Promise<LiveMicHandle> {
+  let mode: LiveMicMode = 'listening';
+  let live = false;
+  let stopped = false;
+  let stream: MediaStream | null = null;
+  let vad: ReturnType<typeof startVad> | null = null;
+  let capTimer: number | null = null;
+
+  const handle: LiveMicHandle = {
+    stop: (reason = 'user') => {
+      if (stopped) return;
+      stopped = true;
+      const wasLive = live;
+      live = false;
+      if (capTimer !== null) window.clearTimeout(capTimer);
+      capTimer = null;
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+      vad?.stop(); // stops tracks too
+      vad = null;
+      if (stream) {
+        for (const track of stream.getTracks()) track.stop();
+        stream = null;
+      }
+      if (wasLive) callbacks.onStateChange?.(false);
+      callbacks.onStop?.(reason);
+    },
+    setMode: (next) => {
+      mode = next;
+      vad?.updateOptions(liveMicVadGate(next));
+    },
+    get live() {
+      return live;
+    },
+    get mode() {
+      return mode;
+    },
+  };
+  const onPageHide = () => handle.stop('hidden');
+  const onVisibility = () => {
+    if (document.hidden) handle.stop('hidden');
+  };
+
+  const gum =
+    opts.getUserMedia ??
+    (typeof navigator !== 'undefined' && navigator.mediaDevices
+      ? (c: MediaStreamConstraints) => navigator.mediaDevices.getUserMedia(c)
+      : null);
+  if (!gum) {
+    callbacks.onError?.('audio-capture');
+    stopped = true;
+    return handle;
+  }
+  try {
+    stream = await gum(LIVE_MIC_CONSTRAINTS);
+  } catch (err) {
+    const name = (err as { name?: string })?.name ?? '';
+    callbacks.onError?.(
+      name === 'NotAllowedError' || name === 'SecurityError'
+        ? 'not-allowed'
+        : 'audio-capture',
+    );
+    stopped = true;
+    return handle;
+  }
+  if (stopped) {
+    // stop() raced the permission prompt: release immediately.
+    for (const track of stream.getTracks()) track.stop();
+    stream = null;
+    return handle;
+  }
+  const track = stream.getAudioTracks?.()[0];
+  if (track?.getSettings) {
+    try {
+      callbacks.onSettings?.(track.getSettings());
+    } catch {
+      /* settings are diagnostic only */
+    }
+  }
+  vad = startVad(stream, {
+    ...liveMicVadGate(mode),
+    onCandidate: () => callbacks.onCandidate?.(),
+    onSpeechStart: () => {
+      if (mode === 'listening') callbacks.onSpeechStart?.();
+      else callbacks.onBargeIn?.();
+    },
+    onSilenceEnd: () => {
+      if (mode === 'listening') callbacks.onSilenceEnd?.();
+    },
+  });
+  if (vad.active === false) {
+    // No analyser: holding the mic open would be a live indicator
+    // with no barge-in. Fail honest -> push-to-talk fallback.
+    callbacks.onError?.('vad-unavailable');
+    handle.stop('error');
+    return handle;
+  }
+  live = true;
+  callbacks.onStateChange?.(true);
+  window.addEventListener('pagehide', onPageHide);
+  document.addEventListener('visibilitychange', onVisibility);
+  capTimer = window.setTimeout(
+    () => handle.stop('cap'),
+    opts.sessionCapMs ?? LIVE_MIC_SESSION_CAP_MS,
+  );
+  return handle;
 }
 
 /**
@@ -126,15 +977,36 @@ export function fixedLineText(
 
 export interface SpeechHandle {
   stop: () => void;
+  /**
+   * Duck/restore volume for barge-in candidate speech. Audio-
+   * element routes (MP3/Google/proxy) honour it; device TTS
+   * cannot change volume mid-utterance, so it is a no-op there
+   * and confirmed barge-in still stops instantly via cancel().
+   */
+  setVolume?: (volume: number) => void;
+  /** VAD handles: false when no analyser could run. */
+  active?: boolean;
 }
 
-export type SpeechPace = 'greeting' | 'panic-guide' | 'crisis' | 'normal';
+export type SpeechPace =
+  'greeting' | 'panic-guide' | 'crisis' | 'gentle' | 'normal';
 
 export const SPEECH_PACE_RATE: Record<SpeechPace, number> = {
   greeting: 0.98,
-  normal: 0.95,
+  normal: 0.9,
   'panic-guide': 0.82,
   crisis: 0.88,
+  // Concerned/gentle-boundary emotion: slower, warmer; still allowed
+  // online (only 'crisis' pace is device-only).
+  gentle: 0.88,
+};
+
+export const SPEECH_CHUNK_PAUSE_MS: Record<SpeechPace, number> = {
+  'panic-guide': 420,
+  crisis: 300,
+  gentle: 280,
+  greeting: 200,
+  normal: 180,
 };
 
 export interface SpeechCallbacks {
@@ -146,6 +1018,109 @@ export interface SpeechCallbacks {
   onEnd?: () => void;
   /** Playback/TTS failed; caption remains the source of truth. */
   onError?: () => void;
+  /** Async voice discovery found no usable voice (online-voice action). */
+  onNoVoice?: (outcome: 'no-tts' | 'no-bangla-voice') => void;
+  /** A sentence chunk started; caption highlight can follow this. */
+  onChunkStart?: (index: number, text: string) => void;
+  /**
+   * Which route is about to speak. Fired BEFORE any reply text
+   * leaves the device (before Google chunk preload, proxy fetch,
+   * or an online device voice speaks) so the disclosure notice
+   * never renders after the send. 'device-online' = browser
+   * voice with localService===false.
+   */
+  onRoute?: (provider: SpeechRouteId) => void;
+}
+
+/* ---------------- Single speech owner (duplicate-intro fix) ---------------- */
+
+/** Idempotency key for one intro utterance (greeting or switch). */
+export function introSpeechKey(
+  kind: 'greeting' | 'switch-companion' | 'switch-language',
+  companion: CompanionId,
+  lang: CompanionLang,
+  pickSeq: number,
+): string {
+  return `intro:${kind}:${companion}:${lang}:${pickSeq}`;
+}
+
+export interface SpeechOwner {
+  /**
+   * Speak through the owner: stops the previous utterance,
+   * increments the monotonic seq, and drops a call whose key
+   * equals the last spoken key (double effect invocation, double
+   * tap, pick-then-language-toggle speak exactly once). Switch
+   * speaks the switch line INSTEAD of the greeting — the caller
+   * picks one key; the owner guarantees only one is audible.
+   * `isCurrent(seq)` guards callbacks so a stale onEnd from a
+   * superseded utterance cannot clear the new speaking state.
+   */
+  speak: (
+    key: string,
+    start: (seq: number, isCurrent: () => boolean) => SpeechHandle,
+  ) => { started: boolean; seq: number; handle: SpeechHandle };
+  /** Stop current speech and clear the dedupe key (explicit restart). */
+  stop: () => void;
+  readonly seq: number;
+  isCurrent: (seq: number) => boolean;
+}
+
+export function createSpeechOwner(): SpeechOwner {
+  let seq = 0;
+  let lastKey: string | null = null;
+  let current: SpeechHandle | null = null;
+  return {
+    speak: (key, start) => {
+      if (key === lastKey && current) {
+        return { started: false, seq, handle: current };
+      }
+      current?.stop();
+      seq += 1;
+      const mySeq = seq;
+      lastKey = key;
+      current = start(mySeq, () => mySeq === seq);
+      return { started: true, seq: mySeq, handle: current };
+    },
+    stop: () => {
+      seq += 1; // invalidate in-flight callbacks
+      current?.stop();
+      current = null;
+      lastKey = null;
+    },
+    get seq() {
+      return seq;
+    },
+    isCurrent: (s) => s === seq,
+  };
+}
+
+/**
+ * Engine-level intro dedupe, so duplicate switch/greeting speech
+ * is dropped even before the UI adopts createSpeechOwner: the
+ * same intro line for the same companion+language started again
+ * while playing (or within 1.5s) returns the existing handle
+ * instead of a second voice. Crisis/panic-guide lines are NEVER
+ * deduped. clearSpeechDedupe() on choice-clear/logout.
+ */
+const INTRO_DEDUPE_MS = 1500;
+let lastIntro: { key: string; at: number; result: unknown } | null = null;
+
+export function clearSpeechDedupe(): void {
+  lastIntro = null;
+}
+
+function dedupeIntro<T>(key: string, start: () => T): T {
+  const now = Date.now();
+  if (
+    lastIntro &&
+    lastIntro.key === key &&
+    now - lastIntro.at < INTRO_DEDUPE_MS
+  ) {
+    return lastIntro.result as T;
+  }
+  const result = start();
+  lastIntro = { key, at: now, result };
+  return result;
 }
 
 /**
@@ -153,12 +1128,32 @@ export interface SpeechCallbacks {
  * that is the lazy, per-line download). Returns a handle whose
  * stop() halts audio immediately (crisis/mute/stop paths).
  */
+export interface PlayAudioOptions {
+  /**
+   * Route through an AnalyserNode for a real-waveform mouth.
+   * MUST be false for cross-origin audio without CORS (Google
+   * Translate TTS): a tainted MediaElementSource outputs silence.
+   */
+  analyse?: boolean;
+  playbackRate?: number;
+  /** Keep pitch natural when rate changes; pitch-lowering made Joy muffled. */
+  preservePitch?: boolean;
+  /** Preloaded element for this exact src (Google next-chunk). */
+  audioElement?: HTMLAudioElement;
+}
+
 export function playAudioUrl(
   src: string,
   callbacks: SpeechCallbacks = {},
+  options: PlayAudioOptions = {},
 ): SpeechHandle {
-  const audio = new Audio(src);
+  const audio = options.audioElement ?? new Audio(src);
   audio.preload = 'auto';
+  if (options.playbackRate) audio.playbackRate = options.playbackRate;
+  if (options.preservePitch !== undefined) {
+    (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch =
+      options.preservePitch;
+  }
   let stopped = false;
   let raf = 0;
   let ctx: AudioContext | null = null;
@@ -199,12 +1194,19 @@ export function playAudioUrl(
   audio.onerror = fail;
 
   const rhythm = () => {
-    let phase = 0;
+    const t0 = Date.now();
     rhythmTimer = window.setInterval(() => {
-      phase += 1;
-      callbacks.onAmplitude?.(phase % 2 ? 0.85 : 0.15);
+      const t = (Date.now() - t0) / 1000;
+      const env =
+        0.12 +
+        0.74 *
+          Math.pow(
+            Math.abs(Math.sin(t * 6.4)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 2.1))),
+            0.85,
+          );
+      callbacks.onAmplitude?.(Math.min(1, env));
       reportAudioProgress();
-    }, 190);
+    }, 60);
   };
   const startPlayback = () => {
     if (stopped) return;
@@ -217,6 +1219,11 @@ export function playAudioUrl(
   // BEFORE connecting the graph; if it stays suspended, play the
   // plain element (audible) with a rhythm-driven mouth instead.
   void (async () => {
+    if (options.analyse === false) {
+      rhythm();
+      startPlayback();
+      return;
+    }
     try {
       const AC =
         window.AudioContext ??
@@ -243,7 +1250,7 @@ export function playAudioUrl(
       analyser.fftSize = 512;
       source.connect(analyser);
       analyser.connect(ctx.destination);
-      const data = new Uint8Array(analyser.frequencyBinCount);
+      const data = new Uint8Array(analyser.fftSize);
       const tick = () => {
         if (stopped) return;
         analyser.getByteTimeDomainData(data);
@@ -275,14 +1282,29 @@ export function playAudioUrl(
       audio.removeAttribute('src');
       cleanup();
     },
+    setVolume: (volume) => {
+      audio.volume = Math.min(1, Math.max(0, volume));
+    },
   };
 }
 
 export type TtsOutcome = 'speaking' | 'no-tts' | 'no-bangla-voice';
 
+export interface SpeakDynamicResult {
+  outcome: TtsOutcome;
+  handle: SpeechHandle;
+  /** Provider chain that will be tried, best first. */
+  plan: VoiceProviderId[];
+}
+
 /**
- * Speak a dynamic reply with device TTS. Returns the outcome so the
- * panel can show a caption notice; Bangla is never faked.
+ * Speak a dynamic reply, sentence by sentence, through the
+ * provider chain (device -> configured exact-voice proxy ->
+ * Google Translate TTS). Bangla is never spoken with an English
+ * voice: every provider in the chain is Bangla-capable for a
+ * Bangla reply. stop() is instant barge-in: it cancels device
+ * TTS, pauses audio, aborts any proxy fetch and clears the queue.
+ * Captions stay exact — chunks are the reply text itself.
  */
 export function speakDynamic(
   text: string,
@@ -290,102 +1312,552 @@ export function speakDynamic(
   lang: CompanionLang,
   callbacks: SpeechCallbacks = {},
   pace: SpeechPace = 'normal',
-): { outcome: TtsOutcome; handle: SpeechHandle } {
-  const noop: SpeechHandle = { stop: () => undefined };
-  if (!('speechSynthesis' in window)) {
-    return { outcome: 'no-tts', handle: noop };
-  }
-  const voice = pickVoice(window.speechSynthesis.getVoices(), companion, lang);
-  if (!voice) {
-    // getVoices() is often empty on first call; wait once for
-    // voiceschanged before declaring no Bangla voice.
-    if (window.speechSynthesis.getVoices().length === 0) {
-      let stoppedWait = false;
-      const onVoices = () => {
-        window.speechSynthesis.removeEventListener('voiceschanged', onVoices);
-        if (stoppedWait) return;
-        const retry = speakDynamic(text, companion, lang, callbacks, pace);
-        if (retry.outcome !== 'speaking') callbacks.onError?.();
-      };
-      window.speechSynthesis.addEventListener('voiceschanged', onVoices);
-      window.setTimeout(() => {
-        window.speechSynthesis.removeEventListener('voiceschanged', onVoices);
-        if (!stoppedWait && !pickVoice(window.speechSynthesis.getVoices(), companion, lang)) {
-          callbacks.onError?.();
-        }
-      }, 1200);
-      return {
-        outcome: 'speaking',
-        handle: {
-          stop: () => {
-            stoppedWait = true;
-            window.speechSynthesis.removeEventListener('voiceschanged', onVoices);
-            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-          },
-        },
-      };
-    }
-    return { outcome: lang === 'bn' ? 'no-bangla-voice' : 'no-tts', handle: noop };
-  }
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = voice ? voice.lang.replace('_', '-') : utteranceLang(lang);
-  if (voice) utterance.voice = voice as SpeechSynthesisVoice;
-  utterance.rate = SPEECH_PACE_RATE[pace];
-  utterance.pitch = COMPANIONS[companion].pitch;
-
+  opts: { lowData?: boolean; allowOnlineVoice?: boolean } = {},
+): SpeakDynamicResult {
+  installVoiceUnlockOnGesture();
+  const chunks = splitSentences(text, 180).flatMap((c, i) =>
+    i === 0 && c.length > 90 ? splitSentences(c, 90) : [c],
+  );
+  const totalChars = Math.max(1, chunks.join(' ').length);
   let stopped = false;
-  let timer: number | null = null;
-  let mouth = 0;
-  const cleanup = () => {
-    if (timer !== null) window.clearInterval(timer);
-    timer = null;
-    callbacks.onAmplitude?.(0);
-    callbacks.onProgress?.(1);
+  let started = false;
+  let activeStop: (() => void) | null = null;
+  let mouthTimer: number | null = null;
+  let resumeTimer: number | null = null;
+  let pauseTimer: number | null = null;
+  let abort: AbortController | null = null;
+  let preloaded: { chunkIdx: number; audio: HTMLAudioElement } | null = null;
+  let activeInner: SpeechHandle | null = null;
+  let watchdogTimer: number | null = null;
+  const announcedRoutes = new Set<SpeechRouteId>();
+
+  const clearTimers = () => {
+    if (mouthTimer !== null) window.clearInterval(mouthTimer);
+    if (resumeTimer !== null) window.clearInterval(resumeTimer);
+    if (pauseTimer !== null) window.clearTimeout(pauseTimer);
+    if (watchdogTimer !== null) window.clearTimeout(watchdogTimer);
+    mouthTimer = null;
+    resumeTimer = null;
+    pauseTimer = null;
+    watchdogTimer = null;
   };
-  const finish = () => {
+  const finishAll = (error: boolean) => {
     if (stopped) return;
     stopped = true;
-    cleanup();
+    clearTimers();
+    callbacks.onAmplitude?.(0);
+    callbacks.onProgress?.(1);
+    if (error) callbacks.onError?.();
     callbacks.onEnd?.();
   };
-  utterance.onboundary = (e) => {
-    mouth = 0.85;
-    if (text.length > 0 && typeof e?.charIndex === 'number') {
-      callbacks.onProgress?.(
-        Math.min(1, Math.max(0, e.charIndex / text.length)),
-      );
+  // Disclosure BEFORE text leaves the device, once per route:
+  // callers invoke this before Google preload / proxy fetch /
+  // online-voice speak, never after playback starts.
+  const announceRoute = (route: SpeechRouteId) => {
+    if (announcedRoutes.has(route)) return;
+    announcedRoutes.add(route);
+    callbacks.onRoute?.(route);
+  };
+  const markStarted = (route: SpeechRouteId) => {
+    announceRoute(route);
+    if (!started) {
+      started = true;
+      callbacks.onStart?.();
     }
   };
-  utterance.onstart = () => {
-    callbacks.onStart?.();
-    const started = Date.now();
-    timer = window.setInterval(() => {
-      const t = (Date.now() - started) / 1000;
-      const rhythm =
-        0.45 + 0.4 * Math.abs(Math.sin(t * 9.5)) * Math.abs(Math.sin(t * 2.7));
-      mouth = Math.max(mouth * 0.55, rhythm);
-      callbacks.onAmplitude?.(mouth);
-    }, 50);
-  };
-  utterance.onend = finish;
-  utterance.onerror = (e) => {
-    const kind = (e as SpeechSynthesisErrorEvent).error;
-    if (!stopped && kind !== 'interrupted' && kind !== 'canceled') {
-      callbacks.onError?.();
-    }
-    finish();
-  };
-  window.speechSynthesis.speak(utterance);
 
+  const handle: SpeechHandle = {
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      clearTimers();
+      abort?.abort();
+      if (preloaded) {
+        preloaded.audio.removeAttribute('src');
+        preloaded = null;
+      }
+      activeStop?.();
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      callbacks.onAmplitude?.(0);
+      callbacks.onProgress?.(1);
+    },
+    // Duck audio-element routes; device TTS is a no-op (volume
+    // is fixed at speak()) and confirmed barge-in cancels it.
+    setVolume: (volume) => activeInner?.setVolume?.(volume),
+  };
+
+  if (chunks.length === 0) {
+    return { outcome: 'no-tts', handle, plan: ['none'] };
+  }
+
+  const online =
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+  // Single gate for EVERY off-device route (browser online voices,
+  // proxies, Google): explicit opt-in AND not crisis pace AND not
+  // low-data. Device-only means localService===true, strictly.
+  const onlineOk =
+    opts.allowOnlineVoice === true && pace !== 'crisis' && !opts.lowData;
+  const deviceVoices = (list: VoiceLike[]) =>
+    onlineOk ? list : list.filter((v) => v.localService === true);
+  const routeConfig = () => ({
+    edgeProxyUrl: onlineOk ? getVoiceProviderConfig().edgeProxyUrl : null,
+    azureProxyUrl: onlineOk ? getVoiceProviderConfig().azureProxyUrl : null,
+    // Global disable is permanent: user opt-in never overrides a
+    // configured-off Google route. Default config is off; the app
+    // enables it only via configureVoiceProviders at startup when
+    // the online-voice feature itself is enabled.
+    allowGoogleTranslate:
+      onlineOk && getVoiceProviderConfig().allowGoogleTranslate === true,
+  });
+
+  const runPlan = (plan: VoiceProviderId[], voice: VoiceLike | null) => {
+    let providerIdx = 0;
+    let chunkIdx = 0;
+    let charOffset = 0;
+
+    const nextProviderOrFail = () => {
+      providerIdx += 1;
+      if (providerIdx >= plan.length || plan[providerIdx] === 'none') {
+        finishAll(true);
+        return;
+      }
+      speakChunk();
+    };
+
+    const chunkDone = () => {
+      if (stopped) return;
+      charOffset += chunks[chunkIdx].length + 1;
+      chunkIdx += 1;
+      if (chunkIdx >= chunks.length) {
+        finishAll(false);
+        return;
+      }
+      // Natural breath pause between sentences; mouth closes gently.
+      callbacks.onAmplitude?.(0);
+      pauseTimer = window.setTimeout(() => {
+        pauseTimer = null;
+        if (!stopped) speakChunk();
+      }, SPEECH_CHUNK_PAUSE_MS[pace]);
+    };
+
+    const speakChunk = () => {
+      if (stopped) return;
+      const provider = plan[providerIdx];
+      const chunk = chunks[chunkIdx];
+      callbacks.onChunkStart?.(chunkIdx, chunk);
+      const progressBase = charOffset / totalChars;
+      const progressSpan = chunk.length / totalChars;
+
+      if (provider === 'device' && voice && 'speechSynthesis' in window) {
+        const synth = window.speechSynthesis;
+        synth.resume?.();
+        const utterance = new SpeechSynthesisUtterance(chunk);
+        utterance.lang = voice.lang.replace('_', '-');
+        utterance.voice = voice as SpeechSynthesisVoice;
+        utterance.rate = SPEECH_PACE_RATE[pace];
+        utterance.pitch = COMPANIONS[companion].pitch;
+        const route: SpeechRouteId =
+          voice.localService === false ? 'device-online' : 'device';
+        let mouth = 0;
+        let settled = false;
+        let startFired = false;
+        utterance.onboundary = (e) => {
+          mouth = 0.85;
+          if (typeof e?.charIndex === 'number' && chunk.length > 0) {
+            callbacks.onProgress?.(
+              Math.min(
+                1,
+                progressBase + progressSpan * (e.charIndex / chunk.length),
+              ),
+            );
+          }
+        };
+        utterance.onstart = () => {
+          startFired = true;
+          markStarted(route);
+          const t0 = Date.now();
+          clearTimers();
+          mouthTimer = window.setInterval(() => {
+            const t = (Date.now() - t0) / 1000;
+            const rhythm =
+              0.12 +
+              0.72 *
+                Math.pow(
+                  Math.abs(Math.sin(t * 6.2)) *
+                    (0.45 + 0.55 * Math.abs(Math.sin(t * 2.3))),
+                  0.8,
+                );
+            mouth = Math.max(mouth * 0.55, rhythm);
+            callbacks.onAmplitude?.(mouth);
+          }, 50);
+          // Chrome silently pauses long synthesis; nudge it awake.
+          resumeTimer = window.setInterval(() => {
+            if (synth.paused) synth.resume?.();
+          }, 5000);
+        };
+        utterance.onend = () => {
+          if (settled) return;
+          settled = true;
+          clearTimers();
+          chunkDone();
+        };
+        utterance.onerror = (e) => {
+          if (settled) return;
+          settled = true;
+          clearTimers();
+          if (stopped) return;
+          const kind = (e as SpeechSynthesisErrorEvent).error;
+          if (kind === 'interrupted' || kind === 'canceled') return;
+          nextProviderOrFail();
+        };
+        activeStop = () => synth.cancel();
+        activeInner = null; // device TTS cannot duck
+        // Disclosure before the text is handed to an online voice.
+        announceRoute(route);
+        synth.speak(utterance);
+        // Watchdog: some engines silently never start (or never
+        // end) an utterance, which used to wedge "speaking" with
+        // no sound and no fallback. Fall to the next route.
+        watchdogTimer = window.setTimeout(
+          () => {
+            if (settled || stopped) return;
+            settled = true;
+            clearTimers();
+            synth.cancel();
+            nextProviderOrFail();
+          },
+          startFired ? 0 : 3000,
+        );
+        // Re-arm as an end watchdog once started (generous: a
+        // 180-char chunk at panic pace is well under this).
+        const endWatchdog = window.setInterval(() => {
+          if (settled || stopped) {
+            window.clearInterval(endWatchdog);
+            return;
+          }
+          if (!startFired) return;
+          window.clearInterval(endWatchdog);
+          if (watchdogTimer !== null) window.clearTimeout(watchdogTimer);
+          watchdogTimer = window.setTimeout(
+            () => {
+              if (settled || stopped) return;
+              settled = true;
+              clearTimers();
+              synth.cancel();
+              nextProviderOrFail();
+            },
+            8000 + chunk.length * 250,
+          );
+        }, 500);
+        return;
+      }
+
+      if (provider === 'google-translate') {
+        // Disclosure BEFORE any chunk text is sent to Google —
+        // including the next-chunk preload below.
+        announceRoute('google-translate');
+        // Reuse the element preloaded during the previous chunk
+        // (its text was already sent once; never send it twice).
+        const reuse =
+          preloaded && preloaded.chunkIdx === chunkIdx
+            ? preloaded.audio
+            : undefined;
+        preloaded = null;
+        // Preload the next chunk while this one plays (latency).
+        if (chunkIdx + 1 < chunks.length) {
+          const next = new Audio(
+            googleTranslateTtsUrl(chunks[chunkIdx + 1], lang),
+          );
+          next.preload = 'auto';
+          preloaded = { chunkIdx: chunkIdx + 1, audio: next };
+        }
+        let chunkFailed = false;
+        const inner = playAudioUrl(
+          googleTranslateTtsUrl(chunk, lang),
+          {
+            onAmplitude: callbacks.onAmplitude,
+            onProgress: (p) =>
+              callbacks.onProgress?.(
+                Math.min(1, progressBase + progressSpan * p),
+              ),
+            onStart: () => markStarted('google-translate'),
+            onEnd: () => {
+              if (!chunkFailed) chunkDone();
+            },
+            onError: () => {
+              chunkFailed = true;
+              if (!stopped) nextProviderOrFail();
+            },
+          },
+          {
+            analyse: false, // cross-origin, no CORS: analyser = silence
+            // Intelligibility first: pace only, never pitch-lower
+            // Joy over the single Google voice (muffled/unclear).
+            playbackRate: SPEECH_PACE_RATE[pace],
+            preservePitch: true,
+            audioElement: reuse,
+          },
+        );
+        activeInner = inner;
+        activeStop = () => inner.stop();
+        return;
+      }
+
+      if (provider === 'edge-proxy' || provider === 'azure-proxy') {
+        const url =
+          provider === 'edge-proxy'
+            ? providerConfig.edgeProxyUrl
+            : providerConfig.azureProxyUrl;
+        if (!url) {
+          nextProviderOrFail();
+          return;
+        }
+        abort = new AbortController();
+        const controller = abort;
+        activeStop = () => controller.abort();
+        announceRoute(provider); // before text is POSTed
+        void (async () => {
+          try {
+            const res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                text: chunk,
+                voice: CLOUD_NEURAL_VOICES[companion][lang],
+                lang,
+                rate: SPEECH_PACE_RATE[pace],
+              }),
+              signal: controller.signal,
+            });
+            if (!res.ok) throw new Error(`tts proxy ${res.status}`);
+            const blob = await res.blob();
+            if (stopped) return;
+            if (!blob.type.startsWith('audio/') && blob.size === 0) {
+              throw new Error('tts proxy returned no audio');
+            }
+            const objectUrl = URL.createObjectURL(blob);
+            let chunkFailed = false;
+            const inner = playAudioUrl(
+              objectUrl,
+              {
+                onAmplitude: callbacks.onAmplitude,
+                onProgress: (p) =>
+                  callbacks.onProgress?.(
+                    Math.min(1, progressBase + progressSpan * p),
+                  ),
+                onStart: () => markStarted(provider),
+                onEnd: () => {
+                  URL.revokeObjectURL(objectUrl);
+                  if (!chunkFailed) chunkDone();
+                },
+                onError: () => {
+                  chunkFailed = true;
+                  URL.revokeObjectURL(objectUrl);
+                  if (!stopped) nextProviderOrFail();
+                },
+              },
+              { analyse: true },
+            );
+            activeInner = inner;
+            activeStop = () => inner.stop();
+          } catch {
+            if (!stopped) nextProviderOrFail();
+          }
+        })();
+        return;
+      }
+
+      nextProviderOrFail();
+    };
+
+    speakChunk();
+  };
+
+  // Decide the chain. getVoices() is often empty on first call, so
+  // wait once for it before declaring the device voiceless — but
+  // never block Bangla speech on that wait when a cloud route is
+  // already certain to be needed... it is not certain, so wait
+  // briefly (<=900ms) for the private device voice first.
+  const voicesNow =
+    'speechSynthesis' in window ? window.speechSynthesis.getVoices() : [];
+  if (voicesNow.length > 0 || !('speechSynthesis' in window)) {
+    const voice = pickVoice(
+      deviceVoices(voicesNow as VoiceLike[]),
+      companion,
+      lang,
+      {
+        allowOnlineVoice: onlineOk,
+      },
+    );
+    const plan = planDynamicRoute({
+      lang,
+      hasDeviceVoice: voice !== null,
+      online,
+      pace,
+      lowData: opts.lowData,
+      config: routeConfig(),
+    });
+    if (plan[0] === 'none') {
+      return {
+        outcome: lang === 'bn' ? 'no-bangla-voice' : 'no-tts',
+        handle,
+        plan,
+      };
+    }
+    runPlan(plan, voice);
+    return { outcome: 'speaking', handle, plan };
+  }
+
+  void primeVoices().then((voices) => {
+    if (stopped) return;
+    const voice = pickVoice(deviceVoices(voices), companion, lang, {
+      allowOnlineVoice: onlineOk,
+    });
+    const plan = planDynamicRoute({
+      lang,
+      hasDeviceVoice: voice !== null,
+      online,
+      pace,
+      lowData: opts.lowData,
+      config: routeConfig(),
+    });
+    if (plan[0] === 'none') {
+      callbacks.onNoVoice?.(lang === 'bn' ? 'no-bangla-voice' : 'no-tts');
+      finishAll(false);
+      return;
+    }
+    runPlan(plan, voice);
+  });
   return {
     outcome: 'speaking',
-    handle: {
-      stop: () => {
-        if (stopped) return;
-        stopped = true;
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-        cleanup();
+    handle,
+    plan: planDynamicRoute({
+      lang,
+      hasDeviceVoice: false,
+      online,
+      pace,
+      lowData: opts.lowData,
+      config: routeConfig(),
+    }),
+  };
+}
+
+/* ---------------- Sentence-streaming speaker ---------------- */
+
+export interface StreamingSpeaker {
+  /** Feed reply text as it streams; complete sentences speak now. */
+  push: (text: string) => void;
+  /** Flush any partial sentence and end after it. */
+  finish: () => void;
+  /** Barge-in: stop speaking instantly and drop the queue. */
+  stop: () => void;
+  /** Duck the current sentence (candidate barge-in speech). */
+  setVolume: (volume: number) => void;
+  readonly speaking: boolean;
+}
+
+/**
+ * Realtime loop hook: the turn engine pushes streamed reply
+ * fragments, sentences are spoken as soon as they complete
+ * (low time-to-first-audio), and stop() is the barge-in the UI
+ * calls when VAD hears the user or the user taps stop/talk.
+ * Crisis lines must NOT stream through here — they use the fixed
+ * MP3 bypass (playFixedLine) instantly.
+ */
+export function createStreamingSpeaker(
+  companion: CompanionId,
+  lang: CompanionLang,
+  callbacks: SpeechCallbacks = {},
+  pace: SpeechPace = 'normal',
+  // Consent/low-data MUST be passed through: without this the
+  // streamer silently ran opt-out (no online BN voice) forever.
+  opts: { lowData?: boolean; allowOnlineVoice?: boolean } = {},
+): StreamingSpeaker {
+  let buffer = '';
+  let queue: string[] = [];
+  let current: SpeechHandle | null = null;
+  let finished = false;
+  let ended = false;
+  let stopped = false;
+  let sentenceIndex = 0;
+
+  const pump = () => {
+    if (stopped || current || queue.length === 0) {
+      if (!stopped && finished && !ended && !current && queue.length === 0) {
+        ended = true;
+        callbacks.onEnd?.();
+      }
+      return;
+    }
+    const sentence = queue.shift()!;
+    const index = sentenceIndex++;
+    let myHandle: SpeechHandle | null = null;
+    let settled = false;
+    const settle = (error: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (current === myHandle) current = null;
+      if (error) callbacks.onError?.();
+      pump();
+    };
+    const { outcome, handle } = speakDynamic(
+      sentence,
+      companion,
+      lang,
+      {
+        onAmplitude: callbacks.onAmplitude,
+        onProgress: callbacks.onProgress,
+        onRoute: callbacks.onRoute,
+        onChunkStart: (_i, t) => callbacks.onChunkStart?.(index, t),
+        onStart: callbacks.onStart,
+        onError: () => settle(true),
+        onEnd: () => settle(false),
       },
+      pace,
+      opts,
+    );
+    if (outcome !== 'speaking') {
+      settle(true);
+      return;
+    }
+    myHandle = handle;
+    if (!settled) current = handle;
+  };
+
+  return {
+    push: (text: string) => {
+      if (stopped || finished) return;
+      buffer += text;
+      const parts = splitSentences(buffer);
+      // Last part may be an unfinished sentence; hold it unless
+      // it clearly ended (terminal punctuation / danda).
+      const last = parts[parts.length - 1] ?? '';
+      const complete = /[।.!?…]["')\]]*$/.test(last)
+        ? parts
+        : parts.slice(0, -1);
+      buffer = complete.length === parts.length ? '' : last;
+      queue.push(...complete);
+      pump();
+    },
+    finish: () => {
+      if (stopped || finished) return;
+      finished = true;
+      if (buffer.trim()) queue.push(...splitSentences(buffer));
+      buffer = '';
+      pump();
+    },
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      queue = [];
+      buffer = '';
+      current?.stop();
+      current = null;
+      callbacks.onAmplitude?.(0);
+    },
+    setVolume: (volume) => current?.setVolume?.(volume),
+    get speaking() {
+      return current !== null || queue.length > 0;
     },
   };
 }
@@ -401,9 +1873,17 @@ export function playFixedLine(
   kind: FixedLineKind,
   callbacks: SpeechCallbacks = {},
 ): SpeechHandle {
-  return playAudioUrl(COMPANIONS[companion].fixedAudio[lang][kind], {
-    ...callbacks,
-  });
+  const start = (): SpeechHandle => {
+    callbacks.onRoute?.('scripted-mp3');
+    return playAudioUrl(COMPANIONS[companion].fixedAudio[lang][kind], {
+      ...callbacks,
+    });
+  };
+  // Greeting dedupe only: a double pick/effect must not speak
+  // two intros. Crisis/panic-guide always play when asked.
+  return kind === 'greeting'
+    ? dedupeIntro(`fixed:greeting:${companion}:${lang}`, start)
+    : start();
 }
 
 /** Lazy classification of the fixed-audio pack (reporting only). */
@@ -549,62 +2029,82 @@ export function playScriptLine(
   lang: CompanionLang,
   line: ScriptLine,
   callbacks: SpeechCallbacks = {},
+  opts: { lowData?: boolean; allowOnlineVoice?: boolean } = {},
 ): { outcome: ScriptSpeechOutcome; handle: SpeechHandle } {
-  const url = lineAudioUrl(companion, lang, line);
-  const pace: SpeechPace =
-    line.category === 'crisis' || line.category === 'medical'
-      ? 'crisis'
-      : line.category === 'breathing' ||
-          line.category === 'grounding' ||
-          line.category === 'panic-guide'
-        ? 'panic-guide'
-        : line.category === 'welcome'
-          ? 'greeting'
-          : 'normal';
-  if (!url)
-    return speakDynamic(
-      lineText(line, lang, companion),
-      companion,
-      lang,
-      callbacks,
-      pace,
-    );
-  let stopped = false;
-  let fellBack = false;
-  let active: SpeechHandle | null = null;
-  active = playAudioUrl(url, {
-    onAmplitude: callbacks.onAmplitude,
-    onProgress: callbacks.onProgress,
-    onStart: callbacks.onStart,
-    // playAudioUrl reports onError then onEnd; once the TTS fallback
-    // owns the line, its onEnd is the one that counts.
-    onEnd: () => {
-      if (!fellBack) callbacks.onEnd?.();
-    },
-    onError: () => {
-      if (stopped) return;
-      fellBack = true;
-      const fallback = speakDynamic(
+  const start = (): { outcome: ScriptSpeechOutcome; handle: SpeechHandle } => {
+    const url = opts.lowData ? null : lineAudioUrl(companion, lang, line);
+    const pace: SpeechPace =
+      line.category === 'crisis' || line.category === 'medical'
+        ? 'crisis'
+        : line.category === 'breathing' ||
+            line.category === 'grounding' ||
+            line.category === 'panic-guide'
+          ? 'panic-guide'
+          : line.category === 'welcome'
+            ? 'greeting'
+            : 'normal';
+    if (!url)
+      return speakDynamic(
         lineText(line, lang, companion),
         companion,
         lang,
         callbacks,
         pace,
+        opts,
       );
-      active = fallback.handle;
-      if (fallback.outcome !== 'speaking') {
-        callbacks.onError?.();
-        callbacks.onEnd?.();
-      }
-    },
-  });
-  return {
-    outcome: 'mp3',
-    handle: {
-      stop: () => {
-        stopped = true;
-        active?.stop();
+    let stopped = false;
+    let fellBack = false;
+    let active: SpeechHandle | null = null;
+    callbacks.onRoute?.('scripted-mp3');
+    active = playAudioUrl(url, {
+      onAmplitude: callbacks.onAmplitude,
+      onProgress: callbacks.onProgress,
+      onStart: callbacks.onStart,
+      // playAudioUrl reports onError then onEnd; once the TTS fallback
+      // owns the line, its onEnd is the one that counts.
+      onEnd: () => {
+        if (!fellBack) callbacks.onEnd?.();
       },
-    },
+      onError: () => {
+        if (stopped) return;
+        fellBack = true;
+        const fallback = speakDynamic(
+          lineText(line, lang, companion),
+          companion,
+          lang,
+          callbacks,
+          pace,
+          opts,
+        );
+        active = fallback.handle;
+        if (fallback.outcome !== 'speaking') {
+          if (
+            fallback.outcome === 'no-bangla-voice' ||
+            fallback.outcome === 'no-tts'
+          )
+            callbacks.onNoVoice?.(fallback.outcome);
+          else callbacks.onError?.();
+          callbacks.onEnd?.();
+        }
+      },
+    });
+    return {
+      outcome: 'mp3',
+      handle: {
+        stop: () => {
+          stopped = true;
+          active?.stop();
+        },
+        setVolume: (volume) => active?.setVolume?.(volume),
+      },
+    };
   };
+  // Duplicate switch/greeting speech is dropped at the engine:
+  // same intro line + companion + language within 1.5s returns
+  // the already-playing handle. Crisis/medical never dedupe.
+  const audioId = line.audioId ?? '';
+  const isIntro = audioId.startsWith('switch_') || audioId.startsWith('greet_');
+  return isIntro && line.category !== 'crisis' && line.category !== 'medical'
+    ? dedupeIntro(`script:${audioId}:${companion}:${lang}`, start)
+    : start();
 }

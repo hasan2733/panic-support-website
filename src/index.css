@@ -986,8 +986,8 @@ output,
 
 @keyframes rise-in {
   from {
-    opacity: 0;
-    transform: translateY(8px);
+    opacity: 1;
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -996,7 +996,7 @@ output,
 }
 
 .rise-in {
-  animation: rise-in 0.55s ease-out both;
+  animation: rise-in 0.2s ease-out both;
 }
 
 .breathe-ring {
@@ -1100,6 +1100,17 @@ button, a, input, textarea, select, summary, [tabindex] {
 }
 @media (max-width: 380px) {
   .tabbar-pad { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
+}
+
+/* Drama Triangle marker glides between corners (#290); with
+   prefers-reduced-motion it jumps straight to the new corner. */
+.drama-triangle-marker {
+  transition: cx 0.7s ease, cy 0.7s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drama-triangle-marker {
+    transition: none;
+  }
 }
 
 /* About page scroll reveal (lightweight; reduced-motion handled above) */

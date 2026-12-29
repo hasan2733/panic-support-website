@@ -32,6 +32,9 @@ jobs:
       - name: Check i18n parity
         run: npm run check:i18n
 
+      - name: Check docs drift
+        run: npm run check:docs
+
       # Separate typecheck step: fails fast with a clear log line on type
       # errors, before the bundler runs. tsconfig already sets noEmit.
       - name: Typecheck
@@ -39,6 +42,9 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Check companion audio manifest
+        run: npm run check:companion-audio
 
       - name: Build
         run: npx vite build

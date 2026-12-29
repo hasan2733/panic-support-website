@@ -11,25 +11,78 @@
  * Registered in lib/dataStores.ts as local-only, non-exportable
  * stores; delete-all/logout clear them and purge the offline pack.
  */
-import { getActiveDataScope, scopedKey, type DataScope } from '../../lib/dataStores';
+import {
+  getActiveDataScope,
+  scopedKey,
+  type DataScope,
+} from '../../lib/dataStores';
 import { isCompanionId, type CompanionId } from './companionTypes';
 
 export const COMPANION_CHOICE_STORAGE_KEY = 'psw_companion_choice';
 export const COMPANION_PREFS_STORAGE_KEY = 'psw_companion_prefs';
 export const COMPANION_CHOICE_CHANGED_EVENT = 'psw-companion-choice-changed';
 
+/**
+ * Current prefs schema version. Version 1 was the unversioned
+ * shape shipped before the voice reconsent migration: a stored
+ * object with no (or a lower) prefsVersion predates the explicit
+ * voice choice, so muted + online-voice-off there must NOT be
+ * silently flipped — it raises needsVoiceReconsent instead and
+ * the panel asks once. Every new write is stamped with this
+ * version; a versioned choice (including "keep captions only")
+ * is honoured as-is and never re-asked.
+ */
+export const COMPANION_PREFS_VERSION = 2;
+
 export interface CompanionPrefs {
+  /** Schema version of the stored prefs (see above). Legacy
+   *  stored prefs read back with their old version (0 when the
+   *  field was absent) until a new write stamps the current one. */
+  prefsVersion: number;
+  /** True only for pre-migration stored prefs that were muted
+   *  with online voice off: the panel shows a one-time voice
+   *  reconsent banner. Cleared by any explicit voice choice;
+   *  unrelated pref writes preserve it so the ask is not lost. */
+  needsVoiceReconsent: boolean;
   muted: boolean;
   captionsOn: boolean;
   reducedMotion: boolean;
   lowData: boolean;
+  /** Opt-in: reply text may go to Google Translate TTS. Default off
+   *  until the chooser voice consent (auto-on) records a choice. */
+  onlineVoice: boolean;
+  /** Opt-in 3D beta avatar. Default OFF: 2.5D stays default until
+   *  Abid approves the 3D gate; never auto-enabled. */
+  avatar3d: boolean;
+  /** Reply language: 'auto' mirrors the user's own language. */
+  replyLanguage: 'auto' | 'en' | 'bn' | 'rb';
+  /** Live-mic opt-in remembered on device; a session still only
+   *  starts on an explicit tap, never on load. Default off. */
+  liveMic: boolean;
+  /** AI replies: may the current message/history go to the free
+   *  keyless AI services? OFF = on-device replies only. */
+  aiSending: boolean;
+  /** True once the calm first-use AI consent was answered (either
+   *  way). Missing on legacy prefs, so those users are asked once. */
+  aiConsentSeen: boolean;
 }
 
 export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
+  prefsVersion: COMPANION_PREFS_VERSION,
+  needsVoiceReconsent: false,
   muted: false,
   captionsOn: true,
   reducedMotion: false,
   lowData: false,
+  onlineVoice: false,
+  avatar3d: false,
+  replyLanguage: 'auto',
+  liveMic: false,
+  // Defaults are used only until the first-send consent is answered
+  // or the Settings toggle is changed. `aiConsentSeen:false` is what
+  // triggers the one-time calm ask, not `aiSending` itself.
+  aiSending: true,
+  aiConsentSeen: false,
 };
 
 export const companionChoiceStorageKey = (
@@ -78,12 +131,43 @@ export function readCompanionPrefs(
     const raw = localStorage.getItem(companionPrefsStorageKey(scope));
     if (!raw) return { ...DEFAULT_COMPANION_PREFS };
     const parsed = JSON.parse(raw) as Partial<CompanionPrefs>;
+    const storedVersion =
+      typeof parsed.prefsVersion === 'number' &&
+      Number.isFinite(parsed.prefsVersion)
+        ? parsed.prefsVersion
+        : 0;
+    const muted = parsed.muted === true;
+    const onlineVoice = parsed.onlineVoice === true;
     return {
-      muted: parsed.muted === true,
+      // Legacy prefs keep their old version on read: migration is
+      // only recorded by an explicit new write, never by reading.
+      prefsVersion: storedVersion,
+      // Pre-migration muted + online-off was never an informed
+      // voice choice under the auto-on policy, so ask once —
+      // without flipping either value. A stored explicit flag
+      // (preserved across unrelated versioned writes) also asks.
+      // Versioned prefs with the flag cleared are honoured.
+      needsVoiceReconsent:
+        parsed.needsVoiceReconsent === true ||
+        (storedVersion < COMPANION_PREFS_VERSION && muted && !onlineVoice),
+      muted,
       // Captions default on; only an explicit false turns them off.
       captionsOn: parsed.captionsOn !== false,
       reducedMotion: parsed.reducedMotion === true,
       lowData: parsed.lowData === true,
+      onlineVoice,
+      avatar3d: parsed.avatar3d === true,
+      replyLanguage:
+        parsed.replyLanguage === 'en' ||
+        parsed.replyLanguage === 'bn' ||
+        parsed.replyLanguage === 'rb'
+          ? parsed.replyLanguage
+          : 'auto',
+      liveMic: parsed.liveMic === true,
+      // Additive fields: legacy stored prefs keep the safe default
+      // (AI sending on, consent not yet seen -> asked once).
+      aiSending: parsed.aiSending !== false,
+      aiConsentSeen: parsed.aiConsentSeen === true,
     };
   } catch {
     return { ...DEFAULT_COMPANION_PREFS };
@@ -95,15 +179,20 @@ export function writeCompanionPrefs(
   scope: DataScope = getActiveDataScope(),
 ): void {
   try {
-    localStorage.setItem(companionPrefsStorageKey(scope), JSON.stringify(prefs));
+    // Every new write is versioned. needsVoiceReconsent is kept
+    // as passed: only an explicit voice choice clears it, so an
+    // unrelated toggle cannot silently drop the one-time ask.
+    localStorage.setItem(
+      companionPrefsStorageKey(scope),
+      JSON.stringify({ ...prefs, prefsVersion: COMPANION_PREFS_VERSION }),
+    );
   } catch {
     // Storage unavailable: prefs last this session only.
   }
 }
 
 /** Mic consent: per-scope like choice/prefs (never shared guest↔account). */
-export const COMPANION_MIC_CONSENT_STORAGE_KEY =
-  'psw_companion_mic_consent_v1';
+export const COMPANION_MIC_CONSENT_STORAGE_KEY = 'psw_companion_mic_consent_v1';
 
 export const companionMicConsentStorageKey = (
   scope: DataScope = getActiveDataScope(),
@@ -182,5 +271,42 @@ export async function purgeCompanionOfflineCache(): Promise<void> {
     }
   } catch {
     /* Cache Storage unavailable: nothing stored */
+  }
+}
+
+/** Dismissed no-voice notice languages: per-scope like prefs. */
+export const COMPANION_VOICE_NOTICE_STORAGE_KEY =
+  'psw_companion_voice_notice_dismissed_v1';
+
+export const companionVoiceNoticeStorageKey = (
+  scope: DataScope = getActiveDataScope(),
+): string => scopedKey(COMPANION_VOICE_NOTICE_STORAGE_KEY, scope);
+
+export function readCompanionVoiceNoticeDismissed(
+  scope: DataScope = getActiveDataScope(),
+): string[] {
+  try {
+    const parsed = JSON.parse(
+      localStorage.getItem(companionVoiceNoticeStorageKey(scope)) ?? '[]',
+    ) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeCompanionVoiceNoticeDismissed(
+  langs: string[],
+  scope: DataScope = getActiveDataScope(),
+): void {
+  try {
+    localStorage.setItem(
+      companionVoiceNoticeStorageKey(scope),
+      JSON.stringify(langs),
+    );
+  } catch {
+    // Storage unavailable: dismissal lasts this session only.
   }
 }

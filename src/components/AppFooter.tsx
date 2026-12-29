@@ -19,7 +19,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
         <a
           href="https://github.com/hasan2733/panic-support-website"
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className={linkClass}
         >
           GitHub
@@ -27,7 +27,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
         <a
           href="https://abidhasan27.me"
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className={linkClass}
         >
           {tr('Portfolio', 'পোর্টফোলিও')}
@@ -38,7 +38,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
         <a
           href="https://abidhasan27.me"
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex min-h-11 items-center px-1 text-glow-300 font-medium underline-offset-4 hover:underline"
         >
           Abid Hasan

@@ -69,6 +69,7 @@ describe('ProgressTrendChart', () => {
         loading={false}
       />,
     );
+    chooseView('episodes');
     const chart = screen.getByRole('img', { name: '30-day trend chart' });
     const readYAxisTicks = () =>
       Array.from(chart.querySelectorAll('g > text')).map((tick) => tick.textContent);
@@ -105,7 +106,7 @@ describe('ProgressTrendChart', () => {
     });
     expect(within(table).getByRole('columnheader', { name: 'Date' })).toBeTruthy();
     expect(within(table).getByRole('columnheader', { name: 'Episodes' })).toBeTruthy();
-    expect(within(table).queryByRole('columnheader', { name: 'Mood check-ins' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Mood score' })).toBeNull();
     expect(within(table).getAllByRole('row')).toHaveLength(31);
     expect(within(table).getAllByRole('row').slice(-1)[0].textContent).toContain('1');
   });
@@ -351,7 +352,7 @@ describe('ProgressTrendChart', () => {
       new DOMRect(0, 100, 600, 220),
     );
     expect(allButton.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByText('View daily data for the last 30 days')).toBeNull();
+    expect(screen.getByText('View daily data for the last 30 days')).toBeTruthy();
 
     fireEvent.pointerMove(chart, { clientX: 300, clientY: 200 });
     expect(screen.getByRole('tooltip')).toBeTruthy();
@@ -393,7 +394,7 @@ describe('ProgressTrendChart', () => {
     fireEvent.pointerMove(chart, { clientX: 588, clientY: 200 });
 
     const tooltip = screen.getByRole('tooltip');
-    expect(tooltip.textContent).toContain('1 mood check-in');
+    expect(tooltip.textContent).toContain('Mood 5.0 / 5');
     expect(tooltip.textContent).toContain('2 episodes');
     expect(tooltip.textContent).not.toContain('3 episodes');
   });
@@ -455,5 +456,25 @@ describe('ProgressTrendChart', () => {
 
     fireEvent.pointerMove(chart, { clientX: 600, clientY: 200 });
     expect(screen.getByRole('tooltip').style.left).toBe('490px');
+  });
+
+  it('plots mood score (not count), breaks line at gaps, and supports arrow keys', () => {
+    render(
+      <ProgressTrendChart
+        moods={[mood('low', 6), mood('calm', 5), mood('okay', 1), mood('calm', 0)]}
+        episodes={[episode(0, 8)]}
+        loading={false}
+      />,
+    );
+    const chart = screen.getByRole('img', { name: '30-day trend chart' });
+    // Two segments (gap between day-5 and day-1) => at least 2 line paths + areas.
+    expect(chart.querySelectorAll('path').length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText('Mood avg · 15d')).toBeTruthy();
+    expect(screen.getByText('Recorded days')).toBeTruthy();
+    vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 220));
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' });
+    expect(screen.getByRole('tooltip').textContent).toContain('Mood 4.0 / 5');
+    fireEvent.keyDown(chart, { key: 'ArrowRight' });
+    expect(screen.getByRole('tooltip').textContent).toContain('avg intensity 8.0 / 10');
   });
 });

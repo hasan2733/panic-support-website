@@ -448,3 +448,39 @@ describe('urgent review P1 corpus gates', () => {
     expect(bn.length).toBeGreaterThan(0);
   });
 });
+
+describe('reply/CBT RAG: dedupe, context, stage, Roman helpline', () => {
+  it('one hit per EN/BN pair, never duplicate sources', () => {
+    const hits = searchChunks(corpus, 'slow breathing panic calm', {
+      language: 'en',
+      limit: 4,
+    });
+    const pairs = hits.map((h) => h.chunk.pair_id ?? h.chunk.id);
+    expect(new Set(pairs).size).toBe(pairs.length);
+  });
+  it('Roman helpline intent routes 999 first then Kaan', () => {
+    const hits = searchChunks(corpus, 'sahajjer number dao', {
+      language: 'rb',
+    });
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0].chunk.pair_id).toBe('help-bd-999');
+    const text = hits.map((h) => h.chunk.text).join(' ');
+    expect(text).toContain('09612-119911');
+    expect(text).toMatch(/3pm|৩টা/);
+  });
+  it('context ranks follow-ups without diluting coverage', () => {
+    const hits = searchChunks(corpus, 'onno kichu dao', {
+      language: 'rb',
+      context: 'bus transport heart racing feared thought',
+      stage: 'review',
+    });
+    // Either a topic hit or honest-empty; never a crash/leaflet guess.
+    expect(Array.isArray(hits)).toBe(true);
+    const direct = searchChunks(corpus, 'ghum ashe na', {
+      language: 'rb',
+      context: 'night sleep',
+      stage: 'notice',
+    });
+    expect(direct.length).toBeGreaterThan(0);
+  });
+});

@@ -1,15 +1,17 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import TabBar from './TabBar';
 import type { MoreView, TabId } from '../types';
 
 function Harness({
   guest = false,
   compact = false,
+  onCommunity,
 }: {
   guest?: boolean;
   compact?: boolean;
+  onCommunity?: () => void;
 }) {
   const [tab, setTab] = useState<TabId>('more');
   const [moreView, setMoreView] = useState<MoreView>('settings');
@@ -29,6 +31,7 @@ function Harness({
       onNavToggle={() => {}}
       guest={guest}
       compact={compact}
+      onCommunity={onCommunity}
     />
   );
 }
@@ -85,6 +88,20 @@ describe('TabBar mobile More menu', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     expect(more).toHaveFocus();
+  });
+});
+
+describe('TabBar community navigation', () => {
+  it('shows Community in sidebar and More menu and opens it', () => {
+    const onCommunity = vi.fn();
+    render(<Harness onCommunity={onCommunity} guest />);
+    // Desktop sidebar entry visible without opening anything.
+    expect(screen.getByRole('button', { name: 'Community' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /More/ }));
+    const entries = screen.getAllByRole('button', { name: 'Community' });
+    expect(entries.length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(entries[0]);
+    expect(onCommunity).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -155,5 +172,19 @@ describe('TabBar icon token and label size (PR 9)', () => {
       expect(btn.className).toContain('min-h-11');
       expect(btn.className).not.toContain('text-[11px]');
     }
+  });
+});
+
+describe('TabBar logo image dimensions (#286)', () => {
+  it('renders the sidebar logo at 36px with explicit width/height', () => {
+    const { container } = render(<Harness />);
+    const logo = container.querySelector('img[src="/icon-192.png"]');
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute('width', '36');
+    expect(logo).toHaveAttribute('height', '36');
+    expect(logo).toHaveAttribute('alt', '');
+    expect(logo).toHaveAttribute('aria-hidden', 'true');
+    expect(logo?.className).toContain('h-9');
+    expect(logo?.className).toContain('w-9');
   });
 });

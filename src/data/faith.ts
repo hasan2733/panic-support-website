@@ -253,6 +253,7 @@ export interface DhikrPhrase {
   arabic: string;
   transliteration: string;
   meaning: string;
+  meaningBn?: string;
 }
 
 /**
@@ -268,23 +269,27 @@ export const DHIKR_PHRASES: DhikrPhrase[] = [
     arabic: 'سُبْحَانَ ٱللَّهِ',
     transliteration: 'SubhanAllah',
     meaning: 'Glory be to Allah',
+    meaningBn: 'আল্লাহ পবিত্র ও মহান',
   },
   {
     id: 'alhamdulillah',
     arabic: 'ٱلْحَمْدُ لِلَّهِ',
     transliteration: 'Alhamdulillah',
     meaning: 'All praise is due to Allah',
+    meaningBn: 'সকল প্রশংসা আল্লাহর জন্য',
   },
   {
     id: 'allahu-akbar',
     arabic: 'ٱللَّهُ أَكْبَرُ',
     transliteration: 'Allahu Akbar',
     meaning: 'Allah is the Greatest',
+    meaningBn: 'আল্লাহ সর্বশ্রেষ্ঠ',
   },
 ];
 
 export const DHIKR_SOURCE = {
   label: 'Sahih al-Bukhari 843 — these phrases, thirty-three times each after prayer',
+  labelBn: 'সহিহ আল-বুখারি ৮৪৩ — নামাজের পর প্রতিটি তাসবিহ তেত্রিশ বার করে',
   sourceUrl: 'https://sunnah.com/bukhari:843',
 };
 
