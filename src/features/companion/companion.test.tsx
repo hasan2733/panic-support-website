@@ -169,6 +169,9 @@ describe('CompanionPrototype panel', () => {
     expect(css).toContain('.cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px)');
     expect(css).toContain('.cp-live .cp-chips');
     expect(css).toContain('.cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}');
+    // Speaking: subtitle overlay, no chat sheet over the face.
+    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}');
+    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.74)');
     expect(css).toContain('@media (max-width:767px) and (max-height:700px){');
     expect(css).toContain('@media (max-width:767px) and (max-height:620px){');
     expect(css).toContain(

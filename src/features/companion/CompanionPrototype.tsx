@@ -331,8 +331,8 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
    thinking swaps in the pill + caption + Stop/Talk stack there
    (chips hide while live, so the two never stack over the face).
    (3) The sheet is shorter (36dvh) so the greeting-to-safety gap
-   inside it shrinks too. Caption top stays below the chin: only
-   the lower torso sits behind the middle band.
+   inside it shrinks too. While speaking the sheet gives way to a
+   subtitle overlay (below) so the full face stays visible.
    Desktop (>=1024px) and tablet rules below/above are unchanged. */
 @media (max-width:767px){
 .companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.36)}
@@ -369,6 +369,23 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
 .cp-kb .cp-live-state,.cp-kb .cp-caption-card{display:none}
 .cp-caption-wrap .cp-barge-in button{min-width:96px;padding-inline:18px}
 .cp-panel-scroll{padding:12px 14px 6px}
+/* Speaking/listening/thinking (Abid 2026-12-29): chat becomes a
+   subtitle overlay, not a sheet. The big transcript sheet and its
+   duplicate of the spoken line disappear while live; only the
+   subtitle bar (pill + caption + Stop/Talk) floats above the
+   safety/composer footer, and the portrait plate grows taller
+   behind it, so the full face stays visible and nothing covers
+   eyes/mouth/chin. The full transcript returns in the sheet as
+   soon as speaking ends (and transcript-open/keyboard/controls/
+   crisis keep their own layouts above). */
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.56)}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel{height:auto;background:transparent;border-top:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-wrap{bottom:calc(172px + env(safe-area-inset-bottom));gap:6px;padding-inline:12px}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.74);padding:10px 16px}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{font-size:16.5px;line-height:1.5;-webkit-line-clamp:3}
+html[lang="bn"] .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{line-height:1.6}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-barge-in button{min-height:44px;min-width:88px;padding-inline:18px}
 }
 /* Short phones / landscape / 200% zoom: face stays wide, plate and
    sheet trade height so the middle band and composer survive. */

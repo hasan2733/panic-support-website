@@ -176,21 +176,30 @@ async function expectLayoutGeometry(page: Page) {
   expect(g.composer!.bottom).toBeLessThanOrEqual(g.vh + 1);
   expect(g.composer!.top).toBeGreaterThanOrEqual(0);
   if (g.vw <= 767) {
-    // Phone: short sheet (36dvh), not 52/65dvh.
-    expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.44);
-    expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.34);
+    const speaking = !!g.caption && g.caption.height > 0;
+    if (speaking) {
+      // Speaking: subtitle overlay — panel is footer only
+      // (safety + composer), no chat sheet over the face.
+      expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.27);
+    } else {
+      // Idle phone: short sheet (36dvh), not 52/65dvh.
+      expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.44);
+      expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.34);
+    }
     expect(g.avatar).not.toBeNull();
     // Face first: wide plate below the topbar, face larger than
-    // the #626 plate (78vw / 34dvh).
+    // the #626 plate (78vw / 34dvh); taller still while speaking
+    // behind the subtitle bar.
     expect(g.avatar!.top).toBeGreaterThanOrEqual(44);
-    expect(g.avatar!.height).toBeGreaterThanOrEqual(g.vh * 0.43);
-    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * 0.49);
+    expect(g.avatar!.height).toBeGreaterThanOrEqual(g.vh * (speaking ? 0.52 : 0.43));
+    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * (speaking ? 0.60 : 0.49));
     expect(g.avatar!.width).toBeGreaterThanOrEqual(g.vw * 1.20);
     expect(g.avatar!.width).toBeLessThanOrEqual(g.vw * 1.34);
     if (g.caption && g.caption.height > 0) {
-      // Caption stack may touch the chin/neck only: its top stays in
-      // the lower part of the portrait, never over the eyes/mouth
-      // (upper 55% of the plate stays clear).
+      // Subtitle stack sits below the chin: its top stays in the
+      // lower part of the portrait, never over eyes/mouth/chin
+      // (upper 55% of the plate stays clear), and above the
+      // safety/composer footer.
       expect(g.caption.top).toBeGreaterThanOrEqual(
         g.avatar!.top + g.avatar!.height * 0.55,
       );
