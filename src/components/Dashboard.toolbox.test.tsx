@@ -281,4 +281,22 @@ describe('Dashboard My Calm Card entry (#213)', () => {
     fireEvent.click(screen.getByRole('button', { name: /My Calm Card/ }));
     expect(onMoreGuest).toHaveBeenCalledWith('calm-plan');
   });
+
+  it('#282 zero check-ins: check-in tile shows warm Start hint, in aria-label too', () => {
+    state.checkins = [];
+    renderDashboard();
+    const hint = 'Start check-in — your first one takes about 2 minutes';
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: /Start check-in — your first one takes about 2 minutes/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('#282 with a check-in saved, the empty-state hint is gone', () => {
+    state.checkins = [todayCheckin()];
+    renderDashboard();
+    expect(screen.queryByText(/Start check-in — your first one/)).toBeNull();
+  });
 });

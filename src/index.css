@@ -1841,6 +1841,10 @@ html[data-page-hidden='true'] .ambient-breathing {
    view keeps its own print rules (report.css), so the colour
    overrides skip pages that contain a report. */
 @media print {
+  /* #188: sticky AppHeader (<header>) and AppFooter (<footer>) are
+     screen chrome — never print them. */
+  header,
+  footer,
   .ambient,
   .mobile-tabbar,
   .reminder-toast,

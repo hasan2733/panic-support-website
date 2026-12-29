@@ -50,6 +50,8 @@ describe('slice A UI polish', () => {
   it('#188 print stylesheet hides nav/floating UI, keeps report rules', () => {
     const print = css.slice(css.indexOf('@media print'));
     expect(print).toContain('.mobile-tabbar');
+    // #188: sticky AppHeader/AppFooter chrome must not print.
+    expect(print).toMatch(/header,\s*footer,/);
     expect(print).toContain('.ambient');
     expect(print).toContain('display: none !important;');
     expect(print).toContain('background: #fff !important;');
@@ -69,6 +71,17 @@ describe('slice A UI polish', () => {
     const i18n = readFileSync(resolve('src/i18n/LanguageContext.tsx'), 'utf8');
     expect(i18n).toContain("'panic.patternCoherent': 'Coherent 5.5–5.5'");
     expect(i18n).toContain("'panic.patternTriangle': 'ত্রিভুজ 4–4–4'");
+  });
+
+  it('#197 no ungated navigator.vibrate outside comfortPrefs', () => {
+    for (const file of [
+      'src/components/OneMinuteReset.tsx',
+      'src/components/OneHandPanic.tsx',
+    ]) {
+      const src = readFileSync(resolve(file), 'utf8');
+      expect(src).not.toContain('navigator.vibrate');
+      expect(src).toContain('gentleHaptic(');
+    }
   });
 
   it('#249 Drama choices carry an explicit focus-visible ring', () => {

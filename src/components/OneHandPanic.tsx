@@ -12,6 +12,7 @@ import {
   readOneHandSide,
   type OneHandSide,
 } from '../lib/oneHand';
+import { gentleHaptic } from '../lib/comfortPrefs';
 
 // Own wording: the walkthrough prompts say "tap each thing", but
 // here there is deliberately nothing to tap except one big Next.
@@ -46,11 +47,10 @@ const GROUNDING = [
 type Screen = 'home' | 'breathe' | 'ground' | 'better';
 
 function buzz() {
-  try {
-    navigator.vibrate?.(15);
-  } catch {
-    /* haptics are optional */
-  }
+  // #197: opt-in only — gentleHaptic is a no-op unless the user
+  // enabled "Gentle vibration" in Settings (default off); the
+  // breathing-phase pattern is the same single 15ms pulse as before.
+  gentleHaptic('breathingPhase');
 }
 
 export default function OneHandPanic({
