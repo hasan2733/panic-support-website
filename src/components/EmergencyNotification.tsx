@@ -982,7 +982,7 @@ export function EmergencyNotification({
                       {waLink && (
                         <a
                           href={waLink}
-                          aria-label={tr(`WhatsApp — ${c.name} (opens in a new tab)`, `WhatsApp — ${c.name} (নতুন ট্যাবে খুলবে)`)}
+                          aria-label={`WhatsApp — ${c.name}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className={`${actionBtn} border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}

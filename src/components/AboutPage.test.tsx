@@ -74,11 +74,11 @@ describe('AppFooter (all pages)', () => {
   it('shows About, contact links and maker credit', () => {
     render(<AppFooter />);
     expect(screen.getByRole('link', { name: /About this app/i })).toHaveAttribute('href', '/about');
-    expect(screen.getByRole('link', { name: 'GitHub (opens in a new tab)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute(
       'href',
       'https://github.com/hasan2733/panic-support-website',
     );
-    expect(screen.getByRole('link', { name: 'Abid Hasan (opens in a new tab)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Abid Hasan' })).toHaveAttribute(
       'href',
       'https://abidhasan27.me',
     );

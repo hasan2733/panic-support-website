@@ -186,7 +186,8 @@ export function HospitalMap({
           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           {
             maxZoom: 19,
-            attribution: `&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap<span class="sr-only"> ${labelRef.current.tr('(opens in a new tab)', '(নতুন ট্যাবে খুলবে)')}</span></a> contributors`,
+            attribution:
+              '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
             // OSM tile policy needs a Referer; send only the origin, never
             // the full page URL (the site header is otherwise no-referrer).
             referrerPolicy: 'strict-origin-when-cross-origin',
@@ -406,11 +407,6 @@ export function HospitalMap({
       directions.target = '_blank';
       directions.rel = 'noopener noreferrer';
       directions.textContent = labelRef.current.tr('Directions', 'দিকনির্দেশ');
-      // Same sr-only new-tab announcement as the React links (#485).
-      const newTabHint = document.createElement('span');
-      newTabHint.className = 'sr-only';
-      newTabHint.textContent = ` ${labelRef.current.tr('(opens in a new tab)', '(নতুন ট্যাবে খুলবে)')}`;
-      directions.append(newTabHint);
       actions.append(directions);
       if (hospital.phone) {
         const call = document.createElement('a');
