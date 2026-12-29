@@ -23,6 +23,9 @@ import {
 } from '../lib/gameSessions';
 
 export const SOUND_GARDEN_MUTED_KEY = 'panic-sound-garden-muted';
+export const SOUND_GARDEN_VOLUME_KEY = 'panic-sound-garden-volume';
+/** 100 keeps the pre-#323 loudness (MASTER_GAIN) for existing users. */
+export const SOUND_GARDEN_DEFAULT_VOLUME = 100;
 
 /** C-major pentatonic: C4 D4 E4 G4 A4 C5 E5 — no dissonant pairs. */
 const STONES = [
@@ -72,14 +75,33 @@ function readMuted(): boolean {
   }
 }
 
+/** Stored volume clamped to 0-100; anything unreadable falls back. */
+function readVolume(): number {
+  try {
+    const raw = localStorage.getItem(SOUND_GARDEN_VOLUME_KEY);
+    if (raw === null) return SOUND_GARDEN_DEFAULT_VOLUME;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return SOUND_GARDEN_DEFAULT_VOLUME;
+    return Math.min(100, Math.max(0, Math.round(parsed)));
+  } catch {
+    return SOUND_GARDEN_DEFAULT_VOLUME;
+  }
+}
+
+/** Bangla digits for the aria-valuetext / percent readout in BN mode. */
+function toBanglaDigits(value: number): string {
+  return String(value).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+}
+
 export default function SoundGarden({
   onSessionComplete,
 }: {
   /** Called once per 12 stone plays (count only). */
   onSessionComplete?: (count: number) => void;
 } = {}) {
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [muted, setMuted] = useState<boolean>(readMuted);
+  const [volume, setVolume] = useState<number>(readVolume);
   const [listening, setListening] = useState(false);
   const [activeStone, setActiveStone] = useState<number | null>(null);
   const [announce, setAnnounce] = useState('');
@@ -90,6 +112,8 @@ export default function SoundGarden({
   const glowTimerRef = useRef<number | null>(null);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
   const playsRef = useRef(0);
 
   const ensureContext = (): AudioContext | null => {
@@ -102,7 +126,7 @@ export default function SoundGarden({
     if (!audioRef.current) {
       const ctx = new Ctor();
       const master = ctx.createGain();
-      master.gain.value = MASTER_GAIN;
+      master.gain.value = MASTER_GAIN * (volumeRef.current / 100);
       master.connect(ctx.destination);
       audioRef.current = ctx;
       masterRef.current = master;
@@ -211,6 +235,23 @@ export default function SoundGarden({
     setAnnounce(t(next ? 'garden.muted' : 'garden.unmuted'));
   };
 
+  const changeVolume = (next: number) => {
+    const clamped = Math.min(100, Math.max(0, Math.round(next)));
+    setVolume(clamped);
+    volumeRef.current = clamped;
+    // Live-update every stone (they all route through the master gain).
+    // Deliberately independent of mute: adjusting while muted stays
+    // muted, and volume 0 is not the same state as muted.
+    if (masterRef.current) {
+      masterRef.current.gain.value = MASTER_GAIN * (clamped / 100);
+    }
+    try {
+      localStorage.setItem(SOUND_GARDEN_VOLUME_KEY, String(clamped));
+    } catch {
+      // Storage unavailable: the choice still applies this session.
+    }
+  };
+
   // Stop Listen mode, pending glow and all audio when leaving the page.
   useEffect(() => {
     return () => {
@@ -273,7 +314,7 @@ export default function SoundGarden({
         })}
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={listening ? () => stopListening() : startListening}
@@ -290,6 +331,35 @@ export default function SoundGarden({
         >
           {muted ? t('garden.unmute') : t('garden.mute')}
         </button>
+        <div className="flex min-h-11 min-w-56 flex-1 items-center gap-2 rounded-2xl border border-night-700 px-4">
+          <label
+            htmlFor="sound-garden-volume"
+            className="shrink-0 text-sm font-medium text-mist-300"
+          >
+            {tr('Volume', 'শব্দের মাত্রা')}
+          </label>
+          <input
+            id="sound-garden-volume"
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={volume}
+            onChange={(event) => changeVolume(Number(event.target.value))}
+            aria-label={tr('Sound Garden volume', 'সাউন্ড গার্ডেনের শব্দের মাত্রা')}
+            aria-valuetext={tr(
+              `${volume} percent`,
+              `${toBanglaDigits(volume)} শতাংশ`,
+            )}
+            className="min-h-11 min-w-24 flex-1 accent-glow-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400"
+          />
+          <span
+            aria-hidden="true"
+            className="w-10 shrink-0 text-right text-sm font-medium text-mist-300"
+          >
+            {tr(`${volume}%`, `${toBanglaDigits(volume)}%`)}
+          </span>
+        </div>
       </div>
 
       <p className="text-xs text-mist-500">{t('garden.privacy')}</p>
