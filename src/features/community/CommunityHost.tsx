@@ -61,14 +61,77 @@ import type {
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-glow-300 focus-visible:ring-offset-2 focus-visible:ring-offset-night-950';
 
-const TOPICS: { id: CommunityTopic | 'all'; en: string; bn: string }[] = [
-  { id: 'all', en: 'All', bn: 'সব' },
-  { id: 'coping', en: 'Coping', bn: 'মোকাবিলা' },
-  { id: 'panic-story', en: 'Panic story', bn: 'প্যানিকের অভিজ্ঞতা' },
-  { id: 'question', en: 'Question', bn: 'প্রশ্ন' },
-  { id: 'sleep-routine', en: 'Sleep & routine', bn: 'ঘুম ও রুটিন' },
-  { id: 'support', en: 'Support', bn: 'সহায়তা' },
+const TOPICS: {
+  id: CommunityTopic | 'all';
+  en: string;
+  bn: string;
+  flairClass: string;
+  dotClass: string;
+}[] = [
+  {
+    id: 'all',
+    en: 'All',
+    bn: 'সব',
+    flairClass: 'border-night-700/70 bg-night-900 text-mist-100',
+    dotClass: 'bg-mist-400',
+  },
+  {
+    id: 'coping',
+    en: 'Coping',
+    bn: 'মোকাবিলা',
+    flairClass: 'border-glow-400/50 bg-glow-500/15 text-glow-300',
+    dotClass: 'bg-glow-400',
+  },
+  {
+    id: 'panic-story',
+    en: 'Panic story',
+    bn: 'প্যানিকের অভিজ্ঞতা',
+    flairClass: 'border-mist-400/40 bg-night-850 text-mist-100',
+    dotClass: 'bg-mist-300',
+  },
+  {
+    id: 'question',
+    en: 'Question',
+    bn: 'প্রশ্ন',
+    flairClass: 'border-glow-300/45 bg-night-950 text-mist-50',
+    dotClass: 'bg-glow-300',
+  },
+  {
+    id: 'sleep-routine',
+    en: 'Sleep & routine',
+    bn: 'ঘুম ও রুটিন',
+    flairClass: 'border-night-700 bg-night-850 text-mist-300',
+    dotClass: 'bg-mist-400',
+  },
+  {
+    id: 'support',
+    en: 'Support',
+    bn: 'সহায়তা',
+    flairClass: 'border-rosesoft-300/50 bg-rosesoft-300/15 text-rosesoft-300',
+    dotClass: 'bg-rosesoft-300',
+  },
 ];
+
+function statusLabel(status: string, tr: (en: string, bn: string) => string): string {
+  switch (status) {
+    case 'approved':
+      return tr('approved', 'অনুমোদিত');
+    case 'pending':
+      return tr('pending', 'অপেক্ষমাণ');
+    case 'hidden':
+      return tr('hidden', 'লুকানো');
+    case 'removed':
+      return tr('removed', 'সরানো');
+    case 'verified':
+      return tr('verified', 'যাচাইকৃত');
+    case 'revoked':
+      return tr('revoked', 'বাতিল');
+    case 'expired':
+      return tr('expired', 'মেয়াদোত্তীর্ণ');
+    default:
+      return status;
+  }
+}
 
 const REPORT_REASONS: { id: ModerationReason; en: string; bn: string }[] = [
   { id: 'crisis-risk', en: 'Safety / crisis risk', bn: 'নিরাপত্তা / সংকটের ঝুঁকি' },
@@ -292,6 +355,7 @@ function VoteControls({
   score,
   userId,
   canVote = true,
+  layout = 'inline',
   onVote,
   subjectLabel,
 }: {
@@ -301,6 +365,8 @@ function VoteControls({
   score?: number;
   userId: string;
   canVote?: boolean;
+  /** `rail` = Reddit left vertical rail on md+, horizontal bar on mobile. */
+  layout?: 'inline' | 'rail';
   onVote: (value: 1 | -1) => void;
   subjectLabel: string;
 }) {
@@ -314,9 +380,14 @@ function VoteControls({
     'Sign in with a verified account and do not vote on your own posts.',
     'যাচাইকৃত অ্যাকাউন্টে সাইন ইন করুন এবং নিজের পোস্টে ভোট দেবেন না।',
   );
+  const isRail = layout === 'rail';
   return (
     <div
-      className="inline-flex items-center gap-1 rounded-full border border-night-700/70 bg-night-900 p-0.5"
+      className={
+        isRail
+          ? 'inline-flex flex-row items-center gap-1 rounded-full border border-night-700/70 bg-night-950/70 p-0.5 md:flex md:w-14 md:shrink-0 md:flex-col md:justify-start md:gap-0.5 md:rounded-none md:border-0 md:border-r md:border-night-700/70 md:bg-night-950/45 md:px-1 md:py-3'
+          : 'inline-flex items-center gap-1 rounded-full border border-night-700/70 bg-night-900 p-0.5'
+      }
       title={canVote ? undefined : disabledHint}
     >
       <button
@@ -325,7 +396,7 @@ function VoteControls({
         disabled={!canVote}
         aria-pressed={mine === 1}
         aria-label={tr(`Upvote ${subjectLabel} (${up})`, `আপভোট ${subjectLabel} (${up})`)}
-        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold transition disabled:opacity-45 ${FOCUS_RING} ${
+        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-xs font-semibold transition disabled:opacity-45 ${FOCUS_RING} ${
           mine === 1
             ? 'bg-glow-400 text-on-accent'
             : 'text-mist-100 hover:bg-night-850'
@@ -334,11 +405,19 @@ function VoteControls({
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4 shrink-0" aria-hidden>
           <path d="M10 4 4.5 11h11L10 4z" strokeLinejoin="round" />
         </svg>
-        <span className="tabular-nums">{up}</span>
+        <span className={isRail ? 'sr-only' : 'tabular-nums'}>{up}</span>
       </button>
       <span
-        className="min-w-7 text-center text-xs font-semibold tabular-nums text-mist-300"
-        title={tr(`Score: ${total}`, `স্কোর: ${total}`)}
+        className={`min-w-7 text-center font-semibold tabular-nums ${
+          isRail ? 'text-sm' : 'text-xs'
+        } ${
+          mine === 1
+            ? 'text-glow-300'
+            : mine === -1
+              ? 'text-rosesoft-300'
+              : 'text-mist-100'
+        }`}
+        title={tr(`Score: ${total} (${up} up, ${down} down)`, `স্কোর: ${total} (${up} আপ, ${down} ডাউন)`)}
       >
         {total}
       </span>
@@ -348,7 +427,7 @@ function VoteControls({
         disabled={!canVote}
         aria-pressed={mine === -1}
         aria-label={tr(`Downvote ${subjectLabel} (${down})`, `ডাউনভোট ${subjectLabel} (${down})`)}
-        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold transition disabled:opacity-45 ${FOCUS_RING} ${
+        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-xs font-semibold transition disabled:opacity-45 ${FOCUS_RING} ${
           mine === -1
             ? 'bg-rosesoft-300 text-night-950'
             : 'text-mist-100 hover:bg-night-850'
@@ -357,9 +436,25 @@ function VoteControls({
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4 shrink-0" aria-hidden>
           <path d="M10 16 4.5 9h11L10 16z" strokeLinejoin="round" />
         </svg>
-        <span className="tabular-nums">{down}</span>
+        <span className={isRail ? 'sr-only' : 'tabular-nums'}>{down}</span>
       </button>
     </div>
+  );
+}
+
+function AuthorAvatar({ handle, isDoctor }: { handle: string; isDoctor: boolean }) {
+  const initial = (handle.trim().charAt(0) || '?').toUpperCase();
+  return (
+    <span
+      aria-hidden
+      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
+        isDoctor
+          ? 'border-glow-400/60 bg-glow-500/20 text-glow-300'
+          : 'border-night-700/70 bg-night-850 text-mist-100'
+      }`}
+    >
+      {initial}
+    </span>
   );
 }
 
@@ -630,10 +725,15 @@ export default function CommunityHost({
   const [localRole, setLocalRole] = useState<CommunityRole>('member');
   const [activeTab, setActiveTab] = useState<CommunityTab>('feed');
   const [topicFilter, setTopicFilter] = useState<CommunityTopic | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<CommunitySort>('recent');
   const [expandedPostIds, setExpandedPostIds] = useState<Record<string, boolean>>({
     'post-seed-1': true,
   });
+  const [collapsedComments, setCollapsedComments] = useState<Record<string, boolean>>({});
+  const [replyingTo, setReplyingTo] = useState<{ postId: string; commentId: string; handle: string } | null>(null);
+  const [nestedDraft, setNestedDraft] = useState('');
+  const [nestedError, setNestedError] = useState('');
 
   // New post form state
   const [composerOpen, setComposerOpen] = useState(false);
@@ -701,6 +801,16 @@ export default function CommunityHost({
   const canVoteOnItem = (authorId: string) =>
     firestoreMode ? canWrite && Boolean(actorId) && authorId !== actorId : true;
   const modCount = useMemo(() => openModerationCount(state), [state]);
+  const allVisiblePosts = useMemo(
+    () =>
+      filterAndSortPosts(state, {
+        topic: 'all',
+        sort,
+        viewerId: actorId,
+        viewerRole: role,
+      }),
+    [state, sort, actorId, role],
+  );
   const visiblePosts = useMemo(
     () =>
       filterAndSortPosts(state, {
@@ -708,8 +818,31 @@ export default function CommunityHost({
         sort,
         viewerId: actorId,
         viewerRole: role,
+        query: searchQuery,
       }),
-    [state, topicFilter, sort, actorId, role],
+    [state, topicFilter, sort, actorId, role, searchQuery],
+  );
+  const flairCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: allVisiblePosts.length };
+    for (const p of allVisiblePosts) {
+      counts[p.topic] = (counts[p.topic] ?? 0) + 1;
+    }
+    return counts;
+  }, [allVisiblePosts]);
+  const totalVisibleComments = useMemo(
+    () =>
+      allVisiblePosts.reduce(
+        (sum, p) =>
+          sum + p.comments.filter((c) => isCommentVisibleTo(c, actorId, role)).length,
+        0,
+      ),
+    [allVisiblePosts, actorId, role],
+  );
+  const verifiedDoctorCount = useMemo(
+    () =>
+      Object.values(state.doctorBadges).filter((b) => b.status === 'verified')
+        .length,
+    [state.doctorBadges],
   );
   const postSafety = useMemo(
     () => assessCommunityText(`${postTitle}\n${postBody}`),
@@ -1107,104 +1240,260 @@ export default function CommunityHost({
     }
   };
 
-  const renderComment = (post: CommunityPost, comment: CommunityComment) => {
+  const handleNestedReply = (post: CommunityPost, parentCommentId: string) => {
+    const draft = nestedDraft.trim();
+    if (draft.length < COMMENT_BODY_MIN || draft.length > COMMENT_BODY_MAX) {
+      setNestedError(
+        tr(
+          `Reply must be ${COMMENT_BODY_MIN}–${COMMENT_BODY_MAX} characters.`,
+          `উত্তর ${COMMENT_BODY_MIN}–${COMMENT_BODY_MAX} অক্ষরের মধ্যে হতে হবে।`,
+        ),
+      );
+      return;
+    }
+    setNestedError('');
+    const result = addComment(localState, {
+      postId: post.id,
+      parentCommentId,
+      authorId: actorId,
+      authorHandle: postHandle,
+      authorRole: localRole,
+      body: draft,
+    });
+    if (!result.comment) return;
+    updateLocalState(result.state);
+    setCollapsedComments((prev) => ({ ...prev, [parentCommentId]: false }));
+    setReplyingTo(null);
+    setNestedDraft('');
+    setFeedback(
+      result.held
+        ? tr(
+            'Reply saved locally and held for safety review in Moderation.',
+            'উত্তরটি নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
+          )
+        : tr('Reply added to thread.', 'থ্রেডে উত্তর যোগ হয়েছে।'),
+    );
+  };
+
+  const renderComment = (
+    post: CommunityPost,
+    comment: CommunityComment,
+    byParent: Map<string, CommunityComment[]>,
+    depth = 0,
+  ) => {
     const badge =
       comment.authorRole === 'verified_doctor'
         ? state.doctorBadges[comment.authorId]
         : undefined;
     const canDelete = comment.authorId === actorId || isAdmin;
+    const children = byParent.get(comment.id) ?? [];
+    const isCollapsed = Boolean(collapsedComments[comment.id]);
+    const isReplyingHere =
+      replyingTo?.postId === post.id && replyingTo.commentId === comment.id;
+    const indentClass =
+      depth > 0 ? 'mt-2.5 border-l-2 border-night-700/70 pl-3 sm:pl-4' : '';
     return (
-      <li
-        key={comment.id}
-        className="rounded-2xl border border-night-700/70 bg-night-950/60 p-3.5"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold text-mist-50">{comment.authorHandle}</span>
-          {badge && (
-            <VerifiedBadgeButton badge={badge} onClick={() => setBadgeDialog(badge)} />
-          )}
-          {comment.status !== 'approved' && (
-            <span
-              className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${statusPillClass(comment.status)}`}
-            >
-              {comment.status}
-            </span>
-          )}
-          <span className="text-xs tabular-nums text-mist-400">
-            {formatTime(comment.createdAt, language)}
-          </span>
-        </div>
-        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100">
-          {comment.body}
-        </p>
-        {comment.safetyFlags.length > 0 && (isMod || comment.authorId === actorId) && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {comment.safetyFlags.map((flag) => (
+      <li key={comment.id} className={indentClass}>
+        <div className="rounded-2xl border border-night-700/70 bg-night-950/60 p-3 sm:p-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <AuthorAvatar
+              handle={comment.authorHandle}
+              isDoctor={comment.authorRole === 'verified_doctor'}
+            />
+            <span className="text-sm font-semibold text-mist-50">{comment.authorHandle}</span>
+            {badge && (
+              <VerifiedBadgeButton badge={badge} onClick={() => setBadgeDialog(badge)} />
+            )}
+            {comment.status !== 'approved' && (
               <span
-                key={flag}
-                className="rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-2.5 py-0.5 text-xs font-medium text-rosesoft-300"
+                className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${statusPillClass(comment.status)}`}
               >
-                {flagLabel(flag, tr)}
+                {statusLabel(comment.status, tr)}
               </span>
-            ))}
+            )}
+            <span className="text-xs tabular-nums text-mist-400">
+              {formatTime(comment.createdAt, language)}
+            </span>
           </div>
-        )}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <VoteControls
-            votes={comment.votes}
-            upvotes={comment.upvotes}
-            downvotes={comment.downvotes}
-            score={comment.score}
-            userId={actorId}
-            canVote={canVoteOnItem(comment.authorId)}
-            subjectLabel={tr('comment', 'মন্তব্য')}
-            onVote={(val) =>
-              void handleVote('comment', post.id, comment.id, val, comment.votes[actorId])
-            }
-          />
-          <button
-            type="button"
-            disabled={!canWrite}
-            onClick={() =>
-              setReportTarget({
-                targetType: 'comment',
-                targetId: comment.id,
-                postId: post.id,
-                label: tr(
-                  `Comment by ${comment.authorHandle}`,
-                  `${comment.authorHandle}-এর মন্তব্য`,
-                ),
-              })
-            }
-            className={`min-h-11 rounded-full border border-night-700/70 px-3 text-xs font-medium text-mist-100 hover:bg-night-850 disabled:opacity-45 ${FOCUS_RING}`}
-          >
-            {tr('Report', 'রিপোর্ট')}
-          </button>
-          {canDelete && (
-            <button
-              type="button"
-              onClick={() =>
-                setConfirmState({
-                  title: tr('Delete comment?', 'মন্তব্য মুছে ফেলবেন?'),
-                  body: firestoreMode
-                    ? tr(
-                        'This removes the comment for everyone.',
-                        'এটি সবার জন্য মন্তব্যটি মুছে ফেলবে।',
-                      )
-                    : tr(
-                        'This removes the comment from this device prototype.',
-                        'এটি এই ডিভাইসের প্রোটোটাইপ থেকে মন্তব্যটি মুছে ফেলবে।',
-                      ),
-                  confirmLabel: tr('Delete', 'মুছুন'),
-                  action: () => void handleDeleteComment(post, comment),
-                })
-              }
-              className={`min-h-11 rounded-full border border-rosesoft-300/50 px-3 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/15 ${FOCUS_RING}`}
-            >
-              {tr('Delete', 'মুছুন')}
-            </button>
+          {!isCollapsed && (
+            <>
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100">
+                {comment.body}
+              </p>
+              {comment.safetyFlags.length > 0 && (isMod || comment.authorId === actorId) && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {comment.safetyFlags.map((flag) => (
+                    <span
+                      key={flag}
+                      className="rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-2.5 py-0.5 text-xs font-medium text-rosesoft-300"
+                    >
+                      {flagLabel(flag, tr)}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            {!isCollapsed && (
+              <>
+                <VoteControls
+                  votes={comment.votes}
+                  upvotes={comment.upvotes}
+                  downvotes={comment.downvotes}
+                  score={comment.score}
+                  userId={actorId}
+                  canVote={canVoteOnItem(comment.authorId)}
+                  subjectLabel={tr('comment', 'মন্তব্য')}
+                  onVote={(val) =>
+                    void handleVote('comment', post.id, comment.id, val, comment.votes[actorId])
+                  }
+                />
+                {!firestoreMode && !post.locked && post.status === 'approved' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isReplyingHere) {
+                        setReplyingTo(null);
+                        setNestedError('');
+                      } else {
+                        setReplyingTo({
+                          postId: post.id,
+                          commentId: comment.id,
+                          handle: comment.authorHandle,
+                        });
+                        setNestedDraft('');
+                        setNestedError('');
+                      }
+                    }}
+                    aria-expanded={isReplyingHere}
+                    className={`min-h-11 rounded-full border border-night-700/70 px-3 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                  >
+                    {tr('Reply', 'উত্তর')}
+                  </button>
+                )}
+              </>
+            )}
+            {children.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={!isCollapsed}
+                onClick={() =>
+                  setCollapsedComments((prev) => ({
+                    ...prev,
+                    [comment.id]: !prev[comment.id],
+                  }))
+                }
+                className={`min-h-11 rounded-full border border-night-700/70 px-3 text-xs font-semibold text-mist-300 hover:bg-night-850 hover:text-mist-50 ${FOCUS_RING}`}
+              >
+                {isCollapsed
+                  ? tr(
+                      `Expand thread (${children.length})`,
+                      `থ্রেড খুলুন (${children.length})`,
+                    )
+                  : tr('Collapse', 'সংকুচিত করুন')}
+              </button>
+            )}
+            {!isCollapsed && (
+              <button
+                type="button"
+                disabled={!canWrite}
+                onClick={() =>
+                  setReportTarget({
+                    targetType: 'comment',
+                    targetId: comment.id,
+                    postId: post.id,
+                    label: tr(
+                      `Comment by ${comment.authorHandle}`,
+                      `${comment.authorHandle}-এর মন্তব্য`,
+                    ),
+                  })
+                }
+                className={`min-h-11 rounded-full border border-night-700/70 px-3 text-xs font-medium text-mist-100 hover:bg-night-850 disabled:opacity-45 ${FOCUS_RING}`}
+              >
+                {tr('Report', 'রিপোর্ট')}
+              </button>
+            )}
+            {!isCollapsed && canDelete && (
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmState({
+                    title: tr('Delete comment?', 'মন্তব্য মুছে ফেলবেন?'),
+                    body: firestoreMode
+                      ? tr(
+                          'This removes the comment for everyone.',
+                          'এটি সবার জন্য মন্তব্যটি মুছে ফেলবে।',
+                        )
+                      : tr(
+                          'This removes the comment and any nested replies from this device prototype.',
+                          'এটি এই ডিভাইসের প্রোটোটাইপ থেকে মন্তব্য এবং এর উত্তরগুলো মুছে ফেলবে।',
+                        ),
+                    confirmLabel: tr('Delete', 'মুছুন'),
+                    action: () => void handleDeleteComment(post, comment),
+                  })
+                }
+                className={`min-h-11 rounded-full border border-rosesoft-300/50 px-3 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/15 ${FOCUS_RING}`}
+              >
+                {tr('Delete', 'মুছুন')}
+              </button>
+            )}
+          </div>
+
+          {!isCollapsed && isReplyingHere && (
+            <div className="mt-3 space-y-2 border-t border-night-700/70 pt-3">
+              <p className="text-xs font-medium text-mist-300">
+                {tr(`Replying to ${replyingTo.handle}`, `${replyingTo.handle}-কে উত্তর দিচ্ছেন`)}
+              </p>
+              <label className="block text-sm">
+                <span className="sr-only">
+                  {tr(`Reply to ${replyingTo.handle}`, `${replyingTo.handle}-কে উত্তর লিখুন`)}
+                </span>
+                <textarea
+                  rows={2}
+                  value={nestedDraft}
+                  maxLength={COMMENT_BODY_MAX}
+                  onChange={(e) => setNestedDraft(e.target.value)}
+                  placeholder={tr('Write a calm, supportive reply…', 'একটি শান্ত, সহায়ক উত্তর লিখুন…')}
+                  className={`w-full rounded-xl border border-night-700/70 bg-night-950 px-3 py-2 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
+                />
+              </label>
+              <SafetyPreviewBox check={assessCommunityText(nestedDraft)} />
+              {nestedError && (
+                <p role="alert" className="text-xs font-medium text-rosesoft-300">
+                  {nestedError}
+                </p>
+              )}
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo(null);
+                    setNestedError('');
+                  }}
+                  className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                >
+                  {tr('Cancel', 'বাতিল')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNestedReply(post, comment.id)}
+                  className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
+                >
+                  {tr('Post reply', 'উত্তর দিন')}
+                </button>
+              </div>
+            </div>
           )}
         </div>
+
+        {!isCollapsed && children.length > 0 && (
+          <ul className="space-y-2">
+            {children.map((child) =>
+              renderComment(post, child, byParent, Math.min(depth + 1, 3)),
+            )}
+          </ul>
+        )}
       </li>
     );
   };
@@ -1220,7 +1509,7 @@ export default function CommunityHost({
   return (
     <div className="min-h-screen bg-night-950 text-mist-50">
       <header className="sticky top-0 z-30 border-b border-night-700/70 bg-night-950/95 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -1257,7 +1546,7 @@ export default function CommunityHost({
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-4 px-3 py-4 pb-16 sm:px-6">
+      <main className="mx-auto max-w-6xl space-y-4 px-3 py-4 pb-16 sm:px-6">
         <section
           aria-label={tr('Community notice and role', 'কমিউনিটি তথ্য ও রোল')}
           className="rounded-3xl border border-night-700/70 bg-night-900/90 p-4"
@@ -1408,63 +1697,125 @@ export default function CommunityHost({
         </div>
 
         {activeTab === 'feed' && (
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label={tr('Filter by topic', 'বিষয় অনুযায়ী দেখুন')}>
-                {TOPICS.map((t) => (
+          <section className="flex flex-col gap-5 lg:flex-row lg:items-start">
+            <div className="min-w-0 flex-1 space-y-4">
+              {/* Search + sort + New post toolbar */}
+              <div className="space-y-3 rounded-3xl border border-night-700/70 bg-night-900/90 p-3.5 sm:p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-0 flex-1 basis-52">
+                    <label htmlFor="community-search" className="sr-only">
+                      {tr('Search posts and comments', 'পোস্ট ও মন্তব্য খুঁজুন')}
+                    </label>
+                    <input
+                      id="community-search"
+                      type="text"
+                      role="searchbox"
+                      inputMode="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={tr(
+                        'Search posts, comments, flairs…',
+                        'পোস্ট, মন্তব্য বা ফ্লেয়ার খুঁজুন…',
+                      )}
+                      className={`min-h-11 w-full rounded-full border border-night-700/70 bg-night-950 pl-4 pr-12 text-sm text-mist-50 placeholder:text-mist-400 ${FOCUS_RING}`}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label={tr('Clear search', 'খোঁজা মুছুন')}
+                        className={`absolute right-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-sm font-semibold text-mist-300 hover:bg-night-850 hover:text-mist-50 ${FOCUS_RING}`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  <div className="inline-flex rounded-full border border-night-700/70 bg-night-950 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSort('recent')}
+                      aria-pressed={sort === 'recent'}
+                      className={`min-h-11 rounded-full px-3 text-xs font-semibold ${FOCUS_RING} ${
+                        sort === 'recent'
+                          ? 'bg-night-850 text-mist-50'
+                          : 'text-mist-300 hover:text-mist-50'
+                      }`}
+                    >
+                      {tr('Recent', 'সাম্প্রতিক')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSort('top')}
+                      aria-pressed={sort === 'top'}
+                      className={`min-h-11 rounded-full px-3 text-xs font-semibold ${FOCUS_RING} ${
+                        sort === 'top'
+                          ? 'bg-night-850 text-mist-50'
+                          : 'text-mist-300 hover:text-mist-50'
+                      }`}
+                    >
+                      {tr('Top', 'সেরা')}
+                    </button>
+                  </div>
                   <button
-                    key={t.id}
                     type="button"
-                    onClick={() => setTopicFilter(t.id)}
-                    aria-pressed={topicFilter === t.id}
-                    className={`min-h-11 rounded-full border px-3 text-xs font-semibold transition ${FOCUS_RING} ${
-                      topicFilter === t.id
-                        ? 'border-glow-400/60 bg-glow-500/15 text-glow-300'
-                        : 'border-night-700/70 bg-night-900 text-mist-300 hover:bg-night-850 hover:text-mist-50'
-                    }`}
+                    disabled={!canWrite}
+                    onClick={() => setComposerOpen((v) => !v)}
+                    aria-expanded={composerOpen}
+                    className={`min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
                   >
-                    {tr(t.en, t.bn)}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-full border border-night-700/70 bg-night-900 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setSort('recent')}
-                    aria-pressed={sort === 'recent'}
-                    className={`min-h-11 rounded-full px-3 text-xs font-semibold ${FOCUS_RING} ${
-                      sort === 'recent'
-                        ? 'bg-night-850 text-mist-50'
-                        : 'text-mist-300 hover:text-mist-50'
-                    }`}
-                  >
-                    {tr('Recent', 'সাম্প্রতিক')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSort('top')}
-                    aria-pressed={sort === 'top'}
-                    className={`min-h-11 rounded-full px-3 text-xs font-semibold ${FOCUS_RING} ${
-                      sort === 'top'
-                        ? 'bg-night-850 text-mist-50'
-                        : 'text-mist-300 hover:text-mist-50'
-                    }`}
-                  >
-                    {tr('Top', 'সেরা')}
+                    {composerOpen ? tr('Close composer', 'লেখা বন্ধ করুন') : tr('New post', 'নতুন পোস্ট')}
                   </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={!canWrite}
-                  onClick={() => setComposerOpen((v) => !v)}
-                  aria-expanded={composerOpen}
-                  className={`min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
+
+                {/* Flair filter chips (scrollable single row on narrow mobile, wrapped on sm+) */}
+                <div
+                  className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+                  role="group"
+                  aria-label={tr('Filter by topic', 'বিষয় অনুযায়ী দেখুন')}
                 >
-                  {composerOpen ? tr('Close composer', 'লেখা বন্ধ করুন') : tr('New post', 'নতুন পোস্ট')}
-                </button>
+                  {TOPICS.map((t) => {
+                    const active = topicFilter === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTopicFilter(t.id)}
+                        aria-pressed={active}
+                        className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${FOCUS_RING} ${
+                          active
+                            ? t.flairClass
+                            : 'border-night-700/70 bg-night-950 text-mist-300 hover:bg-night-850 hover:text-mist-50'
+                        }`}
+                      >
+                        <span aria-hidden className={`h-2 w-2 rounded-full ${t.dotClass}`} />
+                        <span>{tr(t.en, t.bn)}</span>
+                        <span className="tabular-nums opacity-80">{flairCounts[t.id] ?? 0}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(searchQuery.trim() !== '' || topicFilter !== 'all') && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-mist-300">
+                    <span role="status" aria-live="polite">
+                      {tr(
+                        `Showing ${visiblePosts.length} of ${allVisiblePosts.length} posts`,
+                        `${allVisiblePosts.length}টি পোস্টের মধ্যে ${visiblePosts.length}টি দেখাচ্ছে`,
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setTopicFilter('all');
+                      }}
+                      className={`min-h-11 rounded-full border border-night-700/70 px-3 font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                    >
+                      {tr('Clear filters', 'ফিল্টার মুছুন')}
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
 
             {composerOpen && (
               <form
@@ -1572,6 +1923,18 @@ export default function CommunityHost({
                 <p className="text-sm text-mist-300">
                   {tr('No posts match this filter yet.', 'এই ফিল্টারে এখনো কোনো পোস্ট নেই।')}
                 </p>
+                {(searchQuery.trim() !== '' || topicFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setTopicFilter('all');
+                    }}
+                    className={`mt-4 min-h-11 rounded-full border border-night-700/70 px-4 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                  >
+                    {tr('Clear search & filters', 'খোঁজা ও ফিল্টার মুছুন')}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -1583,6 +1946,18 @@ export default function CommunityHost({
                   const visibleComments = post.comments.filter((c) =>
                     isCommentVisibleTo(c, actorId, role),
                   );
+                  const visibleIds = new Set(visibleComments.map((c) => c.id));
+                  const byParent = new Map<string, CommunityComment[]>();
+                  const topLevelComments: CommunityComment[] = [];
+                  for (const c of visibleComments) {
+                    if (c.parentCommentId && visibleIds.has(c.parentCommentId)) {
+                      const list = byParent.get(c.parentCommentId) ?? [];
+                      list.push(c);
+                      byParent.set(c.parentCommentId, list);
+                    } else {
+                      topLevelComments.push(c);
+                    }
+                  }
                   const expanded = Boolean(expandedPostIds[post.id]);
                   const canDelete = post.authorId === actorId || isAdmin;
                   const topicMeta = TOPICS.find((t) => t.id === post.topic);
@@ -1591,64 +1966,12 @@ export default function CommunityHost({
                   return (
                     <article
                       key={post.id}
-                      className="rounded-3xl border border-night-700/70 bg-night-900 p-4 sm:p-5"
+                      className="overflow-hidden rounded-3xl border border-night-700/70 bg-night-900 md:flex md:flex-row"
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-mist-50">
-                          {post.authorHandle}
-                        </span>
-                        {badge && (
-                          <VerifiedBadgeButton
-                            badge={badge}
-                            onClick={() => setBadgeDialog(badge)}
-                          />
-                        )}
-                        {topicMeta && (
-                          <span className="rounded-full border border-night-700/70 bg-night-950 px-2.5 py-0.5 text-xs font-medium text-mist-300">
-                            {tr(topicMeta.en, topicMeta.bn)}
-                          </span>
-                        )}
-                        {post.status !== 'approved' && (
-                          <span
-                            className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(post.status)}`}
-                          >
-                            {post.status === 'pending'
-                              ? tr('Pending review', 'রিভিউয়ের অপেক্ষায়')
-                              : post.status}
-                          </span>
-                        )}
-                        {post.locked && (
-                          <span className="rounded-full border border-night-700/70 bg-night-850 px-2.5 py-0.5 text-xs font-semibold text-mist-100">
-                            {tr('Locked', 'লক করা')}
-                          </span>
-                        )}
-                        <span className="text-xs tabular-nums text-mist-400">
-                          {formatTime(post.createdAt, language)}
-                        </span>
-                      </div>
-
-                      <h3 className="font-display mt-3 break-words text-lg font-medium leading-snug text-mist-50">
-                        {post.title}
-                      </h3>
-                      <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100">
-                        {post.body}
-                      </p>
-
-                      {post.safetyFlags.length > 0 && (isMod || post.authorId === actorId) && (
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {post.safetyFlags.map((flag) => (
-                            <span
-                              key={flag}
-                              className="rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-2.5 py-0.5 text-xs font-medium text-rosesoft-300"
-                            >
-                              {flagLabel(flag, tr)}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                      {/* Desktop left vertical vote rail / mobile compact top bar */}
+                      <div className="flex items-center justify-between border-b border-night-700/70 bg-night-950/45 px-3 py-2 md:block md:border-b-0 md:bg-transparent md:p-0">
                         <VoteControls
+                          layout="rail"
                           votes={post.votes}
                           upvotes={post.upvotes}
                           downvotes={post.downvotes}
@@ -1660,129 +1983,242 @@ export default function CommunityHost({
                             void handleVote('post', post.id, post.id, val, post.votes[actorId])
                           }
                         />
-                        <button
-                          type="button"
-                          aria-expanded={expanded}
-                          onClick={() =>
-                            setExpandedPostIds((prev) => ({
-                              ...prev,
-                              [post.id]: !prev[post.id],
-                            }))
-                          }
-                          className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
-                        >
-                          {tr(
-                            `Comments (${visibleComments.length})`,
-                            `মন্তব্য (${visibleComments.length})`,
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!canWrite}
-                          onClick={() =>
-                            setReportTarget({
-                              targetType: 'post',
-                              targetId: post.id,
-                              postId: post.id,
-                              label: post.title,
-                            })
-                          }
-                          className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-100 hover:bg-night-850 disabled:opacity-45 ${FOCUS_RING}`}
-                        >
-                          {tr('Report', 'রিপোর্ট')}
-                        </button>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmState({
-                                title: tr('Delete post?', 'পোস্ট মুছে ফেলবেন?'),
-                                body: firestoreMode
-                                  ? tr(
-                                      'This removes the post for everyone. Existing comments stay in the moderation record.',
-                                      'এটি সবার জন্য পোস্টটি মুছে ফেলবে। বিদ্যমান মন্তব্য মডারেশন রেকর্ডে থাকবে।',
-                                    )
-                                  : tr(
-                                      'This removes the post and its comments from this device prototype.',
-                                      'এটি এই ডিভাইসের প্রোটোটাইপ থেকে পোস্ট ও এর মন্তব্যগুলো মুছে ফেলবে।',
-                                    ),
-                                confirmLabel: tr('Delete', 'মুছুন'),
-                                action: () => void handleDeletePost(post),
-                              })
-                            }
-                            className={`min-h-11 rounded-full border border-rosesoft-300/50 px-3.5 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/15 ${FOCUS_RING}`}
+                        {topicMeta && (
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold md:hidden ${topicMeta.flairClass}`}
                           >
-                            {tr('Delete', 'মুছুন')}
-                          </button>
+                            <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${topicMeta.dotClass}`} />
+                            {tr(topicMeta.en, topicMeta.bn)}
+                          </span>
                         )}
                       </div>
 
-                      {expanded && (
-                        <div className="mt-4 space-y-3 border-t border-night-700/70 pt-4">
-                          {visibleComments.length > 0 ? (
-                            <ul className="space-y-2.5">
-                              {visibleComments.map((c) => renderComment(post, c))}
-                            </ul>
-                          ) : (
-                            <p className="text-sm text-mist-300">
-                              {tr('No replies yet.', 'এখনো কোনো মন্তব্য নেই।')}
-                            </p>
+                      <div className="min-w-0 flex-1 p-4 sm:p-5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <AuthorAvatar
+                            handle={post.authorHandle}
+                            isDoctor={post.authorRole === 'verified_doctor'}
+                          />
+                          <span className="text-sm font-semibold text-mist-50">
+                            {post.authorHandle}
+                          </span>
+                          {badge && (
+                            <VerifiedBadgeButton
+                              badge={badge}
+                              onClick={() => setBadgeDialog(badge)}
+                            />
                           )}
+                          {topicMeta && (
+                            <span
+                              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold md:inline-flex ${topicMeta.flairClass}`}
+                            >
+                              <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${topicMeta.dotClass}`} />
+                              {tr(topicMeta.en, topicMeta.bn)}
+                            </span>
+                          )}
+                          {post.status !== 'approved' && (
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(post.status)}`}
+                            >
+                              {post.status === 'pending'
+                                ? tr('Pending review', 'রিভিউয়ের অপেক্ষায়')
+                                : statusLabel(post.status, tr)}
+                            </span>
+                          )}
+                          {post.locked && (
+                            <span className="rounded-full border border-night-700/70 bg-night-850 px-2.5 py-0.5 text-xs font-semibold text-mist-100">
+                              {tr('Locked', 'লক করা')}
+                            </span>
+                          )}
+                          <span className="text-xs tabular-nums text-mist-400">
+                            {formatTime(post.createdAt, language)}
+                          </span>
+                        </div>
 
-                          {post.locked || post.status !== 'approved' ? (
-                            <p className="rounded-2xl border border-night-700/70 bg-night-950/60 px-3.5 py-2.5 text-sm text-mist-300">
-                              {tr(
-                                'Comments are closed for this post.',
-                                'এই পোস্টে মন্তব্য বন্ধ রাখা হয়েছে।',
-                              )}
-                            </p>
-                          ) : (
-                            <div className="space-y-2">
-                              <label className="block text-sm">
-                                <span className="sr-only">
-                                  {tr('Write a reply', 'একটি মন্তব্য লিখুন')}
-                                </span>
-                                <textarea
-                                  rows={2}
-                                  value={commentDraft}
-                                  maxLength={COMMENT_BODY_MAX}
-                                  onChange={(e) =>
-                                    setCommentDrafts((prev) => ({
-                                      ...prev,
-                                      [post.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder={tr('Write a calm, supportive reply…', 'একটি শান্ত, সহায়ক মন্তব্য লিখুন…')}
-                                  className={`w-full rounded-xl border border-night-700/70 bg-night-950 px-3 py-2 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
-                                />
-                              </label>
-                              <SafetyPreviewBox check={commentSafety} />
-                              {commentErrors[post.id] && (
-                                <p role="alert" className="text-xs font-medium text-rosesoft-300">
-                                  {commentErrors[post.id]}
-                                </p>
-                              )}
-                              <div className="flex justify-end">
-                                <button
-                                  type="button"
-                                  disabled={!canWrite}
-                                  onClick={() => void handleAddComment(post)}
-                                  className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
-                                >
-                                  {commentSafety.autoHold
-                                    ? tr('Send for review', 'রিভিউর জন্য পাঠান')
-                                    : tr('Reply', 'মন্তব্য করুন')}
-                                </button>
-                              </div>
-                            </div>
+                        <h3 className="font-display mt-3 break-words text-lg font-semibold leading-snug text-mist-50 sm:text-xl">
+                          {post.title}
+                        </h3>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100">
+                          {post.body}
+                        </p>
+
+                        {post.safetyFlags.length > 0 && (isMod || post.authorId === actorId) && (
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {post.safetyFlags.map((flag) => (
+                              <span
+                                key={flag}
+                                className="rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-2.5 py-0.5 text-xs font-medium text-rosesoft-300"
+                              >
+                                {flagLabel(flag, tr)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() =>
+                              setExpandedPostIds((prev) => ({
+                                ...prev,
+                                [post.id]: !prev[post.id],
+                              }))
+                            }
+                            className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                          >
+                            {tr(
+                              `Comments (${visibleComments.length})`,
+                              `মন্তব্য (${visibleComments.length})`,
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canWrite}
+                            onClick={() =>
+                              setReportTarget({
+                                targetType: 'post',
+                                targetId: post.id,
+                                postId: post.id,
+                                label: post.title,
+                              })
+                            }
+                            className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-100 hover:bg-night-850 disabled:opacity-45 ${FOCUS_RING}`}
+                          >
+                            {tr('Report', 'রিপোর্ট')}
+                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmState({
+                                  title: tr('Delete post?', 'পোস্ট মুছে ফেলবেন?'),
+                                  body: firestoreMode
+                                    ? tr(
+                                        'This removes the post for everyone. Existing comments stay in the moderation record.',
+                                        'এটি সবার জন্য পোস্টটি মুছে ফেলবে। বিদ্যমান মন্তব্য মডারেশন রেকর্ডে থাকবে।',
+                                      )
+                                    : tr(
+                                        'This removes the post and its comments from this device prototype.',
+                                        'এটি এই ডিভাইসের প্রোটোটাইপ থেকে পোস্ট ও এর মন্তব্যগুলো মুছে ফেলবে।',
+                                      ),
+                                  confirmLabel: tr('Delete', 'মুছুন'),
+                                  action: () => void handleDeletePost(post),
+                                })
+                              }
+                              className={`min-h-11 rounded-full border border-rosesoft-300/50 px-3.5 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/15 ${FOCUS_RING}`}
+                            >
+                              {tr('Delete', 'মুছুন')}
+                            </button>
                           )}
                         </div>
-                      )}
+
+                        {expanded && (
+                          <div className="mt-4 space-y-3 border-t border-night-700/70 pt-4">
+                            {topLevelComments.length > 0 ? (
+                              <ul className="space-y-3">
+                                {topLevelComments.map((c) => renderComment(post, c, byParent, 0))}
+                              </ul>
+                            ) : (
+                              <p className="text-sm text-mist-300">
+                                {tr('No replies yet.', 'এখনো কোনো মন্তব্য নেই।')}
+                              </p>
+                            )}
+
+                            {post.locked || post.status !== 'approved' ? (
+                              <p className="rounded-2xl border border-night-700/70 bg-night-950/60 px-3.5 py-2.5 text-sm text-mist-300">
+                                {tr(
+                                  'Comments are closed for this post.',
+                                  'এই পোস্টে মন্তব্য বন্ধ রাখা হয়েছে।',
+                                )}
+                              </p>
+                            ) : (
+                              <div className="space-y-2">
+                                <label className="block text-sm">
+                                  <span className="sr-only">
+                                    {tr('Write a reply', 'একটি মন্তব্য লিখুন')}
+                                  </span>
+                                  <textarea
+                                    rows={2}
+                                    value={commentDraft}
+                                    maxLength={COMMENT_BODY_MAX}
+                                    onChange={(e) =>
+                                      setCommentDrafts((prev) => ({
+                                        ...prev,
+                                        [post.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={tr('Write a calm, supportive reply…', 'একটি শান্ত, সহায়ক মন্তব্য লিখুন…')}
+                                    className={`w-full rounded-xl border border-night-700/70 bg-night-950 px-3 py-2 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
+                                  />
+                                </label>
+                                <SafetyPreviewBox check={commentSafety} />
+                                {commentErrors[post.id] && (
+                                  <p role="alert" className="text-xs font-medium text-rosesoft-300">
+                                    {commentErrors[post.id]}
+                                  </p>
+                                )}
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    disabled={!canWrite}
+                                    onClick={() => void handleAddComment(post)}
+                                    className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
+                                  >
+                                    {commentSafety.autoHold
+                                      ? tr('Send for review', 'রিভিউর জন্য পাঠান')
+                                      : tr('Reply', 'মন্তব্য করুন')}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </article>
                   );
                 })}
               </div>
             )}
+            </div>
+
+            {/* Desktop Reddit-style right sidebar */}
+            <aside
+              aria-label={tr('Community sidebar', 'কমিউনিটি সাইডবার')}
+              className="hidden w-72 shrink-0 space-y-4 lg:block"
+            >
+              <div className="rounded-3xl border border-night-700/70 bg-night-900 p-4">
+                <h2 className="font-display text-base font-semibold text-mist-50">
+                  {tr('Community guidelines', 'কমিউনিটির নিয়মাবলি')}
+                </h2>
+                <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-mist-300">
+                  <li>{tr('Use a calm, respectful tone.', 'শান্ত ও সম্মানজনক ভাষা ব্যবহার করুন।')}</li>
+                  <li>{tr('No medication doses, prescriptions, or diagnosis.', 'ওষুধের মাত্রা, প্রেসক্রিপশন বা রোগ নির্ণয় দেবেন না।')}</li>
+                  <li>{tr('Protect privacy — avoid phone numbers or emails.', 'গোপনীয়তা রক্ষা করুন — ফোন নম্বর বা ইমেইল দেবেন না।')}</li>
+                  <li>{tr('If unsafe, use the Call 999 button in the header.', 'অনিরাপদ লাগলে উপরের 999-এ কল বাটন ব্যবহার করুন।')}</li>
+                </ul>
+              </div>
+
+              <div className="rounded-3xl border border-night-700/70 bg-night-900 p-4">
+                <h2 className="font-display text-base font-semibold text-mist-50">
+                  {tr('Snapshot', 'সংক্ষিপ্ত চিত্র')}
+                </h2>
+                <dl className="mt-2.5 space-y-2 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-mist-300">{tr('Posts', 'পোস্ট')}</dt>
+                    <dd className="font-semibold tabular-nums text-mist-50">{allVisiblePosts.length}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-mist-300">{tr('Comments', 'মন্তব্য')}</dt>
+                    <dd className="font-semibold tabular-nums text-mist-50">{totalVisibleComments}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-mist-300">{tr('Verified doctors', 'যাচাইকৃত ডাক্তার')}</dt>
+                    <dd className="font-semibold tabular-nums text-glow-300">{verifiedDoctorCount}</dd>
+                  </div>
+                </dl>
+              </div>
+            </aside>
           </section>
         )}
 
@@ -1870,7 +2306,7 @@ export default function CommunityHost({
                         <span
                           className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(post.status)}`}
                         >
-                          {post.status}
+                          {statusLabel(post.status, tr)}
                         </span>
                         {post.locked && (
                           <span className="rounded-full border border-night-700/70 bg-night-850 px-2.5 py-0.5 text-xs font-semibold text-mist-100">

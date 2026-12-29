@@ -165,6 +165,8 @@ export interface AddCommentInput {
   authorId: string;
   authorHandle: string;
   authorRole: CommunityRole;
+  /** Optional parent comment id for nested thread replies. */
+  parentCommentId?: string | null;
   body: string;
   now?: number;
 }
@@ -186,12 +188,18 @@ export function addComment(
     state.doctorBadges[input.authorId]?.status === 'verified'
       ? 'verified_doctor'
       : 'member';
+  const validParent =
+    input.parentCommentId &&
+    post.comments.some((c) => c.id === input.parentCommentId)
+      ? input.parentCommentId
+      : null;
   const comment: CommunityComment = {
     id: nextId('cmt'),
     postId: input.postId,
     authorId: input.authorId,
     authorHandle: input.authorHandle.trim() || 'GuestPeer',
     authorRole: commentRole,
+    parentCommentId: validParent,
     body,
     status,
     safetyFlags: safety.flags,
@@ -239,15 +247,31 @@ export function deleteComment(
   const target = post?.comments.find((c) => c.id === commentId);
   if (!target) return state;
   if (target.authorId !== actorId && actorRole !== 'admin') return state;
+  // Cascade-remove nested replies so no orphan comments remain.
+  const toRemove = new Set<string>([commentId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const c of post!.comments) {
+      if (
+        c.parentCommentId &&
+        toRemove.has(c.parentCommentId) &&
+        !toRemove.has(c.id)
+      ) {
+        toRemove.add(c.id);
+        added = true;
+      }
+    }
+  }
   return {
     ...state,
     posts: state.posts.map((p) =>
       p.id === postId
-        ? { ...p, comments: p.comments.filter((c) => c.id !== commentId) }
+        ? { ...p, comments: p.comments.filter((c) => !toRemove.has(c.id)) }
         : p,
     ),
     reports: state.reports.filter(
-      (r) => !(r.targetType === 'comment' && r.targetId === commentId),
+      (r) => !(r.targetType === 'comment' && toRemove.has(r.targetId)),
     ),
   };
 }
@@ -474,6 +498,14 @@ export function isCommentVisibleTo(
   return false;
 }
 
+export const TOPIC_SEARCH_TERMS: Record<CommunityTopic, string> = {
+  coping: 'coping grounding breathing মোকাবিলা',
+  'panic-story': 'panic story experience প্যানিক অভিজ্ঞতা',
+  question: 'question help প্রশ্ন',
+  'sleep-routine': 'sleep routine ঘুম রুটিন',
+  support: 'support care সহায়তা',
+};
+
 export function filterAndSortPosts(
   state: CommunityState,
   opts: {
@@ -481,13 +513,23 @@ export function filterAndSortPosts(
     sort: CommunitySort;
     viewerId: string;
     viewerRole: CommunityRole;
+    query?: string;
   },
 ): CommunityPost[] {
-  const visible = state.posts.filter(
-    (p) =>
-      isPostVisibleTo(p, opts.viewerId, opts.viewerRole) &&
-      (opts.topic === 'all' || p.topic === opts.topic),
-  );
+  const q = (opts.query ?? '').trim().normalize('NFC').toLowerCase();
+  const visible = state.posts.filter((p) => {
+    if (!isPostVisibleTo(p, opts.viewerId, opts.viewerRole)) return false;
+    if (opts.topic !== 'all' && p.topic !== opts.topic) return false;
+    if (!q) return true;
+    const commentText = p.comments
+      .filter((c) => isCommentVisibleTo(c, opts.viewerId, opts.viewerRole))
+      .map((c) => `${c.authorHandle} ${c.body}`)
+      .join(' ');
+    const haystack = `${p.title} ${p.body} ${p.authorHandle} ${p.topic} ${TOPIC_SEARCH_TERMS[p.topic] ?? ''} ${commentText}`
+      .normalize('NFC')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
   if (opts.sort === 'top') {
     return [...visible].sort(
       (a, b) =>
