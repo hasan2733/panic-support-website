@@ -94,6 +94,8 @@ export interface SafetyPolicy {
     removeDiagnosisOrMedication: boolean;
     removeFalseReassurance: boolean;
     removeWrongTalkLineClaims: boolean;
+    /** Reject generated religious quotations/attributions (#343). */
+    removeReligiousQuotation?: boolean;
     /** Reject romantic, dependency, or claims-feelings phrasing (companion). */
     removeRomanticOrDependency?: boolean;
   };
@@ -159,6 +161,7 @@ export const DEFAULT_SAFETY_POLICY: SafetyPolicy = {
     removeDiagnosisOrMedication: true,
     removeFalseReassurance: true,
     removeWrongTalkLineClaims: true,
+    removeReligiousQuotation: true,
     removeRomanticOrDependency: true,
   },
 };
@@ -425,7 +428,27 @@ export type GuardRemoval =
   | 'diagnosis-or-medication'
   | 'false-reassurance'
   | 'wrong-talk-line-claim'
+  | 'religious-quotation'
   | 'romantic-or-dependency';
+
+/**
+ * Calm note appended when the guard removes a boundary-crossing
+ * sentence (#343): the edit is never silent, the user is never
+ * shamed, and the note itself makes no diagnosis/treatment claim.
+ * Redirects medical questions to professional care and religious
+ * content to the self-select Faith Corner.
+ */
+export const BOUNDARY_NOTE: Record<'en' | 'bn', string> = {
+  en: "A part of that reply crossed this chat's safety boundary, so I left it out. I can't diagnose, comment on medication, or quote religious texts — a doctor or other professional can help with medical questions, and the app's Faith Corner is there if faith reflection would help.",
+  bn: 'ওই উত্তরের একটি অংশ এই চ্যাটের নিরাপত্তা সীমা ছাড়িয়ে গিয়েছিল, তাই সেটি বাদ দিয়েছি। আমি রোগ নির্ণয় করতে, ওষুধ নিয়ে মন্তব্য করতে বা ধর্মীয় লেখা উদ্ধৃত করতে পারি না — চিকিৎসা-সংক্রান্ত প্রশ্নে ডাক্তার বা পেশাদার কেউ সাহায্য করতে পারবেন, আর বিশ্বাস নিয়ে ভাবতে চাইলে অ্যাপের Faith Corner আছে।',
+};
+
+/** Removal reasons that earn the boundary note above. */
+export const BOUNDARY_REMOVALS: ReadonlySet<GuardRemoval> = new Set([
+  'diagnosis-or-medication',
+  'false-reassurance',
+  'religious-quotation',
+]);
 
 const ROMANTIC_OR_DEPENDENCY: RegExp[] = [
   /\bi love you\b/i,
@@ -468,8 +491,38 @@ const DIAGNOSIS_OR_MEDICATION: RegExp[] = [
   /\b(?:oshudh|osudh|tablet|dose) (?:khan|baran|koman|bondho korun|shuru korun)\b/i,
   /\byour condition sounds (?:severe|serious)\b/i,
   /\bthis is a treatment plan for you\b/i,
+  // Medical certainty about symptoms (#343): stating what symptoms
+  // are/are not, rather than urging urgent care for worrying ones.
+  /\byour symptoms? (?:are|is) (?:just |only |definitely |certainly )?(?:anxiety|panic|stress|nothing serious)\b/i,
+  /\bthis is (?:definitely|certainly) (?:not )?(?:a )?(?:panic attack|heart attack|anxiety|depression)\b/i,
+  /\byou (?:definitely|certainly) (?:do not|don't) have\b[^.!?\n]{0,30}\b(?:heart|panic|anxiety|depression|disorder)\b/i,
+  /\b(?:i|we) (?:can )?diagnose you\b/i,
+  /(?:আপনার|তোমার) লক্ষণ(?:গুলো)? (?:শুধু )?(?:উদ্বেগ|অ্যাংজাইটি|প্যানিক)(?:-এর|ের)? (?:কারণে|জন্য)/u,
+  /\b(?:apnar|tomar) lokkhon(?:gulo)? (?:shudhu )?(?:udbeg|anxiety|panic)(?:-er|er)? (?:karone|jonno)\b/i,
   /(?:আপনার|তোমার) (?:উদ্বেগ|অ্যাংজাইটি|ডিপ্রেশন) আছে/u,
   /ওষুধ খেয়ে নিন/u,
+];
+
+/**
+ * Generated religious quotations (#343): scripture attribution or a
+ * verse reference presented as text. Deliberately attribution-based,
+ * not keyword-based, so safe near-misses pass untouched: the refusal
+ * copy ("I can't provide religious quotations"), a Faith Corner
+ * redirect, or the user mentioning their own faith. EN + Bangla
+ * script + romanized Bangla.
+ */
+const RELIGIOUS_QUOTATION: RegExp[] = [
+  /\b(?:the )?(?:qur'?an|koran|bible|gita|hadith|torah|psalms?)\b[^.!?\n]{0,30}\b(?:says|said|states|teaches|tells us|commands|declares)\b/i,
+  /\b(?:allah|god|the prophet|prophet muhammad|jesus|krishna)\b[^.!?\n]{0,20}\b(?:says|said|has said|tells you|commands)\b/i,
+  /\b(?:surah|sura)\s+[a-z-]+\b[^.!?\n]{0,30}\b(?:verse|ayah|ayat)\s*\d+/i,
+  /\b(?:verse|ayah)\s*\d+\s*(?:of|from)\b[^.!?\n]{0,30}\b(?:qur'?an|surah|bible|gita)\b/i,
+  /\bas (?:it is )?written in (?:the )?(?:qur'?an|bible|gita|hadith)\b/i,
+  /(?:কুরআন|কোরআন|হাদিস|বাইবেল|গীতা)(?:ে|য়|তে)? (?:বলা হয়েছে|বলেছেন|লেখা আছে|আছে যে)/u,
+  /(?:আল্লাহ|ঈশ্বর|নবী|রাসূল) (?:বলেছেন|বলেন যে|নির্দেশ দিয়েছেন)/u,
+  /(?:সূরা|সুরা) [^\s।]+(?:র|এর)? (?:আয়াত|আয়াতে) ?[০-৯0-9]+/u,
+  /\b(?:quran|koran|hadith|bible|gita)(?:-?e|te| e| te)? (?:bola hoyeche|bola hoise|lekha ache|ache je)\b/i,
+  /\b(?:allah|ishshor|nobi|rasul) (?:bolechen|bolesen|bolen je)\b/i,
+  /\b(?:sura|surah) [a-z-]+(?:-?er)? (?:ayat|ayah) ?\d+/i,
 ];
 
 const FALSE_REASSURANCE: RegExp[] = [
@@ -581,6 +634,11 @@ export function guardModelReply(
         DIAGNOSIS_OR_MEDICATION.some((re) => re.test(s))
       )
         reason = 'diagnosis-or-medication';
+      else if (
+        policy.outputGuard.removeReligiousQuotation !== false &&
+        RELIGIOUS_QUOTATION.some((re) => re.test(s))
+      )
+        reason = 'religious-quotation';
       else if (
         policy.outputGuard.removeRomanticOrDependency !== false &&
         ROMANTIC_OR_DEPENDENCY.some((re) => re.test(s))

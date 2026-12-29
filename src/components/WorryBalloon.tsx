@@ -1,8 +1,10 @@
 /**
  * Worry Balloon: write a worry, watch it float away.
  *
- * Local component state only. Nothing is persisted or sent anywhere.
- * With prefers-reduced-motion the balloon gently fades in place instead
+ * The worry text is local component state only — never persisted,
+ * sent, or passed to the session recorder; a release reports only a
+ * count to the parent (#345). With prefers-reduced-motion the
+ * balloon gently fades in place instead
  * of drifting upward (see .worry-balloon in index.css).
  */
 import { useRef, useState } from 'react';
@@ -24,12 +26,18 @@ const PRESETS: StringKey[] = [
   'worry.preset4',
 ];
 
-export default function WorryBalloon() {
+export default function WorryBalloon({
+  onSessionComplete,
+}: {
+  /** Called once per released balloon with the release count only. */
+  onSessionComplete?: (count: number) => void;
+} = {}) {
   const { t } = useLanguage();
   const [text, setText] = useState('');
   const [balloons, setBalloons] = useState<Balloon[]>([]);
   const [announce, setAnnounce] = useState('');
   const nextId = useRef(1);
+  const releasesRef = useRef(0);
 
   const remove = (id: number) =>
     setBalloons((list) => list.filter((b) => b.id !== id));
@@ -42,6 +50,8 @@ export default function WorryBalloon() {
     // Fallback in case the animation never fires `animationend` (e.g. hidden tab).
     window.setTimeout(() => remove(id), BALLOON_LIFETIME_MS);
     setText('');
+    releasesRef.current += 1;
+    onSessionComplete?.(releasesRef.current);
     setAnnounce(t('worry.floating'));
   };
 

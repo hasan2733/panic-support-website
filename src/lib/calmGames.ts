@@ -9,14 +9,15 @@
  * finishing a round simply offers to rest or go again. Nothing here
  * reads or writes storage — CalmGames reports a finished round to its
  * parent through `onSessionComplete` (see CalmGameSessionResult) and
- * the parent decides whether/where to save it.
+ * the parent records it via lib/gameSessions (#345).
  */
+import type { GameSessionId } from './gameSessions';
 
-export type CalmGameId = 'dot' | 'colour' | 'countback';
+export type CalmGameId = Exclude<GameSessionId, 'drama'>;
 
 /** Reported once per finished round; in-memory only unless a parent saves it. */
 export interface CalmGameSessionResult {
-  game: CalmGameId;
+  game: GameSessionId;
   /** Rounds of this game finished since the component mounted. */
   roundsCompleted: number;
   /** Total taps/picks in this game since mount (wrong picks included). */

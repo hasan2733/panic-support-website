@@ -423,6 +423,16 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
   openrouterModel: { one: 'chat model', many: 'chat model', bn: 'চ্যাট মডেল' },
   appearance: { one: 'appearance', many: 'appearance', bn: 'অ্যাপিয়ারেন্স' },
   language: { one: 'language', many: 'language', bn: 'ভাষা' },
+  voiceLanguage: {
+    one: 'voice language',
+    many: 'voice language',
+    bn: 'ভয়েসের ভাষা',
+  },
+  voiceAutoSend: {
+    one: 'voice auto-send setting',
+    many: 'voice auto-send setting',
+    bn: 'ভয়েস অটো-সেন্ড সেটিং',
+  },
   summaryLanguage: {
     one: 'summary language',
     many: 'summary language',
@@ -490,6 +500,11 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     one: 'safety plan',
     many: 'safety plan',
     bn: 'সেফটি প্ল্যান',
+  },
+  guestGameSessions: {
+    one: 'calm-game history',
+    many: 'calm-game history',
+    bn: 'শান্ত করার খেলার ইতিহাস',
   },
 };
 
