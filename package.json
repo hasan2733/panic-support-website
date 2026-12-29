@@ -38,6 +38,7 @@
     "check:companion-audio": "node scripts/validate-companion-audio.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
+    "audit:strings": "node scripts/audit-hardcoded-strings.mjs --write",
     "dev": "vite",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{json,md,html,ts}\"",

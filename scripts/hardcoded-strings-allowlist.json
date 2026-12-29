@@ -1,0 +1,75 @@
+{
+  "_comment": "Allowlist for scripts/audit-hardcoded-strings.mjs (#451). Every entry needs a reason.",
+  "entries": [
+    {
+      "file": "src/components/Settings.tsx",
+      "text": "sk-or-v1-…",
+      "reason": "API-key format example, identical in EN/BN"
+    },
+    {
+      "file": "src/components/Settings.tsx",
+      "text": "openai/gpt-oss-20b:free",
+      "reason": "Model-id format example"
+    },
+    {
+      "file": "src/components/Settings.tsx",
+      "text": "name@example.com",
+      "reason": "Email format example (RFC 2606)"
+    },
+    {
+      "file": "src/components/Settings.tsx",
+      "text": "DELETE",
+      "reason": "Typed confirmation keyword, intentionally literal"
+    },
+    {
+      "file": "src/components/AuthScreen.tsx",
+      "text": "you@example.com",
+      "reason": "Email format example (RFC 2606)"
+    },
+    {
+      "file": "src/components/EmergencyContacts.tsx",
+      "text": "01XXX-XXXXXX",
+      "reason": "Phone-number format example"
+    },
+    {
+      "file": "src/components/AdminDirectoryReviewTab.tsx",
+      "text": "https://...",
+      "reason": "URL format example"
+    },
+    {
+      "file": "src/components/TabBar.tsx",
+      "text": "Panic Support",
+      "reason": "Brand name"
+    },
+    {
+      "file": "src/components/HospitalMap.tsx",
+      "text": "OpenStreetMap",
+      "reason": "Brand/attribution name"
+    },
+    {
+      "file": "src/components/EmergencyNotification.tsx",
+      "text": "WhatsApp ↗",
+      "reason": "Brand name with external-link arrow; aria-label is translated"
+    },
+    {
+      "file": "src/components/EmergencyNotification.tsx",
+      "text": "SMS",
+      "reason": "Universal acronym; aria-label is translated"
+    },
+    {
+      "file": "src/components/AIChat.tsx",
+      "text": "English",
+      "reason": "Language autonym, shown in its own language"
+    },
+    {
+      "file": "src/components/CalmSetup.tsx",
+      "text": "English",
+      "reason": "Language autonym, shown in its own language"
+    },
+    {
+      "file": "src/components/LanguageSettings.tsx",
+      "text": "Language · ভাষা",
+      "reason": "Bilingual label by design"
+    }
+  ]
+}
