@@ -503,6 +503,79 @@ service cloud.firestore {
       allow delete: if (isOwner(userId) && isVerifiedUser()) || isAdmin();
     }
 
+
+    // --- Paired audit+version enforcement (#395) -------------------
+    // Deterministic audit ids let rules prove, via getAfter(), that a
+    // siteContent / directoryOverride write happens in the same
+    // transaction/batch as its version snapshot + audit entry (or,
+    // for overrides, an approved directory review + audit entry).
+    // A direct-SDK write without the pair is denied. Audit/version
+    // docs stay append-only below; moderator own-audit reads and
+    // owner-only users/{uid}/** are unchanged.
+    // Compat: clients predating deterministic ids (random audit ids)
+    // will be denied once these rules publish — ship the client
+    // first, publish rules after, per the PR migration note.
+    // Each paired doc is fetched ONCE and bound with let: repeated
+    // getAfter() calls count against Firestore's per-request
+    // document-access limit and would deny legitimate batches.
+    // Missing paired docs read as {} so every check below simply
+    // fails (deny) instead of erroring.
+    function pairedContentWrite(contentId, data) {
+      let versionPath = /databases/$(database)/documents/siteContent/$(contentId)/versions/$(('v' + string(data.get('version', 0))));
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('content-' + contentId + '-v' + string(data.get('version', 0))));
+      let version = existsAfter(versionPath)
+        ? getAfter(versionPath).data : {};
+      let audit = existsAfter(auditPath) ? getAfter(auditPath).data : {};
+      let snap = version.get('snapshot', {}) is map
+        ? version.get('snapshot', {}) : {};
+      return 'version' in data
+        && version.get('version', 0) == data.version
+        && version.get('savedBy', '') == request.auth.uid
+        && snap.get('title', '') == data.title
+        && snap.get('body', '') == data.body
+        && snap.get('published', false) == data.published
+        && audit.get('actorUid', '') == request.auth.uid
+        && audit.get('targetType', '') == 'siteContent'
+        && audit.get('targetId', '') == contentId
+        && audit.get('version', 0) == data.version
+        && audit.get('action', '') in [
+          'content.create', 'content.update', 'content.publish',
+          'content.unpublish', 'content.rollback'
+        ];
+    }
+    function pairedContentDelete(contentId, old) {
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('content-' + contentId + '-delete-' + string(old.get('updatedAt', 0))));
+      let audit = existsAfter(auditPath) ? getAfter(auditPath).data : {};
+      return audit.get('actorUid', '') == request.auth.uid
+        && audit.get('action', '') == 'content.delete'
+        && audit.get('targetType', '') == 'siteContent'
+        && audit.get('targetId', '') == contentId;
+    }
+    function pairedDirectoryOverride(entryKey, data) {
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('directory-override-' + entryKey + '-' + string(data.get('updatedAt', 0))));
+      let audit = existsAfter(auditPath) ? getAfter(auditPath).data : {};
+      let reviewPath = /databases/$(database)/documents/directoryReviews/$(audit.get('targetId', '__none__'));
+      let review = existsAfter(reviewPath)
+        ? getAfter(reviewPath).data : {};
+      let proposed = review.get('proposedSnapshot', {}) is map
+        ? review.get('proposedSnapshot', {}) : {};
+      return audit.get('actorUid', '') == request.auth.uid
+        && audit.get('action', '') == 'directory.review_approve'
+        && audit.get('targetType', '') == 'directoryReview'
+        && review.get('status', '') == 'approved'
+        && review.get('entryKind', '') == data.entryKind
+        && review.get('entryId', '') == data.entryId
+        && proposed.get('phone', '') == data.phone;
+    }
+    function pairedDirectoryOverrideDelete(entryKey, old) {
+      let auditPath = /databases/$(database)/documents/adminAuditLog/$(('directory-override-' + entryKey + '-delete-' + string(old.get('updatedAt', 0))));
+      let audit = existsAfter(auditPath) ? getAfter(auditPath).data : {};
+      return audit.get('actorUid', '') == request.auth.uid
+        && audit.get('action', '') == 'directory.override_delete'
+        && audit.get('targetType', '') == 'directoryReview'
+        && audit.get('targetId', '') == entryKey;
+    }
+
     match /siteContent/{contentId} {
       // Drafts are hidden until published: only admin/moderator (the
       // authors) may read unpublished notes. Regular verified users
@@ -510,11 +583,14 @@ service cloud.firestore {
       allow read: if isAdmin() || isModerator()
         || (isVerifiedUser() && resource.data.published == true);
       allow create: if (isAdmin() || isModerator())
-        && isValidSiteContent(request.resource.data);
+        && isValidSiteContent(request.resource.data)
+        && pairedContentWrite(contentId, request.resource.data);
       allow update: if (isAdmin() || isModerator())
         && isValidSiteContent(request.resource.data)
-        && request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if isAdmin() || isModerator();
+        && request.resource.data.createdAt == resource.data.createdAt
+        && pairedContentWrite(contentId, request.resource.data);
+      allow delete: if (isAdmin() || isModerator())
+        && pairedContentDelete(contentId, resource.data);
     }
 
     function isValidAuditEntry(data) {
@@ -537,7 +613,8 @@ service cloud.firestore {
           'content.unpublish', 'content.delete', 'content.rollback',
           'moderator.appoint', 'moderator.remove',
           'directory.review_create',
-          'directory.review_approve', 'directory.review_reject'
+          'directory.review_approve', 'directory.review_reject',
+          'directory.override_delete'
         ]
         && (isAdmin() || !(data.action in ['moderator.appoint', 'moderator.remove']))
         && data.targetType in ['siteContent', 'moderator', 'directoryReview']
@@ -706,8 +783,10 @@ service cloud.firestore {
     match /directoryOverrides/{entryKey} {
       allow read: if isAdmin() || isModerator() || isVerifiedUser();
       allow create, update: if (isAdmin() || isModerator())
-        && isValidDirectoryOverride(request.resource.data);
-      allow delete: if isAdmin();
+        && isValidDirectoryOverride(request.resource.data)
+        && pairedDirectoryOverride(entryKey, request.resource.data);
+      allow delete: if isAdmin()
+        && pairedDirectoryOverrideDelete(entryKey, resource.data);
     }
 
     match /moderators/{email} {

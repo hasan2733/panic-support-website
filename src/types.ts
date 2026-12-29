@@ -201,7 +201,8 @@ export type AuditAction =
   | 'moderator.remove'
   | 'directory.review_create'
   | 'directory.review_approve'
-  | 'directory.review_reject';
+  | 'directory.review_reject'
+  | 'directory.override_delete';
 
 export type AuditTargetType = 'siteContent' | 'moderator' | 'directoryReview';
 
