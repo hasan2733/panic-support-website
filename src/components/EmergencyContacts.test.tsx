@@ -1,8 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import EmergencyContacts, {
-  filterHelplinesByCategory,
-} from './EmergencyContacts';
+import EmergencyContacts from './EmergencyContacts';
+import { filterHelplinesByCategory } from '../lib/emergencyContacts';
 import { PREDEFINED_HELPLINES } from '../data/helplines';
 import {
   addEmergencyContact,

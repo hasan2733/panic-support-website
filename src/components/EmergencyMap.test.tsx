@@ -6,7 +6,8 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EmergencyMap, hospitalCopyText } from './EmergencyMap';
+import { EmergencyMap } from './EmergencyMap';
+import { hospitalCopyText } from '../lib/hospitals';
 
 // Leaflet needs real layout (jsdom has none and throws async errors), so
 // mock the small surface HospitalMap uses. Map behaviour itself is

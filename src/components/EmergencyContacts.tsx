@@ -33,6 +33,9 @@ import {
   telHref,
   updateEmergencyContact,
   visiblePredefinedHelplines,
+  filterHelplinesByCategory,
+  HELPLINE_FILTERS,
+  type HelplineFilter,
   type EmergencyContact,
   type EmergencyContactError,
   type EmergencyContactsState,
@@ -66,39 +69,6 @@ function useEmergencyContactsState(
     );
   }, [includePersonal]);
   return state;
-}
-
-export type HelplineFilter = 'all' | HelplineCategory;
-
-export const HELPLINE_FILTERS: readonly {
-  value: HelplineFilter;
-  en: string;
-  bn: string;
-}[] = [
-  { value: 'all', en: 'All', bn: 'সব' },
-  { value: 'emergency', en: 'Emergency', bn: 'জরুরি' },
-  { value: 'emotional-support', en: 'Emotional support', bn: 'মানসিক সাপোর্ট' },
-  { value: 'mental-health', en: 'Mental health', bn: 'মানসিক স্বাস্থ্য' },
-  { value: 'health-advice', en: 'Health advice', bn: 'স্বাস্থ্য পরামর্শ' },
-  { value: 'women-children', en: 'Women & children', bn: 'নারী ও শিশু' },
-  { value: 'children', en: 'Children', bn: 'শিশু' },
-  { value: 'hospital', en: 'Hospital', bn: 'হাসপাতাল' },
-];
-
-/**
- * View-only category filter (#471). 999 stays visible and first under
- * every filter; hidden/restore state is untouched (this only narrows
- * the already-visible list, it never resurrects a hidden line).
- */
-export function filterHelplinesByCategory(
-  helplines: readonly Helpline[],
-  filter: HelplineFilter,
-): Helpline[] {
-  const pinned = helplines.filter((h) => h.id === 'bd-999');
-  const rest = helplines.filter(
-    (h) => h.id !== 'bd-999' && (filter === 'all' || h.category === filter),
-  );
-  return [...pinned, ...rest];
 }
 
 function HelplineRow({
