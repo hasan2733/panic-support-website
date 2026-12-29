@@ -20,6 +20,7 @@ import {
 import type { ReaderDocument, ReaderLang } from '../data/learning';
 import {
   AUDIO_RATES,
+  AUDIO_STALL_MS,
   buildAudioQueue,
   findChunkIndex,
   voiceForChunk,
@@ -40,8 +41,6 @@ export interface LearningAudioHandle {
 
 type Status = 'idle' | 'playing' | 'paused';
 
-/** Slow-start threshold: after this long without `playing`, offer retry (#452). */
-export const AUDIO_STALL_MS = 6000;
 
 const LearningAudio = forwardRef<
   LearningAudioHandle,
