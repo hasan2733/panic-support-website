@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DramaTriangleGame from './DramaTriangleGame';
@@ -155,5 +157,22 @@ describe('DramaTriangleGame', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Spot the role' }));
     fireEvent.click(screen.getByRole('button', { name: 'Rescuer' }));
     expect(screen.getByText(/Yes —/)).toBeInTheDocument();
+  });
+
+  it('marker animation is disabled under prefers-reduced-motion (#290)', () => {
+    const { container } = render(<DramaTriangleGame />);
+    const marker = container.querySelector('.drama-triangle-marker');
+    expect(marker).not.toBeNull();
+    // No inline transition: motion is owned by the CSS class so the
+    // reduced-motion rule below can actually switch it off.
+    expect(marker?.getAttribute('style') ?? '').not.toContain('transition');
+    // Read from disk: Vitest stubs CSS imports to '' (see contrast.test.ts).
+    const css = readFileSync(resolve('src/index.css'), 'utf8');
+    expect(css).toMatch(
+      /\.drama-triangle-marker\s*\{[^}]*transition:\s*cx 0\.7s ease, cy 0\.7s ease;/,
+    );
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.drama-triangle-marker\s*\{[^}]*transition:\s*none;/,
+    );
   });
 });

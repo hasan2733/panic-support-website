@@ -1102,6 +1102,17 @@ button, a, input, textarea, select, summary, [tabindex] {
   .tabbar-pad { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
 }
 
+/* Drama Triangle marker glides between corners (#290); with
+   prefers-reduced-motion it jumps straight to the new corner. */
+.drama-triangle-marker {
+  transition: cx 0.7s ease, cy 0.7s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drama-triangle-marker {
+    transition: none;
+  }
+}
+
 /* About page scroll reveal (lightweight; reduced-motion handled above) */
 .about-reveal {
   opacity: 0;

@@ -122,7 +122,7 @@ function Triangle({ position, lang }: { position: Position; lang: 'en' | 'bn' })
         fill="var(--role-marker-fill)"
         stroke="var(--role-marker-stroke)"
         strokeWidth="2"
-        style={{ transition: 'cx 0.7s ease, cy 0.7s ease' }}
+        className="drama-triangle-marker"
       />
     </svg>
   );
