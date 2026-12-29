@@ -18,7 +18,16 @@ import {
   setUserDoc,
   updateItem,
 } from '../lib/db';
-import type { EpisodeClassification } from '../types';
+import type { EpisodeClassification, EpisodeReflection } from '../types';
+import EpisodeReflectionFlow from './EpisodeReflectionFlow';
+import {
+  ACTION_OPTIONS,
+  THOUGHT_OPTIONS,
+  TRIGGER_OPTIONS,
+  optionLabel,
+  reflectionReasonLabel,
+  sanitizeReflection,
+} from '../lib/episodeReflection';
 import type { DailyCheckIn } from '../lib/checkin';
 import { localDateKey } from '../lib/checkin';
 import {
@@ -232,6 +241,8 @@ export default function EpisodeTracker() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | EpisodeClassification>('all');
   const [patternPeriod, setPatternPeriod] = useState<'week' | 'month'>('week');
+  const [reflection, setReflection] = useState<EpisodeReflection | null>(null);
+  const [showReflection, setShowReflection] = useState(false);
 
   const toggleSymptom = (s: string) => {
     setError(null);
@@ -260,6 +271,8 @@ export default function EpisodeTracker() {
     setWriteError(null);
     setShowForm(false);
     setEditingId(null);
+    setReflection(null);
+    setShowReflection(false);
   };
 
   const startEdit = (e: EpisodeWithId) => {
@@ -269,6 +282,8 @@ export default function EpisodeTracker() {
     setAfterwards(e.afterwards);
     setClassification(e.classification);
     setMinutes(e.minutesToNormal === null ? '' : String(e.minutesToNormal));
+    setReflection(sanitizeReflection(e.reflection) ?? null);
+    setShowReflection(false);
     setError(null);
     setWriteError(null);
     setEditingId(e.id);
@@ -278,7 +293,7 @@ export default function EpisodeTracker() {
 
   const save = async () => {
     if (!uid) return;
-    if (symptoms.length === 0 && context.trim() === '') {
+    if (symptoms.length === 0 && context.trim() === '' && !reflection) {
       setError(
         tr(
           'Please select at least one symptom or enter a brief context before saving.',
@@ -312,6 +327,7 @@ export default function EpisodeTracker() {
         afterwards: afterwards.trim(),
         classification,
         minutesToNormal: mins,
+        ...(reflection ? { reflection } : {}),
         createdAt: editing?.createdAt ?? now,
         updatedAt: now,
         source: editing?.source ?? 'tracker',
@@ -743,6 +759,93 @@ export default function EpisodeTracker() {
               </Field>
 
               <CrisisTextBanner text={[context, afterwards]} />
+
+              {showReflection ? (
+                <EpisodeReflectionFlow
+                  symptoms={symptoms}
+                  symptomOptions={SYMPTOMS}
+                  symptomLabel={symptomLabel}
+                  context={context}
+                  afterwards={afterwards}
+                  initial={reflection ?? undefined}
+                  onCancel={() => setShowReflection(false)}
+                  onComplete={(outcome) => {
+                    setReflection(outcome.reflection);
+                    setSymptoms(outcome.symptoms);
+                    if (outcome.context) setContext(outcome.context);
+                    if (outcome.afterwards) setAfterwards(outcome.afterwards);
+                    setClassification(outcome.suggestedClassification);
+                    setShowReflection(false);
+                    setError(null);
+                  }}
+                />
+              ) : reflection ? (
+                <div className="mb-5 rounded-panel border border-glow-400/25 bg-night-900/40 p-4">
+                  <p className="text-sm font-medium text-mist-100">
+                    {reflection.result === 'panic-like'
+                      ? tr(
+                          'Reflection: sounds consistent with a panic-like episode',
+                          'প্রতিফলন: প্যানিকের মতো এপিসোডের সাথে মেলে',
+                        )
+                      : reflection.result === 'medical-first'
+                        ? tr(
+                            'Reflection: medical checking first',
+                            'প্রতিফলন: আগে চিকিৎসা পরীক্ষা',
+                          )
+                        : tr(
+                            'Reflection: still unclear — that is okay',
+                            'প্রতিফলন: এখনও স্পষ্ট নয় — সেটি ঠিক আছে',
+                          )}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-mist-500">
+                    {tr(
+                      'Not a diagnosis. You choose the final label below.',
+                      'রোগ নির্ণয় নয়। চূড়ান্ত লেবেল নিচে আপনিই বেছে নিন।',
+                    )}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowReflection(true)}
+                      className="inline-flex min-h-11 items-center px-2 text-xs text-glow-300"
+                    >
+                      {tr('Redo the check', 'যাচাই আবার করুন')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReflection(null)}
+                      className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80"
+                    >
+                      {tr('Remove reflection', 'প্রতিফলন সরিয়ে ফেলুন')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowReflection(true)}
+                  className="mb-5 flex min-h-12 w-full items-center justify-between gap-3 rounded-panel border border-glow-400/30 bg-glow-500/10 px-4 py-3 text-left"
+                >
+                  <span>
+                    <span className="block text-sm font-medium text-mist-100">
+                      {tr(
+                        'Not sure if it was panic?',
+                        'নিশ্চিত নন এটি প্যানিক ছিল কিনা?',
+                      )}
+                    </span>
+                    <span className="block text-xs leading-relaxed text-mist-500">
+                      {tr(
+                        'One-minute check: what you felt, thought, and what actually happened.',
+                        'এক মিনিটের যাচাই: কী অনুভব করেছিলেন, কী ভাবছিলেন, আর আসলে কী ঘটল।',
+                      )}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-sm font-semibold text-glow-300">
+                    {tr('Start', 'শুরু করুন')}
+                  </span>
+                </button>
+              )}
+
               <Field
                 label={tr(
                   'On reflection — was it actually a panic attack?',
@@ -974,6 +1077,69 @@ export default function EpisodeTracker() {
                       {e.afterwards}
                     </p>
                   )}
+                  {(() => {
+                    const r = sanitizeReflection(e.reflection);
+                    if (!r) return null;
+                    const thoughts = r.thoughts
+                      .filter((id) => id !== 'none' && id !== 'unsure')
+                      .map((id) => optionLabel(THOUGHT_OPTIONS, id, language));
+                    const triggers = r.triggers
+                      .filter((id) => id !== 'unsure')
+                      .map((id) => optionLabel(TRIGGER_OPTIONS, id, language));
+                    const actions = r.actions
+                      .filter((id) => id !== 'unsure')
+                      .map((id) => optionLabel(ACTION_OPTIONS, id, language));
+                    return (
+                      <div className="mt-2 rounded-panel border border-night-700/50 bg-night-900/40 p-3 text-sm leading-relaxed text-mist-300">
+                        <p className="font-medium text-mist-100">
+                          {r.result === 'panic-like'
+                            ? tr(
+                                'Reflection: panic-like',
+                                'প্রতিফলন: প্যানিকের মতো',
+                              )
+                            : r.result === 'medical-first'
+                              ? tr(
+                                  'Reflection: medical checking first',
+                                  'প্রতিফলন: আগে চিকিৎসা পরীক্ষা',
+                                )
+                              : tr('Reflection: unclear', 'প্রতিফলন: স্পষ্ট নয়')}
+                        </p>
+                        {r.reasons.length > 0 && (
+                          <p className="mt-1 text-xs text-mist-500">
+                            {r.reasons
+                              .map((id) => reflectionReasonLabel(id, language))
+                              .join(' ')}
+                          </p>
+                        )}
+                        {triggers.length > 0 && (
+                          <p className="mt-1 wrap-anywhere">
+                            <span className="text-mist-600">
+                              {tr('Before', 'আগে')}:{' '}
+                            </span>
+                            {triggers.join(' · ')}
+                          </p>
+                        )}
+                        {(thoughts.length > 0 || r.thoughtText) && (
+                          <p className="mt-1 wrap-anywhere">
+                            <span className="text-mist-600">
+                              {tr('You were thinking', 'আপনি ভাবছিলেন')}:{' '}
+                            </span>
+                            {[...thoughts, r.thoughtText]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
+                        {actions.length > 0 && (
+                          <p className="mt-1 wrap-anywhere">
+                            <span className="text-mist-600">
+                              {tr('What you did', 'আপনি যা করেছিলেন')}:{' '}
+                            </span>
+                            {actions.join(' · ')}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <button
                     onClick={() => startEdit(e)}
                     className="inline-flex min-h-11 items-center px-2 text-xs text-glow-300 mt-3"
