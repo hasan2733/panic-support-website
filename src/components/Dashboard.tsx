@@ -532,7 +532,7 @@ export default function Dashboard({
       <div className="mx-auto max-w-3xl space-y-8 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-[88rem]">
         {/* Hero: greeting + crisis actions + mood, full width. */}
         <header className="card-surface rise-in rounded-[2rem] bg-glow-500/10 p-6 sm:p-8">
-          <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,1fr)] lg:gap-10">
+          <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,1fr)] xl:gap-10">
           <div>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
@@ -658,7 +658,7 @@ export default function Dashboard({
               {t('dash.goPractice')}
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             {todayTiles.map((tile, index) => {
               const TileIcon = tile.Icon;
               const tint =
@@ -666,10 +666,10 @@ export default function Dashboard({
               const content = (
                 <>
                   <span className="flex items-start justify-between gap-2">
-                    <span className="min-w-0 break-keep text-[11px] font-semibold uppercase tracking-[0.08em] text-mist-300 sm:text-[11px] sm:tracking-[0.14em]">
+                    <span className="min-w-0 break-keep text-[10px] font-semibold uppercase tracking-[0.02em] text-mist-300 sm:text-[11px] sm:tracking-[0.14em]">
                       {tile.label}
                     </span>
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-night-950/30 text-glow-300">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-night-950/30 text-glow-300 sm:h-9 sm:w-9">
                       <TileIcon className="h-5 w-5" />
                     </span>
                   </span>

@@ -137,7 +137,7 @@ export default function OneHandPanic({
     <h2
       ref={headingRef}
       tabIndex={-1}
-      className="font-display text-4xl font-medium leading-tight text-mist-50 outline-none"
+      className="font-display text-4xl font-medium leading-tight text-mist-50 outline-none focus-visible:outline-none focus-visible:shadow-none"
     >
       {text}
     </h2>

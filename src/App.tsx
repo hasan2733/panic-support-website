@@ -1091,7 +1091,7 @@ function Shell() {
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className={`outline-none ${onChatScreen ? 'min-h-0 flex-1' : ''}`}
+        className={`outline-none focus-visible:outline-none focus-visible:shadow-none ${onChatScreen ? 'min-h-0 flex-1' : ''}`}
       >
         {/* Inner boundary: a lazy-chunk/render failure in one screen shows
             ErrorBoundary's reload + calm-space recovery inside <main> only,
