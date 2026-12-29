@@ -1,7 +1,7 @@
 {
   "entry": {
-    "limitBytes": 240000,
-    "reason": "Everyone downloads this before anything shows. Measured 207 kB after full-scan safety/logic fixes (crisis detection, sync/data guards) that must run on first load; precache dropped 845 to 462 kB in the same change. Raised 212 to 213 kB for coping-effectiveness v2: signed-in sync wiring in App plus import tombstone guards in dataStores add ~0.7 kB gzip to entry (212.3 measured); the sync engine and Panic Mode capture stay lazy. Raised 213 to 214 kB for the accent colour picker (#199): accent state, persistence and data-accent application live in AppearanceContext, which must run on first load so the saved accent applies without a flash; the picker UI itself stays in lazy Settings. Raised 214 to 222 kB for the opt-in E2EE pilot (#331): only the dailyCheckins write/read guards live in entry (db/useCollection); the crypto, vault and Settings card are lazy-loaded and legacy accounts never download them. Joya/Joy AI companion entry wiring (feature flag, lazy-screen overlay/deep link, entry callbacks, choice/prefs registration) shares this budget; the companion panel chunk, portraits, fixed-line audio and RAG corpus are lazy on-demand and excluded from the precache."
+    "limitBytes": 241000,
+    "reason": "Everyone downloads this before anything shows. Measured 207 kB after full-scan safety/logic fixes (crisis detection, sync/data guards) that must run on first load; precache dropped 845 to 462 kB in the same change. Raised 212 to 213 kB for coping-effectiveness v2: signed-in sync wiring in App plus import tombstone guards in dataStores add ~0.7 kB gzip to entry (212.3 measured); the sync engine and Panic Mode capture stay lazy. Raised 213 to 214 kB for the accent colour picker (#199): accent state, persistence and data-accent application live in AppearanceContext, which must run on first load so the saved accent applies without a flash; the picker UI itself stays in lazy Settings. Raised 214 to 222 kB for the opt-in E2EE pilot (#331): only the dailyCheckins write/read guards live in entry (db/useCollection); the crypto, vault and Settings card are lazy-loaded and legacy accounts never download them. Joya/Joy AI companion entry wiring (feature flag, lazy-screen overlay/deep link, entry callbacks, choice/prefs registration) shares this budget; the companion panel chunk, portraits, fixed-line audio and RAG corpus are lazy on-demand and excluded from the precache. Raised 240 to 241 kB for #485: the footer sr-only (opens in a new tab) hint (EN/BN) ships in the entry chunk (inlined in AppFooter, no ui import); lazy screens reuse the shared NewTabHint, no new dependency."
   },
   "panicMode": {
     "limitBytes": 10500,
@@ -12,8 +12,8 @@
     "reason": "The largest one is the Firestore SDK, measured 140 kB. Anything larger is a new heavy dependency. Raised 150 to 160 kB for the E2EE pilot (#331) lazy chunks on current main."
   },
   "precache": {
-    "limitBytes": 600000,
-    "reason": "Downloaded on the first visit so that the site works offline. Measured 441 kB after shipping icon-192.png instead of the duplicated 512px logo/icon and dropping install-only icons (maskable/apple-touch/icon-512) from the shell. Raised 500 to 545 kB for the opt-in E2EE pilot (#331): the lazy Settings card, vault and crypto chunks are precached so unlock works offline; legacy/guest entry cost is unchanged apart from the small guards."
+    "limitBytes": 601000,
+    "reason": "Downloaded on the first visit so that the site works offline. Measured 441 kB after shipping icon-192.png instead of the duplicated 512px logo/icon and dropping install-only icons (maskable/apple-touch/icon-512) from the shell. Raised 500 to 545 kB for the opt-in E2EE pilot (#331): the lazy Settings card, vault and crypto chunks are precached so unlock works offline; legacy/guest entry cost is unchanged apart from the small guards. Raised 600 to 601 kB for #485: the same entry-chunk footer hint is precached with the shell so external-link announcements work offline."
   },
   "crisisRoute": {
     "limitBytes": 50000,
