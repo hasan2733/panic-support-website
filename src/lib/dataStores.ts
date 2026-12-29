@@ -567,6 +567,25 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // First-run onboarding (#202): seen flag + first coping tool.
+    // Device-only like appearance/language; cleared on delete-all
+    // so a wiped device starts fresh, kept across logout.
+    id: 'onboardingSeen',
+    kind: 'device-only',
+    key: () => 'psw_onboarding_seen_v1',
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
+    id: 'onboardingCopingTool',
+    kind: 'device-only',
+    key: () => 'psw_onboarding_coping_tool_v1',
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
     id: 'summaryLanguage',
     kind: 'device-only',
     key: () => 'psw_summary_lang',
