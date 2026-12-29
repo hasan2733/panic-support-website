@@ -18,6 +18,8 @@ import {
   isPhysicalSymptomMessage,
 } from './crisisDetection';
 import {
+  BOUNDARY_NOTE,
+  BOUNDARY_REMOVALS,
   DEFAULT_SAFETY_POLICY,
   NOT_PROFESSIONAL_CARE,
   classifySafety,
@@ -119,7 +121,13 @@ export function prependSafetyBlocks(
   // medication advice, false reassurance and wrong Kaan Pete Roi
   // hours/cost claims are removed sentence by sentence. Canonical app
   // blocks below are added after the guard, so they are never touched.
-  let rest = guardModelReply(reply.trim(), policy).text;
+  const guarded = guardModelReply(reply.trim(), policy);
+  let rest = guarded.text;
+  // #343: a boundary-crossing removal is never silent — append the
+  // calm boundary note (professional care / Faith Corner redirect).
+  const boundaryNote = guarded.removed.some((r) => BOUNDARY_REMOVALS.has(r))
+    ? BOUNDARY_NOTE[language]
+    : null;
   const blocks = action.prependBlock
     ? safetyBlocksForClassification(classification, language, policy)
     : [];
@@ -139,12 +147,20 @@ export function prependSafetyBlocks(
     // Model said nothing usable: deterministic adapted reply instead of
     // an empty or unsafe answer (offline/keyless fallback uses the
     // same copy via the offline guide / error guidance).
-    if (blocks.length === 0)
-      return deterministicSafetyReply(classification, language, policy);
+    if (blocks.length === 0) {
+      const fallback = deterministicSafetyReply(
+        classification,
+        language,
+        policy,
+      );
+      return boundaryNote ? `${fallback}\n\n${boundaryNote}` : fallback;
+    }
     rest = '';
   }
   const parts = [...blocks];
   if (rest) parts.push(rest);
+  if (boundaryNote && !parts.join('\n\n').includes(boundaryNote))
+    parts.push(boundaryNote);
   if (
     action.appendDisclaimer &&
     !parts.join('\n\n').includes(NOT_PROFESSIONAL_CARE[language])
@@ -253,7 +269,10 @@ export function safetyStreamingPlaceholder(
  * Guard for live-streamed model text on ordinary (non-safety-tier)
  * turns. The final reply is guarded by prependSafetyBlocks, but raw
  * chunks must not show an invented number, diagnosis, medication
- * advice or false reassurance before that. Only complete sentences
+ * advice, false reassurance or religious quotation before that
+ * (#343 hold-back: a trailing partial sentence is never released,
+ * so a crossing claim cannot flash half-typed; the boundary note
+ * is appended to the finalized reply, not mid-stream). Only complete sentences
  * (or complete lines) that pass the output guard are released; a
  * trailing partial sentence is held until its punctuation arrives,
  * so a harmful claim can never flash on screen half-typed and then

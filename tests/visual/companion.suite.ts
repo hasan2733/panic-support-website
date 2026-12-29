@@ -11,6 +11,9 @@ import { join } from 'node:path';
  * would be a maintenance trap. Instead it proves, on every PR:
  *  - the guest chooser and panel render in EN and BN at phone width,
  *  - exactly one visible `tel:999` and the composer stay reachable,
+ *  - phone geometry keeps the avatar face clear of the speaking
+ *    pill/caption/Stop-Talk stack and the sheet short, while the
+ *    desktop side panel is unchanged,
  *  - there is no horizontal overflow at 360px,
  *  - picking a companion actually starts the voice greeting
  *    (`data-avatar-state="speaking"`), and
@@ -138,6 +141,60 @@ async function openCompanion(page: Page, lang: Lang) {
 const visible999 = (page: Page) =>
   page.locator('a[href^="tel:999"]:visible').count();
 
+/**
+ * Phone geometry proof (screenshot bug 2026-12-29): on a phone the
+ * chat sheet must stay short and the speaking pill/caption/Stop-Talk
+ * stack must not cover the avatar's face. On desktop the side panel
+ * geometry must be unchanged. Returns null when elements are absent.
+ */
+async function layoutGeometry(page: Page) {
+  return page.evaluate(() => {
+    const rect = (sel: string) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, height: r.height, width: r.width };
+    };
+    return {
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      panel: rect('.cp-panel'),
+      avatar: rect('.cp-stage-avatar > div'),
+      caption: rect('.cp-caption-wrap'),
+      composer: rect('textarea'),
+    };
+  });
+}
+
+async function expectLayoutGeometry(page: Page) {
+  const g = await layoutGeometry(page);
+  expect(g.panel).not.toBeNull();
+  expect(g.composer).not.toBeNull();
+  // Composer fully inside the viewport in every layout.
+  expect(g.composer!.bottom).toBeLessThanOrEqual(g.vh + 1);
+  expect(g.composer!.top).toBeGreaterThanOrEqual(0);
+  if (g.vw <= 767) {
+    // Phone: sheet is about half the screen, not 65dvh.
+    expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.56);
+    expect(g.avatar).not.toBeNull();
+    // Portrait sits below the topbar in the clear band.
+    expect(g.avatar!.top).toBeGreaterThanOrEqual(56);
+    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * 0.38);
+    if (g.caption && g.caption.height > 0) {
+      // Caption stack may touch the chin/neck only: its top stays in
+      // the lower part of the portrait, never over the eyes/mouth
+      // (upper 55% of the plate stays clear).
+      expect(g.caption.top).toBeGreaterThanOrEqual(
+        g.avatar!.top + g.avatar!.height * 0.55,
+      );
+    }
+  } else if (g.vw >= 1024) {
+    // Desktop unchanged: full-height side panel, not a bottom sheet.
+    expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.9);
+    expect(g.panel!.width).toBeLessThanOrEqual(520);
+  }
+}
+
 async function hasHorizontalOverflow(page: Page) {
   return page.evaluate(
     () =>
@@ -200,6 +257,10 @@ for (const lang of ['en', 'bn'] as Lang[]) {
       });
       const shapes = await collectMouthShapes(page, 1_500);
       expect(shapes.size).toBeGreaterThanOrEqual(1);
+      // Speaking state is the screenshot state: face clear on phone,
+      // desktop side panel unchanged, composer + one 999 visible.
+      await expectLayoutGeometry(page);
+      expect(await visible999(page)).toBe(1);
       await capture(page, testInfo, `companion-speaking-${lang}`);
 
       // The greeting ends and the mouth closes.
@@ -213,6 +274,7 @@ for (const lang of ['en', 'bn'] as Lang[]) {
       await page.waitForTimeout(200);
       expect(await visible999(page)).toBe(1);
       expect(await hasHorizontalOverflow(page)).toBe(false);
+      await expectLayoutGeometry(page);
       await capture(page, testInfo, `companion-panel-${lang}-360`);
     });
   });

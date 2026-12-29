@@ -374,6 +374,38 @@ describe('all-data learning/games/support + corrupt rows', () => {
     expect(hasAnyData(week)).toBe(true);
   });
 
+  it('signed-in game practiceSessions appear in practice once and in games (#345)', () => {
+    const all = buildAllData({
+      practiceSessions: [
+        {
+          techniqueId: 'game-ripples',
+          kind: 'game',
+          count: 10,
+          practicedOn: '2026-12-23',
+          createdAt: ms('2026-12-23'),
+        },
+        {
+          techniqueId: 'box-breathing',
+          kind: 'technique',
+          minutes: 4,
+          practicedOn: '2026-12-23',
+          createdAt: ms('2026-12-23'),
+        },
+      ],
+      calmGames: [
+        { gameId: 'worry', practicedOn: '2026-12-22', createdAt: ms('2026-12-22') },
+      ],
+    });
+    expect(all.practice).toHaveLength(2);
+    expect(all.games).toEqual([
+      { date: '2026-12-22', gameId: 'worry', minutes: null },
+      { date: '2026-12-23', gameId: 'ripples', minutes: null },
+    ]);
+    const week = filterAllData(all, '2026-12-23', '2026-12-23');
+    expect(week.games).toHaveLength(1);
+    expect(week.practice).toHaveLength(2);
+  });
+
   it('sleep/mood duplicates collapse to one canonical day', () => {
     const all = buildAllData({
       sleepLogs: [

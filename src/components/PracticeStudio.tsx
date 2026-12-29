@@ -25,7 +25,17 @@ import {
   type Technique,
   type TechniqueCategory,
 } from '../data/techniques';
-import CalmGames from './CalmGames';
+import CalmGames, { type CalmGameSessionResult } from './CalmGames';
+import {
+  GAME_LABELS,
+  GAME_SESSIONS_EVENT,
+  appendGuestGameSession,
+  gameDayKey,
+  gameIdFromTechniqueId,
+  gameTechniqueId,
+  loadGuestGameSessions,
+  type GameSessionRecord,
+} from '../lib/gameSessions';
 import DramaTriangleGame from './DramaTriangleGame';
 import { AdminNoteCards } from './AdminNoteCards';
 import { useSiteContent } from '../hooks/useSiteContent';
@@ -959,7 +969,7 @@ export default function PracticeStudio({
   initialSearch?: string;
   launchSeq?: number;
 } = {}) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
   const { user } = useAuth();
   const uid = user?.uid ?? null;
   const { items: sessions, error: loadError } = useCollection<PracticeSession>(
@@ -980,6 +990,15 @@ export default function PracticeStudio({
     setFilter('all');
   }, [launchSeq, initialSection, initialSearch]);
   const [trackingError, setTrackingError] = useState('');
+  const [guestGameSessions, setGuestGameSessions] = useState<
+    GameSessionRecord[]
+  >(() => loadGuestGameSessions());
+  useEffect(() => {
+    const reload = () => setGuestGameSessions(loadGuestGameSessions());
+    reload();
+    window.addEventListener(GAME_SESSIONS_EVENT, reload);
+    return () => window.removeEventListener(GAME_SESSIONS_EVENT, reload);
+  }, [uid]);
   // Optional before/after rating prompt after a completion
   // (encrypted store, works for guests too; signed-in syncs;
   // never blocks practice).
@@ -1082,6 +1101,38 @@ export default function PracticeStudio({
     }
   };
 
+  // Calm-game sessions (#345): signed-in syncs via practiceSessions;
+  // guests keep a local record cleared by delete-data. Only the game
+  // id, day, and action count are recorded — never typed text.
+  const recordGameSession = async (result: CalmGameSessionResult) => {
+    const practicedOn = gameDayKey(new Date());
+    if (!uid) {
+      setGuestGameSessions(
+        appendGuestGameSession({
+          gameId: result.game,
+          practicedOn,
+          createdAt: Date.now(),
+          count: result.actions,
+        }),
+      );
+      return;
+    }
+    try {
+      await addItem(uid, 'practiceSessions', {
+        techniqueId: gameTechniqueId(result.game),
+        kind: 'game',
+        count: result.actions,
+        practicedOn,
+      });
+    } catch (error) {
+      setTrackingError(
+        error instanceof Error
+          ? tr(`Could not save this game session: ${error.message}`, `এই খেলার সেশনটি সংরক্ষণ করা যায়নি: ${error.message}`)
+          : tr('Could not save this game session. Please check your connection and try again.', 'এই খেলার সেশনটি সংরক্ষণ করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।'),
+      );
+    }
+  };
+
   const completePractice = (
     techniqueId: string,
     kind: CopingKind,
@@ -1125,6 +1176,37 @@ export default function PracticeStudio({
       (a, b) => b.localeCompare(a),
     );
 
+  const gameHistory: GameSessionRecord[] = uid
+    ? sessions.flatMap((s) => {
+        const gameId = gameIdFromTechniqueId(s.techniqueId);
+        return s.kind === 'game' && gameId
+          ? [
+              {
+                gameId,
+                practicedOn: sessionDay(s),
+                createdAt: s.createdAt,
+                count: s.count,
+              },
+            ]
+          : [];
+      })
+    : guestGameSessions;
+  const gameTodayCount = gameHistory.filter(
+    (s) => s.practicedOn === todayKey,
+  ).length;
+  const gameCounts = Object.entries(
+    gameHistory.reduce<Record<string, { total: number; today: number }>>(
+      (acc, s) => {
+        const row = acc[s.gameId] ?? { total: 0, today: 0 };
+        row.total += 1;
+        if (s.practicedOn === todayKey) row.today += 1;
+        acc[s.gameId] = row;
+        return acc;
+      },
+      {},
+    ),
+  ).sort((a, b) => b[1].total - a[1].total);
+
   const recentPracticeCounts = (techniqueId: string): [string, number][] => {
     const counts = new Map<string, number>();
     (sessionsByTechnique[techniqueId] ?? []).forEach((session) => {
@@ -1151,8 +1233,8 @@ export default function PracticeStudio({
       {!uid && (
         <p className="mb-4 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100">
           {tr(
-            'Guest mode: breathing, grounding, guided audio and calm games all work without an account. Practice counts and history save only when you sign in; your optional before/after ratings save encrypted on this device only as a guest (signed in, they also sync to your account).',
-            'অতিথি মোড: শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গাইডেড অডিও এবং শান্ত করার খেলা অ্যাকাউন্ট ছাড়াই কাজ করে। অনুশীলনের সংখ্যা ও ইতিহাস শুধু সাইন ইন করলেই সংরক্ষিত হয়; আপনার ঐচ্ছিক আগে/পরের রেটিং অতিথি হিসেবে শুধু এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত হয় (সাইন ইন থাকলে অ্যাকাউন্টেও সিঙ্ক হয়)।',
+            'Guest mode: breathing, grounding, guided audio and calm games all work without an account. Calm-game history saves on this device only; other practice counts and history save when you sign in. Your optional before/after ratings save encrypted on this device only as a guest (signed in, they also sync to your account).',
+            'অতিথি মোড: শ্বাস-প্রশ্বাস, গ্রাউন্ডিং, গাইডেড অডিও এবং শান্ত করার খেলা অ্যাকাউন্ট ছাড়াই কাজ করে। শান্ত করার খেলার ইতিহাস শুধু এই ডিভাইসে সংরক্ষিত হয়; অন্য অনুশীলনের সংখ্যা ও ইতিহাস সাইন ইন করলে সংরক্ষিত হয়। আপনার ঐচ্ছিক আগে/পরের রেটিং অতিথি হিসেবে শুধু এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত হয় (সাইন ইন থাকলে অ্যাকাউন্টেও সিঙ্ক হয়)।',
           )}
         </p>
       )}
@@ -1226,8 +1308,62 @@ export default function PracticeStudio({
 
       {(section === 'all' || section === 'games') && (
         <div className="mb-8 grid gap-6">
-          <CalmGames />
-          <DramaTriangleGame />
+          <Card>
+            <h2 className="font-display text-lg text-mist-50">
+              {tr('Calm-game practice history', 'শান্ত করার খেলার অনুশীলনের ইতিহাস')}
+            </h2>
+            <p className="mt-1 text-sm text-mist-300">
+              {tr(
+                `${gameTodayCount} today · ${gameHistory.length} in total. Just a gentle record of what helped — nothing to keep up with.`,
+                `আজ ${gameTodayCount}টি · মোট ${gameHistory.length}টি। যা সাহায্য করেছে তার একটি হালকা রেকর্ড মাত্র — ধরে রাখার কোনো চাপ নেই।`,
+              )}
+            </p>
+            {gameCounts.length ? (
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {gameCounts.map(([gameId, row]) => (
+                  <li
+                    key={gameId}
+                    className="rounded-full border border-night-700 px-3 py-1.5 text-xs font-medium text-mist-100"
+                  >
+                    {GAME_LABELS[gameId as keyof typeof GAME_LABELS][language === 'bn' ? 'bn' : 'en']}
+                    {' · '}
+                    {tr(`${row.total} total`, `মোট ${row.total}টি`)}
+                    {row.today
+                      ? ` · ${tr(`${row.today} today`, `আজ ${row.today}টি`)}`
+                      : ''}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm text-mist-500">
+                {tr(
+                  'No calm-game sessions yet. Finishing a game below will appear here.',
+                  'এখনো শান্ত করার খেলার কোনো সেশন নেই। নিচের একটি খেলা শেষ করলে এখানে দেখা যাবে।',
+                )}
+              </p>
+            )}
+            <p className="mt-3 text-xs text-mist-500">
+              {uid
+                ? tr(
+                    'Only the game, day, and action count are saved to your account — never anything you type.',
+                    'শুধু খেলার নাম, দিন ও অ্যাকশনের সংখ্যা আপনার অ্যাকাউন্টে সংরক্ষিত হয় — আপনি যা লেখেন তা কখনো নয়।',
+                  )
+                : tr(
+                    'Only the game, day, and action count are saved on this device — never anything you type. Delete-data removes this history.',
+                    'শুধু খেলার নাম, দিন ও অ্যাকশনের সংখ্যা এই ডিভাইসে সংরক্ষিত হয় — আপনি যা লেখেন তা কখনো নয়। ডেটা মুছলে এই ইতিহাসও মুছে যাবে।',
+                  )}
+            </p>
+          </Card>
+          <CalmGames onSessionComplete={(result) => void recordGameSession(result)} />
+          <DramaTriangleGame
+            onSessionComplete={() =>
+              void recordGameSession({
+                game: 'drama',
+                roundsCompleted: 1,
+                actions: 1,
+              })
+            }
+          />
         </div>
       )}
 

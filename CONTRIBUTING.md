@@ -188,6 +188,96 @@ record per local date. The main pieces are:
   non-diagnostic: patterns may "tend to go together", but nothing here
   diagnoses, labels a personality, or claims what caused a change.
 
+## Adding Bangla Strings
+
+**English is the default language. Bangla appears only when the user
+chooses it in Settings** (the choice is kept on the device and, when signed
+in, synced to their own settings). Anything without a Bangla translation
+falls back to English — never to a raw key — and user-generated content
+(notes, journal entries, coping cards) is never translated or altered.
+
+### Where strings live
+
+- `src/i18n/LanguageContext.tsx` — the core dictionaries: the `en` object
+  near the top of the file and the matching `bn` object below it. This is
+  where shared or reused UI strings belong.
+- Components read them with the `useLanguage()` hook: `t('nav.settings')`
+  looks the key up in the active dictionary. For a one-off string that
+  lives in a single component, the same hook offers an inline pair,
+  `tr('Save', 'সংরক্ষণ করুন')` — prefer a dictionary key for anything
+  reused, and keep the pair adjacent so both languages change together.
+- `src/i18n/icu.ts` — the `{var}` and ICU plural/select formatting behind
+  `t()`; `src/i18n/format.ts` — locale-aware date and number formatting.
+  You rarely need to touch either when adding a string.
+- `scripts/check-i18n.mjs` — the parity check described below, with its
+  allowlist in `scripts/i18n-allowlist.json`.
+
+### Key naming
+
+Keys are `area.camelCaseName`, grouped by screen or feature and kept near
+related keys in both dictionaries: `nav.settings`, `auth.signIn`,
+`dash.moodCalm`. Pick the existing area prefix for the screen you are
+touching (search the file for a neighbouring string), name the key after
+what the string is rather than its current wording, and add the **same
+key** to `en` and `bn` in the same pull request.
+
+Bangla copy addresses the user politely (আপনি register) and stays calm and
+non-diagnostic, like the English. Crisis and helpline wording needs extra
+care: 999 always comes first, and Kaan Pete Roi is 09612-119911, daily
+3pm–3am — never describe it as free or 24/7.
+
+### Example walkthrough
+
+Say the dashboard needs a new heading, "Breathe with me":
+
+1. Add the English string to the `en` object, near the other `dash.*`
+   keys:
+
+   ```ts
+   'dash.breatheTitle': 'Breathe with me',
+   ```
+
+2. Add the same key to the `bn` object, near its `dash.*` keys:
+
+   ```ts
+   'dash.breatheTitle': 'আমার সঙ্গে শ্বাস নিন',
+   ```
+
+3. Use it in the component:
+
+   ```tsx
+   const { t } = useLanguage();
+   return <h2>{t('dash.breatheTitle')}</h2>;
+   ```
+
+4. If the string takes values, use placeholders and keep them identical
+   in both languages — `t('dash.greeting', { name })` for
+   `'dash.greeting': 'Hello, {name}'` / `'হ্যালো, {name}'`. Plurals use
+   ICU format, for example `{count, plural, one {# session} other
+   {# sessions}}`; the placeholder names must still match across `en`
+   and `bn`.
+
+### Parity check
+
+Before opening your pull request, run:
+
+```bash
+npm run check:i18n
+```
+
+This parses both dictionaries and fails on a missing Bangla key, an
+orphan Bangla key with no English original, an empty value, a placeholder
+mismatch between the two languages, or a Bangla string left identical to
+the English. The rare legitimate exception (a brand name or acronym that
+is the same in both languages) goes in `scripts/i18n-allowlist.json` with
+a reason — never allowlist a string just to make the check pass. CI runs
+the same command on every pull request.
+
+Finally, switch the app to Bangla in Settings and look at your string on
+a narrow phone width: Bangla often runs longer than English, so check
+that nothing overflows, clips, or pushes a call button off screen. Then
+run `npm test` and `npm run build` as usual.
+
 ## Good First Issues: One Per Person
 
 **Good first issues are for first-time contributors.** Please claim only **one** `good first issue`, and only if you have no merged PR in this repository yet. If you already have a merged PR here, please leave good first issues for newcomers and pick a regular `help wanted` issue instead — you are very welcome there. PRs that close a good first issue from someone who already has a merged PR (or another open good-first-issue PR) may be held so a new contributor can take it.

@@ -320,6 +320,34 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-panel-footer{max-height:46dvh;overflow-y:auto;overscroll-behavior:contain}
 .cp-crisis-mode .cp-panel-footer{max-height:none;overflow:visible}
 }
+/* Phone-only geometry (Abid phone screenshot 2026-12-29): the 65dvh
+   sheet plus the speaking pill / caption / Stop-Talk stack sat over
+   the avatar's eyes and mouth. On phones the sheet is shorter, the
+   portrait sits in the clear band below the topbar, and the caption
+   stack is compact, so the face stays visible while speaking.
+   Desktop (>=1024px) and tablet rules below/above are unchanged. */
+@media (max-width:767px){
+.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.52)}
+.cp-stage-avatar>div{top:64px;height:calc(var(--visual-viewport-height,100dvh)*.34);width:min(78vw,calc(var(--visual-viewport-height,100dvh)*.272))}
+.cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.26)}
+.cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}
+.cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
+.cp-kb .cp-stage-avatar>div{top:56px;height:calc(var(--visual-viewport-height,100dvh)*.24)}
+.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.4)}
+.cp-caption-wrap{gap:4px;bottom:calc(var(--cp-sheet-h) + 4px);padding-inline:10px}
+.cp-caption-wrap .cp-live-state{padding:5px 12px;font-size:12px}
+.cp-caption-wrap .cp-caption-card{padding:6px 14px}
+.cp-caption-text{font-size:14px;line-height:1.45}
+html[lang="bn"] .cp-caption-text{line-height:1.5}
+.cp-kb .cp-caption-text{-webkit-line-clamp:1;font-size:14px;line-height:1.45}
+html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
+/* Keyboard open: H is already shrunk, so the pill + caption card
+   would cover the whole face; transcript + sr-only status carry
+   the text (same as transcript-open), Stop/Talk stay reachable. */
+.cp-kb .cp-live-state,.cp-kb .cp-caption-card{display:none}
+.cp-caption-wrap .cp-barge-in button{min-width:96px;padding-inline:18px}
+.cp-panel-scroll{padding:12px 14px 6px}
+}
 @media (min-width:1024px){
 .companion-root{--cp-inset:24px;--cp-panel-w:400px}
 .cp-ambient img{object-position:34% 18%;transform:scale(1.18) translateX(-11%)}
@@ -640,7 +668,7 @@ function LiveStatePill({
   return (
     <p
       aria-hidden
-      className="mx-auto flex w-fit items-center gap-2.5 rounded-full bg-black/55 px-4 py-2 text-[13px] font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur"
+      className="cp-live-state mx-auto flex w-fit items-center gap-2.5 rounded-full bg-black/55 px-4 py-2 text-[13px] font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur"
     >
       {state === 'speaking' && (
         <span aria-hidden className="flex items-center gap-[3px]">
@@ -4203,7 +4231,10 @@ export default function CompanionPrototype({
                   )}
                 </p>
               )}
-              {(listening || speaking || thinking || interrupted) && (
+              {/* Live-mic pill already states the status; showing both
+                  pills grows the stack over the face on short phones. */}
+              {!liveMicLive &&
+                (listening || speaking || thinking || interrupted) && (
                 <LiveStatePill
                   state={
                     listening
@@ -4244,7 +4275,7 @@ export default function CompanionPrototype({
                 </div>
               )}
               {(speaking || thinking) && (
-                <div className="pointer-events-auto flex items-center justify-center gap-2">
+                <div className="cp-barge-in pointer-events-auto flex items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={interruptTurn}
