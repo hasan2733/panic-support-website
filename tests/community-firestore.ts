@@ -119,6 +119,17 @@ async function seed(fn: (db: Firestore) => Promise<void>): Promise<void> {
   });
 }
 
+async function resetRateLimits(uid: string): Promise<void> {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'communityRateLimits', uid), {
+      uid,
+      lastPostAt: 0,
+      lastCommentAt: 0,
+      lastReportAt: 0,
+    });
+  });
+}
+
 async function seedModerator(uid = MOD_UID, email = MOD_EMAIL): Promise<void> {
   await seed(async (db) => {
     await setDoc(doc(db, 'moderators', email), {
@@ -317,6 +328,33 @@ describe('community votes', () => {
       setCommunityVote(memberDb(), MEMBER, 'post', post.id, post.id, 1, undefined),
     ).rejects.toThrow();
   });
+
+  it('maintains post and comment counters atomically', async () => {
+    const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    const voterDb = memberDb('member-2');
+
+    await setCommunityVote(voterDb, OTHER, 'post', post.id, post.id, 1, undefined);
+    let snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
+    expect(snap.data()).toMatchObject({ upvotes: 1, downvotes: 0, voteScore: 1 });
+
+    await setCommunityVote(voterDb, OTHER, 'post', post.id, post.id, -1, 1);
+    snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
+    expect(snap.data()).toMatchObject({ upvotes: 0, downvotes: 1, voteScore: -1 });
+
+    await setCommunityVote(voterDb, OTHER, 'post', post.id, post.id, -1, -1);
+    snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
+    expect(snap.data()).toMatchObject({ upvotes: 0, downvotes: 0, voteScore: 0 });
+
+    const comment = await createCommunityComment(memberDb(), MEMBER, post.id, {
+      body: 'A calm reply.',
+      authorHandle: 'CalmPeer',
+    });
+    await setCommunityVote(voterDb, OTHER, 'comment', post.id, comment.id, 1, undefined);
+    const commentSnap = await getDoc(
+      doc(memberDb(), 'communityPosts', post.id, 'comments', comment.id),
+    );
+    expect(commentSnap.data()).toMatchObject({ upvotes: 1, downvotes: 0, voteScore: 1 });
+  });
 });
 
 describe('community reports', () => {
@@ -498,6 +536,7 @@ describe('community deletes', () => {
     await deleteCommunityPost(memberDb(), MEMBER, post.id);
     await assertFails(getDoc(doc(guestDb(), 'communityPosts', post.id)));
 
+    await resetRateLimits(MEMBER.uid);
     const post2 = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
     await expect(
       deleteCommunityPost(memberDb('member-2'), OTHER, post2.id),
@@ -514,9 +553,120 @@ describe('community deletes', () => {
   });
 });
 
+describe('community hardening', () => {
+  it('enforces per-account post, comment and report cooldowns', async () => {
+    const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    await expect(
+      createCommunityPost(memberDb(), MEMBER, CALM_POST),
+    ).rejects.toMatchObject({ code: 'rate-limited' });
+    await resetRateLimits(MEMBER.uid);
+    const post2 = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    expect(post2.id).not.toBe(post.id);
+
+    const comment = await createCommunityComment(memberDb(), MEMBER, post2.id, {
+      body: 'A calm reply.',
+      authorHandle: 'CalmPeer',
+    });
+    await expect(
+      createCommunityComment(memberDb(), MEMBER, post2.id, {
+        body: 'Another calm reply.',
+        authorHandle: 'CalmPeer',
+      }),
+    ).rejects.toMatchObject({ code: 'rate-limited' });
+    await resetRateLimits(MEMBER.uid);
+    const comment2 = await createCommunityComment(memberDb(), MEMBER, post2.id, {
+      body: 'A third calm reply.',
+      authorHandle: 'CalmPeer',
+    });
+    expect(comment2.id).not.toBe(comment.id);
+
+    const reporterDb = memberDb('member-2');
+    const firstReport = await createCommunityReport(
+      reporterDb,
+      OTHER,
+      'post',
+      post2.id,
+      post2.id,
+      'spam',
+      '',
+    );
+    expect(firstReport.duplicate).toBe(false);
+    await expect(
+      createCommunityReport(reporterDb, OTHER, 'post', post.id, post.id, 'spam', ''),
+    ).rejects.toMatchObject({ code: 'rate-limited' });
+    await resetRateLimits(OTHER.uid);
+    const secondReport = await createCommunityReport(
+      reporterDb,
+      OTHER,
+      'post',
+      post.id,
+      post.id,
+      'spam',
+      '',
+    );
+    expect(secondReport.duplicate).toBe(false);
+  });
+
+  it('maintains the post comment count through create and delete', async () => {
+    const post = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    let snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
+    expect(snap.data()?.commentCount).toBe(0);
+    const comment = await createCommunityComment(memberDb(), MEMBER, post.id, {
+      body: 'A calm reply.',
+      authorHandle: 'CalmPeer',
+    });
+    snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
+    expect(snap.data()?.commentCount).toBe(1);
+    expect(snap.data()?.lastCommentId).toBe(comment.id);
+    await deleteCommunityComment(memberDb(), MEMBER, post.id, comment.id);
+    snap = await getDoc(doc(memberDb(), 'communityPosts', post.id));
+    expect(snap.data()?.commentCount).toBe(0);
+  });
+
+  it('covers every post and comment moderation transition with audit logs', async () => {
+    await seedModerator();
+    const post = await createCommunityPost(memberDb(), MEMBER, CRISIS_POST);
+    expect(post.held).toBe(true);
+    await moderateCommunityPost(modDb(), MOD, post.id, 'approve', 'Reviewed');
+    await moderateCommunityPost(modDb(), MOD, post.id, 'hide', 'Hide');
+    await moderateCommunityPost(modDb(), MOD, post.id, 'approve', 'Restore');
+    await moderateCommunityPost(modDb(), MOD, post.id, 'lock', 'Lock');
+    await moderateCommunityPost(modDb(), MOD, post.id, 'unlock', 'Unlock');
+    await moderateCommunityPost(modDb(), MOD, post.id, 'remove', 'Remove');
+    await expect(
+      moderateCommunityPost(modDb(), MOD, post.id, 'approve', 'No'),
+    ).rejects.toThrow();
+    await moderateCommunityPost(adminDb(), ADMIN, post.id, 'approve', 'Admin restore');
+
+    const comment = await createCommunityComment(memberDb(), MEMBER, post.id, {
+      body: 'ami morte chai right now',
+      authorHandle: 'CalmPeer',
+    });
+    expect(comment.held).toBe(true);
+    await moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'approve', 'Reviewed');
+    await moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'hide', 'Hide');
+    await moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'approve', 'Restore');
+    await moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'remove', 'Remove');
+    await expect(
+      moderateCommunityComment(modDb(), MOD, post.id, comment.id, 'approve', 'No'),
+    ).rejects.toThrow();
+    await moderateCommunityComment(adminDb(), ADMIN, post.id, comment.id, 'approve', 'Admin restore');
+
+    const postLogs = await getDocs(
+      query(collection(adminDb(), 'moderationLogs'), where('targetId', '==', post.id)),
+    );
+    expect(postLogs.size).toBeGreaterThanOrEqual(7);
+    const commentLogs = await getDocs(
+      query(collection(adminDb(), 'moderationLogs'), where('targetId', '==', comment.id)),
+    );
+    expect(commentLogs.size).toBeGreaterThanOrEqual(5);
+  });
+});
+
 describe('community subscriptions', () => {
   it('streams approved posts to members and own pending posts to their author', async () => {
     const approved = await createCommunityPost(memberDb(), MEMBER, CALM_POST);
+    await resetRateLimits(MEMBER.uid);
     const pending = await createCommunityPost(memberDb(), MEMBER, CRISIS_POST);
 
     const otherView = await waitFor<CommunityPost[]>(
@@ -553,6 +703,7 @@ describe('community subscriptions', () => {
     expect(badges[DOC_UID].status).toBe('verified');
 
     await seedModerator();
+    await resetRateLimits(MEMBER.uid);
     const pending = await createCommunityPost(memberDb(), MEMBER, CRISIS_POST);
     await moderateCommunityPost(modDb(), MOD, pending.id, 'approve', 'ok');
     const logs = await waitFor<ModerationActionLog[]>(

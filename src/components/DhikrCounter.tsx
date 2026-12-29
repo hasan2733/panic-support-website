@@ -10,11 +10,13 @@
  */
 import { useState } from 'react';
 import { DHIKR_PHRASES, DHIKR_SOURCE } from '../data/faith';
+import { useLanguage } from '../i18n/LanguageContext';
 import { Card } from './ui';
 
 type Target = 0 | 33;
 
 export default function DhikrCounter() {
+  const { tr, language } = useLanguage();
   const [phraseId, setPhraseId] = useState(DHIKR_PHRASES[0].id);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [target, setTarget] = useState<Target>(0);
@@ -33,14 +35,16 @@ export default function DhikrCounter() {
   return (
     <Card className="mb-8">
       <p className="mb-3 text-sm leading-relaxed text-mist-500">
-        A quiet counter for remembrance, at your own pace. There is no score
-        and nothing to keep up — stop whenever you like.
+        {tr(
+          'A quiet counter for remembrance, at your own pace. There is no score and nothing to keep up — stop whenever you like.',
+          'নিজের গতিতে জিকিরের জন্য একটি শান্ত গণক। কোনো স্কোর বা চাপ নেই — যেকোনো সময় থামতে পারেন।',
+        )}
       </p>
 
       <div
         className="mb-4 flex flex-wrap gap-1.5"
         role="group"
-        aria-label="Choose a dhikr phrase"
+        aria-label={tr('Choose a dhikr phrase', 'একটি জিকির বেছে নিন')}
       >
         {DHIKR_PHRASES.map((p) => (
           <button
@@ -62,7 +66,10 @@ export default function DhikrCounter() {
       <button
         type="button"
         onClick={tap}
-        aria-label={`Count ${phrase.transliteration}. Current count ${count}. Tap to add one.`}
+        aria-label={tr(
+          `Count ${phrase.transliteration}. Current count ${count}. Tap to add one.`,
+          `${phrase.transliteration} গণনা করুন। বর্তমান গণনা ${count}। এক যোগ করতে ট্যাপ করুন।`,
+        )}
         className="flex min-h-44 w-full flex-col items-center justify-center gap-2 rounded-3xl border border-glow-400/35 bg-glow-500/10 px-4 py-6 text-center active:bg-glow-500/20"
       >
         <span
@@ -75,7 +82,9 @@ export default function DhikrCounter() {
         <span className="text-base font-medium text-mist-100">
           {phrase.transliteration}
         </span>
-        <span className="text-sm text-mist-500">{phrase.meaning}</span>
+        <span className="text-sm text-mist-500">
+          {language === 'bn' && phrase.meaningBn ? phrase.meaningBn : phrase.meaning}
+        </span>
         <span
           aria-live="polite"
           className="font-display text-5xl text-glow-300"
@@ -85,23 +94,27 @@ export default function DhikrCounter() {
             <span className="text-2xl text-mist-500"> / {target}</span>
           )}
         </span>
-        <span className="text-xs text-mist-500">Tap anywhere here to count</span>
+        <span className="text-xs text-mist-500">
+          {tr('Tap anywhere here to count', 'গণনা করতে এখানে যেকোনো জায়গায় ট্যাপ করুন')}
+        </span>
       </button>
 
       {reachedTarget && (
         <p role="status" className="mt-3 text-sm leading-relaxed text-glow-300">
-          You reached {target}. Rest, switch phrase, or keep counting —
-          either is fine.
+          {tr(
+            `You reached ${target}. Rest, switch phrase, or keep counting — either is fine.`,
+            `${target} পূর্ণ হয়েছে। বিশ্রাম নিন, জিকির বদলান অথবা গণনা চালিয়ে যান — যেকোনোটিই ঠিক আছে।`,
+          )}
         </p>
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-xs font-medium text-mist-500">
-          Gentle target (optional):
+          {tr('Gentle target (optional):', 'নরম লক্ষ্য (ঐচ্ছিক):')}
         </span>
         {(
           [
-            { value: 0 as Target, label: 'No target' },
+            { value: 0 as Target, label: tr('No target', 'লক্ষ্য নেই') },
             { value: 33 as Target, label: '33' },
           ]
         ).map((option) => (
@@ -125,19 +138,20 @@ export default function DhikrCounter() {
           disabled={count === 0}
           className="ml-auto min-h-11 rounded-full border border-night-700 px-3.5 py-2 text-sm font-medium text-mist-300 disabled:opacity-50"
         >
-          Reset count
+          {tr('Reset count', 'গণনা রিসেট করুন')}
         </button>
       </div>
 
       <p className="mt-4 text-xs leading-relaxed text-mist-500">
-        Source: {DHIKR_SOURCE.label}.{' '}
+        {tr('Source:', 'উৎস:')}{' '}
+        {language === 'bn' ? DHIKR_SOURCE.labelBn : DHIKR_SOURCE.label}.{' '}
         <a
           href={DHIKR_SOURCE.sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2"
         >
-          View source
+          {tr('View source', 'উৎস দেখুন')}
         </a>
       </p>
     </Card>

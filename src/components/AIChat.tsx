@@ -2165,8 +2165,8 @@ export default function AIChat({
                   type="button"
                   onClick={() => chooseProvider('keyless')}
                   aria-pressed={provider === 'keyless'}
-                  aria-label="Keyless AI"
-                  title="Keyless AI"
+                  aria-label={tr('Keyless AI', 'কী-লেস AI')}
+                  title={tr('Keyless AI', 'কী-লেস AI')}
                   className={`min-h-11 rounded-full px-2 text-[13px] font-semibold transition-colors ${
                     provider === 'keyless'
                       ? 'bg-glow-400 text-on-accent shadow-sm'

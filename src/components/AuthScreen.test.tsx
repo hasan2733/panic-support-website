@@ -71,8 +71,9 @@ describe('AuthScreen remember-me / shared device (F18)', () => {
 });
 
 describe('AuthScreen direct crisis links (PR 8)', () => {
-  it('renders exactly one tel:999 link and one Kaan Pete Roi link', () => {
+  it('renders a main landmark, one tel:999 link, and one Kaan Pete Roi link', () => {
     render(<AuthScreen />);
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
     const call999 = screen.getAllByRole('link', { name: /999/ });
     expect(call999).toHaveLength(1);
     expect(call999[0]).toHaveAttribute('href', 'tel:999');

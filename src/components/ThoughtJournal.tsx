@@ -889,11 +889,11 @@ function ThoughtJournalScope() {
                     </p>
                     <div className="flex items-center gap-1.5">
                       {typeof r.intensity === 'number' && (
-                        <span className="rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-500">
+                        <span className="rounded-full border border-night-700 px-2 py-0.5 text-xs text-mist-500">
                           {r.intensity}/10
                         </span>
                       )}
-                      <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] font-medium text-glow-300">
+                      <span className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-xs font-medium text-glow-300">
                         {(r.entryMode ?? 'cbt') === 'quick'
                           ? tr('Quick check-in', 'দ্রুত চেক-ইন')
                           : tr('Full CBT', 'পূর্ণ CBT')}
@@ -906,7 +906,7 @@ function ThoughtJournalScope() {
                       {r.feelings.map((f) => (
                         <span
                           key={f}
-                          className="rounded-full border border-warm-300/30 bg-warm-300/10 px-2.5 py-0.5 text-[11px] text-warm-300"
+                          className="rounded-full border border-warm-300/30 bg-warm-300/10 px-2.5 py-0.5 text-xs text-warm-300"
                         >
                           {storedLabel(FEELING_OPTIONS, f)}
                         </span>
@@ -939,7 +939,7 @@ function ThoughtJournalScope() {
                       {r.thoughtTags.map((tag) => (
                         <span
                           key={tag}
-                          className="rounded-full border border-night-700 bg-night-950/45 px-2.5 py-0.5 text-[11px] text-mist-300"
+                          className="rounded-full border border-night-700 bg-night-950/45 px-2.5 py-0.5 text-xs text-mist-300"
                         >
                           {storedLabel(THOUGHT_PROMPTS, tag)}
                         </span>
@@ -952,7 +952,7 @@ function ThoughtJournalScope() {
                       {r.behaviors.map((b) => (
                         <span
                           key={b}
-                          className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-[11px] text-glow-300"
+                          className="rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-0.5 text-xs text-glow-300"
                         >
                           {storedLabel(BEHAVIOR_OPTIONS, b)}
                         </span>

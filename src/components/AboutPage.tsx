@@ -165,7 +165,7 @@ function ContributorChip({ person }: { person: Contributor }) {
     <a
       href={`https://github.com/${person.login}`}
       target="_blank"
-      rel="noreferrer"
+      rel="noopener noreferrer"
       aria-label={tr(
         `${person.name} (@${person.login}) on GitHub`,
         `${person.name} (@${person.login}) GitHub-এ`,
@@ -326,7 +326,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
             <a
               href="https://github.com/hasan2733/panic-support-website/issues/177"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="text-glow-300 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
             >
               {tr('GitHub discussion #177 →', 'GitHub আলোচনা #177 →')}
@@ -395,7 +395,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               <a
                 href="https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="bg-glow-400 hover:bg-glow-300 text-on-accent inline-flex min-h-11 items-center rounded-full px-6 py-3 font-semibold transition"
               >
                 {c.supportCode}
@@ -403,7 +403,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               <a
                 href="https://github.com/hasan2733/panic-support-website"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="border-glow-400/40 text-glow-300 hover:bg-glow-400/10 rounded-full border px-6 py-3 font-semibold transition"
               >
                 ⭐ {c.supportStar}
@@ -411,7 +411,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               <a
                 href="https://github.com/hasan2733/panic-support-website/issues/177"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="border-glow-400/40 text-glow-300 hover:bg-glow-400/10 rounded-full border px-6 py-3 font-semibold transition"
               >
                 {c.supportDiscuss}
@@ -419,7 +419,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               <a
                 href="https://anotherpanicattack.web.app"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="border-glow-400/40 text-glow-300 hover:bg-glow-400/10 rounded-full border px-6 py-3 font-semibold transition"
               >
                 {c.supportShare}

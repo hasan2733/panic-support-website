@@ -25,7 +25,7 @@ export function AdminNoteCards({
         return (
           <Card key={item.id} className="border-glow-400/20">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-glow-300">
+              <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-glow-300">
                 {badge}
               </span>
               {item.updatedAt > 0 && (
