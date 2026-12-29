@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Chip, GhostButton, LogoMark, PrimaryButton, Switch, confirmDialog } from './ui';
+import { EmptyState, LogoMark, Switch, confirmDialog } from './ui';
 import {
   IconBook,
   IconCalendarCheck,
@@ -14,6 +14,7 @@ import {
   IconLeaf,
   IconSliders,
 } from './icons';
+import { Chip, GhostButton, PrimaryButton } from './ui';
 
 describe('Switch', () => {
   it('renders an off switch with a 44px hit area around a 48x28 pill', () => {
@@ -165,37 +166,6 @@ describe('confirmDialog', () => {
   });
 });
 
-describe('LogoMark image dimensions (#286)', () => {
-  it.each([
-    ['sm', '36', 'h-9', 'w-9'],
-    ['md', '48', 'h-12', 'w-12'],
-    ['lg', '64', 'h-16', 'w-16'],
-    ['xl', '80', 'h-20', 'w-20'],
-  ] as const)('renders %s at %spx with explicit width/height', (size, px, h, w) => {
-    const { container } = render(<LogoMark size={size} />);
-    const img = container.querySelector('img');
-    expect(img).not.toBeNull();
-    expect(img).toHaveAttribute('width', px);
-    expect(img).toHaveAttribute('height', px);
-    expect(img).toHaveAttribute('src', '/icon-192.png');
-    expect(img).toHaveAttribute('alt', '');
-    expect(img).toHaveAttribute('aria-hidden', 'true');
-    expect(img?.className).toContain(h);
-    expect(img?.className).toContain(w);
-    expect(img?.className).toContain('shrink-0');
-    expect(img?.className).toContain('object-contain');
-  });
-
-  it('defaults to the md 48px size', () => {
-    const { container } = render(<LogoMark />);
-    const img = container.querySelector('img');
-    expect(img).toHaveAttribute('width', '48');
-    expect(img).toHaveAttribute('height', '48');
-    expect(img?.className).toContain('h-12');
-    expect(img?.className).toContain('w-12');
-  });
-});
-
 describe('press feedback (#194)', () => {
   it('primary, ghost and chip carry the shared press class', () => {
     render(
@@ -275,5 +245,44 @@ describe('press feedback (#194)', () => {
     } finally {
       window.matchMedia = original;
     }
+  });
+});
+
+describe('LogoMark image dimensions (#286)', () => {
+  it.each([
+    ['sm', '36', 'h-9', 'w-9'],
+    ['md', '48', 'h-12', 'w-12'],
+    ['lg', '64', 'h-16', 'w-16'],
+    ['xl', '80', 'h-20', 'w-20'],
+  ] as const)('renders %s at %spx with explicit width/height', (size, px, h, w) => {
+    const { container } = render(<LogoMark size={size} />);
+    const img = container.querySelector('img');
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute('width', px);
+    expect(img).toHaveAttribute('height', px);
+    expect(img).toHaveAttribute('src', '/icon-192.png');
+    expect(img).toHaveAttribute('alt', '');
+    expect(img).toHaveAttribute('aria-hidden', 'true');
+    expect(img?.className).toContain(h);
+    expect(img?.className).toContain(w);
+    expect(img?.className).toContain('shrink-0');
+    expect(img?.className).toContain('object-contain');
+  });
+
+  it('defaults to the md 48px size', () => {
+    const { container } = render(<LogoMark />);
+    const img = container.querySelector('img');
+    expect(img).toHaveAttribute('width', '48');
+    expect(img).toHaveAttribute('height', '48');
+    expect(img?.className).toContain('h-12');
+    expect(img?.className).toContain('w-12');
+  });
+});
+
+describe('EmptyState live region (#153)', () => {
+  it('is not a live region, so heading/body/CTA are not announced whole', () => {
+    render(<EmptyState icon={<span />} title="Nothing here" body="Try again later" />);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText('Nothing here')).toBeInTheDocument();
   });
 });
