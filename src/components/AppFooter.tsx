@@ -6,9 +6,6 @@ import { useLanguage } from '../i18n/LanguageContext';
 
 export default function AppFooter({ className = '' }: { className?: string }) {
   const { t, tr } = useLanguage();
-  // Inline sr-only hint (#485): AppFooter ships in the entry chunk,
-  // so it must not pull the ui module in just for NewTabHint.
-  const newTabHint = tr('(opens in a new tab)', '(নতুন ট্যাবে খুলবে)');
   const linkClass =
     'inline-flex min-h-11 items-center px-2 text-mist-500 hover:text-glow-300 text-center text-[13px] font-medium leading-snug underline-offset-4 transition hover:underline sm:text-sm';
   return (
@@ -23,18 +20,26 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           href="https://github.com/hasan2733/panic-support-website"
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={tr(
+            'GitHub (opens in a new tab)',
+            'GitHub (নতুন ট্যাবে খুলবে)',
+          )}
           className={linkClass}
         >
           GitHub
-         <span className="sr-only"> {newTabHint}</span></a>
+        </a>
         <a
           href="https://abidhasan27.me"
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={tr(
+            'Portfolio (opens in a new tab)',
+            'পোর্টফোলিও (নতুন ট্যাবে খুলবে)',
+          )}
           className={linkClass}
         >
           {tr('Portfolio', 'পোর্টফোলিও')}
-         <span className="sr-only"> {newTabHint}</span></a>
+        </a>
       </nav>
       <p className="text-mist-500 mt-1 px-1 text-sm leading-relaxed">
         {t('footer.builtWith')}{' '}
@@ -42,10 +47,14 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           href="https://abidhasan27.me"
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={tr(
+            'Abid Hasan (opens in a new tab)',
+            'Abid Hasan (নতুন ট্যাবে খুলবে)',
+          )}
           className="inline-flex min-h-11 items-center px-1 text-glow-300 font-medium underline-offset-4 hover:underline"
         >
           Abid Hasan
-         <span className="sr-only"> {newTabHint}</span></a>
+        </a>
       </p>
     </footer>
   );
