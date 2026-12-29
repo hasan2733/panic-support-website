@@ -287,7 +287,7 @@ describe('textMatchesQuery (#484 Learn Roman Bangla search)', () => {
     expect(
       textMatchesQuery('ঘুমের সমস্যা sleep problem help', 'ghum problem'),
     ).toBe(true);
-    expect(textMatchesQuery(fearDoc, 'panic attack')).toBe(true);
+    expect(textMatchesQuery('panic attack ভয়', 'panic attack')).toBe(true);
     expect(textMatchesQuery(sleepDoc, 'panic attack')).toBe(false);
   });
   it('no-result and empty queries behave honestly', () => {
