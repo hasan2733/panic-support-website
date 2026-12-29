@@ -66,6 +66,7 @@ import {
 import { IconCheck } from './icons';
 import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
+import { requestOnboardingReplay } from '../lib/onboarding';
 import { DataSaverSettings } from './DataSaver';
 import PinLockSettings from './PinLockSettings';
 import EmergencyContacts from './EmergencyContacts';
@@ -1883,6 +1884,22 @@ export default function Settings({
 
           {/* Language (#78): English / Bangla core UI */}
           <LanguageSettings />
+
+          {/* Onboarding replay (#202): the first-run intro, on demand */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">
+              {tr('Welcome introduction', 'স্বাগতম পরিচিতি')}
+            </h3>
+            <p className="mb-3 text-sm leading-relaxed text-mist-400">
+              {tr(
+                'See the short 3-screen introduction again — language, theme, emergency contact and a first coping tool.',
+                'ছোট্ট ৩-ধাপের পরিচিতিটি আবার দেখুন — ভাষা, থিম, জরুরি যোগাযোগ আর প্রথম শান্ত হওয়ার উপায়।',
+              )}
+            </p>
+            <GhostButton onClick={requestOnboardingReplay}>
+              {tr('Replay introduction', 'পরিচিতি আবার দেখুন')}
+            </GhostButton>
+          </Card>
 
           {/* Data-saver crisis mode (#388): text-first crisis page */}
           <DataSaverSettings />

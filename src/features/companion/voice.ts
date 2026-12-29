@@ -55,6 +55,11 @@
  * Both paths report a mouth amplitude (0..1) via onAmplitude so
  * Avatar2D can crossfade the speaking layer in time with speech:
  * MP3 via an AnalyserNode, TTS via word boundaries + a soft rhythm.
+ * Device TTS also reports progress: many Android/iOS engines never
+ * fire onboundary, so the mouth timer emits a time-based estimate
+ * (capped, monotonic, re-anchored by any real boundary) instead of
+ * leaving progress — and the caption/viseme driven by it — frozen
+ * at 0 until the utterance ends.
  */
 import {
   COMPANIONS,
@@ -1009,10 +1014,45 @@ export const SPEECH_CHUNK_PAUSE_MS: Record<SpeechPace, number> = {
   normal: 180,
 };
 
+/**
+ * Device-TTS estimated progress never claims a chunk is finished:
+ * it caps at this fraction of the chunk and only onend (or the
+ * final finish) reports the chunk end / 1.
+ */
+export const DEVICE_TTS_PROGRESS_CAP = 0.98;
+
+/**
+ * Starting speaking-speed estimate for device TTS, in UTF-16 code
+ * units per second at rate 1. Deliberately conservative (a little
+ * behind a typical voice) so the estimate keeps moving instead of
+ * racing to the cap and freezing there; a real onboundary
+ * re-anchors and recalibrates it within bounds. Bangla starts
+ * slower: device Bangla voices pace more slowly and its code-unit
+ * length per spoken word differs from English. These are starting
+ * estimates, not measured device data — real-device QA may tune
+ * them, and boundary recalibration absorbs per-voice error.
+ */
+const DEVICE_TTS_BASE_CHARS_PER_SECOND: Record<CompanionLang, number> = {
+  en: 13.5,
+  bn: 11.5,
+};
+
+export function deviceTtsCharsPerSecond(
+  lang: CompanionLang,
+  rate: number,
+): number {
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+  return DEVICE_TTS_BASE_CHARS_PER_SECOND[lang] * safeRate;
+}
+
 export interface SpeechCallbacks {
   /** Mouth amplitude 0..1 while speaking; called with 0 at the end. */
   onAmplitude?: (value: number) => void;
-  /** Exact 0..1 playback progress (MP3 currentTime/duration or TTS boundary). */
+  /**
+   * 0..1 playback progress. Exact for MP3 (currentTime/duration);
+   * for device TTS it is boundary-based when the engine fires
+   * onboundary and a capped, monotonic time estimate otherwise.
+   */
   onProgress?: (progress: number, durationMs?: number) => void;
   onStart?: () => void;
   onEnd?: () => void;
@@ -1461,24 +1501,81 @@ export function speakDynamic(
         let mouth = 0;
         let settled = false;
         let startFired = false;
+        // Estimated progress for engines that never fire
+        // onboundary (common on Android/iOS): without it progress
+        // stayed 0 for the whole utterance and the caption/viseme
+        // froze. The estimate anchors at a char position + time
+        // and advances at an estimated chars/sec on the existing
+        // 50ms mouth timer. Invariants: capped at
+        // DEVICE_TTS_PROGRESS_CAP of the chunk (only onend reports
+        // the chunk end), monotonic (never regresses, even when a
+        // late boundary lands behind the estimate), and a real
+        // boundary re-anchors + recalibrates the speed within
+        // bounds so a fast/slow voice pulls the estimate to truth.
+        const baseCharsPerSecond = deviceTtsCharsPerSecond(
+          lang,
+          utterance.rate,
+        );
+        let charsPerSecond = baseCharsPerSecond;
+        let anchorChar = 0;
+        let anchorAt: number | null = null;
+        let speechStartedAt: number | null = null;
+        let emittedFraction = 0;
+        const emitFraction = (fraction: number) => {
+          const capped = Math.min(
+            DEVICE_TTS_PROGRESS_CAP,
+            Math.max(0, fraction),
+          );
+          if (capped <= emittedFraction) return; // monotonic, deduped
+          emittedFraction = capped;
+          callbacks.onProgress?.(
+            Math.min(1, progressBase + progressSpan * capped),
+          );
+        };
         utterance.onboundary = (e) => {
+          if (settled || stopped) return;
           mouth = 0.85;
-          if (typeof e?.charIndex === 'number' && chunk.length > 0) {
-            callbacks.onProgress?.(
-              Math.min(
-                1,
-                progressBase + progressSpan * (e.charIndex / chunk.length),
+          if (!Number.isFinite(e?.charIndex) || chunk.length === 0) return;
+          const now = Date.now();
+          const charIndex = Math.min(chunk.length, Math.max(0, e.charIndex));
+          if (speechStartedAt === null) speechStartedAt = now;
+          // Recalibrate from the observed pace once there is
+          // enough signal; bounded so one odd boundary (word
+          // start, digit expansion) cannot swing the estimate.
+          const elapsedSeconds = (now - speechStartedAt) / 1000;
+          if (elapsedSeconds >= 0.4 && charIndex >= 4) {
+            const observed = charIndex / elapsedSeconds;
+            charsPerSecond = Math.min(
+              baseCharsPerSecond * 1.45,
+              Math.max(
+                baseCharsPerSecond * 0.55,
+                charsPerSecond * 0.5 + observed * 0.5,
               ),
             );
           }
+          // Re-anchor whether ahead (jump forward) or behind
+          // (hold emitted progress, grow again from the real
+          // position — never regress).
+          anchorChar = charIndex;
+          anchorAt = now;
+          emitFraction(charIndex / chunk.length);
         };
         utterance.onstart = () => {
+          const now = Date.now();
+          if (speechStartedAt === null) {
+            speechStartedAt = now;
+            anchorAt = now;
+          }
+          // A boundary that arrived before onstart already
+          // anchored the estimate; do not restart it from 0.
           startFired = true;
           markStarted(route);
-          const t0 = Date.now();
+          const t0 = now;
           clearTimers();
           mouthTimer = window.setInterval(() => {
-            const t = (Date.now() - t0) / 1000;
+            if (settled || stopped) return;
+            const now = Date.now();
+            const t = (now - t0) / 1000;
             const rhythm =
               0.12 +
               0.72 *
@@ -1489,6 +1586,12 @@ export function speakDynamic(
                 );
             mouth = Math.max(mouth * 0.55, rhythm);
             callbacks.onAmplitude?.(mouth);
+            if (anchorAt !== null && chunk.length > 0) {
+              emitFraction(
+                (anchorChar + ((now - anchorAt) / 1000) * charsPerSecond) /
+                  chunk.length,
+              );
+            }
           }, 50);
           // Chrome silently pauses long synthesis; nudge it awake.
           resumeTimer = window.setInterval(() => {
@@ -1499,6 +1602,13 @@ export function speakDynamic(
           if (settled) return;
           settled = true;
           clearTimers();
+          // The chunk really finished: report its exact end
+          // (the estimate only ever reached the cap). Guarded so
+          // a late onend after stop() cannot regress progress
+          // from the 1 that stop() already reported.
+          if (!stopped) {
+            callbacks.onProgress?.(Math.min(1, progressBase + progressSpan));
+          }
           chunkDone();
         };
         utterance.onerror = (e) => {
