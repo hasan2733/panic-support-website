@@ -13,7 +13,17 @@ import {
   localOnlyStoresPresent,
   validateBackup,
 } from './dataStores';
-import { readToolbox, saveToolbox, TOOLBOX_STORAGE_KEY } from './toolbox';
+import {
+  clearToolboxCache,
+  readToolbox,
+  saveToolbox,
+  TOOLBOX_STORAGE_KEY,
+} from './toolbox';
+import { clearFaithChoiceCache } from './faithChoice';
+import {
+  clearLearningProgressCache,
+  loadLearningProgressAsync,
+} from './learningProgress';
 import {
   readCheckInReminder,
   saveCheckInReminder,
@@ -37,6 +47,13 @@ describe('account scoping', () => {
   beforeEach(() => {
     localStorage.clear();
     __resetActiveDataScopeForTests();
+    // Encrypted stores (#512) cache in memory; drop it between tests
+    // so a previous test's pins/progress cannot resurrect.
+    for (const scope of [null, 'user-a', 'user-b', 'user-unreadable']) {
+      clearToolboxCache(scope);
+      clearFaithChoiceCache(scope);
+      clearLearningProgressCache(scope);
+    }
   });
 
   it('API key slot swaps per account and never leaks to guest/next account', () => {
@@ -121,6 +138,13 @@ describe('clearLocalData', () => {
   beforeEach(() => {
     localStorage.clear();
     __resetActiveDataScopeForTests();
+    // Encrypted stores (#512) cache in memory; drop it between tests
+    // so a previous test's pins/progress cannot resurrect.
+    for (const scope of [null, 'user-a', 'user-b', 'user-unreadable']) {
+      clearToolboxCache(scope);
+      clearFaithChoiceCache(scope);
+      clearLearningProgressCache(scope);
+    }
   });
 
   it('wipe clears every scoped store incl. guest Drama, keeps other scopes', async () => {
@@ -264,6 +288,13 @@ describe('local export/import', () => {
   beforeEach(() => {
     localStorage.clear();
     __resetActiveDataScopeForTests();
+    // Encrypted stores (#512) cache in memory; drop it between tests
+    // so a previous test's pins/progress cannot resurrect.
+    for (const scope of [null, 'user-a', 'user-b', 'user-unreadable']) {
+      clearToolboxCache(scope);
+      clearFaithChoiceCache(scope);
+      clearLearningProgressCache(scope);
+    }
   });
 
   it('export covers Drama, prefs and local-only check-ins; never the API key', async () => {
@@ -297,7 +328,9 @@ describe('local export/import', () => {
         trigger: 'marks',
       }]);
     expect(local.toolbox).toEqual(['chat']);
-    expect(local.islamicComfortOptIn).toBe(true);
+    // Faith choice is never exported in plain form (#512).
+    expect(local.islamicComfortOptIn).toBeUndefined();
+    expect(local.faithChoice).toBeUndefined();
     expect(local.dailyCheckinsLocal).toHaveLength(1);
     expect(JSON.stringify(local)).not.toContain('secret-key');
     expect(local.openrouterKey).toBeUndefined();
@@ -328,7 +361,9 @@ describe('local export/import', () => {
     const reExported = await exportLocalData('user-a');
     expect(reExported.dramaReflections).toHaveLength(1);
     await expect(readLocalCheckIns('user-a')).resolves.toHaveLength(1);
-    expect(localStorage.getItem('psw_toolbox_user-a')).toBe('["chat"]');
+    // Imported pins are encrypted at rest (#512), readable via export.
+    expect(localStorage.getItem('psw_toolbox_user-a')).not.toContain('chat');
+    expect(reExported.toolbox).toEqual(['chat']);
     // Nothing leaked into guest scope.
     expect(localStorage.getItem('psw_toolbox')).toBeNull();
   });
@@ -474,9 +509,11 @@ describe('parallel stores + robustness (area 7 audit)', () => {
     const emerg = await readEmergencyContactsStateAsync('user-a');
     expect(emerg.contacts.map((c) => c.id).sort()).toEqual(['c1', 'c2']);
     expect(emerg.hiddenPredefinedIds.sort()).toEqual(['bd-999', 'nimh-dhaka']);
-    const learn = JSON.parse(
-      localStorage.getItem('psw_learning_progress_v1_user-a') ?? '{}',
-    ) as { docs: Record<string, { updatedAt: number }> };
+    // Encrypted at rest (#512): read the decrypted view.
+    expect(
+      localStorage.getItem('psw_learning_progress_v1_user-a'),
+    ).not.toContain('readSectionIds');
+    const learn = await loadLearningProgressAsync('user-a');
     expect(learn.docs.d1.updatedAt).toBe(5); // newer existing wins
     expect(learn.docs.d2.updatedAt).toBe(9);
 

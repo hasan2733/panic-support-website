@@ -74,6 +74,13 @@ export interface CalmSetup {
   sensory: SensoryProfile;
   /** Neutral labels + a Quick Exit control in Panic Mode. */
   discreet: boolean;
+  /**
+   * Optional rehearsal reflection (#508): which step felt easiest,
+   * saved only when the user explicitly taps save. Same encrypted
+   * store, so export/import/delete-all/logout cover it. No score,
+   * streak or completion record is kept.
+   */
+  rehearsalReflection: { step: PlanStepId; savedAt: number } | null;
 }
 
 export const DEFAULT_CALM_SETUP: CalmSetup = {
@@ -89,6 +96,7 @@ export const DEFAULT_CALM_SETUP: CalmSetup = {
     noSound: false,
   },
   discreet: false,
+  rehearsalReflection: null,
 };
 
 /** Suggested starter plan shown until the user saves their own. */
@@ -171,7 +179,43 @@ export function sanitizeCalmSetup(value: unknown): CalmSetup {
       noSound: bool(sensory.noSound),
     },
     discreet: bool(raw.discreet),
+    rehearsalReflection: sanitizeRehearsalReflection(
+      raw.rehearsalReflection,
+    ),
   };
+}
+
+export function sanitizeRehearsalReflection(
+  value: unknown,
+): CalmSetup['rehearsalReflection'] {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (!isPlanStep(raw.step)) return null;
+  const savedAt =
+    typeof raw.savedAt === 'number' &&
+    Number.isFinite(raw.savedAt) &&
+    raw.savedAt > 0
+      ? raw.savedAt
+      : 0;
+  return { step: raw.step, savedAt };
+}
+
+/**
+ * Steps for calm-time rehearsal (#508): the saved plan (or the
+ * suggested starter), in saved order. "Breathing focus is not for
+ * me" is fully respected: a breathing step is replaced in place by
+ * the non-breathing step, or dropped when that is already present —
+ * rehearsal never pushes a breathing step the user opted out of.
+ */
+export function rehearsalSteps(setup: CalmSetup): PlanStepId[] {
+  const plan = setup.plan.length >= 2 ? setup.plan : SUGGESTED_PLAN;
+  if (!setup.preferNonBreathing) return [...plan];
+  const out: PlanStepId[] = [];
+  for (const step of plan) {
+    const mapped = step === 'breathing' ? 'non-breathing' : step;
+    if (!out.includes(mapped)) out.push(mapped);
+  }
+  return out;
 }
 
 const store = createEncryptedObjectStore<CalmSetup>({
@@ -188,6 +232,7 @@ export const isCalmSetupEmpty = (setup: CalmSetup): boolean =>
   isCalmCardEmpty(setup.calmCard, setup.cardMessage) &&
   !setup.preferNonBreathing &&
   !setup.discreet &&
+  !setup.rehearsalReflection &&
   !Object.values(setup.sensory).some(Boolean);
 
 /**

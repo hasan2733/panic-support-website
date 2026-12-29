@@ -1,10 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import ArticleReader from './ArticleReader';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import type { ReaderDocument } from '../data/learning';
 import { resetKeylessHealth } from '../lib/keylessAutoRoute';
 import {
+  clearLearningProgressCache,
   emptyLearningProgress,
   saveLearningProgress,
   setLastSection,
@@ -99,8 +101,11 @@ function sseResponse(text: string): Response {
   });
 }
 
+beforeAll(() => installFakeIndexedDb());
 beforeEach(() => {
   localStorage.clear();
+  // Encrypted store (#512) caches in memory; drop it between tests.
+  clearLearningProgressCache(null);
   resetKeylessHealth();
   vi.unstubAllGlobals();
 });

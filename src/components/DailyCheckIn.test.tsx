@@ -192,3 +192,45 @@ describe('DailyCheckIn', () => {
     expect(screen.getByText(/Collecting gently/)).toBeInTheDocument();
   });
 });
+
+describe('DailyCheckIn honest backfill (#500)', () => {
+  it('offers the last 7 days and stamps a backfilled day with the real logged time', async () => {
+    localStorage.clear();
+    localStorage.setItem('psw_checkin_learned_guest', '1');
+    const { localDateKey, shiftDateKey, isBackfilledCheckin } = await import(
+      '../lib/checkin'
+    );
+    const today = localDateKey();
+    const threeDaysAgo = shiftDateKey(today, -3);
+    render(<DailyCheckIn />);
+    const group = screen.getByRole('group', {
+      name: /Choose a day \(today or one of the last 7 days\)/,
+    });
+    expect(within(group).getAllByRole('button')).toHaveLength(7);
+    // No date older than 6 days ago is offered.
+    expect(
+      within(group).queryByRole('button', {
+        name: new RegExp(shiftDateKey(today, -7).slice(5)),
+      }),
+    ).toBeNull();
+    fireEvent.click(
+      within(group).getByRole('button', {
+        name: new RegExp(threeDaysAgo.slice(5)),
+      }),
+    );
+    expect(
+      await screen.findByText(/marked “logged later” with today’s date/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /more Activities/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save check-in/i }));
+    expect(
+      await screen.findByRole('status', {}, { timeout: 5000 }),
+    ).toHaveTextContent(/Saved|filled in later/);
+    const saved = await readLocalCheckIns(null);
+    const entry = saved.find((c) => c.date === threeDaysAgo);
+    expect(entry).toBeTruthy();
+    // Provenance is today (real logging time), never backdated.
+    expect(localDateKey(new Date(entry!.loggedAt ?? 0))).toBe(today);
+    expect(isBackfilledCheckin(entry!)).toBe(true);
+  });
+});

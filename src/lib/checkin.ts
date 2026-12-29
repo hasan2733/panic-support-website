@@ -237,8 +237,16 @@ export interface PanicFields {
 }
 
 export interface DailyCheckIn {
-  /** Local date YYYY-MM-DD */
+  /** Local date YYYY-MM-DD the entry describes (its forDate, #500). */
   date: string;
+  /**
+   * When the entry was first actually logged (epoch ms, #500).
+   * A backfilled day keeps its real loggedAt, so history/report can
+   * say "logged later" instead of pretending it was recorded that
+   * day. Absent on pre-#500 entries: provenance then derives from
+   * createdAt (see checkinLoggedAt), never invented.
+   */
+  loggedAt?: number;
   sleepHours: number;
   /** Sleep quality, synced with the canonical sleep log for the date. */
   sleepQuality?: 'poor' | 'okay' | 'good' | 'great';
@@ -469,6 +477,52 @@ export function lastSevenCount(checkins: DailyCheckIn[], today: string): number 
 export function localDateKey(d = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Days a check-in may be backfilled: today and the 6 days before (#500). */
+export const CHECKIN_BACKFILL_DAYS = 7;
+
+/** Selectable check-in dates, today first, last {@link CHECKIN_BACKFILL_DAYS} days. */
+export function checkinSelectableDates(today: string): string[] {
+  return Array.from({ length: CHECKIN_BACKFILL_DAYS }, (_, i) =>
+    shiftDateKey(today, -i),
+  );
+}
+
+/**
+ * When an entry was first logged. Pre-#500 entries have no
+ * loggedAt; their createdAt is the honest first-logged time.
+ * Returns null when neither is a usable timestamp (unknown — the
+ * entry is then never claimed as same-day or backfilled).
+ */
+export function checkinLoggedAt(
+  checkin: Pick<DailyCheckIn, 'loggedAt' | 'createdAt'>,
+): number | null {
+  for (const value of [checkin.loggedAt, checkin.createdAt]) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return value;
+    }
+  }
+  return null;
+}
+
+/**
+ * True when the entry was first logged on a later local day than
+ * the day it describes. Unknown provenance is not backfilled.
+ */
+export function isBackfilledCheckin(
+  checkin: Pick<DailyCheckIn, 'date' | 'loggedAt' | 'createdAt'>,
+): boolean {
+  const loggedAt = checkinLoggedAt(checkin);
+  if (loggedAt === null || typeof checkin.date !== 'string') return false;
+  return localDateKey(new Date(loggedAt)) > checkin.date;
+}
+
+/** How many of these entries were logged later than their day (#500). */
+export function backfilledCheckinCount(
+  checkins: readonly DailyCheckIn[],
+): number {
+  return checkins.filter((c) => isBackfilledCheckin(c)).length;
 }
 
 export function shiftDateKey(date: string, days: number): string {

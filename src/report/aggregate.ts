@@ -17,6 +17,10 @@ export interface HalfComparison {
 
 export interface ReportData {
   daysLogged: number; daysInPeriod: number;
+  /** Of daysLogged, how many were logged later than their day (#500).
+   *  They count as answered for their date, but are named as
+   *  backfilled so denominators stay transparent. */
+  backfilledDays: number;
   moodMean: number | null; anxietyMean: number | null; anxietyPeakMean: number | null;
   sleepMean: number | null;
   /** Answered-day denominators, so every average can cite its n. */
@@ -146,6 +150,7 @@ export function aggregate(
   const approachAnswered = sorted.filter((c) => c.approach != null);
   return {
     daysLogged: sorted.length, daysInPeriod,
+    backfilledDays: sorted.filter((c) => c.backfilled).length,
     moodMean: mean(sorted.map((c) => c.mood)),
     anxietyMean: mean(sorted.map((c) => c.anxietyAvg)),
     anxietyPeakMean: mean(sorted.map((c) => c.anxietyPeak)),

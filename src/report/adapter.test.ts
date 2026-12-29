@@ -82,3 +82,29 @@ describe('toReportCheckin corrupt data', () => {
     expect(r.note).toBeUndefined();
   });
 });
+
+describe('backfill provenance in report (#500)', () => {
+  it('carries loggedAt/backfilled through and counts them separately', async () => {
+    const { aggregate } = await import('./aggregate');
+    const noon = (d: string) => new Date(`${d}T12:00:00`).getTime();
+    const backfilled = toReportCheckin({
+      ...base,
+      date: '2026-12-24',
+      loggedAt: noon('2026-12-28'),
+      createdAt: noon('2026-12-28'),
+    });
+    const sameDay = toReportCheckin({
+      ...base,
+      date: '2026-12-25',
+      loggedAt: noon('2026-12-25'),
+      createdAt: noon('2026-12-25'),
+    });
+    expect(backfilled.backfilled).toBe(true);
+    expect(backfilled.loggedAt).toBe(noon('2026-12-28'));
+    expect(sameDay.backfilled).toBe(false);
+    const d = aggregate([backfilled, sameDay], 7);
+    expect(d.daysLogged).toBe(2);
+    expect(d.backfilledDays).toBe(1);
+    expect(d.missedDays).toBe(5);
+  });
+});

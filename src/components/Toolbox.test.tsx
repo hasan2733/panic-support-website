@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import Toolbox, { type ToolboxTool } from './Toolbox';
-import { TOOLBOX_STORAGE_KEY } from '../lib/toolbox';
+import {
+  TOOLBOX_STORAGE_KEY,
+  clearToolboxCache,
+  readToolbox,
+} from '../lib/toolbox';
 import { LANGUAGE_STORAGE_KEY } from '../i18n/LanguageContext';
 
 const Icon = () => <svg aria-hidden="true" />;
@@ -25,15 +30,18 @@ function makeTools(actions: Record<string, () => void> = {}): ToolboxTool[] {
   }));
 }
 
-const stored = () => JSON.parse(localStorage.getItem(TOOLBOX_STORAGE_KEY) ?? 'null');
+// Pins are encrypted at rest (#512); read them back through the store.
+const stored = () => readToolbox();
 const pinnedOrder = () =>
   within(screen.getByTestId('toolbox'))
     .getAllByRole('listitem')
     .map((li) => li.textContent);
 
 describe('Toolbox', () => {
+  beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     localStorage.clear();
+    clearToolboxCache(null);
     localStorage.setItem(LANGUAGE_STORAGE_KEY, 'en');
   });
 

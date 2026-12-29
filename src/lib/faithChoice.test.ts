@@ -1,10 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import {
   FAITH_CHOICE_STORAGE_KEY,
+  clearFaithChoiceCache,
+  faithChoiceStorageKey,
   faithPromptSuffix,
+  flushFaithChoiceWrites,
   readFaithChoice,
+  readFaithChoiceAsync,
   writeFaithChoice,
 } from './faithChoice';
+
+beforeAll(() => installFakeIndexedDb());
 import {
   LOCAL_STORES,
   __resetActiveDataScopeForTests,
@@ -18,6 +25,8 @@ describe('faith choice storage (#350)', () => {
   beforeEach(() => {
     localStorage.clear();
     __resetActiveDataScopeForTests();
+    clearFaithChoiceCache(null);
+    clearFaithChoiceCache('user-a');
   });
 
   it('nothing is chosen by default, for guest or signed-in scope', () => {
@@ -34,7 +43,8 @@ describe('faith choice storage (#350)', () => {
     writeFaithChoice('christianity', 'user-a');
     expect(readFaithChoice('user-a')).toBe('christianity');
     expect(readFaithChoice(null)).toBe('hinduism');
-    expect(localStorage.getItem('psw_faith_choice_user-a')).toBe(
+    // Encrypted at rest (#512): never the plain choice string.
+    expect(localStorage.getItem('psw_faith_choice_user-a')).not.toBe(
       'christianity',
     );
 
@@ -45,12 +55,45 @@ describe('faith choice storage (#350)', () => {
     expect(localStorage.getItem(FAITH_CHOICE_STORAGE_KEY)).toBeNull();
   });
 
-  it('keeps the legacy Islamic opt-in in step, true only for Islam', () => {
+  it('never writes the plain legacy Islamic opt-in boolean (#512)', async () => {
     writeFaithChoice('islam', null);
-    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBe('true');
+    await flushFaithChoiceWrites(null);
+    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBeNull();
+    const raw = localStorage.getItem(FAITH_CHOICE_STORAGE_KEY);
+    expect(raw).toBeTruthy();
+    expect(raw).not.toContain('islam');
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    clearFaithChoiceCache(null);
+    expect(await readFaithChoiceAsync(null)).toBe('islam');
     writeFaithChoice('hinduism', null);
-    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBe('false');
+    await flushFaithChoiceWrites(null);
+    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBeNull();
+    expect(localStorage.getItem(FAITH_CHOICE_STORAGE_KEY)).not.toContain(
+      'hinduism',
+    );
     writeFaithChoice(null, null);
+    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBeNull();
+    expect(localStorage.getItem(FAITH_CHOICE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('migrates a pre-#512 plain choice and removes the legacy boolean', async () => {
+    localStorage.setItem(FAITH_CHOICE_STORAGE_KEY, 'christianity');
+    localStorage.setItem('psw_islamic_comfort_opt_in', 'false');
+    expect(readFaithChoice(null)).toBe('christianity');
+    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBeNull();
+    await flushFaithChoiceWrites(null);
+    const raw = localStorage.getItem(FAITH_CHOICE_STORAGE_KEY);
+    expect(raw).not.toContain('christianity');
+    clearFaithChoiceCache(null);
+    expect(await readFaithChoiceAsync(null)).toBe('christianity');
+  });
+
+  it('corrupt ciphertext reads as no choice, never a plain fallback (#512)', async () => {
+    const corrupt = JSON.stringify({ v: 1, iv: 'AAAA', data: 'AAAA' });
+    localStorage.setItem(FAITH_CHOICE_STORAGE_KEY, corrupt);
+    localStorage.setItem('psw_islamic_comfort_opt_in', 'true');
+    expect(await readFaithChoiceAsync(null)).toBeNull();
+    expect(localStorage.getItem(FAITH_CHOICE_STORAGE_KEY)).toBe(corrupt);
     expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBeNull();
   });
 
@@ -71,25 +114,31 @@ describe('faith choice storage (#350)', () => {
     expect(readFaithChoice(null)).toBeNull();
   });
 
-  it('is registered for export, import validation, wipe, and logout', async () => {
+  it('is registered for import validation, wipe, and logout; new exports omit it (#512)', async () => {
     const store = LOCAL_STORES.find((s) => s.id === 'faithChoice');
-    expect(store?.exportable).toBe(true);
+    expect(store?.kind).toBe('encrypted-faith-choice');
+    // A readable backup must not carry a plain faith choice.
+    expect(store?.exportable).toBe(false);
     expect(store?.clearOnWipe).toBe(true);
     expect(store?.clearOnLogout).toBe(true);
     expect(store?.key(null)).toBe(FAITH_CHOICE_STORAGE_KEY);
     expect(store?.key('user-a')).toBe('psw_faith_choice_user-a');
 
     writeFaithChoice('hinduism', 'user-a');
+    await flushFaithChoiceWrites('user-a');
     const local = await exportLocalData('user-a');
-    expect(local.faithChoice).toBe('hinduism');
-    expect(local.islamicComfortOptIn).toBe(false);
+    expect(local.faithChoice).toBeUndefined();
+    expect(local.islamicComfortOptIn).toBeUndefined();
+    expect(JSON.stringify(local)).not.toContain('hinduism');
 
-    // Import restores the choice and keeps the legacy boolean in step.
+    // An old plain backup still imports, into the encrypted store.
     localStorage.clear();
+    clearFaithChoiceCache('user-a');
     await importLocalData('user-a', { faithChoice: 'christianity' });
     expect(readFaithChoice('user-a')).toBe('christianity');
-    expect(localStorage.getItem('psw_islamic_comfort_opt_in_user-a')).toBe(
-      'false',
+    expect(localStorage.getItem('psw_islamic_comfort_opt_in_user-a')).toBeNull();
+    expect(localStorage.getItem(faithChoiceStorageKey('user-a'))).not.toContain(
+      'christianity',
     );
     // An old backup carrying only the boolean still restores Islam.
     await importLocalData('user-a', { islamicComfortOptIn: true });
@@ -169,6 +218,8 @@ describe('faith choice privacy promises (#510)', () => {
   beforeEach(() => {
     localStorage.clear();
     __resetActiveDataScopeForTests();
+    clearFaithChoiceCache(null);
+    clearFaithChoiceCache('user-a');
   });
   afterEach(() => {
     vi.unstubAllGlobals();

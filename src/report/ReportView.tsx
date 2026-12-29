@@ -23,6 +23,7 @@ const T = {
     ego: { CP: 'Critical Parent', NP: 'Nurturing Parent', A: 'Adult', FC: 'Free Child', AC: 'Adapted Child' },
     s: ['Overview', 'Patterns in your data', 'Gaps & missed days', 'Strengths & progress', 'Gentle next steps', 'Mood, anxiety & panic trend', 'Sleep', 'Time structuring (waking hours)', 'Egogram — ego-state energy', 'Panic analysis', 'Practice & exposure steps', 'Notes timeline (CBT, quick & other notes)', 'Drama Triangle practice', 'Sources — what is included and excluded', 'Notes & disclaimer'],
     logged: (a: number, b: number) => `Logged ${a} of ${b} days`,
+    loggedLater: (a: number, b: number) => `${a} of the ${b} logged days were filled in later (marked “logged later”, counted for the day they describe)`, 
     disclaimer: 'This is a self-reflection tool, not a diagnosis or treatment. It cannot tell you what condition you have. If panic or anxiety is disrupting your life, please talk to a qualified mental-health professional. If you ever feel you may harm yourself or have worrying physical symptoms, call 999 first (free, 24/7). To talk to someone, Kaan Pete Roi: 09612-119911, daily 3pm–3am (not 24/7; a normal call charge may apply). Patterns show things that tend to go together in logged data — correlation is not proof. Missing days are shown as missing, never as zero.',
     collecting: 'Still collecting — egogram bars need at least 5 answered days so one day does not mislead.',
     print: 'Print / Save as PDF', csv: 'Download CSV (this period)',
@@ -43,6 +44,7 @@ const T = {
     ego: { CP: 'সমালোচক অভিভাবক', NP: 'যত্নশীল অভিভাবক', A: 'প্রাপ্তবয়স্ক', FC: 'মুক্ত শিশু', AC: 'মানিয়ে চলা শিশু' },
     s: ['সারসংক্ষেপ', 'আপনার তথ্যের প্যাটার্ন', 'ফাঁক ও বাদ যাওয়া দিন', 'শক্তি ও অগ্রগতি', 'পরের ছোট পদক্ষেপ', 'মেজাজ, উদ্বেগ ও প্যানিকের ধারা', 'ঘুম', 'সময়-বিন্যাস (জেগে থাকা সময়)', 'ইগোগ্রাম — ইগো-স্টেটের শক্তি', 'প্যানিক বিশ্লেষণ', 'অনুশীলন ও এক্সপোজার ধাপ', 'নোটের ধারাবাহিকতা (CBT, ছোট নোট ও অন্যান্য)', 'Drama Triangle অনুশীলন', 'উৎস — কী আছে, কী নেই', 'নোট ও সতর্কবার্তা'],
     logged: (a: number, b: number) => `${b} দিনের মধ্যে ${a} দিন লগ করা হয়েছে`,
+    loggedLater: (a: number, b: number) => `লগ করা ${b} দিনের মধ্যে ${a} দিন পরে পূরণ করা হয়েছে (“পরে লেখা” হিসেবে চিহ্নিত, যে দিনের কথা সেই দিনের হিসেবেই গণনা করা)`, 
     disclaimer: 'এটি আত্ম-পর্যবেক্ষণের একটি টুল, কোনো রোগ নির্ণয় বা চিকিৎসা নয়। এটি দিয়ে আপনার কোনো অসুখ আছে কি না তা জানা যাবে না। প্যানিক বা উদ্বেগ আপনার জীবন ব্যাহত করলে একজন যোগ্য মানসিক স্বাস্থ্য পেশাদারের সঙ্গে কথা বলুন। নিজের ক্ষতি করার চিন্তা এলে বা উদ্বেগজনক শারীরিক লক্ষণ থাকলে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা)। কথা বলার জন্য কান পেতে রই: 09612-119911, প্রতিদিন বিকেল ৩টা–রাত ৩টা (২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)। প্যাটার্ন মানে লগ করা তথ্যে একসঙ্গে যেতে দেখা যাওয়া — এটি প্রমাণ নয়। অনুপস্থিত দিন অনুপস্থিত হিসেবেই দেখানো হয়, শূন্য হিসেবে নয়।',
     collecting: 'তথ্য জমা হচ্ছে — ইগোগ্রাম বার দেখাতে অন্তত ৫ দিনের উত্তর লাগবে, যাতে এক দিনের তথ্য বিভ্রান্ত না করে।',
     print: 'প্রিন্ট / PDF হিসেবে সংরক্ষণ', csv: 'CSV ডাউনলোড (এই সময়ের)',
@@ -135,6 +137,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
       {demo && <p className="demo-banner">{t.demo}</p>}
       <h1 id="report-title">{t.title}</h1>
       <p>{{ week: bn ? 'সাপ্তাহিক' : 'Weekly', month: bn ? 'মাসিক' : 'Monthly', year: bn ? 'বার্ষিক' : 'Yearly' }[period]} · {fd(start)} → {fd(end)} · {t.logged(d.daysLogged, d.daysInPeriod)}</p>
+      {d.backfilledDays > 0 && <p>{t.loggedLater(d.backfilledDays, d.daysLogged)}</p>}
       {status === 'guest' && <p>{t.guestNote}</p>}
       <p className="disclaimer">{t.disclaimer}</p>
       <div className="no-print report-actions">

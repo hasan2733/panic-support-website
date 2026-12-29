@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import {
   LEARNING_PROGRESS_EVENT,
   REVIEW_DECK_CAP,
@@ -14,12 +15,26 @@ import {
   recordMcqResult,
   saveLearningProgress,
   serializeLearningProgress,
+  clearLearningProgressCache,
+  flushLearningProgressWrites,
+  loadLearningProgressAsync,
   stepFontScale,
   updateReviewDeck,
 } from './learningProgress';
+import {
+  clearLocalData,
+  exportLocalData,
+  importLocalData,
+} from './dataStores';
+
+beforeAll(() => installFakeIndexedDb());
 
 describe('learning progress store', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    clearLearningProgressCache(null);
+    clearLearningProgressCache('user-a');
+  });
 
   it('marks sections read/unread and derives percent from real sections only', () => {
     let p = emptyLearningProgress();
@@ -96,7 +111,7 @@ describe('learning progress store', () => {
     expect(parsed.docs.bad).toBeUndefined();
   });
 
-  it('round-trips through export serialization and localStorage with a sync event', () => {
+  it('round-trips through export serialization and localStorage with a sync event', async () => {
     let p = markSectionRead(
       emptyLearningProgress(),
       'article:1',
@@ -112,10 +127,70 @@ describe('learning progress store', () => {
     saveLearningProgress(p);
     window.removeEventListener(LEARNING_PROGRESS_EVENT, listener);
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem(learningProgressStorageKey())).toContain(
-      'article:1',
-    );
+    // Encrypted at rest (#512): no plain doc ids in localStorage.
+    await flushLearningProgressWrites();
+    const raw = localStorage.getItem(learningProgressStorageKey());
+    expect(raw).toBeTruthy();
+    expect(raw).not.toContain('article:1');
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
     expect(loadLearningProgress()).toEqual(p);
+    clearLearningProgressCache(null);
+    expect(await loadLearningProgressAsync()).toEqual(p);
+  });
+
+  it('migrates legacy plain JSON; corrupt ciphertext is empty (#512)', async () => {
+    const legacy = markSectionRead(
+      emptyLearningProgress(),
+      'article:legacy',
+      'intro',
+      true,
+      7000,
+    );
+    localStorage.setItem(
+      learningProgressStorageKey(),
+      JSON.stringify(legacy),
+    );
+    expect(loadLearningProgress()).toEqual(legacy);
+    await flushLearningProgressWrites();
+    expect(localStorage.getItem(learningProgressStorageKey())).not.toContain(
+      'article:legacy',
+    );
+    const corrupt = JSON.stringify({ v: 1, iv: 'AAAA', data: 'AAAA' });
+    localStorage.setItem(learningProgressStorageKey(), corrupt);
+    clearLearningProgressCache(null);
+    expect(await loadLearningProgressAsync()).toEqual(emptyLearningProgress());
+    expect(localStorage.getItem(learningProgressStorageKey())).toBe(corrupt);
+  });
+
+  it('export/import round-trips; wipe/logout leave no residue (#512)', async () => {
+    const p = markSectionRead(
+      emptyLearningProgress(),
+      'article:1',
+      'abstract',
+      true,
+      5000,
+    );
+    saveLearningProgress(p, 'user-a');
+    await flushLearningProgressWrites('user-a');
+    const local = await exportLocalData('user-a');
+    expect(
+      (local.learningProgress as typeof p).docs['article:1'].readSectionIds,
+    ).toEqual(['abstract']);
+    await clearLocalData('user-a', { reason: 'logout' });
+    expect(localStorage.getItem(learningProgressStorageKey('user-a'))).toBeNull();
+    expect(await loadLearningProgressAsync('user-a')).toEqual(
+      emptyLearningProgress(),
+    );
+    await importLocalData('user-a', { learningProgress: p });
+    expect(
+      (await loadLearningProgressAsync('user-a')).docs['article:1']
+        .readSectionIds,
+    ).toEqual(['abstract']);
+    expect(
+      localStorage.getItem(learningProgressStorageKey('user-a')),
+    ).not.toContain('article:1');
+    await clearLocalData('user-a', { reason: 'wipe' });
+    expect(localStorage.getItem(learningProgressStorageKey('user-a'))).toBeNull();
   });
 
   it('survives corrupt stored JSON', () => {

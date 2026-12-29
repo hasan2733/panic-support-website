@@ -16,6 +16,7 @@ import {
   PLAN_MAX_STEPS,
   PLAN_STEPS,
   SUGGESTED_PLAN,
+  rehearsalSteps,
   cardVoiceLang,
   movePlanStep,
   togglePlanStep,
@@ -26,7 +27,7 @@ import {
 import { pickVoice, speakInSentences } from '../lib/speech';
 import { useCalmSetup } from '../hooks/useCalmSetup';
 import { Card, Chip, Field, GhostButton, PageHeader, PrimaryButton, Screen, SectionTitle, Switch } from './ui';
-import { CrisisPillStrip } from './CrisisPills';
+import { CrisisPillStrip, KaanPeteRoiPill } from './CrisisPills';
 import CalmCard from './CalmCard';
 import WakeLockToggle from './WakeLockToggle';
 import { IconCheck, IconClose, IconHeart, IconSpeaker } from './icons';
@@ -353,6 +354,276 @@ export function RecoveryPlanRunner({
   );
 }
 
+/** One-line "what this step is for" hint for rehearsal (#508). */
+function stepPurpose(step: PlanStepId, tr: (en: string, bn: string) => string): string {
+  switch (step) {
+    case 'orient':
+      return tr(
+        'This step is for reminding yourself where you are right now.',
+        'এই ধাপটি এখন আপনি কোথায় আছেন তা নিজেকে মনে করিয়ে দেওয়ার জন্য।',
+      );
+    case 'grounding':
+      return tr(
+        'This step is for bringing your attention back to your senses.',
+        'এই ধাপটি মনোযোগ আবার ইন্দ্রিয়ের দিকে ফিরিয়ে আনার জন্য।',
+      );
+    case 'breathing':
+      return tr(
+        'This step is for slowing your breathing down, gently.',
+        'এই ধাপটি ধীরে ধীরে শ্বাস ধীর করার জন্য।',
+      );
+    case 'non-breathing':
+      return tr(
+        'This step is for steadying yourself without focusing on breathing.',
+        'এই ধাপটি শ্বাসে মন না দিয়ে নিজেকে স্থির করার জন্য।',
+      );
+    case 'card':
+      return tr(
+        'This step is for showing someone nearby what you need, without speaking.',
+        'এই ধাপটি না বলে কাছের কাউকে আপনার প্রয়োজন দেখানোর জন্য।',
+      );
+    case 'contact':
+      return tr(
+        'This step is for reaching a person who can support you.',
+        'এই ধাপটি আপনাকে সাহায্য করতে পারেন এমন কারো সঙ্গে যোগাযোগের জন্য।',
+      );
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Calm-time rehearsal (#508)                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * "Practise my plan": walk the saved steps at a calm pace while
+ * steady, so the plan feels familiar before a hard moment. No
+ * score, streak, timer or completion percentage; skip or stop any
+ * time, and leaving for real help is one tap, never a failure.
+ * The end reflection is saved only on an explicit save tap.
+ * Works for guests and offline (device-local encrypted setup).
+ */
+export function PlanRehearsal({
+  setup,
+  onReachSomeone,
+  onSaveReflection,
+  onActiveChange,
+  sidebarExpanded = false,
+}: {
+  setup: CalmSetup;
+  onReachSomeone?: () => void;
+  onSaveReflection?: (step: PlanStepId) => boolean;
+  /** Expanded desktop sidebar already shows tel:999: the rehearsal
+   *  strip then hides at lg+ (Kaan Pete Roi pill remains), keeping
+   *  exactly one visible tel:999. */
+  sidebarExpanded?: boolean;
+  /** Lets the screen hide its own crisis strip while rehearsing,
+   *  so exactly one tel:999 stays visible (this one, first). */
+  onActiveChange?: (active: boolean) => void;
+}) {
+  const { tr } = useLanguage();
+  const steps = rehearsalSteps(setup);
+  const [index, setIndex] = useState<number | null>(null);
+  const [reflecting, setReflecting] = useState(false);
+  const [easiest, setEasiest] = useState<PlanStepId | null>(null);
+  const [reflectionSaved, setReflectionSaved] = useState(false);
+  const discreet = setup.discreet;
+  const largeText = setup.sensory.largeText;
+  const minimalWords = setup.sensory.minimalWords;
+
+  const setActive = (active: boolean) => onActiveChange?.(active);
+  const start = () => {
+    setIndex(0);
+    setReflecting(false);
+    setEasiest(null);
+    setReflectionSaved(false);
+    setActive(true);
+  };
+  const stop = () => {
+    setIndex(null);
+    setReflecting(false);
+    setActive(false);
+  };
+  const finishSteps = () => {
+    setIndex(null);
+    setReflecting(true);
+  };
+
+  if (index === null && !reflecting) {
+    return (
+      <div>
+        <p className="mb-3 text-sm leading-relaxed text-mist-300">
+          {discreet
+            ? tr(
+                'Practise your steps now, at an easy pace. Skip or stop any time.',
+                'এখন সহজ গতিতে আপনার ধাপগুলো অনুশীলন করুন। যেকোনো সময় বাদ দিন বা থামুন।',
+              )
+            : tr(
+                'Practise your plan now, while you feel steady, so it feels familiar in a hard moment. There is no score and no timer — skip or stop any time.',
+                'মন স্থির থাকতেই আপনার পরিকল্পনাটি অনুশীলন করুন, যাতে কঠিন মুহূর্তে এটি পরিচিত লাগে। কোনো স্কোর বা টাইমার নেই — যেকোনো সময় বাদ দিন বা থামুন।',
+              )}
+        </p>
+        {setup.rehearsalReflection && (
+          <p className="mb-3 text-sm text-mist-500">
+            {tr(
+              `Last time, “${stepLabel(setup.rehearsalReflection.step, tr)}” felt easiest.`,
+              `গতবার “${stepLabel(setup.rehearsalReflection.step, tr)}” সবচেয়ে সহজ লেগেছিল।`,
+            )}
+          </p>
+        )}
+        {reflectionSaved && (
+          <p role="status" className="mb-3 text-sm font-medium text-glow-300">
+            {tr(
+              'Reflection saved on this device.',
+              'ভাবনাটি এই ডিভাইসে সংরক্ষিত হয়েছে।',
+            )}
+          </p>
+        )}
+        <PrimaryButton onClick={start}>
+          {discreet
+            ? tr('Practise', 'অনুশীলন করুন')
+            : tr('Practise my plan', 'আমার পরিকল্পনা অনুশীলন করুন')}
+        </PrimaryButton>
+      </div>
+    );
+  }
+
+  // Crisis help stays reachable from every rehearsal step: the
+  // strip (999 first, Kaan Pete Roi daily 3pm–3am) plus a direct
+  // "Reach someone" tap. Leaving for real help is never failure.
+  const helpRow = (
+    <div className="mt-5 space-y-2 border-t border-night-700/70 pt-4">
+      <CrisisPillStrip className={sidebarExpanded ? 'lg:hidden' : ''} />
+      {sidebarExpanded && (
+        <div className="hidden lg:block">
+          <KaanPeteRoiPill compact />
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {onReachSomeone && (
+          <GhostButton onClick={onReachSomeone}>
+            {tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')}
+          </GhostButton>
+        )}
+        <span className="text-xs leading-relaxed text-mist-500">
+          {tr(
+            'Need real help now? Use these — stopping rehearsal for help is always okay.',
+            'এখনই আসল সাহায্য দরকার? এগুলো ব্যবহার করুন — সাহায্যের জন্য অনুশীলন থামানো সবসময় ঠিক আছে।',
+          )}
+        </span>
+      </div>
+    </div>
+  );
+
+  if (reflecting) {
+    return (
+      <div>
+        <h3 className="font-display text-xl text-mist-50">
+          {tr('Which step felt easiest?', 'কোন ধাপটি সবচেয়ে সহজ লেগেছে?')}
+        </h3>
+        <p className="mt-2 text-sm leading-relaxed text-mist-300">
+          {tr(
+            'Optional, and only for you. Nothing is saved unless you tap save.',
+            'ঐচ্ছিক, আর শুধু আপনার জন্য। সংরক্ষণে স্পর্শ না করলে কিছুই সংরক্ষিত হবে না।',
+          )}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {steps.map((step) => (
+            <Chip
+              key={step}
+              active={easiest === step}
+              onClick={() => setEasiest(step)}
+            >
+              {stepLabel(step, tr)}
+            </Chip>
+          ))}
+        </div>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <PrimaryButton
+            onClick={() => {
+              if (easiest && onSaveReflection) {
+                setReflectionSaved(onSaveReflection(easiest));
+              }
+              stop();
+            }}
+          >
+            {easiest
+              ? tr('Save reflection', 'ভাবনা সংরক্ষণ করুন')
+              : tr('Finish without saving', 'সংরক্ষণ ছাড়া শেষ করুন')}
+          </PrimaryButton>
+          <GhostButton onClick={stop}>
+            {tr('Not now', 'এখন নয়')}
+          </GhostButton>
+        </div>
+        {helpRow}
+      </div>
+    );
+  }
+
+  const step = steps[index as number];
+  const last = index === steps.length - 1;
+  return (
+    <div data-reduced-motion={setup.sensory.reduceMotion || undefined}>
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-glow-400">
+        {discreet
+          ? tr('Practise', 'অনুশীলন')
+          : tr('Practising while calm', 'শান্ত থাকতে অনুশীলন')}
+      </p>
+      <h3
+        className={`mt-1 font-display text-mist-50 ${largeText ? 'text-2xl' : 'text-xl'}`}
+      >
+        {stepLabel(step, tr)}
+      </h3>
+      <p
+        className={`mt-2 leading-relaxed text-mist-300 ${largeText ? 'text-lg' : ''}`}
+      >
+        {stepPurpose(step, tr)}
+      </p>
+      {!minimalWords && (
+        <p
+          aria-live="polite"
+          className={`mt-2 leading-relaxed text-mist-500 ${largeText ? 'text-lg' : ''}`}
+        >
+          {stepBody(step, tr)}
+        </p>
+      )}
+      {step === 'card' && (
+        <div className="mt-4">
+          <CommunicationCard setup={setup} />
+        </div>
+      )}
+      {step === 'non-breathing' && (
+        <div className="mt-4">
+          <NonBreathingPath />
+        </div>
+      )}
+      <div className="mt-5 flex flex-wrap gap-2">
+        {(index as number) > 0 && (
+          <GhostButton onClick={() => setIndex((index as number) - 1)}>
+            {tr('Back', 'পেছনে')}
+          </GhostButton>
+        )}
+        {!last && (
+          <PrimaryButton onClick={() => setIndex((index as number) + 1)}>
+            {tr('Next step', 'পরের ধাপ')}
+          </PrimaryButton>
+        )}
+        {!last && (
+          <GhostButton onClick={() => setIndex((index as number) + 1)}>
+            {tr('Skip', 'বাদ দিন')}
+          </GhostButton>
+        )}
+        {last && (
+          <PrimaryButton onClick={finishSteps}>
+            {tr('Finish practising', 'অনুশীলন শেষ করুন')}
+          </PrimaryButton>
+        )}
+        <GhostButton onClick={stop}>{tr('Stop here', 'এখানেই থামুন')}</GhostButton>
+      </div>
+      {helpRow}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Setup screen                                                        */
 /* ------------------------------------------------------------------ */
@@ -390,6 +661,7 @@ export default function CalmSetupScreen({
     if (!draftDirtyRef.current) setDraftCard(setup.cardMessage);
   }, [setup.cardMessage]);
   const [saved, setSaved] = useState(false);
+  const [rehearsing, setRehearsing] = useState(false);
   const savedTimer = useRef<number | null>(null);
 
   const flashSaved = () => {
@@ -423,7 +695,11 @@ export default function CalmSetupScreen({
       />
       {/* Hidden at lg+ only when the expanded sidebar already displays tel:999;
           remains visible on mobile (< lg) and when the desktop sidebar is collapsed. */}
-      <CrisisPillStrip className={sidebarExpanded ? 'mb-4 lg:hidden' : 'mb-4'} />
+      {/* While rehearsing, the rehearsal itself renders the crisis
+          strip on every step, so exactly one tel:999 is visible. */}
+      {!rehearsing && (
+        <CrisisPillStrip className={sidebarExpanded ? 'mb-4 lg:hidden' : 'mb-4'} />
+      )}
 
       {/* My Calm Card (#213) first: one tap from the Dashboard hero
           lands here with the card at the top. */}
@@ -493,6 +769,20 @@ export default function CalmSetupScreen({
           </label>
           <div className="mt-5 border-t border-night-700/70 pt-4">
             <RecoveryPlanRunner setup={setup} showEmergencyLink={false} />
+          </div>
+          <div className="mt-5 border-t border-night-700/70 pt-4">
+            <PlanRehearsal
+              setup={setup}
+              onReachSomeone={onEmergency}
+              onActiveChange={setRehearsing}
+              sidebarExpanded={sidebarExpanded}
+              onSaveReflection={(step) =>
+                change({
+                  ...setup,
+                  rehearsalReflection: { step, savedAt: Date.now() },
+                })
+              }
+            />
           </div>
         </Card>
 

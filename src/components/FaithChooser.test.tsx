@@ -1,5 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
+import {
+  clearFaithChoiceCache,
+  flushFaithChoiceWrites,
+} from '../lib/faithChoice';
 import { IslamicComfortProvider } from '../context/IslamicComfortContext';
 import FaithChooser from './FaithChooser';
 import FaithPathSection from './FaithPathSection';
@@ -15,8 +20,11 @@ function renderChooser() {
 const radios = () => screen.getAllByRole('radio') as HTMLInputElement[];
 
 describe('neutral faith chooser (#350)', () => {
+  beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     localStorage.clear();
+    // Encrypted store (#512) caches in memory; drop it between tests.
+    clearFaithChoiceCache(null);
   });
 
   it('offers four equal options with nothing pre-selected', () => {
@@ -39,18 +47,21 @@ describe('neutral faith chooser (#350)', () => {
     expect(localStorage.getItem('psw_faith_choice')).toBeNull();
   });
 
-  it('selecting, changing, and clearing updates device storage', () => {
+  it('selecting, changing, and clearing updates device storage', async () => {
     renderChooser();
     fireEvent.click(screen.getByRole('radio', { name: /Hinduism/ }));
     expect(screen.getByRole('radio', { name: /Hinduism/ })).toBeChecked();
-    expect(localStorage.getItem('psw_faith_choice')).toBe('hinduism');
-    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBe('false');
+    // Encrypted at rest (#512); legacy plain boolean never written.
+    await flushFaithChoiceWrites(null);
+    expect(localStorage.getItem('psw_faith_choice')).not.toContain('hinduism');
+    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBeNull();
 
     fireEvent.click(screen.getByRole('radio', { name: /Islam/ }));
     expect(screen.getByRole('radio', { name: /Islam/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /Hinduism/ })).not.toBeChecked();
-    expect(localStorage.getItem('psw_faith_choice')).toBe('islam');
-    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBe('true');
+    await flushFaithChoiceWrites(null);
+    expect(localStorage.getItem('psw_faith_choice')).not.toContain('islam');
+    expect(localStorage.getItem('psw_islamic_comfort_opt_in')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear my choice' }));
     expect(radios().every((r) => !r.checked)).toBe(true);

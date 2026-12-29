@@ -29,6 +29,7 @@ import {
   faithChoiceStorageKey,
   legacyIslamicComfortStorageKey,
   readFaithChoice,
+  readFaithChoiceState,
   writeFaithChoice,
   type FaithChoice,
 } from '../lib/faithChoice';
@@ -47,6 +48,10 @@ export const islamicComfortStorageKey = (
 interface FaithChoiceValue {
   /** Null until the user self-selects; nothing is pre-selected. */
   faithChoice: FaithChoice | null;
+  /** True while an encrypted saved choice is still decrypting (#512):
+   *  faithChoice reads null meanwhile — never a guessed/pre-selected
+   *  path — and the chooser disables input until it lands. */
+  faithChoicePending: boolean;
   setFaithChoice: (choice: FaithChoice | null) => void;
   /** Back-compat: true only when the chosen path is Islam. */
   optedIn: boolean;
@@ -62,15 +67,14 @@ export function readIslamicComfortOptIn(
 }
 
 export function IslamicComfortProvider({ children }: { children: ReactNode }) {
-  const [faithChoice, setFaithChoiceState] = useState<FaithChoice | null>(() =>
-    readFaithChoice(),
-  );
+  const [choiceState, setChoiceState] = useState(() => readFaithChoiceState());
+  const faithChoice = choiceState.choice;
 
   // Account switch / sign-out, cross-tab change, delete-all, or an
   // import: re-read the current scope's choice so a previous
   // account's (or a deleted) choice never carries over.
   useEffect(() => {
-    const refresh = () => setFaithChoiceState(readFaithChoice());
+    const refresh = () => setChoiceState(readFaithChoiceState());
     const onStorage = (e: StorageEvent) => {
       if (
         e.key === null ||
@@ -92,7 +96,7 @@ export function IslamicComfortProvider({ children }: { children: ReactNode }) {
 
   const setFaithChoice = useCallback((next: FaithChoice | null) => {
     writeFaithChoice(next);
-    setFaithChoiceState(next);
+    setChoiceState({ choice: next, pending: false });
   }, []);
 
   const setOptedIn = useCallback(
@@ -110,6 +114,7 @@ export function IslamicComfortProvider({ children }: { children: ReactNode }) {
     <IslamicComfortContext.Provider
       value={{
         faithChoice,
+        faithChoicePending: choiceState.pending,
         setFaithChoice,
         optedIn: faithChoice === 'islam',
         setOptedIn,
@@ -125,9 +130,11 @@ export function useIslamicComfort(): FaithChoiceValue {
   if (value) return value;
   // Safe fallback for isolated renders/tests: nothing chosen by
   // default, and picking a path still records it on this device.
-  const faithChoice = readFaithChoice();
+  const { choice: faithChoice, pending: faithChoicePending } =
+    readFaithChoiceState();
   return {
     faithChoice,
+    faithChoicePending,
     setFaithChoice: (next: FaithChoice | null) => writeFaithChoice(next),
     optedIn: faithChoice === 'islam',
     setOptedIn: (next: boolean) => {

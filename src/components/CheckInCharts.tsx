@@ -8,6 +8,7 @@ import {
   EGO_STATES,
   TIME_CATEGORIES,
   dailyEgoMeans,
+  isBackfilledCheckin,
   localDateKey,
   rollingEgo,
   shiftDateKey,
@@ -314,7 +315,14 @@ export function CheckInTable({
           <tbody>
             {sorted.map((c) => (
               <tr key={c.date} className="sm:border-b sm:border-night-800/60">
-                <td data-row-header="true" className="py-2 pr-2 font-semibold text-mist-300">{c.date}</td>
+                <td data-row-header="true" className="py-2 pr-2 font-semibold text-mist-300">
+                  {c.date}
+                  {isBackfilledCheckin(c) && (
+                    <span className="ml-1.5 rounded-full bg-night-800 px-2 py-0.5 text-[10px] font-semibold text-mist-400">
+                      {L(lang, 'logged later', 'পরে লেখা')}
+                    </span>
+                  )}
+                </td>
                 <td data-label={L(lang, 'Sleep', 'ঘুম')} className="py-2 pr-2">
                   {L(lang, `${c.sleepHours}h`, `${c.sleepHours}ঘ`)}
                 </td>

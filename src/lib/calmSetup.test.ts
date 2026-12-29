@@ -282,3 +282,72 @@ describe('My Calm Card in the calm setup store (#213)', () => {
     });
   });
 });
+
+describe('rehearsal steps + reflection (#508)', () => {
+  it('follows saved order; suggested plan when none saved', async () => {
+    const { rehearsalSteps, SUGGESTED_PLAN } = await import('./calmSetup');
+    expect(rehearsalSteps(structuredClone(DEFAULT_CALM_SETUP))).toEqual([
+      ...SUGGESTED_PLAN,
+    ]);
+    expect(
+      rehearsalSteps({
+        ...structuredClone(DEFAULT_CALM_SETUP),
+        plan: ['contact', 'orient'],
+      }),
+    ).toEqual(['contact', 'orient']);
+  });
+
+  it('breathing opt-out replaces/drops breathing, never pushes it', async () => {
+    const { rehearsalSteps } = await import('./calmSetup');
+    expect(
+      rehearsalSteps({
+        ...structuredClone(DEFAULT_CALM_SETUP),
+        plan: ['orient', 'breathing', 'contact'],
+        preferNonBreathing: true,
+      }),
+    ).toEqual(['orient', 'non-breathing', 'contact']);
+    expect(
+      rehearsalSteps({
+        ...structuredClone(DEFAULT_CALM_SETUP),
+        plan: ['non-breathing', 'breathing', 'contact'],
+        preferNonBreathing: true,
+      }),
+    ).toEqual(['non-breathing', 'contact']);
+  });
+
+  it('reflection sanitizes and round-trips through export/import', async () => {
+    const { sanitizeCalmSetup } = await import('./calmSetup');
+    expect(
+      sanitizeCalmSetup({
+        rehearsalReflection: { step: 'grounding', savedAt: 123 },
+      }).rehearsalReflection,
+    ).toEqual({ step: 'grounding', savedAt: 123 });
+    expect(
+      sanitizeCalmSetup({ rehearsalReflection: { step: 'nope' } })
+        .rehearsalReflection,
+    ).toBeNull();
+    saveCalmSetup(
+      {
+        ...structuredClone(DEFAULT_CALM_SETUP),
+        rehearsalReflection: { step: 'card', savedAt: 456 },
+      },
+      'uid-1',
+    );
+    await flushCalmSetupWrites('uid-1');
+    const local = await exportLocalData('uid-1');
+    expect(
+      (local.calmSetup as { rehearsalReflection?: unknown })
+        .rehearsalReflection,
+    ).toEqual({ step: 'card', savedAt: 456 });
+    await importLocalData('uid-2', {
+      calmSetup: {
+        ...structuredClone(DEFAULT_CALM_SETUP),
+        rehearsalReflection: { step: 'orient', savedAt: 789 },
+      },
+    });
+    expect((await readCalmSetupAsync('uid-2')).rehearsalReflection).toEqual({
+      step: 'orient',
+      savedAt: 789,
+    });
+  });
+});

@@ -7,7 +7,7 @@
  * sections start off, and the copy says a sent card cannot be
  * taken back.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { SafetyPlanFields } from '../lib/safetyPlan';
 import { copyTextToClipboard } from '../lib/safetyPlan';
@@ -27,7 +27,7 @@ import {
   type SummaryCardInput,
   type SummaryCardSections,
 } from '../lib/shareCard';
-import { readToolbox, type ToolId } from '../lib/toolbox';
+import { readToolbox, subscribeToolbox, type ToolId } from '../lib/toolbox';
 import type { TrustedContact } from '../types';
 import { Card, GhostButton } from './ui';
 
@@ -79,6 +79,10 @@ export default function ShareCards({
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
+  // Toolbox pins are encrypted at rest (#512) and may decrypt after
+  // first render; recompute the summary when they land.
+  const [toolboxTick, setToolboxTick] = useState(0);
+  useEffect(() => subscribeToolbox(() => setToolboxTick((n) => n + 1)), []);
   const chosenContact =
     trustedList.find((c) => c.id === contactId) ?? null;
   const summaryInput: SummaryCardInput = useMemo(
@@ -92,7 +96,8 @@ export default function ShareCards({
         : null,
       sections,
     }),
-    [plan, uid, language, chosenContact, sections],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [plan, uid, language, chosenContact, sections, toolboxTick],
   );
   const summaryPreview = buildSummaryCardText(summaryInput, language);
   const carePreview = buildCarePartnerText(care, language);

@@ -149,6 +149,9 @@ export type LocalStoreKind =
   | 'encrypted-guest-safety-plan'
   | 'encrypted-calm-setup'
   | 'encrypted-drama-reflections'
+  | 'encrypted-faith-choice'
+  | 'encrypted-toolbox'
+  | 'encrypted-learning-progress'
   | 'pending-sync'
   | 'json'
   | 'string'
@@ -300,10 +303,11 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
-    // Parallel store (lib/learningProgress.ts): versioned JSON object,
-    // guest keeps the base key (scopedKey convention of that module).
+    // Parallel store (lib/learningProgress.ts): AES-GCM encrypted
+    // envelope (#512) under the historical scoped key; legacy plain
+    // JSON migrates on read.
     id: 'learningProgress',
-    kind: 'json',
+    kind: 'encrypted-learning-progress',
     key: guestBase('psw_learning_progress_v1'),
     exportable: true,
     clearOnWipe: true,
@@ -322,22 +326,28 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Legacy pre-#350 opt-in boolean: plain religious-belief data.
+    // Never written or exported again (#512); registered so wipe /
+    // logout remove any residue and old backups still import.
     id: 'islamicComfortOptIn',
     kind: 'boolean',
     key: guestBase('psw_islamic_comfort_opt_in'),
-    exportable: true,
+    exportable: false,
     clearOnWipe: true,
     clearOnLogout: true,
   },
   {
     // Self-selected faith/reflection path (#350, lib/faithChoice.ts):
     // device-local only, never synced to Firestore (unlike the
-    // faithNotes a signed-in user explicitly saves). Registered so
-    // export/import/delete-all/logout cover the choice itself.
+    // faithNotes a signed-in user explicitly saves), AES-GCM
+    // encrypted at rest (#512). Not exportable: a readable backup
+    // file must not carry a plain faith choice (companionChoice
+    // precedent); old plain backups still import into the encrypted
+    // store. Registered so import/delete-all/logout cover it.
     id: 'faithChoice',
-    kind: 'string',
+    kind: 'encrypted-faith-choice',
     key: guestBase('psw_faith_choice'),
-    exportable: true,
+    exportable: false,
     clearOnWipe: true,
     clearOnLogout: true,
   },
@@ -487,8 +497,11 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Pinned tools (lib/toolbox.ts): AES-GCM encrypted envelope
+    // (#512) under the historical scoped key; legacy plain JSON
+    // migrates on read.
     id: 'toolbox',
-    kind: 'json',
+    kind: 'encrypted-toolbox',
     key: guestBase('psw_toolbox'),
     exportable: true,
     clearOnWipe: true,
@@ -928,6 +941,11 @@ export async function clearMemoryCaches(
     ),
     import('./journalDraft').then((m) => m.clearJournalDraftCache(scope)),
     import('./calmSetup').then((m) => m.clearCalmSetupCache(scope)),
+    import('./faithChoice').then((m) => m.clearFaithChoiceCache(scope)),
+    import('./toolbox').then((m) => m.clearToolboxCache(scope)),
+    import('./learningProgress').then((m) =>
+      m.clearLearningProgressCache(scope),
+    ),
     import('./dramaReflectionStore').then((m) =>
       m.clearDramaReflectionCache(scope),
     ),
@@ -1109,6 +1127,7 @@ export async function clearLocalData(
     window.dispatchEvent(new Event('psw-companion-choice-changed'));
     window.dispatchEvent(new Event('psw-coping-feedback-changed'));
     window.dispatchEvent(new Event('psw-calm-setup-changed'));
+    window.dispatchEvent(new Event('psw-toolbox-changed'));
   } catch {
     /* non-DOM */
   }
@@ -1417,6 +1436,8 @@ const COLLECTION_SCHEMAS: Record<
       note: { type: 'string' },
       sleepQuality: { type: 'string', enum: ['poor', 'okay', 'good', 'great'] },
       timezone: { type: 'string' },
+      // First-logged provenance for honest backfill (#500).
+      loggedAt: { type: 'number', min: 0 },
       updatedAt: { type: 'number', min: 0 },
     },
   },
@@ -2065,6 +2086,27 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       for (const field of ['preferNonBreathing', 'discreet'] as const) {
         if (v[field] !== undefined && typeof v[field] !== 'boolean') bad();
       }
+      if (v.rehearsalReflection !== undefined && v.rehearsalReflection !== null) {
+        if (!isPlainObject(v.rehearsalReflection)) bad();
+        const reflection = v.rehearsalReflection as Record<string, unknown>;
+        if (
+          typeof reflection.step !== 'string' ||
+          ![
+            'orient',
+            'grounding',
+            'breathing',
+            'non-breathing',
+            'card',
+            'contact',
+          ].includes(reflection.step) ||
+          (reflection.savedAt !== undefined &&
+            (typeof reflection.savedAt !== 'number' ||
+              !Number.isFinite(reflection.savedAt) ||
+              reflection.savedAt < 0))
+        ) {
+          bad();
+        }
+      }
       if (v.sensory !== undefined) {
         if (!isPlainObject(v.sensory)) bad();
         for (const field of [
@@ -2087,8 +2129,35 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       }
       return;
     }
+    case 'encrypted-faith-choice': {
+      // Only old plain backups carry this (new exports omit it);
+      // the value must still be one of the four self-selected paths.
+      if (
+        typeof value !== 'string' ||
+        !['islam', 'hinduism', 'christianity', 'secular'].includes(value)
+      ) {
+        bad();
+      }
+      return;
+    }
+    case 'encrypted-toolbox': {
+      if (
+        !Array.isArray(value) ||
+        value.length > 1000 ||
+        value.some((v) => typeof v !== 'string')
+      ) {
+        bad();
+      }
+      return;
+    }
+    case 'encrypted-learning-progress': {
+      if (!isPlainObject(value)) bad();
+      const v = value as Record<string, unknown>;
+      if (v.docs !== undefined && !isPlainObject(v.docs)) bad();
+      return;
+    }
     case 'json': {
-      if (store.id === 'toolbox' || store.id === 'dramaRecent') {
+      if (store.id === 'dramaRecent') {
         if (
           !Array.isArray(value) ||
           value.length > 1000 ||
@@ -2267,7 +2336,10 @@ export function validateBackup(data: unknown): ValidatedBackup {
   }
   if (isPlainObject(data.local)) {
     const byId = new Map(
-      LOCAL_STORES.filter((s) => s.exportable).map((s) => [s.id, s]),
+      LOCAL_STORES.filter(
+        (s) =>
+          s.exportable || s.id === 'faithChoice' || s.id === 'islamicComfortOptIn',
+      ).map((s) => [s.id, s]),
     );
     for (const [rawK, v] of Object.entries(data.local)) {
       // Older exports registered the guest motivational prefs twice;
@@ -2510,6 +2582,34 @@ export async function exportLocalDataWithReport(
             failedStores.push(store.id);
           break;
         }
+        case 'encrypted-toolbox': {
+          const { readToolboxAsync, decryptToolbox } =
+            await import('./toolbox');
+          const pinned = await readToolboxAsync(scope);
+          if (pinned.length) out[store.id] = pinned;
+          else if (
+            !(await isReadable(readRaw(store.key(scope)), decryptToolbox))
+          )
+            failedStores.push(store.id);
+          break;
+        }
+        case 'encrypted-learning-progress': {
+          const {
+            loadLearningProgressAsync,
+            decryptLearningProgress,
+          } = await import('./learningProgress');
+          const progress = await loadLearningProgressAsync(scope);
+          if (Object.keys(progress.docs).length || progress.fontScale !== 1) {
+            out[store.id] = progress;
+          } else if (
+            !(await isReadable(
+              readRaw(store.key(scope)),
+              decryptLearningProgress,
+            ))
+          )
+            failedStores.push(store.id);
+          break;
+        }
         case 'active-slot': {
           // Model lives in the active slot while this scope is active,
           // otherwise in its per-scope stash.
@@ -2596,11 +2696,20 @@ export async function importLocalData(
       continue;
     }
     const store = byId.get(id);
-    if (store?.exportable) validateLocalValue(store, value);
+    if (
+      store?.exportable ||
+      id === 'faithChoice' ||
+      id === 'islamicComfortOptIn'
+    ) {
+      validateLocalValue(store as LocalStore, value);
+    }
   }
   for (const [id, value] of Object.entries(local)) {
     const store = byId.get(id);
-    if (!store || !store.exportable) continue;
+    // faithChoice / islamicComfortOptIn are not exportable any more
+    // (#512) but old plain backups carrying them still import, into
+    // the encrypted store; the tail below applies them.
+    if (!store || (!store.exportable && id !== 'faithChoice' && id !== 'islamicComfortOptIn')) continue;
     // Guest-only stores (key null for a uid) are not adopted into an
     // account on import, matching the registry scoping rule.
     if (!store.key(scope)) continue;
@@ -2623,7 +2732,26 @@ export async function importLocalData(
           if ((deleted[date] ?? 0) > updatedAt) continue; // deleted: no resurrect
           const cur = merged.get(date);
           if (!cur || updatedAt >= (cur.updatedAt ?? 0)) {
-            merged.set(date, row as never);
+            // Same forDate on two devices: newer updatedAt wins the
+            // content, but loggedAt keeps the earliest known
+            // first-logged time (#500 provenance never moves later).
+            const loggedCandidates = [
+              cur?.loggedAt ?? cur?.createdAt,
+              typeof row.loggedAt === 'number'
+                ? row.loggedAt
+                : typeof row.createdAt === 'number'
+                  ? row.createdAt
+                  : undefined,
+            ].filter(
+              (v): v is number =>
+                typeof v === 'number' && Number.isFinite(v) && v > 0,
+            );
+            merged.set(date, {
+              ...row,
+              ...(loggedCandidates.length
+                ? { loggedAt: Math.min(...loggedCandidates) }
+                : {}),
+            } as never);
           }
         }
         await writeLocalCheckIns(
@@ -2879,6 +3007,49 @@ export async function importLocalData(
         applied.push(id);
         break;
       }
+      case 'encrypted-toolbox': {
+        if (!Array.isArray(value))
+          fail('The toolbox data in the backup is malformed.');
+        // Written back through the encrypted store, never raw JSON.
+        const { saveToolbox, flushToolboxWrites } = await import('./toolbox');
+        saveToolbox(value as never, scope);
+        await flushToolboxWrites(scope);
+        applied.push(id);
+        break;
+      }
+      case 'encrypted-learning-progress': {
+        if (!isRecord(value))
+          fail('The learning progress in the backup is malformed.');
+        // Merge per-document progress; newer updatedAt wins per doc.
+        // Written back through the encrypted store, never raw JSON.
+        const learning = await import('./learningProgress');
+        const existing = await learning.loadLearningProgressAsync(scope);
+        const imported = learning.parseLearningProgress(value);
+        const docs = { ...existing.docs };
+        for (const [docId, doc] of Object.entries(imported.docs)) {
+          const cur = docs[docId];
+          if (!cur || doc.updatedAt >= cur.updatedAt) docs[docId] = doc;
+        }
+        learning.saveLearningProgress(
+          { ...existing, fontScale: imported.fontScale, docs },
+          scope,
+        );
+        await learning.flushLearningProgressWrites(scope);
+        applied.push(id);
+        break;
+      }
+      case 'encrypted-faith-choice':
+      case 'boolean': {
+        // Applied in the tail below (faith choice + legacy boolean
+        // together, whichever the old backup carried).
+        if (id === 'faithChoice' || id === 'islamicComfortOptIn') break;
+        writeRaw(
+          store.key(scope),
+          String(value === true || value === 'true' || value === 1),
+        );
+        applied.push(id);
+        break;
+      }
       case 'json': {
         if (id === 'calmSkillsPath' && isRecord(value)) {
           // Union-merge completed days so backup imports never drop progress.
@@ -2920,37 +3091,6 @@ export async function importLocalData(
               lastOpenedDay: value.lastOpenedDay ?? existing.lastOpenedDay ?? null,
             }),
           );
-        } else if (id === 'learningProgress' && isRecord(value)) {
-          // Merge per-document progress; newer updatedAt wins per doc.
-          const raw = readRaw(store.key(scope));
-          let existing: Record<string, unknown> = {};
-          try {
-            const parsed: unknown = raw ? JSON.parse(raw) : {};
-            if (isRecord(parsed)) existing = parsed;
-          } catch {
-            /* start fresh */
-          }
-          const docs: Record<string, unknown> = {
-            ...(isRecord(existing.docs) ? existing.docs : {}),
-          };
-          if (isRecord(value.docs)) {
-            for (const [docId, doc] of Object.entries(value.docs)) {
-              const cur = docs[docId];
-              const curAt =
-                isRecord(cur) && typeof cur.updatedAt === 'number'
-                  ? cur.updatedAt
-                  : 0;
-              const newAt =
-                isRecord(doc) && typeof doc.updatedAt === 'number'
-                  ? doc.updatedAt
-                  : 0;
-              if (!cur || newAt >= curAt) docs[docId] = doc;
-            }
-          }
-          writeRaw(
-            store.key(scope),
-            JSON.stringify({ ...existing, ...value, docs }),
-          );
         } else if (id === 'dramaReflections' && Array.isArray(value)) {
           // Drama reflections merge by entry id; other JSON prefs overwrite.
           const raw = readRaw(store.key(scope));
@@ -2978,13 +3118,6 @@ export async function importLocalData(
         applied.push(id);
         break;
       }
-      case 'boolean':
-        writeRaw(
-          store.key(scope),
-          String(value === true || value === 'true' || value === 1),
-        );
-        applied.push(id);
-        break;
       case 'active-slot':
         if (typeof value === 'string') {
           writeRaw(store.key(scope), value);
@@ -3021,24 +3154,23 @@ export async function importLocalData(
     await coping.flushCopingFeedbackWrites(scope);
     if (!applied.includes('copingFeedback')) applied.push('copingFeedback');
   }
-  // Keep the #350 faith choice and the legacy Islamic opt-in in
-  // step after a restore, whichever of the two the backup carried
-  // (an old backup has only the boolean; a new one has both).
+  // Restore the #350 faith choice from an old plain backup,
+  // whichever of the two fields it carried (the choice itself, or
+  // only the legacy Islamic opt-in boolean). It lands in the
+  // encrypted store (#512); the plain legacy boolean is removed,
+  // never rewritten. New exports omit both fields entirely.
   if ('faithChoice' in local && typeof local.faithChoice === 'string') {
-    writeRaw(
-      scopedKey('psw_islamic_comfort_opt_in', scope),
-      String(local.faithChoice === 'islam'),
-    );
+    const { writeFaithChoice, flushFaithChoiceWrites } =
+      await import('./faithChoice');
+    writeFaithChoice(local.faithChoice as never, scope);
+    await flushFaithChoiceWrites(scope);
+    if (!applied.includes('faithChoice')) applied.push('faithChoice');
   } else if ('islamicComfortOptIn' in local) {
-    if (local.islamicComfortOptIn === true) {
-      writeRaw(scopedKey('psw_faith_choice', scope), 'islam');
-    } else {
-      try {
-        localStorage.removeItem(scopedKey('psw_faith_choice', scope));
-      } catch {
-        /* storage unavailable */
-      }
-    }
+    const { writeFaithChoice, flushFaithChoiceWrites } =
+      await import('./faithChoice');
+    writeFaithChoice(local.islamicComfortOptIn === true ? 'islam' : null, scope);
+    await flushFaithChoiceWrites(scope);
+    if (!applied.includes('faithChoice')) applied.push('faithChoice');
   }
   try {
     window.dispatchEvent(new Event('psw-contacts-changed'));
@@ -3049,6 +3181,7 @@ export async function importLocalData(
     window.dispatchEvent(new Event('psw-faith-choice-changed'));
     window.dispatchEvent(new Event('psw-companion-choice-changed'));
     window.dispatchEvent(new Event('psw-coping-feedback-changed'));
+    window.dispatchEvent(new Event('psw-toolbox-changed'));
     window.dispatchEvent(new Event(DATA_SCOPE_CHANGED_EVENT));
   } catch {
     /* non-DOM */
