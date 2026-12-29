@@ -418,6 +418,17 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Offline last hospital search (#477, lib/hospitalCache.ts):
+    // result list + timestamp + coarse area only, never coordinates,
+    // never exported or synced; cleared on wipe and logout.
+    id: 'lastHospitalSearch',
+    kind: 'device-only',
+    key: guestBase('psw_last_hospital_search_v1'),
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'routineClockState',
     kind: 'device-only',
     key: always('psw_routine_clock_v1'),
