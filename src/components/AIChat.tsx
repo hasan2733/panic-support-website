@@ -330,6 +330,7 @@ export function PanicShortcutBar({
   onEmergency,
   onSettings,
   onPanic,
+  sidebarExpanded = false,
 }: {
   contact: TrustedContact | null;
   /** The latest message looks like a crisis: make the bar stand out. */
@@ -337,6 +338,8 @@ export function PanicShortcutBar({
   onEmergency?: () => void;
   onSettings: () => void;
   onPanic?: () => void;
+  /** True when the desktop expanded sidebar already renders a direct tel:999 link. */
+  sidebarExpanded?: boolean;
 }) {
   const { tr } = useLanguage();
   const [breathingOpen, setBreathingOpen] = useState(false);
@@ -410,7 +413,12 @@ export function PanicShortcutBar({
           aria-label={tr('Panic shortcuts', 'প্যানিকের দ্রুত সহায়তা')}
           className="flex flex-nowrap gap-1"
         >
-          <Call999Pill />
+          {/* Hidden at lg+ only when the expanded sidebar already displays
+              tel:999, so exactly one visible 999 link remains (same pattern
+              as CalmSetup). Mobile and collapsed-sidebar keep this pill. */}
+          <span className={sidebarExpanded ? 'shrink-0 lg:hidden' : 'shrink-0'}>
+            <Call999Pill />
+          </span>
           {contact && tel ? (
             <>
               <a
@@ -699,10 +707,13 @@ export default function AIChat({
   onPanic,
   onEmergency,
   onOpenCompanion,
+  sidebarExpanded = false,
 }: {
   onSettings: () => void;
   onPanic?: () => void;
   onEmergency?: () => void;
+  /** True when the desktop expanded sidebar already renders a direct tel:999 link. */
+  sidebarExpanded?: boolean;
   /**
    * Navigate to the AI companion (Joya/Joy) screen. Callback only —
    * the companion is its own lazy screen, never embedded here.
@@ -3179,6 +3190,7 @@ export default function AIChat({
             onEmergency={onEmergency}
             onSettings={onSettings}
             onPanic={onPanic}
+            sidebarExpanded={sidebarExpanded}
           />
 
           {/* Compact composer: prompts / mic / voice-replies are 44px icon

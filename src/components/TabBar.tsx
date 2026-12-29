@@ -366,7 +366,7 @@ export default function TabBar({
             {TABS.map((item) => {
               const active = item.id === 'more'
                 ? moreOpen || tab === 'more'
-                : tab === item.id && moreView === null;
+                : tab === item.id && moreView === null && !moreOpen;
               return (
                 <button
                   key={item.id}
