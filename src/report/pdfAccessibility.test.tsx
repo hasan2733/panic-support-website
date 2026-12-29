@@ -190,7 +190,7 @@ describe('ReportView PDF accessibility structure (#390)', () => {
 
       // Footer includes date range, privacy note, and page counter.
       const styleText = container.querySelector('style')?.textContent ?? '';
-      expect(styleText).toContain('2026-12-18 → 2026-12-24');
+      expect(styleText).toContain(lang === 'bn' ? '১৮ ডিসে, ২০২৬ → ২৪ ডিসে, ২০২৬' : '18 Dec 2026 → 24 Dec 2026'); // #291 locale dates
       expect(styleText).toContain('counter(page)');
       expect(styleText).toContain('counter(pages)');
       expect(styleText).toContain(lang === 'bn' ? 'ব্যক্তিগত' : 'Private');

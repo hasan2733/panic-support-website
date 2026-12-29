@@ -2,7 +2,7 @@ import { aggregate, egogramBarsReady, round1 } from './aggregate';
 import { EgogramBars, StackedDays, TrendDots } from './charts';
 import { TIME_MODES, type DailyCheckin, type Lang, type ReportPeriod, type TimeMode } from './types';
 import { emptyAllData, filterAllData, hasAnyData, localizeThoughtNoteText, mean as meanNum, noteKeywords, topCounts, type AllReportData } from './allData';
-import { classificationLabel, dramaRoleLabel, labelCounts, moodLabel, practiceKindLabel, sleepQualityLabel, subkindLabel, techniqueLabel } from './labels';
+import { classificationLabel, formatReportDate, dramaRoleLabel, labelCounts, moodLabel, practiceKindLabel, sleepQualityLabel, subkindLabel, techniqueLabel } from './labels';
 import { symptomBn } from '../data/symptoms';
 import { buildNarrative } from './summary';
 import { unifyEpisodes } from './episodes';
@@ -67,6 +67,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
 }) {
   const t = T[lang];
   const bn = lang === 'bn';
+  const fd = (iso: string) => formatReportDate(iso, lang);
   // Loading/error: never render (or print) a partial report.
   if (status === 'loading' || status === 'error') {
     return (<div className="report-state no-print" role={status === 'error' ? 'alert' : 'status'} lang={bn ? 'bn' : 'en'}>
@@ -86,7 +87,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   if (data.length === 0 && !hasAnyData(extra)) {
     return (<div className="report-state no-print" role="status" lang={bn ? 'bn' : 'en'}>
       <p>{status === 'guest' ? t.guestEmpty : t.emptyPeriod}</p>
-      <p>{start} → {end}</p>
+      <p>{fd(start)} → {fd(end)}</p>
     </div>);
   }
   const d = aggregate(data, daysInPeriod, win);
@@ -110,8 +111,8 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   const shownEpisodes = unified.all.slice(-EPISODE_LIST_CAP);
   // Print footer follows the settings language and carries date range + privacy note (#390).
   const footerPrefix = bn
-    ? `${start} → ${end} · ব্যক্তিগত (চিকিৎসা পরামর্শ নয়) · Panic Support — `
-    : `${start} → ${end} · Private (not medical advice) · Panic Support — `;
+    ? `${fd(start)} → ${fd(end)} · ব্যক্তিগত (চিকিৎসা পরামর্শ নয়) · Panic Support — `
+    : `${fd(start)} → ${fd(end)} · Private (not medical advice) · Panic Support — `;
   const footerLabel = cssString(`${footerPrefix}${t.footer.replace(/^Panic Support — /, '')}`);
   const footerCss = `@media print{@page{@bottom-center{content:"${footerLabel}" counter(page) " / " counter(pages);font-size:8.5pt;color:#475569;font-family:"Noto Sans Bengali",system-ui,sans-serif}}}`;
   return (<article className="report" lang={bn ? 'bn' : 'en'} aria-labelledby="report-title">
@@ -119,7 +120,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <header className="report-cover">
       {demo && <p className="demo-banner">{t.demo}</p>}
       <h1 id="report-title">{t.title}</h1>
-      <p>{{ week: bn ? 'সাপ্তাহিক' : 'Weekly', month: bn ? 'মাসিক' : 'Monthly', year: bn ? 'বার্ষিক' : 'Yearly' }[period]} · {start} → {end} · {t.logged(d.daysLogged, d.daysInPeriod)}</p>
+      <p>{{ week: bn ? 'সাপ্তাহিক' : 'Weekly', month: bn ? 'মাসিক' : 'Monthly', year: bn ? 'বার্ষিক' : 'Yearly' }[period]} · {fd(start)} → {fd(end)} · {t.logged(d.daysLogged, d.daysInPeriod)}</p>
       {status === 'guest' && <p>{t.guestNote}</p>}
       <p className="disclaimer">{t.disclaimer}</p>
       <div className="no-print report-actions">
@@ -137,7 +138,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
     <Sec n={6} title={t.s[5]}>
       <p>{bn ? 'মেজাজ' : 'Mood'} {round1(d.moodMean) ?? '–'}/10 · {bn ? 'উদ্বেগ' : 'Anxiety'} {round1(d.anxietyMean) ?? '–'}/10 · {bn ? 'প্যানিক' : 'Panic'} {unified.panic.length} ({unified.panicDays} {bn ? 'দিন' : 'days'}) · {bn ? 'ঘুম' : 'Sleep'} {round1(d.sleepMean ?? sleepLogMean) ?? '–'}{bn ? ' ঘণ্টা' : 'h'}</p>
       {d.bestDay && d.worstDay
-        ? <p>{bn ? 'সেরা দিন' : 'Best'}: {d.bestDay.date} ({d.bestDay.mood}) · {bn ? 'কঠিন দিন' : 'Hardest'}: {d.worstDay.date} ({d.worstDay.mood})</p>
+        ? <p>{bn ? 'সেরা দিন' : 'Best'}: {fd(d.bestDay.date)} ({d.bestDay.mood}) · {bn ? 'কঠিন দিন' : 'Hardest'}: {fd(d.worstDay.date)} ({d.worstDay.mood})</p>
         : <p>{t.noData}</p>}
       <TrendDots data={data} window={win} pick={(c) => c.anxietyAvg} color="#d97757" label={bn ? 'উদ্বেগ' : 'Anxiety'} lang={lang} />
       <TrendDots data={data} window={win} pick={(c) => c.mood} color="#2f7f76" label={bn ? 'মেজাজ' : 'Mood'} lang={lang} />
@@ -208,7 +209,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
         ? <table>
             <caption className="report-sr-only">{bn ? 'প্যানিক ও সম্পর্কিত এপিসোডের তালিকা' : 'Logged episodes summary'}</caption>
             <thead><tr><th scope="col">{bn ? 'তারিখ' : 'Date'}</th><th scope="col">{bn ? 'ধরন' : 'Class'}</th><th scope="col">{bn ? 'তীব্রতা' : 'Intensity'}</th><th scope="col">{bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}</th><th scope="col">{bn ? 'পরে' : 'Afterwards'}</th></tr></thead>
-            <tbody>{shownEpisodes.map((e, i) => <tr key={i}><th scope="row">{e.date}</th><td data-label={bn ? 'ধরন' : 'Class'}>{classificationLabel(e.classification, lang)}</td><td data-label={bn ? 'তীব্রতা' : 'Intensity'}>{e.intensity ?? '–'}/10</td>
+            <tbody>{shownEpisodes.map((e, i) => <tr key={i}><th scope="row">{fd(e.date)}</th><td data-label={bn ? 'ধরন' : 'Class'}>{classificationLabel(e.classification, lang)}</td><td data-label={bn ? 'তীব্রতা' : 'Intensity'}>{e.intensity ?? '–'}/10</td>
               <td data-label={bn ? 'লক্ষণ / প্রসঙ্গ' : 'Symptoms / context'}>{[...e.symptoms.map((x) => (bn ? symptomBn(x) : x)), e.context].filter(Boolean).join(', ') || '–'}{e.whatHelped ? ` · ${bn ? 'সাহায্য করেছে' : 'helped'}: ${e.whatHelped}` : ''}</td>
               <td data-label={bn ? 'পরে' : 'Afterwards'}>{e.afterwards || '–'}{e.minutesToNormal != null ? ` · ${e.minutesToNormal} ${bn ? 'মিনিট' : 'min'}` : ''}</td></tr>)}</tbody>
           </table>
@@ -232,7 +233,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
         ? <table>
             <caption className="report-sr-only">{bn ? 'এক্সপোজার ধাপ ও চেষ্টা' : 'Exposure ladder steps and attempts'}</caption>
             <thead><tr><th scope="col">{bn ? 'এক্সপোজার ধাপ' : 'Exposure step'}</th><th scope="col">{bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}</th><th scope="col">{bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}</th><th scope="col">{bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}</th></tr></thead>
-            <tbody>{exposure.map((s, i) => { const last = s.attempts[s.attempts.length - 1]; return <tr key={i}><th scope="row">{s.title}</th><td data-label={bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}>{s.fear}/10</td><td data-label={bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}>{s.attempts.length}{s.attemptsTotal !== s.attempts.length ? ` (${bn ? 'মোট' : 'total'} ${s.attemptsTotal})` : ''}</td><td data-label={bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}>{last ? `${last.date}: ${last.before} → ${last.after}` : '–'}</td></tr>; })}</tbody>
+            <tbody>{exposure.map((s, i) => { const last = s.attempts[s.attempts.length - 1]; return <tr key={i}><th scope="row">{s.title}</th><td data-label={bn ? 'প্রত্যাশিত ভয়' : 'Expected fear'}>{s.fear}/10</td><td data-label={bn ? 'এই সময়ে চেষ্টা' : 'Attempts this period'}>{s.attempts.length}{s.attemptsTotal !== s.attempts.length ? ` (${bn ? 'মোট' : 'total'} ${s.attemptsTotal})` : ''}</td><td data-label={bn ? 'শেষ চেষ্টা (আগে → পরে)' : 'Last attempt (before → after)'}>{last ? `${fd(last.date)}: ${last.before} → ${last.after}` : '–'}</td></tr>; })}</tbody>
           </table>
         : <p>{bn ? 'কোনো এক্সপোজার ধাপ নেই।' : 'No exposure-ladder steps.'}</p>}
     </Sec>
@@ -242,8 +243,8 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
       {shownNotes.length || notes.length ? (
         <ol className="report-list">
           {[
-            ...shownNotes.map((n) => ({ date: n.date, key: `n-${n.date}-${n.kind}-${n.text.slice(0, 24)}`, node: <p><strong>{n.date} · {kindLabel(n.kind, n.subkind)}</strong>{n.feelings?.length ? ` · ${n.feelings.join(', ')}` : ''}{n.intensity != null ? ` · ${n.intensity}/10` : ''}{n.thoughtTags?.length ? ` · ${bn ? 'ট্যাগ' : 'tags'}: ${n.thoughtTags.join(', ')}` : ''}{n.behaviors?.length ? ` · ${bn ? 'আচরণ' : 'behaviours'}: ${n.behaviors.join(', ')}` : ''}<br />{n.kind === 'cbt' || n.kind === 'quick' ? localizeThoughtNoteText(n.text, lang) : n.text}</p> })),
-            ...notes.map((c) => ({ date: c.date, key: `c-${c.date}`, node: <p><strong>{c.date} · {bn ? 'চেক-ইন' : 'Check-in'}</strong><br />{c.note}</p> })),
+            ...shownNotes.map((n) => ({ date: n.date, key: `n-${n.date}-${n.kind}-${n.text.slice(0, 24)}`, node: <p><strong>{fd(n.date)} · {kindLabel(n.kind, n.subkind)}</strong>{n.feelings?.length ? ` · ${n.feelings.join(', ')}` : ''}{n.intensity != null ? ` · ${n.intensity}/10` : ''}{n.thoughtTags?.length ? ` · ${bn ? 'ট্যাগ' : 'tags'}: ${n.thoughtTags.join(', ')}` : ''}{n.behaviors?.length ? ` · ${bn ? 'আচরণ' : 'behaviours'}: ${n.behaviors.join(', ')}` : ''}<br />{n.kind === 'cbt' || n.kind === 'quick' ? localizeThoughtNoteText(n.text, lang) : n.text}</p> })),
+            ...notes.map((c) => ({ date: c.date, key: `c-${c.date}`, node: <p><strong>{fd(c.date)} · {bn ? 'চেক-ইন' : 'Check-in'}</strong><br />{c.note}</p> })),
           ].sort((a, b) => a.date.localeCompare(b.date)).map((x) => <li key={x.key}>{x.node}</li>)}
         </ol>
       ) : <p>{bn ? 'এই সময়ে কোনো নোট নেই।' : 'No notes in this period.'}</p>}
@@ -252,7 +253,7 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
 
     <Sec n={13} title={t.s[12]}>
       {extra.drama.length ? <><p>{extra.drama.length} {bn ? 'অনুশীলন' : 'practices'} · {extra.drama.filter((x) => x.exited).length} {bn ? 'বার প্রাপ্তবয়স্ক সাড়ায় বেরিয়ে এসেছেন' : 'Adult exits'} · {bn ? 'ভূমিকা' : 'roles'}: {labelCounts(topCounts(extra.drama.map((x) => x.enteredAs)), (k) => dramaRoleLabel(k, lang)).map(([k, v]) => `${k} (${v})`).join(', ')}</p>
-      <ul className="report-list">{extra.drama.map((x, i) => <li key={i}><p>{x.date} · {dramaRoleLabel(x.enteredAs, lang)} → {x.path.map((r) => dramaRoleLabel(r, lang)).join(' → ')}{x.exited ? (bn ? ' · বেরিয়ে এসেছেন ✓' : ' · exit ✓') : ''}{x.trigger ? ` · ${x.trigger}` : ''}</p></li>)}</ul></> : <p>{bn ? 'এই সময়ে Drama Triangle অনুশীলন নেই।' : 'No Drama Triangle practice in this period.'}</p>}
+      <ul className="report-list">{extra.drama.map((x, i) => <li key={i}><p>{fd(x.date)} · {dramaRoleLabel(x.enteredAs, lang)} → {x.path.map((r) => dramaRoleLabel(r, lang)).join(' → ')}{x.exited ? (bn ? ' · বেরিয়ে এসেছেন ✓' : ' · exit ✓') : ''}{x.trigger ? ` · ${x.trigger}` : ''}</p></li>)}</ul></> : <p>{bn ? 'এই সময়ে Drama Triangle অনুশীলন নেই।' : 'No Drama Triangle practice in this period.'}</p>}
     </Sec>
 
     <Sec n={14} title={t.s[13]}>
