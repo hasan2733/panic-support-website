@@ -613,6 +613,15 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Sound Garden volume 0-100 (#323), independent of the mute flag.
+    id: 'soundGardenVolume',
+    kind: 'device-only',
+    key: () => 'panic-sound-garden-volume',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     // Public-content caches + auth resend timestamp: not user data,
     // never exported, cleared on wipe so delete-all leaves nothing.
     id: 'deviceCaches',
@@ -1772,6 +1781,12 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
         value !== 'false'
       ) {
         bad();
+      }
+      if (store.id === 'soundGardenVolume') {
+        const volume = Number(value);
+        if (!/^\d{1,3}$/.test(value as string) || volume < 0 || volume > 100) {
+          bad();
+        }
       }
       if (store.id === 'appearance') {
         try {
