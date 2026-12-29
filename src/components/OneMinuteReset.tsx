@@ -7,11 +7,12 @@
  * floor + name one colour, then reassurance.
  *
  * No timer pressure, no score, no fail state: every step can be skipped,
- * gone back from, or exited. Local state only — nothing is stored or
- * sent anywhere. With prefers-reduced-motion the breathing circle stays
+ * gone back from, or exited. Local state only — reaching the done
+ * step reports one count-only session to the parent (#345). With
+ * prefers-reduced-motion the breathing circle stays
  * still and a plain seconds countdown carries the pacing instead.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
 
 type Stage = 'intro' | 'shoulders' | 'breath' | 'cold' | 'feet' | 'done';
@@ -49,7 +50,12 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-export default function OneMinuteReset() {
+export default function OneMinuteReset({
+  onSessionComplete,
+}: {
+  /** Called once per completed run (count only, no content). */
+  onSessionComplete?: (count: number) => void;
+} = {}) {
   const { t } = useLanguage();
   const [stage, setStage] = useState<Stage>('intro');
   const [breath, setBreath] = useState(1);
@@ -57,8 +63,14 @@ export default function OneMinuteReset() {
   const [secondsLeft, setSecondsLeft] = useState(BREATHE_IN_SECONDS);
   const [paused, setPaused] = useState(false);
   const [reducedMotion] = useState(prefersReducedMotion);
+  const reportedRef = useRef(false);
 
   const goTo = (next: Stage) => {
+    if (next === 'intro' || next === 'shoulders') reportedRef.current = false;
+    if (next === 'done' && !reportedRef.current) {
+      reportedRef.current = true;
+      onSessionComplete?.(1);
+    }
     if (next === 'breath') {
       setBreath(1);
       setPhase('in');

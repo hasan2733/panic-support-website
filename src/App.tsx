@@ -64,6 +64,7 @@ import {
   readCompanionEnabled,
 } from './lib/companionEnabled';
 import GuestSignInPrompt from './components/GuestSignInPrompt';
+import KeyboardShortcutHelp from './components/KeyboardShortcutHelp';
 import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
 import {
   ONBOARDING_REPLAY_EVENT,
@@ -916,6 +917,8 @@ function Shell() {
         return (
           <CalmSetupScreen
             onQuickExit={() => setNeutralOpen(true)}
+            onEmergency={() => setShowEmergencyAlert(true)}
+            trustedScope={user?.uid ?? null}
             sidebarExpanded={navExpanded}
           />
         );
@@ -1038,6 +1041,7 @@ function Shell() {
       />
 
       {!companionOpen && <OfflineNotice />}
+      <KeyboardShortcutHelp />
       <Suspense fallback={null}>
         <DataSaverSuggestion />
       </Suspense>

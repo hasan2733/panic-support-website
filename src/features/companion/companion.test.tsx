@@ -152,6 +152,28 @@ describe('CompanionPrototype panel', () => {
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
   });
 
+  it('phone geometry keeps the face clear; desktop geometry unchanged', () => {
+    renderPanel();
+    const css = document.querySelector('style')?.textContent ?? '';
+    // Phone-only (<=767px): shorter sheet, portrait in the clear band
+    // below the topbar, compact caption stack.
+    expect(css).toContain('@media (max-width:767px){');
+    expect(css).toContain(
+      '.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.52)}',
+    );
+    expect(css).toContain(
+      '.cp-stage-avatar>div{top:64px;height:calc(var(--visual-viewport-height,100dvh)*.34)',
+    );
+    expect(css).toContain(
+      '.cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}',
+    );
+    // Desktop (>=1024px) side-panel geometry is untouched.
+    expect(css).toContain(
+      '.cp-stage-avatar>div{left:calc((100vw - var(--cp-panel-w) - var(--cp-inset)*2)/2);top:calc(var(--visual-viewport-height,100dvh)*-.01);height:calc(var(--visual-viewport-height,100dvh)*1.04)',
+    );
+    expect(css).toContain('.cp-caption-wrap{left:0;right:calc(var(--cp-panel-w) + var(--cp-inset)*2);bottom:96px');
+  });
+
   it('choosing Joy persists locally and opens the panel with chat', () => {
     renderPanel();
     fireEvent.click(screen.getByRole('radio', { name: 'Sit with Joy' }));

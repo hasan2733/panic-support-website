@@ -225,3 +225,60 @@ describe('plan editing', () => {
     expect(movePlanStep(['orient', 'card'], 'orient', -1)).toEqual(['orient', 'card']);
   });
 });
+
+describe('My Calm Card in the calm setup store (#213)', () => {
+  it('sanitizes the card: padded/trimmed/capped steps, junk -> empty', () => {
+    const setup = sanitizeCalmSetup({
+      calmCard: {
+        steps: ['  sit down  ', 42, 'x'.repeat(300), 'extra step dropped'],
+        trustedName: '  Sister  ',
+        trustedPhone: ' +880 1712-345678 ',
+      },
+    });
+    expect(setup.calmCard.steps[0]).toBe('sit down');
+    expect(setup.calmCard.steps[1]).toBe('');
+    expect(setup.calmCard.steps[2]).toHaveLength(200);
+    expect(setup.calmCard.trustedName).toBe('Sister');
+    expect(setup.calmCard.trustedPhone).toBe('+880 1712-345678');
+    expect(sanitizeCalmSetup({ calmCard: 'junk' }).calmCard).toEqual(
+      DEFAULT_CALM_SETUP.calmCard,
+    );
+    // Pre-#213 stored setups (no calmCard) migrate to an empty card.
+    expect(sanitizeCalmSetup({ cardMessage: 'old words' }).calmCard).toEqual(
+      DEFAULT_CALM_SETUP.calmCard,
+    );
+  });
+
+  it('export carries the card and import restores it encrypted', async () => {
+    const setup = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      cardMessage: 'This wave will pass.',
+      calmCard: {
+        steps: ['Sit down', 'Slow breath out', 'Call Sister'] as [
+          string,
+          string,
+          string,
+        ],
+        trustedName: 'Sister',
+        trustedPhone: '+8801712345678',
+      },
+    };
+    saveCalmSetup(setup, 'uid-1');
+    await flushCalmSetupWrites('uid-1');
+    const exported = await exportLocalData('uid-1');
+    expect(exported.calmSetup).toMatchObject({
+      cardMessage: 'This wave will pass.',
+      calmCard: { trustedName: 'Sister', steps: ['Sit down', 'Slow breath out', 'Call Sister'] },
+    });
+    localStorage.clear();
+    clearCalmSetupCache('uid-1');
+    await importLocalData('uid-1', { calmSetup: exported.calmSetup });
+    expect(localStorage.getItem(calmSetupStorageKey('uid-1'))).not.toContain(
+      'Sister',
+    );
+    clearCalmSetupCache('uid-1');
+    await expect(readCalmSetupAsync('uid-1')).resolves.toMatchObject({
+      calmCard: { trustedName: 'Sister', trustedPhone: '+8801712345678' },
+    });
+  });
+});

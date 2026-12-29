@@ -46,11 +46,29 @@ export interface SensoryProfile {
   noSound: boolean;
 }
 
+/** "My Calm Card" (#213): the user's own three steps + trusted person. */
+export interface CalmCardData {
+  steps: [string, string, string];
+  trustedName: string;
+  trustedPhone: string;
+}
+
+export const DEFAULT_CALM_CARD: CalmCardData = {
+  steps: ['', '', ''],
+  trustedName: '',
+  trustedPhone: '',
+};
+
 export interface CalmSetup {
   /** Ordered plan steps (2–5 when customised; empty = not set up yet). */
   plan: PlanStepId[];
-  /** User's own communication-card message; empty = built-in card. */
+  /**
+   * User's own words. Doubles as the My Calm Card calming line and
+   * the communication-card message; empty = built-in card.
+   */
   cardMessage: string;
+  /** My Calm Card steps/trusted person (#213), same encrypted store. */
+  calmCard: CalmCardData;
   /** Breathing focus feels wrong: lead with non-breathing tools. */
   preferNonBreathing: boolean;
   sensory: SensoryProfile;
@@ -61,6 +79,7 @@ export interface CalmSetup {
 export const DEFAULT_CALM_SETUP: CalmSetup = {
   plan: [],
   cardMessage: '',
+  calmCard: structuredClone(DEFAULT_CALM_CARD),
   preferNonBreathing: false,
   sensory: {
     reduceMotion: false,
@@ -96,6 +115,41 @@ export function sanitizePlan(value: unknown): PlanStepId[] {
   return out;
 }
 
+const cleanText = (v: unknown, max: number): string =>
+  typeof v === 'string' ? v.trim().slice(0, max) : '';
+
+/** Three steps always (padded), trimmed and capped; junk -> empty card. */
+export function sanitizeCalmCard(value: unknown): CalmCardData {
+  if (!value || typeof value !== 'object')
+    return structuredClone(DEFAULT_CALM_CARD);
+  const raw = value as Record<string, unknown>;
+  const steps = Array.isArray(raw.steps) ? raw.steps : [];
+  return {
+    steps: [cleanText(steps[0], 200), cleanText(steps[1], 200), cleanText(steps[2], 200)],
+    trustedName: cleanText(raw.trustedName, 80),
+    trustedPhone: cleanText(raw.trustedPhone, 32),
+  };
+}
+
+export const isCalmCardEmpty = (
+  card: CalmCardData,
+  cardMessage = '',
+): boolean =>
+  card.steps.every((s) => !s.trim()) &&
+  !card.trustedName.trim() &&
+  !card.trustedPhone.trim() &&
+  !cardMessage.trim();
+
+/**
+ * Tap-to-call href for a user-typed number, or null when it does not
+ * look callable (letters, too short/long) — then it shows as text
+ * only, never as a broken or surprising tel: link.
+ */
+export function calmCardTelHref(phone: string): string | null {
+  const cleaned = phone.replace(/[\s().-]/g, '');
+  return /^\+?\d{3,15}$/.test(cleaned) ? `tel:${cleaned}` : null;
+}
+
 export function sanitizeCalmSetup(value: unknown): CalmSetup {
   if (!value || typeof value !== 'object') return structuredClone(DEFAULT_CALM_SETUP);
   const raw = value as Record<string, unknown>;
@@ -107,6 +161,7 @@ export function sanitizeCalmSetup(value: unknown): CalmSetup {
     plan: sanitizePlan(raw.plan),
     cardMessage:
       typeof raw.cardMessage === 'string' ? raw.cardMessage.slice(0, 500) : '',
+    calmCard: sanitizeCalmCard(raw.calmCard),
     preferNonBreathing: bool(raw.preferNonBreathing),
     sensory: {
       reduceMotion: bool(sensory.reduceMotion),
@@ -130,7 +185,7 @@ const store = createEncryptedObjectStore<CalmSetup>({
 
 export const isCalmSetupEmpty = (setup: CalmSetup): boolean =>
   setup.plan.length === 0 &&
-  setup.cardMessage === '' &&
+  isCalmCardEmpty(setup.calmCard, setup.cardMessage) &&
   !setup.preferNonBreathing &&
   !setup.discreet &&
   !Object.values(setup.sensory).some(Boolean);

@@ -25,7 +25,7 @@ import {
  */
 export function useCalmSetup(
   enabled = true,
-): [CalmSetup, (next: CalmSetup) => void, boolean] {
+): [CalmSetup, (next: CalmSetup) => boolean, boolean] {
   const [state, setState] = useState<{ setup: CalmSetup; pending: boolean }>(
     () =>
       enabled
@@ -51,10 +51,17 @@ export function useCalmSetup(
       window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, refresh);
     };
   }, [enabled]);
-  const update = (next: CalmSetup) => {
-    if (!enabled || pendingRef.current) return;
+  // Returns false when the save was refused (locked/pending) or the
+  // store threw, so callers never show a false "Saved" (#213).
+  const update = (next: CalmSetup): boolean => {
+    if (!enabled || pendingRef.current) return false;
+    try {
+      saveCalmSetup(next);
+    } catch {
+      return false;
+    }
     setState({ setup: next, pending: false });
-    saveCalmSetup(next);
+    return true;
   };
   return [state.setup, update, state.pending];
 }

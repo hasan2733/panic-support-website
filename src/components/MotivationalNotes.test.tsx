@@ -49,4 +49,20 @@ describe('motivational note preferences', () => {
     fireEvent.click(practical);
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not be saved/i);
   });
+  it('announces copy success politely and copy failure as an alert (#153)', async () => {
+    vi.mocked(getUserDoc).mockResolvedValue(null as never);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy note' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Note copied.');
+    writeText.mockRejectedValue(new Error('blocked'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy note' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not copy automatically.',
+    );
+  });
 });
