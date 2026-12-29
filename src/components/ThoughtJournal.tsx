@@ -373,7 +373,7 @@ function ThoughtJournalScope() {
         setSavedNotice(tr('Note saved.', 'নোট সংরক্ষিত হয়েছে।'));
       }
       reset();
-      window.setTimeout(() => setSavedNotice(''), 3000);
+      window.setTimeout(() => setSavedNotice(''), 6000);
     } catch {
       setError(
         tr(
@@ -414,8 +414,11 @@ function ThoughtJournalScope() {
     )
       return;
     setError(null);
+    setSavedNotice('');
     try {
       await deleteItem(uid, 'thoughtRecords', id);
+      setSavedNotice(tr('Note deleted.', 'নোট মুছে ফেলা হয়েছে।'));
+      window.setTimeout(() => setSavedNotice(''), 6000);
     } catch {
       setError(
         tr(
@@ -749,14 +752,18 @@ function ThoughtJournalScope() {
                   {error}
                 </p>
               )}
-              {savedNotice && (
-                <p
-                  role="status"
-                  className="mb-3 text-xs font-semibold text-glow-300"
-                >
-                  {savedNotice}
-                </p>
-              )}
+              <p
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className={
+                  savedNotice
+                    ? 'mb-3 text-xs font-semibold text-glow-300'
+                    : 'sr-only'
+                }
+              >
+                {savedNotice}
+              </p>
 
               <div className="flex gap-2">
                 {editingId && (
@@ -834,7 +841,7 @@ function ThoughtJournalScope() {
           )}
 
           {loading ? (
-            <p className="text-sm text-mist-600">
+            <p role="status" className="text-sm text-mist-600">
               {tr('Loading…', 'লোড হচ্ছে…')}
             </p>
           ) : items.length === 0 && !loadError ? (

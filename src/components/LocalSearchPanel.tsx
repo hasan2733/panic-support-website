@@ -224,8 +224,23 @@ export default function LocalSearchPanel({
           )}
         </p>
 
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {query.trim()
+            ? tr(
+                results.length === 1
+                  ? '1 matching entry.'
+                  : `${results.length} matching entries.`,
+                `${results.length}টি মিলে যাওয়া এন্ট্রি।`,
+              )
+            : ''}
+        </p>
+
         {query.trim().length > 0 && (
-          <div className="space-y-2 pt-1" role="region" aria-live="polite">
+          <div
+            className="space-y-2 pt-1"
+            role="region"
+            aria-label={tr('Search results', 'খোঁজার ফলাফল')}
+          >
             {results.length === 0 ? (
               <p className="text-sm text-mist-500">
                 {docs.length === 0

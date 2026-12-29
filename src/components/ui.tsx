@@ -349,7 +349,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div role="status" aria-live="polite" className="text-center py-10 px-4">
+    <div className="text-center py-10 px-4">
       <div className="mx-auto mb-4 w-12 h-12 rounded-panel bg-glow-500/10 border border-glow-400/20 text-glow-300 flex items-center justify-center text-xl">
         {icon}
       </div>

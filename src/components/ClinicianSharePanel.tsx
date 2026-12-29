@@ -201,11 +201,19 @@ export default function ClinicianSharePanel() {
 
   const copyLink = async () => {
     if (!created) return;
+    setCopied(false);
     try {
       await navigator.clipboard.writeText(created.shareUrl);
       setCopied(true);
+      setError('');
     } catch {
       setCopied(false);
+      setError(
+        tr(
+          'Could not copy automatically. You can download the encrypted file instead.',
+          'স্বয়ংক্রিয়ভাবে কপি করা যায়নি। এর বদলে এনক্রিপ্টেড ফাইলটি ডাউনলোড করতে পারেন।',
+        ),
+      );
     }
   };
 
@@ -382,7 +390,7 @@ export default function ClinicianSharePanel() {
 
       {created && (
         <div className="mt-5 space-y-3 rounded-2xl border border-glow-400/30 bg-night-900/50 p-4">
-          <p className="text-sm font-semibold text-mist-100">
+          <p role="status" className="text-sm font-semibold text-mist-100">
             {tr('Encrypted packet ready', 'এনক্রিপ্টেড প্যাকেট প্রস্তুত')}
           </p>
           <p className="text-xs text-mist-400">
@@ -397,6 +405,11 @@ export default function ClinicianSharePanel() {
                 ? tr('Link copied', 'লিংক কপি হয়েছে')
                 : tr('Copy share link', 'শেয়ার লিংক কপি করুন')}
             </GhostButton>
+            {copied && (
+              <p role="status" className="sr-only">
+                {tr('Link copied', 'লিংক কপি হয়েছে')}
+              </p>
+            )}
             <GhostButton onClick={downloadFile}>
               {tr('Download encrypted file', 'এনক্রিপ্টেড ফাইল ডাউনলোড')}
             </GhostButton>
