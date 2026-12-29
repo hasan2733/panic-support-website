@@ -481,7 +481,7 @@ export function AdminDirectoryReviewTab({
                   type="button"
                   disabled={busy}
                   onClick={() => void queueStaleReview(record)}
-                  className="min-h-10 shrink-0 rounded-xl border border-night-700 px-3 text-xs text-mist-200 hover:bg-night-850"
+                  className="min-h-10 shrink-0 rounded-xl border border-night-700 px-3 text-xs text-mist-100 hover:bg-night-850"
                 >
                   {tr('Flag review', 'যাচাইয়ে পাঠান')}
                 </button>

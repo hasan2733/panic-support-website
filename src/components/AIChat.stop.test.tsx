@@ -252,7 +252,10 @@ describe('AIChat history-cap notice (#518)', () => {
     render(<AIChat onSettings={() => undefined} />);
     const notice = screen.getByTestId('chat-history-cap-notice');
     expect(notice).toHaveTextContent(
-      'Showing your most recent 300 messages here. Older messages are not loaded on this screen.',
+      'Showing your most recent 300 messages here. Older messages can be loaded a page at a time.',
+    );
+    expect(screen.getByTestId('chat-load-older')).toHaveTextContent(
+      'Load older messages',
     );
     expect(notice).not.toHaveAttribute('aria-live');
   });
@@ -267,6 +270,7 @@ describe('AIChat history-cap notice (#518)', () => {
     state.items = history(300);
     render(<AIChat onSettings={() => undefined} />);
     expect(screen.queryByTestId('chat-history-cap-notice')).toBeNull();
+    expect(screen.queryByTestId('chat-load-older')).toBeNull();
   });
 
   it('shows the notice in Bangla when Bangla is selected', () => {
@@ -274,7 +278,10 @@ describe('AIChat history-cap notice (#518)', () => {
     state.items = history(300);
     render(<AIChat onSettings={() => undefined} />);
     expect(screen.getByTestId('chat-history-cap-notice')).toHaveTextContent(
-      'এখানে আপনার সাম্প্রতিক ৩০০টি বার্তা দেখানো হচ্ছে। আগের বার্তাগুলো এই স্ক্রিনে লোড করা হয়নি।',
+      'এখানে আপনার সাম্প্রতিক ৩০০টি বার্তা দেখানো হচ্ছে। আগের বার্তাগুলো এক পৃষ্ঠা করে লোড করা যাবে।',
+    );
+    expect(screen.getByTestId('chat-load-older')).toHaveTextContent(
+      'আগের বার্তা লোড করুন',
     );
   });
 });

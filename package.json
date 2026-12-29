@@ -6,6 +6,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@firebase/rules-unit-testing": "^6.0.0",
     "@playwright/test": "1.57.0",
@@ -48,6 +49,7 @@
     "test": "vitest run",
     "test:visual": "playwright test --config=playwright.visual.config.ts",
     "test:visual:update": "playwright test --config=playwright.visual.config.ts --update-snapshots",
+    "test:a11y": "playwright test --config=playwright.a11y.config.ts",
     "test:rules": "npx -y firebase-tools@15.39.0 emulators:exec --only firestore --project demo-panic-support \"vitest run --config vitest.rules.config.ts\"",
     "test:watch": "vitest",
     "eval:companion:live": "node scripts/eval-companion-live.mjs",

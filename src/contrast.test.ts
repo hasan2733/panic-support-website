@@ -1,5 +1,5 @@
 // @ts-expect-error node builtins have no types in this project
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 // @ts-expect-error node builtins have no types in this project
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -248,6 +248,30 @@ describe('contrast across themes x accents (#156)', () => {
       }
     }
     expect(failures).toEqual([]);
+  });
+
+  it('never uses the undefined mist-200 token (#490 axe contrast)', () => {
+    // --color-mist-200 is not defined in any theme, so Tailwind's
+    // pale default shade leaked in and failed day-theme contrast
+    // in the axe gate. Defined shades: 50/100/300/400/500/600.
+    expect(css).not.toContain('--color-mist-200');
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(resolve(dir), {
+        withFileTypes: true,
+      })) {
+        const path = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) walk(path);
+        else if (/\.tsx$/.test(entry.name) && !/\.test\.tsx$/.test(entry.name)) {
+          const text = readFileSync(resolve(path), 'utf8');
+          // Class usage only; the warning comment in ArticleReader
+          // names the token in prose.
+          if (/className=[^\n]*mist-200/.test(text)) offenders.push(path);
+        }
+      }
+    };
+    walk('src');
+    expect(offenders).toEqual([]);
   });
 
   it('floors disabled opacity and keeps the solid 999 button AA', () => {

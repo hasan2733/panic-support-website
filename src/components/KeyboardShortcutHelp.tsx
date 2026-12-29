@@ -118,7 +118,7 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
                   {keys}
                 </kbd>
               </dt>
-              <dd className="text-right text-sm text-mist-200">{label}</dd>
+              <dd className="text-right text-sm text-mist-100">{label}</dd>
             </div>
           ))}
         </dl>

@@ -118,7 +118,7 @@ describe('EmergencyContacts', () => {
 
   it('hides a predefined helpline and restores it', () => {
     render(<EmergencyContacts />);
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Kaan Pete Roi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide from my list: Kaan Pete Roi' }));
     expect(
       screen.queryByRole('link', { name: /Call Kaan Pete Roi/ }),
     ).not.toBeInTheDocument();

@@ -254,7 +254,7 @@ export default function ClinicianSharePanel() {
           <p className="text-xs font-semibold uppercase tracking-wide text-mist-500">
             {tr('Include sections', 'যে অংশগুলো থাকবে')}
           </p>
-          <label className="flex min-h-10 items-center gap-2 text-sm text-mist-200">
+          <label className="flex min-h-10 items-center gap-2 text-sm text-mist-100">
             <input
               type="checkbox"
               checked={selected.checkIns}
@@ -265,7 +265,7 @@ export default function ClinicianSharePanel() {
               `দৈনিক চেক-ইন (${previewCounts.checkIns})`,
             )}
           </label>
-          <label className="flex min-h-10 items-center gap-2 text-sm text-mist-200">
+          <label className="flex min-h-10 items-center gap-2 text-sm text-mist-100">
             <input
               type="checkbox"
               checked={selected.episodes && Boolean(uid)}
@@ -279,7 +279,7 @@ export default function ClinicianSharePanel() {
                 )
               : tr('Episodes (sign in required)', 'এপিসোড (সাইন ইন প্রয়োজন)')}
           </label>
-          <label className="flex min-h-10 items-center gap-2 text-sm text-mist-200">
+          <label className="flex min-h-10 items-center gap-2 text-sm text-mist-100">
             <input
               type="checkbox"
               checked={selected.routine}

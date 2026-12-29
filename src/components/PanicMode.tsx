@@ -5,7 +5,12 @@
  */
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { getUserDoc, setUserDoc } from '../lib/db';
+// lib/db (and the Firestore SDK behind it) is loaded lazily, only
+// for a signed-in coping-card read/write (#374): a static import
+// pulled the ~172 kB-gzip Firestore chunk into the precached
+// offline shell, so every guest paid for it before Calm space could
+// open offline. Guests never load it at all.
+const loadDb = () => import('../lib/db');
 import type { CopingCard } from '../types';
 import CalmGames from './CalmGames';
 import EmergencyContacts from './EmergencyContacts';
@@ -470,7 +475,10 @@ export default function PanicMode({
     setCardLoadFailed(false);
     if (!canUsePersonalCard || !user) return;
     let cancelled = false;
-    getUserDoc<CopingCard>(user.uid, 'copingCards', 'default')
+    loadDb()
+      .then(({ getUserDoc }) =>
+        getUserDoc<CopingCard>(user.uid, 'copingCards', 'default'),
+      )
       .then((c) => {
         if (!cancelled && c) setCard(c);
       })
@@ -507,6 +515,7 @@ export default function PanicMode({
     setSavingCard(true);
     setCardError(null);
     try {
+      const { setUserDoc } = await loadDb();
       await setUserDoc(user.uid, 'copingCards', 'default', next);
       setCard(next);
       setEditing(false);

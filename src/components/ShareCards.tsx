@@ -263,7 +263,15 @@ export default function ShareCards({
         <p className="mb-1 mt-4 text-sm font-medium text-mist-100">
           {tr('Preview — exactly what will be shared', 'প্রিভিউ — ঠিক যা শেয়ার হবে')}
         </p>
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-2xl border border-night-700/70 p-3 text-sm leading-relaxed text-mist-100">
+        <pre
+          role="region"
+          aria-label={tr(
+            'Preview — exactly what will be shared',
+            'প্রিভিউ — ঠিক যা শেয়ার হবে',
+          )}
+          tabIndex={0}
+          className="max-h-72 overflow-auto whitespace-pre-wrap rounded-2xl border border-night-700/70 p-3 text-sm leading-relaxed text-mist-100 focus-visible:outline-2 focus-visible:outline-glow-400"
+        >
           {summaryPreview}
         </pre>
         <div className="mt-3">
@@ -312,7 +320,15 @@ export default function ShareCards({
         <p className="mb-1 mt-4 text-sm font-medium text-mist-100">
           {tr('Preview — exactly what will be shared', 'প্রিভিউ — ঠিক যা শেয়ার হবে')}
         </p>
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-2xl border border-night-700/70 p-3 text-sm leading-relaxed text-mist-100">
+        <pre
+          role="region"
+          aria-label={tr(
+            'Preview — exactly what will be shared',
+            'প্রিভিউ — ঠিক যা শেয়ার হবে',
+          )}
+          tabIndex={0}
+          className="max-h-72 overflow-auto whitespace-pre-wrap rounded-2xl border border-night-700/70 p-3 text-sm leading-relaxed text-mist-100 focus-visible:outline-2 focus-visible:outline-glow-400"
+        >
           {carePreview}
         </pre>
         <div className="mt-3">

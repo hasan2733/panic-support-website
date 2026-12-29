@@ -24,8 +24,10 @@ Thumbs.db
 .firebase/
 .firebaserc
 
-# Playwright visual regression (#337)
+# Playwright visual regression (#337) + axe gate (#490)
 playwright-report/
+playwright-a11y-report/
+a11y-report/
 test-results/
 
 # Companion POC/evidence, not shipped (2.5D ships)
