@@ -22,6 +22,7 @@ import {
 import ArticleReader from './ArticleReader';
 import {
   docProgressPercent,
+  dueReviewCount,
   loadLearningProgress,
   subscribeLearningProgress,
   type LearningProgress,
@@ -291,6 +292,16 @@ export default function LearningLibrary() {
         sub={tr('Structured summaries that open right here. Full material lives at the official source.', 'সাজানো সংক্ষেপ, এখানেই খোলে। পুরো উপাদান মূল উৎসে আছে।')}
       />
 
+      {dueReviewCount(learningProgress) > 0 && (
+        <Card className="mb-5">
+          <p className="text-sm leading-relaxed text-mist-300">
+            {tr(
+              `${dueReviewCount(learningProgress)} question(s) you missed before are ready for a gentle review. Open the resource or book below and look for the review button in its quiz card — no score, no hurry.`,
+              `আগে ভুল হওয়া ${dueReviewCount(learningProgress)}টি প্রশ্ন শান্তভাবে আবার দেখার জন্য তৈরি। নিচের রিসোর্স বা বইটি খুলে কুইজ কার্ডে আবার দেখার বোতামটি খুঁজুন — কোনো স্কোর নেই, তাড়া নেই।`,
+            )}
+          </p>
+        </Card>
+      )}
       <LoadErrorNotice message={favoritesError} />
       {writeError && <p role="alert" className="mb-5 text-sm text-rosesoft-300">{writeError}</p>}
       <Field label={tr('Search the library', 'লাইব্রেরিতে খুঁজুন')}>
