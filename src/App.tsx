@@ -1041,7 +1041,7 @@ function Shell() {
       />
 
       {!companionOpen && <OfflineNotice />}
-      <KeyboardShortcutHelp />
+      <KeyboardShortcutHelp onOpenCheckIn={() => goMore('checkin')} />
       <Suspense fallback={null}>
         <DataSaverSuggestion />
       </Suspense>
