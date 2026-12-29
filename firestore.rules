@@ -1096,39 +1096,45 @@ service cloud.firestore {
     }
 
     match /communityPosts/{postId} {
-      allow read: if resource.data.status == 'approved'
-        || (isAuthenticated() && (resource.data.authorUid == request.auth.uid
-          || isModerator() || isAdmin()));
+      allow read: if resource != null
+        && (resource.data.status == 'approved'
+          || (isAuthenticated() && (resource.data.authorUid == request.auth.uid
+            || isModerator() || isAdmin())));
       allow create: if isVerifiedUser()
         && validCommunityPostCreate(postId, request.resource.data);
       allow update: if (isModerator() || isAdmin())
         && validCommunityPostModeration(resource.data, request.resource.data);
-      allow delete: if isOwner(resource.data.authorUid) || isAdmin();
+      allow delete: if resource != null
+        && (isOwner(resource.data.authorUid) || isAdmin());
 
       match /comments/{commentId} {
-        allow read: if (resource.data.status == 'approved'
-            && get(communityPostPath(postId)).data.status == 'approved')
-          || (isAuthenticated() && (resource.data.authorUid == request.auth.uid
-            || isModerator() || isAdmin()));
+        allow read: if resource != null
+          && ((resource.data.status == 'approved'
+              && get(communityPostPath(postId)).data.status == 'approved')
+            || (isAuthenticated() && (resource.data.authorUid == request.auth.uid
+              || isModerator() || isAdmin())));
         allow create: if isVerifiedUser()
           && validCommunityCommentCreate(postId, commentId, request.resource.data);
         allow update: if (isModerator() || isAdmin())
           && validCommunityCommentModeration(resource.data, request.resource.data);
-        allow delete: if isOwner(resource.data.authorUid) || isAdmin();
+        allow delete: if resource != null
+          && (isOwner(resource.data.authorUid) || isAdmin());
       }
     }
 
     match /communityVotes/{voteId} {
-      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow read: if isAuthenticated() && resource != null
+        && resource.data.uid == request.auth.uid;
       allow create: if isVerifiedUser()
         && validCommunityVoteCreate(voteId, request.resource.data);
       allow update: if isVerifiedUser()
         && validCommunityVoteUpdate(resource.data, request.resource.data);
-      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow delete: if isAuthenticated() && resource != null
+        && resource.data.uid == request.auth.uid;
     }
 
     match /communityReports/{reportId} {
-      allow read: if isAuthenticated()
+      allow read: if isAuthenticated() && resource != null
         && (resource.data.reporterUid == request.auth.uid
           || isModerator() || isAdmin());
       allow create: if isVerifiedUser()
@@ -1147,8 +1153,9 @@ service cloud.firestore {
     }
 
     match /moderationLogs/{logId} {
-      allow read: if isAdmin()
-        || (isModerator() && resource.data.actorUid == request.auth.uid);
+      allow read: if resource != null
+        && (isAdmin()
+          || (isModerator() && resource.data.actorUid == request.auth.uid));
       allow create: if (isAdmin() || isModerator())
         && isValidModerationLog(request.resource.data);
       allow update, delete: if false;

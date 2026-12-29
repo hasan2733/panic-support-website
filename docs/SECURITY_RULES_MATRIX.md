@@ -32,5 +32,11 @@ Community backend notes:
   and an active `doctorBadges/{uid}`. The badge document can be written by
   the owner admin, but the custom claim must be granted by a trusted
   backend.
+- Reads null-guard `resource`, so reading an absent item is a clean
+  permission decision instead of a rules evaluation error. Vote lookups use
+  queries (`where('uid', '==', uid)`), not `getDoc` of a guessed id.
+- The client data layer (`communityFirestore.ts` + `useCommunityFirestore.ts`)
+  is the only caller; guests keep the local prototype.
 
-Tests: tests/firestore-rules.ts via `npm run test:rules` (emulator, demo project).
+Tests: tests/firestore-rules.ts and tests/community-firestore.ts via
+`npm run test:rules` (emulator, demo project).

@@ -16,9 +16,20 @@ when changes landed in the repository, not when they were deployed.
   one-per-user votes with no self-votes and no client-written aggregates,
   crisis hold flags that must stay `pending` with a matching report in the
   same batch, a one-way moderation status matrix, and actor-bound immutable
-  audit logs. The prototype UI still runs on `localStorage`; wiring it to
-  these collections and a Cloud Function for vote/comment counters are
-  follow-ups.
+  audit logs. The signed-in UI now reads and writes these collections through
+  `communityFirestore.ts` + `useCommunityFirestore`; guests keep the
+  device-local prototype. A Cloud Function for vote/comment counters remains a
+  follow-up.
+
+- 2026-12-29: Community live UI wiring: signed-in members post, comment, vote,
+  report, and read the live feed; moderators get a live review queue (posts,
+  pending comments, open reports) with approve/hide/remove/lock and report
+  resolve; the owner admin verifies/revokes doctor badges from the badge tab.
+  Crisis/medical submissions are held and reported atomically. Added
+  `tests/community-firestore.ts` (13 data-layer emulator cases) plus
+  `communityFirestore.test.ts` and `communityFirestoreUi.test.tsx` unit/UI
+  coverage. Community reads now null-guard missing documents so a missing vote
+  returns a clean permission decision instead of a rules evaluation error.
 
 - 2026-12-28: Companion helpline re-verification (#565): every shipped
   EN/BN helpline chunk now has a 90-day expiry (was 180), a next-due

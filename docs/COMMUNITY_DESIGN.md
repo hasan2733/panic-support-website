@@ -122,8 +122,10 @@ moderationLogs/{logId}            // append-only, moderator/admin read
 ## 6. Firestore Security Rules (implemented)
 
 The live rules in `firestore.rules` implement the backend and are covered by
-`tests/firestore-rules.ts` (`npm run test:rules`, Firestore emulator, demo
-project only). The prototype UI does not call them yet.
+`tests/firestore-rules.ts` plus `tests/community-firestore.ts`
+(`npm run test:rules`, Firestore emulator, demo project only). Signed-in
+viewers read and write these collections through `communityFirestore.ts` and
+`useCommunityFirestore.ts`; guests keep the device-local prototype.
 
 Key invariants:
 
@@ -159,16 +161,30 @@ shape and role, not prose, so a malicious client can omit `safetyFlags`;
 server-side content screening and the aggregate counters remain a Cloud
 Functions follow-up.
 
-## 7. Prototype vs Production Gap Table
+### Client wiring
 
-| Area | Prototype UI (still local) | Production backend status (this PR) |
+- `communityFirestore.ts` is the only module that calls Firestore. It maps
+  docs to the existing UI types, plans writes (including the crisis hold +
+  matching report batch), and exposes the subscriptions.
+- `useCommunityFirestore.ts` resolves the viewer role and subscribes only to
+  the queries the rules allow; guests skip every subscription.
+- `CommunityHost` runs `mode="auto"`: signed-in → live, guest → local demo.
+  `mode="local"` keeps the demo for tests; `mode="firestore"` forces live.
+- Doctor verification is owner-admin only; the UI states that the
+  `verifiedDoctor` claim must still be granted by a trusted backend before a
+  badge confers posting rights.
+
+## 7. UI Status vs Backend Enforcement
+
+| Area | UI status (this PR) | Backend enforcement |
 |---|---|---|
-| Storage | Device-local `localStorage` (`psw_community_prototype_v1`), scoped per guest/account | Firestore rules live; client wiring is a follow-up |
-| Auth & roles | Preview role switcher (`member`, `verified_doctor`, `moderator`, `admin`) | Rules enforce verified user + `verifiedDoctor` claim + active badge; the claim grant still needs a trusted backend |
-| Votes & counts | Pure local toggle math (no double votes per demo user) | Deterministic vote docs, `±1`, no self-votes, no client-written aggregates; counters still need a Cloud Function |
-| Safety checks | Real `classifySafety` + `guardModelReply` + PII checks on-device | Rules force held items to `pending` + a matching report; server-side prose screening is still a function follow-up |
-| Doctor badge | Fictional sample `BMDC-DEMO-00000` + simulated admin verify/revoke | Admin-written `doctorBadges` with schema, expiry, and claim/badge binding enforced |
-| Moderation logs | Local append-only array in state/storage | Firestore `moderationLogs`, append-only + actor-bound, emulator-tested |
+| Storage | Signed-in: live Firestore collections; guests: device-local `localStorage` prototype | Firestore rules live |
+| Auth & roles | Role resolved from Auth (`isAuthorizedAdmin`, moderator grant, verifiedDoctor claim + active badge); guests use the preview switcher | Rules enforce verified user + claim + active badge; the claim grant still needs a trusted backend |
+| Votes & counts | Live vote writes through deterministic docs; server aggregates shown when present | Deterministic vote docs, `±1`, no self-votes, no client-written aggregates; counters still need a Cloud Function |
+| Safety checks | On-device pre-submit check + hold banner; crisis/medical items are held and reported | Rules force held items to `pending` + a matching report; server-side prose screening is still a function follow-up |
+| Doctor badge | Admin form verifies/revokes live badges; real badges show on posts/comments; guests see the fictional sample | Admin-written `doctorBadges` with schema, expiry, and claim/badge binding enforced |
+| Moderation | Live review queue (posts, pending comments, reports) with approve/hide/remove/lock + resolve | Status matrix, pinned fields, actor-bound logs |
+| Audit log | Live moderator/admin log view | `moderationLogs` append-only + actor-bound, emulator-tested |
 | Media | Text only | Remains text only in v1 (cost/safety) |
 
 ## 8. Launch Prerequisites (Before Turning On Live Backend)

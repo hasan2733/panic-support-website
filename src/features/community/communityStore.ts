@@ -20,12 +20,15 @@ import type {
 } from './communityTypes';
 
 export const COMMUNITY_STORAGE_KEY = 'psw_community_prototype_v1';
-export const POST_TITLE_MIN = 4;
-export const POST_TITLE_MAX = 120;
-export const POST_BODY_MIN = 10;
-export const POST_BODY_MAX = 2000;
-export const COMMENT_BODY_MIN = 2;
-export const COMMENT_BODY_MAX = 1000;
+export {
+  COMMENT_BODY_MAX,
+  COMMENT_BODY_MIN,
+  POST_BODY_MAX,
+  POST_BODY_MIN,
+  POST_TITLE_MAX,
+  POST_TITLE_MIN,
+} from './communityLimits';
+import { COMMENT_BODY_MAX, POST_BODY_MAX, POST_TITLE_MAX } from './communityLimits';
 
 export function communityStorageKey(scope: DataScope = getActiveDataScope()): string {
   return scopedKey(COMMUNITY_STORAGE_KEY, scope);
@@ -488,7 +491,8 @@ export function filterAndSortPosts(
   if (opts.sort === 'top') {
     return [...visible].sort(
       (a, b) =>
-        voteTotals(b.votes).score - voteTotals(a.votes).score ||
+        (b.score ?? voteTotals(b.votes).score) -
+          (a.score ?? voteTotals(a.votes).score) ||
         b.createdAt - a.createdAt,
     );
   }

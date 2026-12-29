@@ -1,18 +1,27 @@
 /**
- * Local-only Community prototype screen (post, comment, upvote/downvote,
- * verified doctor badge, moderation queue + audit log).
+ * Community screen (post, comment, upvote/downvote, verified doctor
+ * badge, moderation queue + audit log).
  *
- * Strictly device-local: reads/writes scoped localStorage via `communityStore`
- * and never touches Firestore, auth, private journals, or crisis rules.
+ * Signed-in viewers read/write the live Firestore collections through
+ * `useCommunityFirestore`; guests keep the device-local prototype via
+ * `communityStore`. The local path is also the test/demo fallback and
+ * never touches private journals, check-ins, or contacts.
  * Loaded lazily via `/?community=1` and excluded from the SW precache.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Call999Pill, KaanPeteRoiPill } from '../../components/CrisisPills';
+import { useAuth } from '../../context/AuthContext';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { DATA_SCOPE_CHANGED_EVENT, getActiveDataScope } from '../../lib/dataStores';
+import {
+  normalizeHandle,
+  type CommunityCommentAction,
+  type CommunityModerationAction,
+} from './communityFirestore';
 import { assessCommunityText, voteTotals } from './communitySafety';
 import { DEMO_DOCTOR_ID, DEMO_MEMBER_ID } from './communitySeed';
+import { useCommunityFirestore } from './useCommunityFirestore';
 import {
   COMMENT_BODY_MAX,
   COMMENT_BODY_MIN,
@@ -136,6 +145,41 @@ function defaultHandleForRole(role: CommunityRole): string {
   return 'GuestPeer';
 }
 
+function actionErrorMessage(
+  err: unknown,
+  tr: (en: string, bn: string) => string,
+): string {
+  const message = err instanceof Error ? err.message : '';
+  if (message === 'not-verified') {
+    return tr(
+      'Verify your email address before posting, voting, or reporting.',
+      'পোস্ট, ভোট বা রিপোর্ট করার আগে আপনার ইমেইল ঠিকানা যাচাই করুন।',
+    );
+  }
+  if (message === 'not-moderator') {
+    return tr(
+      'Moderator or Admin role required for this action.',
+      'এই কাজের জন্য মডারেটর বা অ্যাডমিন রোল প্রয়োজন।',
+    );
+  }
+  if (message === 'not-admin') {
+    return tr(
+      'Only the owner admin can verify or revoke doctor badges.',
+      'শুধু মালিক অ্যাডমিন ডাক্তার ব্যাজ যাচাই বা বাতিল করতে পারবেন।',
+    );
+  }
+  if (message === 'not-found') {
+    return tr('That item no longer exists.', 'এই আইটেমটি আর নেই।');
+  }
+  if (/permission[-_ ]denied|missing or insufficient permissions/i.test(message)) {
+    return tr(
+      'The community backend rejected this action. Check that firestore.rules is published and your account has the right role.',
+      'কমিউনিটি ব্যাকএন্ড এই কাজটি প্রত্যাখ্যান করেছে। firestore.rules প্রকাশিত হয়েছে এবং আপনার অ্যাকাউন্টের সঠিক রোল আছে কি না দেখুন।',
+    );
+  }
+  return tr('Something went wrong. Please try again.', 'কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।');
+}
+
 function VerifiedBadgeButton({
   badge,
   onClick,
@@ -172,7 +216,13 @@ function VerifiedBadgeButton({
         <path d="M10 2.5 16 5v4.5c0 3.7-2.6 6.7-6 8-3.4-1.3-6-4.3-6-8V5l6-2.5z" />
         {isVerified ? <path d="m7.2 10.2 1.9 1.9 3.8-3.8" /> : <path d="m7.5 7.5 5 5m0-5-5 5" />}
       </svg>
-      <span>{isVerified ? tr('Verified Dr · Demo', 'যাচাইকৃত ডাক্তার · ডেমো') : tr('Badge revoked', 'ব্যাজ বাতিল')}</span>
+      <span>
+        {isVerified
+          ? badge.isDemoSample
+            ? tr('Verified Dr · Demo', 'যাচাইকৃত ডাক্তার · ডেমো')
+            : tr('Verified Dr', 'যাচাইকৃত ডাক্তার')
+          : tr('Badge revoked', 'ব্যাজ বাতিল')}
+      </span>
     </button>
   );
 }
@@ -237,26 +287,45 @@ function SafetyPreviewBox({ check }: { check: ReturnType<typeof assessCommunityT
 
 function VoteControls({
   votes,
+  upvotes,
+  downvotes,
+  score,
   userId,
+  canVote = true,
   onVote,
   subjectLabel,
 }: {
   votes: Record<string, 1 | -1>;
+  upvotes?: number;
+  downvotes?: number;
+  score?: number;
   userId: string;
+  canVote?: boolean;
   onVote: (value: 1 | -1) => void;
   subjectLabel: string;
 }) {
   const { tr } = useLanguage();
-  const { upvotes, downvotes, score } = voteTotals(votes);
+  const local = voteTotals(votes);
+  const up = upvotes ?? local.upvotes;
+  const down = downvotes ?? local.downvotes;
+  const total = score ?? local.score;
   const mine = votes[userId];
+  const disabledHint = tr(
+    'Sign in with a verified account and do not vote on your own posts.',
+    'যাচাইকৃত অ্যাকাউন্টে সাইন ইন করুন এবং নিজের পোস্টে ভোট দেবেন না।',
+  );
   return (
-    <div className="inline-flex items-center gap-1 rounded-full border border-night-700/70 bg-night-900 p-0.5">
+    <div
+      className="inline-flex items-center gap-1 rounded-full border border-night-700/70 bg-night-900 p-0.5"
+      title={canVote ? undefined : disabledHint}
+    >
       <button
         type="button"
         onClick={() => onVote(1)}
+        disabled={!canVote}
         aria-pressed={mine === 1}
-        aria-label={tr(`Upvote ${subjectLabel} (${upvotes})`, `আপভোট ${subjectLabel} (${upvotes})`)}
-        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
+        aria-label={tr(`Upvote ${subjectLabel} (${up})`, `আপভোট ${subjectLabel} (${up})`)}
+        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold transition disabled:opacity-45 ${FOCUS_RING} ${
           mine === 1
             ? 'bg-glow-400 text-on-accent'
             : 'text-mist-100 hover:bg-night-850'
@@ -265,20 +334,21 @@ function VoteControls({
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4 shrink-0" aria-hidden>
           <path d="M10 4 4.5 11h11L10 4z" strokeLinejoin="round" />
         </svg>
-        <span className="tabular-nums">{upvotes}</span>
+        <span className="tabular-nums">{up}</span>
       </button>
       <span
         className="min-w-7 text-center text-xs font-semibold tabular-nums text-mist-300"
-        title={tr(`Score: ${score}`, `স্কোর: ${score}`)}
+        title={tr(`Score: ${total}`, `স্কোর: ${total}`)}
       >
-        {score}
+        {total}
       </span>
       <button
         type="button"
         onClick={() => onVote(-1)}
+        disabled={!canVote}
         aria-pressed={mine === -1}
-        aria-label={tr(`Downvote ${subjectLabel} (${downvotes})`, `ডাউনভোট ${subjectLabel} (${downvotes})`)}
-        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold transition ${FOCUS_RING} ${
+        aria-label={tr(`Downvote ${subjectLabel} (${down})`, `ডাউনভোট ${subjectLabel} (${down})`)}
+        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold transition disabled:opacity-45 ${FOCUS_RING} ${
           mine === -1
             ? 'bg-rosesoft-300 text-night-950'
             : 'text-mist-100 hover:bg-night-850'
@@ -287,7 +357,7 @@ function VoteControls({
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4 shrink-0" aria-hidden>
           <path d="M10 16 4.5 9h11L10 16z" strokeLinejoin="round" />
         </svg>
-        <span className="tabular-nums">{downvotes}</span>
+        <span className="tabular-nums">{down}</span>
       </button>
     </div>
   );
@@ -322,7 +392,9 @@ function DoctorBadgeDialog({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-glow-300">
-              {tr('Doctor badge · Demo sample', 'ডাক্তার ব্যাজ · ডেমো নমুনা')}
+              {badge.isDemoSample
+                ? tr('Doctor badge · Demo sample', 'ডাক্তার ব্যাজ · ডেমো নমুনা')
+                : tr('Verified doctor badge', 'যাচাইকৃত ডাক্তার ব্যাজ')}
             </p>
             <h2
               id="doctor-badge-dialog-title"
@@ -362,10 +434,15 @@ function DoctorBadgeDialog({
           </div>
         </dl>
         <p className="mt-3.5 text-sm leading-relaxed text-mist-300">
-          {tr(
-            'Identity verified — general education only, not personal diagnosis, prescription, or treatment. This profile is a fictional demo placeholder.',
-            'পরিচয় যাচাইকৃত — কেবল সাধারণ শিক্ষামূলক তথ্যের জন্য; ব্যক্তিগত রোগ নির্ণয়, প্রেসক্রিপশন বা চিকিৎসা নয়। এটি একটি কাল্পনিক ডেমো প্রোফাইল।',
-          )}
+          {badge.isDemoSample
+            ? tr(
+                'Identity verified — general education only, not personal diagnosis, prescription, or treatment. This profile is a fictional demo placeholder.',
+                'পরিচয় যাচাইকৃত — কেবল সাধারণ শিক্ষামূলক তথ্যের জন্য; ব্যক্তিগত রোগ নির্ণয়, প্রেসক্রিপশন বা চিকিৎসা নয়। এটি একটি কাল্পনিক ডেমো প্রোফাইল।',
+              )
+            : tr(
+                'Identity verified — general education only, not personal diagnosis, prescription, or treatment.',
+                'পরিচয় যাচাইকৃত — কেবল সাধারণ শিক্ষামূলক তথ্যের জন্য; ব্যক্তিগত রোগ নির্ণয়, প্রেসক্রিপশন বা চিকিৎসা নয়।',
+              )}
         </p>
         <div className="mt-5 flex justify-end">
           <button
@@ -535,11 +612,22 @@ function ConfirmActionDialog({
   );
 }
 
-export default function CommunityHost({ onClose }: { onClose: () => void }) {
+export default function CommunityHost({
+  onClose,
+  mode = 'auto',
+}: {
+  onClose: () => void;
+  /** `auto` uses Firestore when signed in, local demo otherwise. */
+  mode?: 'auto' | 'local' | 'firestore';
+}) {
   const { tr, language, setLanguage } = useLanguage();
+  const { user } = useAuth();
+  const remote = useCommunityFirestore(user);
+  const firestoreMode = mode === 'firestore' || (mode === 'auto' && Boolean(user));
+
   const [scope, setScope] = useState(getActiveDataScope);
-  const [state, setState] = useState<CommunityState>(() => loadCommunityState(scope));
-  const [role, setRole] = useState<CommunityRole>('member');
+  const [localState, setLocalState] = useState<CommunityState>(() => loadCommunityState(scope));
+  const [localRole, setLocalRole] = useState<CommunityRole>('member');
   const [activeTab, setActiveTab] = useState<CommunityTab>('feed');
   const [topicFilter, setTopicFilter] = useState<CommunityTopic | 'all'>('all');
   const [sort, setSort] = useState<CommunitySort>('recent');
@@ -578,24 +666,40 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
     action: () => void;
   } | null>(null);
 
+  // Admin-only doctor verification form (Firestore mode).
+  const [doctorUid, setDoctorUid] = useState('');
+  const [doctorName, setDoctorName] = useState('');
+  const [doctorSpecialty, setDoctorSpecialty] = useState('');
+  const [doctorRegistry, setDoctorRegistry] = useState('');
+  const [doctorExpiry, setDoctorExpiry] = useState(() =>
+    new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
+  );
+  const [doctorNote, setDoctorNote] = useState('');
+  const [doctorError, setDoctorError] = useState('');
+
   useEffect(() => {
     const syncScope = () => {
       const nextScope = getActiveDataScope();
       setScope(nextScope);
-      setState(loadCommunityState(nextScope));
+      setLocalState(loadCommunityState(nextScope));
     };
     window.addEventListener(DATA_SCOPE_CHANGED_EVENT, syncScope);
     return () => window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, syncScope);
   }, []);
 
-  const updateState = (next: CommunityState) => {
-    setState(next);
+  const updateLocalState = (next: CommunityState) => {
+    setLocalState(next);
     saveCommunityState(next, scope);
   };
 
-  const actorId = roleActorId(role);
-  const isMod = canModerate(role);
-  const isAdmin = role === 'admin';
+  const state = firestoreMode ? remote.state : localState;
+  const role: CommunityRole = firestoreMode ? remote.role : localRole;
+  const actorId = firestoreMode ? remote.uid : roleActorId(localRole);
+  const isMod = firestoreMode ? remote.isModerator : canModerate(localRole);
+  const isAdmin = firestoreMode ? remote.isAdmin : localRole === 'admin';
+  const canWrite = firestoreMode ? remote.canWrite : true;
+  const canVoteOnItem = (authorId: string) =>
+    firestoreMode ? canWrite && Boolean(actorId) && authorId !== actorId : true;
   const modCount = useMemo(() => openModerationCount(state), [state]);
   const visiblePosts = useMemo(
     () =>
@@ -611,10 +715,27 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
     () => assessCommunityText(`${postTitle}\n${postBody}`),
     [postTitle, postBody],
   );
-  const sampleDoctorBadge = state.doctorBadges[DEMO_DOCTOR_ID];
+  const sampleDoctorBadge = firestoreMode
+    ? remote.uid
+      ? state.doctorBadges[remote.uid]
+      : undefined
+    : state.doctorBadges[DEMO_DOCTOR_ID];
+  const doctorBadgeList = useMemo(
+    () => Object.values(state.doctorBadges),
+    [state.doctorBadges],
+  );
+
+  useEffect(() => {
+    if (!firestoreMode || !user) return;
+    setPostHandle((current) =>
+      current && current !== defaultHandleForRole('member')
+        ? current
+        : normalizeHandle(user.displayName ?? '', user.uid),
+    );
+  }, [firestoreMode, user]);
 
   const handleRoleSwitch = (nextRole: CommunityRole) => {
-    setRole(nextRole);
+    setLocalRole(nextRole);
     setPostHandle(defaultHandleForRole(nextRole));
     setFeedback(
       tr(
@@ -624,7 +745,7 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
     );
   };
 
-  const handleCreatePost = (e: React.FormEvent) => {
+  const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     const titleLen = postTitle.trim().length;
     const bodyLen = postBody.trim().length;
@@ -646,31 +767,71 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
       );
       return;
     }
+    if (!canWrite) {
+      setPostError(
+        tr(
+          'Verify your email address before posting.',
+          'পোস্ট করার আগে আপনার ইমেইল ঠিকানা যাচাই করুন।',
+        ),
+      );
+      return;
+    }
     setPostError('');
-    const result = createPost(state, {
-      authorId: actorId,
-      authorHandle: postHandle,
-      authorRole: role,
-      topic: postTopic,
-      title: postTitle,
-      body: postBody,
-    });
-    updateState(result.state);
-    setPostTitle('');
-    setPostBody('');
-    setComposerOpen(false);
-    setExpandedPostIds((prev) => ({ ...prev, [result.post.id]: true }));
-    setFeedback(
-      result.held
-        ? tr(
-            'Post saved locally and held in the Moderation queue for safety review.',
-            'পোস্টটি এই ডিভাইসে সংরক্ষিত হয়েছে এবং নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
-          )
-        : tr('Post added to the local prototype feed.', 'পোস্টটি লোকাল প্রোটোটাইপ ফিডে যোগ হয়েছে।'),
-    );
+    try {
+      if (firestoreMode) {
+        const result = await remote.actions.createPost({
+          topic: postTopic,
+          title: postTitle,
+          body: postBody,
+          authorHandle: postHandle,
+        });
+        setPostTitle('');
+        setPostBody('');
+        setComposerOpen(false);
+        setExpandedPostIds((prev) => ({ ...prev, [result.id]: true }));
+        setFeedback(
+          result.held
+            ? tr(
+                'Post submitted and held in the Moderation queue for safety review.',
+                'পোস্টটি নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে পাঠানো হয়েছে।',
+              )
+            : tr(
+                'Post published to the community feed.',
+                'পোস্টটি কমিউনিটি ফিডে প্রকাশিত হয়েছে।',
+              ),
+        );
+        return;
+      }
+      const result = createPost(localState, {
+        authorId: actorId,
+        authorHandle: postHandle,
+        authorRole: localRole,
+        topic: postTopic,
+        title: postTitle,
+        body: postBody,
+      });
+      updateLocalState(result.state);
+      setPostTitle('');
+      setPostBody('');
+      setComposerOpen(false);
+      setExpandedPostIds((prev) => ({ ...prev, [result.post.id]: true }));
+      setFeedback(
+        result.held
+          ? tr(
+              'Post saved locally and held in the Moderation queue for safety review.',
+              'পোস্টটি এই ডিভাইসে সংরক্ষিত হয়েছে এবং নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
+            )
+          : tr(
+              'Post added to the local prototype feed.',
+              'পোস্টটি লোকাল প্রোটোটাইপ ফিডে যোগ হয়েছে।',
+            ),
+      );
+    } catch (err) {
+      setPostError(actionErrorMessage(err, tr));
+    }
   };
 
-  const handleAddComment = (post: CommunityPost) => {
+  const handleAddComment = async (post: CommunityPost) => {
     const draft = (commentDrafts[post.id] ?? '').trim();
     if (draft.length < COMMENT_BODY_MIN || draft.length > COMMENT_BODY_MAX) {
       setCommentErrors((prev) => ({
@@ -682,56 +843,131 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
       }));
       return;
     }
+    if (!canWrite) {
+      setCommentErrors((prev) => ({
+        ...prev,
+        [post.id]: tr(
+          'Verify your email address before replying.',
+          'মন্তব্য করার আগে আপনার ইমেইল ঠিকানা যাচাই করুন।',
+        ),
+      }));
+      return;
+    }
     setCommentErrors((prev) => ({ ...prev, [post.id]: '' }));
-    const result = addComment(state, {
-      postId: post.id,
-      authorId: actorId,
-      authorHandle: defaultHandleForRole(role),
-      authorRole: role,
-      body: draft,
-    });
-    if (!result.comment) return;
-    updateState(result.state);
-    setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
-    setFeedback(
-      result.held
-        ? tr(
-            'Comment saved locally and held for safety review in Moderation.',
-            'মন্তব্যটি নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
-          )
-        : tr('Comment added locally.', 'মন্তব্য যোগ হয়েছে।'),
-    );
+    try {
+      if (firestoreMode) {
+        const result = await remote.actions.addComment(post.id, {
+          body: draft,
+          authorHandle: postHandle,
+        });
+        setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
+        setFeedback(
+          result.held
+            ? tr(
+                'Comment submitted and held for safety review in Moderation.',
+                'মন্তব্যটি নিরাপত্তা রিভিউর জন্য মডারেশনে পাঠানো হয়েছে।',
+              )
+            : tr(
+                'Comment added to the community feed.',
+                'মন্তব্য কমিউনিটি ফিডে যোগ হয়েছে।',
+              ),
+        );
+        return;
+      }
+      const result = addComment(localState, {
+        postId: post.id,
+        authorId: actorId,
+        authorHandle: postHandle,
+        authorRole: localRole,
+        body: draft,
+      });
+      if (!result.comment) return;
+      updateLocalState(result.state);
+      setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
+      setFeedback(
+        result.held
+          ? tr(
+              'Comment saved locally and held for safety review in Moderation.',
+              'মন্তব্যটি নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
+            )
+          : tr('Comment added locally.', 'মন্তব্য যোগ হয়েছে।'),
+      );
+    } catch (err) {
+      setCommentErrors((prev) => ({ ...prev, [post.id]: actionErrorMessage(err, tr) }));
+    }
   };
 
-  const handleModAction = (
+  const handleVote = async (
+    targetType: 'post' | 'comment',
+    postId: string,
+    targetId: string,
+    value: 1 | -1,
+    current: 1 | -1 | undefined,
+  ) => {
+    try {
+      if (firestoreMode) {
+        await remote.actions.vote(targetType, postId, targetId, value, current);
+        return;
+      }
+      updateLocalState(toggleVote(localState, targetType, postId, targetId, actorId, value));
+    } catch (err) {
+      setFeedback(actionErrorMessage(err, tr));
+    }
+  };
+
+  const handleModAction = async (
     targetType: 'post' | 'comment',
     postId: string,
     targetId: string,
     action: 'approve' | 'hide' | 'remove' | 'lock' | 'unlock',
   ) => {
-    const next = moderateItem(state, {
-      actorId,
-      actorRole: role,
-      targetType,
-      postId,
-      targetId,
-      action,
-      reason: modReason || `${action} via moderation queue`,
-    });
-    updateState(next);
-    setModReason('');
-    setFeedback(
-      tr(
-        `Moderation action "${action}" applied and logged.`,
-        `মডারেশন কাজ "${action}" সম্পন্ন ও লগ করা হয়েছে।`,
-      ),
-    );
+    const reason = modReason || `${action} via moderation queue`;
+    try {
+      if (firestoreMode) {
+        if (targetType === 'post') {
+          await remote.actions.moderatePost(
+            postId,
+            action as CommunityModerationAction,
+            reason,
+          );
+        } else {
+          if (action === 'lock' || action === 'unlock') return;
+          await remote.actions.moderateComment(
+            postId,
+            targetId,
+            action as CommunityCommentAction,
+            reason,
+          );
+        }
+      } else {
+        updateLocalState(
+          moderateItem(localState, {
+            actorId,
+            actorRole: localRole,
+            targetType,
+            postId,
+            targetId,
+            action,
+            reason,
+          }),
+        );
+      }
+      setModReason('');
+      setFeedback(
+        tr(
+          `Moderation action "${action}" applied and logged.`,
+          `মডারেশন কাজ "${action}" সম্পন্ন ও লগ করা হয়েছে।`,
+        ),
+      );
+    } catch (err) {
+      setFeedback(actionErrorMessage(err, tr));
+    }
   };
 
   const handleDoctorToggle = (nextStatus: 'verified' | 'revoked') => {
-    const next = setDoctorVerification(state, {
+    const next = setDoctorVerification(localState, {
       actorId,
-      actorRole: role,
+      actorRole: localRole,
       doctorAuthorId: DEMO_DOCTOR_ID,
       status: nextStatus,
       reason:
@@ -740,7 +976,7 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
           ? 'Demo revoke by admin preview'
           : 'Demo re-verify by admin preview'),
     });
-    updateState(next);
+    updateLocalState(next);
     setModReason('');
     setFeedback(
       nextStatus === 'revoked'
@@ -753,6 +989,122 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
             'ডেমো ডাক্তার ব্যাজ যাচাইকৃত হিসেবে অডিট লগে সংরক্ষণ করা হয়েছে।',
           ),
     );
+  };
+
+  const handleFirestoreDoctorBadge = async (
+    uid: string,
+    status: 'verified' | 'revoked',
+    existing?: DoctorVerification,
+  ) => {
+    const fallbackExpiry = new Date(Date.now() + 365 * 86_400_000);
+    const parsedExpiry = existing?.expiresAt ? new Date(existing.expiresAt) : fallbackExpiry;
+    const expiresAt = Number.isFinite(parsedExpiry.getTime()) ? parsedExpiry : fallbackExpiry;
+    try {
+      await remote.actions.setDoctorBadge({
+        uid,
+        displayName: existing?.displayName ?? doctorName,
+        specialty: existing?.specialty.en ?? doctorSpecialty,
+        registryLabel: existing?.registryLabel ?? doctorRegistry,
+        status,
+        expiresAt,
+        auditNote:
+          doctorNote ||
+          modReason ||
+          (status === 'revoked' ? 'Revoked by admin' : 'Verified by admin'),
+      });
+      setFeedback(
+        status === 'revoked'
+          ? tr(
+              'Doctor badge revoked and recorded in the audit log.',
+              'ডাক্তার ব্যাজ বাতিল করে অডিট লগে সংরক্ষণ করা হয়েছে।',
+            )
+          : tr(
+              'Doctor badge verified and recorded in the audit log.',
+              'ডাক্তার ব্যাজ যাচাইকৃত হিসেবে অডিট লগে সংরক্ষণ করা হয়েছে।',
+            ),
+      );
+    } catch (err) {
+      setFeedback(actionErrorMessage(err, tr));
+    }
+  };
+
+  const handleDoctorForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !doctorUid.trim() ||
+      !doctorName.trim() ||
+      !doctorSpecialty.trim() ||
+      !doctorRegistry.trim()
+    ) {
+      setDoctorError(
+        tr(
+          'Fill in the UID, display name, specialty, and registry label.',
+          'UID, প্রদর্শিত নাম, বিশেষজ্ঞতা ও নিবন্ধন লেবেল পূরণ করুন।',
+        ),
+      );
+      return;
+    }
+    const expiry = new Date(`${doctorExpiry}T23:59:59Z`);
+    if (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()) {
+      setDoctorError(
+        tr('Choose a future expiry date.', 'ভবিষ্যতের একটি মেয়াদ শেষের তারিখ বেছে নিন।'),
+      );
+      return;
+    }
+    setDoctorError('');
+    try {
+      await remote.actions.setDoctorBadge({
+        uid: doctorUid.trim(),
+        displayName: doctorName.trim(),
+        specialty: doctorSpecialty.trim(),
+        registryLabel: doctorRegistry.trim(),
+        status: 'verified',
+        expiresAt: expiry,
+        auditNote: doctorNote.trim(),
+      });
+      setFeedback(
+        tr(
+          'Doctor badge verified and recorded in the audit log.',
+          'ডাক্তার ব্যাজ যাচাইকৃত হিসেবে অডিট লগে সংরক্ষণ করা হয়েছে।',
+        ),
+      );
+      setDoctorUid('');
+      setDoctorName('');
+      setDoctorSpecialty('');
+      setDoctorRegistry('');
+      setDoctorNote('');
+    } catch (err) {
+      setDoctorError(actionErrorMessage(err, tr));
+    }
+  };
+
+  const handleDeletePost = async (post: CommunityPost) => {
+    try {
+      if (firestoreMode) await remote.actions.deletePost(post.id);
+      else updateLocalState(deletePost(localState, post.id, actorId, localRole));
+      setFeedback(tr('Post deleted.', 'পোস্ট মুছে ফেলা হয়েছে।'));
+    } catch (err) {
+      setFeedback(actionErrorMessage(err, tr));
+    }
+  };
+
+  const handleDeleteComment = async (post: CommunityPost, comment: CommunityComment) => {
+    try {
+      if (firestoreMode) await remote.actions.deleteComment(post.id, comment.id);
+      else updateLocalState(deleteComment(localState, post.id, comment.id, actorId, localRole));
+      setFeedback(tr('Comment deleted.', 'মন্তব্য মুছে ফেলা হয়েছে।'));
+    } catch (err) {
+      setFeedback(actionErrorMessage(err, tr));
+    }
+  };
+
+  const handleResolveReport = async (reportId: string) => {
+    try {
+      if (firestoreMode) await remote.actions.resolveReport(reportId);
+      setFeedback(tr('Report marked resolved.', 'রিপোর্ট সমাধান হিসেবে চিহ্নিত হয়েছে।'));
+    } catch (err) {
+      setFeedback(actionErrorMessage(err, tr));
+    }
   };
 
   const renderComment = (post: CommunityPost, comment: CommunityComment) => {
@@ -800,14 +1152,19 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <VoteControls
             votes={comment.votes}
+            upvotes={comment.upvotes}
+            downvotes={comment.downvotes}
+            score={comment.score}
             userId={actorId}
+            canVote={canVoteOnItem(comment.authorId)}
             subjectLabel={tr('comment', 'মন্তব্য')}
             onVote={(val) =>
-              updateState(toggleVote(state, 'comment', post.id, comment.id, actorId, val))
+              void handleVote('comment', post.id, comment.id, val, comment.votes[actorId])
             }
           />
           <button
             type="button"
+            disabled={!canWrite}
             onClick={() =>
               setReportTarget({
                 targetType: 'comment',
@@ -819,7 +1176,7 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                 ),
               })
             }
-            className={`min-h-11 rounded-full border border-night-700/70 px-3 text-xs font-medium text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+            className={`min-h-11 rounded-full border border-night-700/70 px-3 text-xs font-medium text-mist-100 hover:bg-night-850 disabled:opacity-45 ${FOCUS_RING}`}
           >
             {tr('Report', 'রিপোর্ট')}
           </button>
@@ -829,15 +1186,17 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
               onClick={() =>
                 setConfirmState({
                   title: tr('Delete comment?', 'মন্তব্য মুছে ফেলবেন?'),
-                  body: tr(
-                    'This removes the comment from this device prototype.',
-                    'এটি এই ডিভাইসের প্রোটোটাইপ থেকে মন্তব্যটি মুছে ফেলবে।',
-                  ),
+                  body: firestoreMode
+                    ? tr(
+                        'This removes the comment for everyone.',
+                        'এটি সবার জন্য মন্তব্যটি মুছে ফেলবে।',
+                      )
+                    : tr(
+                        'This removes the comment from this device prototype.',
+                        'এটি এই ডিভাইসের প্রোটোটাইপ থেকে মন্তব্যটি মুছে ফেলবে।',
+                      ),
                   confirmLabel: tr('Delete', 'মুছুন'),
-                  action: () => {
-                    updateState(deleteComment(state, post.id, comment.id, actorId, role));
-                    setFeedback(tr('Comment deleted locally.', 'মন্তব্য মুছে ফেলা হয়েছে।'));
-                  },
+                  action: () => void handleDeleteComment(post, comment),
                 })
               }
               className={`min-h-11 rounded-full border border-rosesoft-300/50 px-3 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/15 ${FOCUS_RING}`}
@@ -852,6 +1211,11 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
 
   const openReports = state.reports.filter((r) => r.status === 'open');
   const pendingPosts = state.posts.filter((p) => p.status === 'pending');
+  const pendingComments = state.posts.flatMap((post) =>
+    post.comments
+      .filter((comment) => comment.status === 'pending')
+      .map((comment) => ({ post, comment })),
+  );
 
   return (
     <div className="min-h-screen bg-night-950 text-mist-50">
@@ -872,7 +1236,9 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                 {tr('Community', 'কমিউনিটি')}
               </h1>
               <p className="truncate text-xs text-mist-300">
-                {tr('Local prototype', 'লোকাল প্রোটোটাইপ')}
+                {firestoreMode
+                  ? tr('Live community', 'লাইভ কমিউনিটি')
+                  : tr('Local prototype', 'লোকাল প্রোটোটাইপ')}
               </p>
             </div>
           </div>
@@ -893,37 +1259,75 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
 
       <main className="mx-auto max-w-4xl space-y-4 px-3 py-4 pb-16 sm:px-6">
         <section
-          aria-label={tr('Prototype notice and role preview', 'প্রোটোটাইপ তথ্য ও রোল প্রিভিউ')}
+          aria-label={tr('Community notice and role', 'কমিউনিটি তথ্য ও রোল')}
           className="rounded-3xl border border-night-700/70 bg-night-900/90 p-4"
         >
-          <p className="text-sm leading-relaxed text-mist-100">
-            {tr(
-              'Device-local prototype only — nothing is published online. Posts, comments, votes, moderation logs, and the sample doctor badge (BMDC-DEMO-00000) are fictional demos stored only in this browser. Your journal, check-ins, and contacts are never shared here.',
-              'এটি কেবল এই ডিভাইসের লোকাল প্রোটোটাইপ — অনলাইনে কিছু প্রকাশ হয় না। পোস্ট, মন্তব্য, ভোট, মডারেশন লগ এবং নমুনা ডাক্তার ব্যাজ (BMDC-DEMO-00000) কাল্পনিক ডেমো, যা কেবল এই ব্রাউজারে থাকে। আপনার জার্নাল, চেক-ইন বা কন্টাক্ট কখনো এখানে শেয়ার হয় না।',
-            )}
-          </p>
-          <div className="mt-3">
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-mist-300">
-              {tr('Preview role (demo only — server enforced in production)', 'প্রিভিউ রোল (শুধু ডেমো — প্রোডাকশনে সার্ভার নিয়ন্ত্রণ করবে)')}
-            </p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label={tr('Preview role', 'প্রিভিউ রোল')}>
-              {ROLE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => handleRoleSwitch(opt.id)}
-                  aria-pressed={role === opt.id}
-                  className={`min-h-11 rounded-full border px-3.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                    role === opt.id
-                      ? 'border-glow-400 bg-glow-400 text-on-accent'
-                      : 'border-night-700/70 bg-night-950 text-mist-100 hover:bg-night-850'
-                  }`}
-                >
-                  {tr(opt.en, opt.bn)}
-                </button>
-              ))}
-            </div>
-          </div>
+          {firestoreMode ? (
+            <>
+              <p className="text-sm leading-relaxed text-mist-100">
+                {tr(
+                  'Live community. Approved posts are public to signed-in members; crisis or medical content is held for moderation. Never share phone numbers, emails, or private health details. Your journal, check-ins, and contacts are never shared here.',
+                  'লাইভ কমিউনিটি। অনুমোদিত পোস্ট সাইন-ইন করা সদস্যদের কাছে দৃশ্যমান; সংকট বা চিকিৎসা সংক্রান্ত কনটেন্ট মডারেশনের জন্য রাখা হয়। ফোন নম্বর, ইমেইল বা ব্যক্তিগত স্বাস্থ্য তথ্য কখনো শেয়ার করবেন না। আপনার জার্নাল, চেক-ইন বা কন্টাক্ট কখনো এখানে শেয়ার হয় না।',
+                )}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full border border-glow-400/40 bg-glow-500/10 px-2.5 py-1 font-semibold text-glow-300">
+                  {tr('Signed in', 'সাইন ইন করা')} ·{' '}
+                  {user?.displayName || user?.email || tr('Member', 'সদস্য')}
+                </span>
+                <span className="rounded-full border border-night-700/70 bg-night-950 px-2.5 py-1 font-semibold text-mist-100">
+                  {ROLE_OPTIONS.find((r) => r.id === role)?.en ?? role}
+                </span>
+                {!canWrite && (
+                  <span className="rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-2.5 py-1 font-semibold text-rosesoft-300">
+                    {tr(
+                      'Verify your email to post, vote, or report',
+                      'পোস্ট, ভোট বা রিপোর্ট করতে ইমেইল যাচাই করুন',
+                    )}
+                  </span>
+                )}
+              </div>
+              {isAdmin && (
+                <p className="mt-2 text-xs text-mist-300">
+                  {tr(
+                    'Owner admin: you can moderate content and verify doctor badges. The verifiedDoctor custom claim must still be granted by a trusted backend before a badge confers posting rights.',
+                    'মালিক অ্যাডমিন: আপনি কনটেন্ট মডারেট ও ডাক্তার ব্যাজ যাচাই করতে পারেন। ব্যাজ পোস্ট করার অধিকার দেবে শুধু তখনই, যখন বিশ্বস্ত ব্যাকএন্ড verifiedDoctor কাস্টম ক্লেইম দেবে।',
+                  )}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="text-sm leading-relaxed text-mist-100">
+                {tr(
+                  'Device-local prototype only — nothing is published online. Posts, comments, votes, moderation logs, and the sample doctor badge (BMDC-DEMO-00000) are fictional demos stored only in this browser. Your journal, check-ins, and contacts are never shared here.',
+                  'এটি কেবল এই ডিভাইসের লোকাল প্রোটোটাইপ — অনলাইনে কিছু প্রকাশ হয় না। পোস্ট, মন্তব্য, ভোট, মডারেশন লগ এবং নমুনা ডাক্তার ব্যাজ (BMDC-DEMO-00000) কাল্পনিক ডেমো, যা কেবল এই ব্রাউজারে থাকে। আপনার জার্নাল, চেক-ইন বা কন্টাক্ট কখনো এখানে শেয়ার হয় না।',
+                )}
+              </p>
+              <div className="mt-3">
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-mist-300">
+                  {tr('Preview role (demo only — server enforced in production)', 'প্রিভিউ রোল (শুধু ডেমো — প্রোডাকশনে সার্ভার নিয়ন্ত্রণ করবে)')}
+                </p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label={tr('Preview role', 'প্রিভিউ রোল')}>
+                  {ROLE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleRoleSwitch(opt.id)}
+                      aria-pressed={role === opt.id}
+                      className={`min-h-11 rounded-full border px-3.5 text-xs font-semibold transition ${FOCUS_RING} ${
+                        role === opt.id
+                          ? 'border-glow-400 bg-glow-400 text-on-accent'
+                          : 'border-night-700/70 bg-night-950 text-mist-100 hover:bg-night-850'
+                      }`}
+                    >
+                      {tr(opt.en, opt.bn)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </section>
 
         {feedback && (
@@ -941,6 +1345,32 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
             >
               ×
             </button>
+          </div>
+        )}
+
+        {firestoreMode && remote.error && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-rosesoft-300/50 bg-rosesoft-300/15 px-4 py-2.5 text-sm text-mist-50"
+          >
+            {remote.error === 'role-check-failed'
+              ? tr(
+                  'Could not check your moderator role. Some moderation tools may stay hidden until you reload.',
+                  'আপনার মডারেটর রোল যাচাই করা যায়নি। কিছু মডারেশন টুল রিলোড না করা পর্যন্ত লুকানো থাকতে পারে।',
+                )
+              : tr(
+                  'The community stream could not load. Check your connection and that firestore.rules is published.',
+                  'কমিউনিটি স্ট্রিম লোড হয়নি। সংযোগ এবং firestore.rules প্রকাশিত আছে কি না দেখুন।',
+                )}
+          </div>
+        )}
+
+        {firestoreMode && remote.loading && (
+          <div
+            role="status"
+            className="rounded-2xl border border-night-700/70 bg-night-900 px-4 py-2.5 text-sm text-mist-300"
+          >
+            {tr('Loading the live community…', 'লাইভ কমিউনিটি লোড হচ্ছে…')}
           </div>
         )}
 
@@ -1026,9 +1456,10 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                 </div>
                 <button
                   type="button"
+                  disabled={!canWrite}
                   onClick={() => setComposerOpen((v) => !v)}
                   aria-expanded={composerOpen}
-                  className={`min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
+                  className={`min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
                 >
                   {composerOpen ? tr('Close composer', 'লেখা বন্ধ করুন') : tr('New post', 'নতুন পোস্ট')}
                 </button>
@@ -1128,7 +1559,9 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                   >
                     {postSafety.autoHold
                       ? tr('Submit for review', 'রিভিউর জন্য পাঠান')
-                      : tr('Publish locally', 'লোকালে পোস্ট করুন')}
+                      : firestoreMode
+                        ? tr('Publish', 'প্রকাশ করুন')
+                        : tr('Publish locally', 'লোকালে পোস্ট করুন')}
                   </button>
                 </div>
               </form>
@@ -1217,10 +1650,14 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                       <div className="mt-4 flex flex-wrap items-center gap-2">
                         <VoteControls
                           votes={post.votes}
+                          upvotes={post.upvotes}
+                          downvotes={post.downvotes}
+                          score={post.score}
                           userId={actorId}
+                          canVote={canVoteOnItem(post.authorId)}
                           subjectLabel={tr('post', 'পোস্ট')}
                           onVote={(val) =>
-                            updateState(toggleVote(state, 'post', post.id, post.id, actorId, val))
+                            void handleVote('post', post.id, post.id, val, post.votes[actorId])
                           }
                         />
                         <button
@@ -1241,6 +1678,7 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                         </button>
                         <button
                           type="button"
+                          disabled={!canWrite}
                           onClick={() =>
                             setReportTarget({
                               targetType: 'post',
@@ -1249,7 +1687,7 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                               label: post.title,
                             })
                           }
-                          className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                          className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-100 hover:bg-night-850 disabled:opacity-45 ${FOCUS_RING}`}
                         >
                           {tr('Report', 'রিপোর্ট')}
                         </button>
@@ -1259,15 +1697,17 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                             onClick={() =>
                               setConfirmState({
                                 title: tr('Delete post?', 'পোস্ট মুছে ফেলবেন?'),
-                                body: tr(
-                                  'This removes the post and its comments from this device prototype.',
-                                  'এটি এই ডিভাইসের প্রোটোটাইপ থেকে পোস্ট ও এর মন্তব্যগুলো মুছে ফেলবে।',
-                                ),
+                                body: firestoreMode
+                                  ? tr(
+                                      'This removes the post for everyone. Existing comments stay in the moderation record.',
+                                      'এটি সবার জন্য পোস্টটি মুছে ফেলবে। বিদ্যমান মন্তব্য মডারেশন রেকর্ডে থাকবে।',
+                                    )
+                                  : tr(
+                                      'This removes the post and its comments from this device prototype.',
+                                      'এটি এই ডিভাইসের প্রোটোটাইপ থেকে পোস্ট ও এর মন্তব্যগুলো মুছে ফেলবে।',
+                                    ),
                                 confirmLabel: tr('Delete', 'মুছুন'),
-                                action: () => {
-                                  updateState(deletePost(state, post.id, actorId, role));
-                                  setFeedback(tr('Post deleted locally.', 'পোস্ট মুছে ফেলা হয়েছে।'));
-                                },
+                                action: () => void handleDeletePost(post),
                               })
                             }
                             className={`min-h-11 rounded-full border border-rosesoft-300/50 px-3.5 text-xs font-medium text-rosesoft-300 hover:bg-rosesoft-300/15 ${FOCUS_RING}`}
@@ -1289,7 +1729,7 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                             </p>
                           )}
 
-                          {post.locked || post.status === 'removed' ? (
+                          {post.locked || post.status !== 'approved' ? (
                             <p className="rounded-2xl border border-night-700/70 bg-night-950/60 px-3.5 py-2.5 text-sm text-mist-300">
                               {tr(
                                 'Comments are closed for this post.',
@@ -1325,8 +1765,9 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                               <div className="flex justify-end">
                                 <button
                                   type="button"
-                                  onClick={() => handleAddComment(post)}
-                                  className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
+                                  disabled={!canWrite}
+                                  onClick={() => void handleAddComment(post)}
+                                  className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
                                 >
                                   {commentSafety.autoHold
                                     ? tr('Send for review', 'রিভিউর জন্য পাঠান')
@@ -1355,13 +1796,15 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                     'পোস্ট অনুমোদন, লুকানো, সরানো বা লক করতে মডারেটর বা অ্যাডমিন রোল প্রয়োজন।',
                   )}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => handleRoleSwitch('moderator')}
-                  className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
-                >
-                  {tr('Switch to Moderator preview', 'মডারেটর প্রিভিউ চালু করুন')}
-                </button>
+                {!firestoreMode && (
+                  <button
+                    type="button"
+                    onClick={() => handleRoleSwitch('moderator')}
+                    className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
+                  >
+                    {tr('Switch to Moderator preview', 'মডারেটর প্রিভিউ চালু করুন')}
+                  </button>
+                )}
               </div>
             )}
 
@@ -1369,30 +1812,32 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-medium text-mist-50">
                   {tr(
-                    `Review queue (${openReports.length} open reports, ${pendingPosts.length} pending posts)`,
-                    `রিভিউ কিউ (${openReports.length}টি খোলা রিপোর্ট, ${pendingPosts.length}টি অপেক্ষমাণ পোস্ট)`,
+                    `Review queue (${openReports.length} open reports, ${pendingPosts.length} pending posts, ${pendingComments.length} pending comments)`,
+                    `রিভিউ কিউ (${openReports.length}টি খোলা রিপোর্ট, ${pendingPosts.length}টি অপেক্ষমাণ পোস্ট, ${pendingComments.length}টি অপেক্ষমাণ মন্তব্য)`,
                   )}
                 </h2>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setConfirmState({
-                      title: tr('Reset demo data?', 'ডেমো ডেটা রিসেট করবেন?'),
-                      body: tr(
-                        'Restores the initial fictional sample posts, report, badge, and audit log on this device.',
-                        'এই ডিভাইসের কাল্পনিক নমুনা পোস্ট, রিপোর্ট, ব্যাজ ও অডিট লগ প্রাথমিক অবস্থায় ফিরিয়ে আনবে।',
-                      ),
-                      confirmLabel: tr('Reset', 'রিসেট'),
-                      action: () => {
-                        updateState(resetCommunityDemo(scope));
-                        setFeedback(tr('Demo data reset.', 'ডেমো ডেটা রিসেট হয়েছে।'));
-                      },
-                    })
-                  }
-                  className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
-                >
-                  {tr('Reset demo data', 'ডেমো ডেটা রিসেট')}
-                </button>
+                {!firestoreMode && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmState({
+                        title: tr('Reset demo data?', 'ডেমো ডেটা রিসেট করবেন?'),
+                        body: tr(
+                          'Restores the initial fictional sample posts, report, badge, and audit log on this device.',
+                          'এই ডিভাইসের কাল্পনিক নমুনা পোস্ট, রিপোর্ট, ব্যাজ ও অডিট লগ প্রাথমিক অবস্থায় ফিরিয়ে আনবে।',
+                        ),
+                        confirmLabel: tr('Reset', 'রিসেট'),
+                        action: () => {
+                          updateLocalState(resetCommunityDemo(scope));
+                          setFeedback(tr('Demo data reset.', 'ডেমো ডেটা রিসেট হয়েছে।'));
+                        },
+                      })
+                    }
+                    className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                  >
+                    {tr('Reset demo data', 'ডেমো ডেটা রিসেট')}
+                  </button>
+                )}
               </div>
 
               {isMod && (
@@ -1440,8 +1885,22 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                       {postReports.length > 0 && (
                         <ul className="mt-2 space-y-1 text-xs text-rosesoft-300">
                           {postReports.map((r) => (
-                            <li key={r.id}>
-                              {r.reason} — {r.note || tr('No extra note', 'অতিরিক্ত নোট নেই')}
+                            <li
+                              key={r.id}
+                              className="flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span>
+                                {r.reason} — {r.note || tr('No extra note', 'অতিরিক্ত নোট নেই')}
+                              </span>
+                              {firestoreMode && isMod && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleResolveReport(r.id)}
+                                  className={`min-h-11 rounded-full border border-night-700/70 px-3 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                                >
+                                  {tr('Resolve', 'সমাধান')}
+                                </button>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -1450,21 +1909,21 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
-                            onClick={() => handleModAction('post', post.id, post.id, 'approve')}
+                            onClick={() => void handleModAction('post', post.id, post.id, 'approve')}
                             className={`min-h-11 rounded-full border border-glow-400/50 bg-glow-500/15 px-3.5 text-xs font-semibold text-glow-300 hover:bg-glow-500/25 ${FOCUS_RING}`}
                           >
                             {tr('Approve', 'অনুমোদন')}
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleModAction('post', post.id, post.id, 'hide')}
+                            onClick={() => void handleModAction('post', post.id, post.id, 'hide')}
                             className={`min-h-11 rounded-full border border-night-700/70 bg-night-900 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
                           >
                             {tr('Hide', 'লুকান')}
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleModAction('post', post.id, post.id, 'remove')}
+                            onClick={() => void handleModAction('post', post.id, post.id, 'remove')}
                             className={`min-h-11 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-3.5 text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25 ${FOCUS_RING}`}
                           >
                             {tr('Remove', 'সরান')}
@@ -1472,7 +1931,7 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                           <button
                             type="button"
                             onClick={() =>
-                              handleModAction(
+                              void handleModAction(
                                 'post',
                                 post.id,
                                 post.id,
@@ -1489,6 +1948,64 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                   );
                 })}
               </div>
+
+              {pendingComments.length > 0 && (
+                <div className="mt-5 space-y-2">
+                  <h3 className="text-sm font-semibold text-mist-50">
+                    {tr('Pending comments', 'অপেক্ষমাণ মন্তব্য')} ({pendingComments.length})
+                  </h3>
+                  {pendingComments.map(({ post, comment }) => (
+                    <div
+                      key={`${post.id}-${comment.id}`}
+                      className="rounded-2xl border border-rosesoft-300/40 bg-night-950/60 p-3.5"
+                    >
+                      <p className="text-xs text-mist-300">
+                        {comment.authorHandle} · {formatTime(comment.createdAt, language)} ·{' '}
+                        {tr('on', 'পোস্টে')} “{post.title}”
+                      </p>
+                      <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-mist-100">
+                        {comment.body}
+                      </p>
+                      {isMod && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleModAction(
+                                'comment',
+                                post.id,
+                                comment.id,
+                                'approve',
+                              )
+                            }
+                            className={`min-h-11 rounded-full border border-glow-400/50 bg-glow-500/15 px-3.5 text-xs font-semibold text-glow-300 hover:bg-glow-500/25 ${FOCUS_RING}`}
+                          >
+                            {tr('Approve', 'অনুমোদন')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleModAction('comment', post.id, comment.id, 'hide')
+                            }
+                            className={`min-h-11 rounded-full border border-night-700/70 bg-night-900 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                          >
+                            {tr('Hide', 'লুকান')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleModAction('comment', post.id, comment.id, 'remove')
+                            }
+                            className={`min-h-11 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-3.5 text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25 ${FOCUS_RING}`}
+                          >
+                            {tr('Remove', 'সরান')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="rounded-3xl border border-night-700/70 bg-night-900 p-4 sm:p-5">
@@ -1560,7 +2077,7 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
               </ol>
             </div>
 
-            {sampleDoctorBadge && (
+            {!firestoreMode && sampleDoctorBadge && (
               <div className="rounded-3xl border border-night-700/70 bg-night-900 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -1627,6 +2144,195 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
                 )}
               </div>
             )}
+
+            {firestoreMode && (
+              <>
+                <div className="rounded-3xl border border-night-700/70 bg-night-900 p-4 sm:p-5">
+                  <h2 className="font-display text-lg font-medium text-mist-50">
+                    {tr('Doctor badges', 'ডাক্তার ব্যাজ')}
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-mist-300">
+                    {tr(
+                      'Badges are public. The verifiedDoctor custom claim must be granted by a trusted backend before a badge confers posting rights; revoking a badge stops new doctor posts immediately.',
+                      'ব্যাজ সবার জন্য দৃশ্যমান। ব্যাজ পোস্ট করার অধিকার দেবে শুধু তখনই, যখন বিশ্বস্ত ব্যাকএন্ড verifiedDoctor কাস্টম ক্লেইম দেবে; ব্যাজ বাতিল করলে নতুন ডাক্তার পোস্ট সঙ্গে সঙ্গে বন্ধ হবে।',
+                    )}
+                  </p>
+                  {doctorBadgeList.length === 0 ? (
+                    <p className="mt-3 text-sm text-mist-300">
+                      {tr('No doctor badges yet.', 'এখনো কোনো ডাক্তার ব্যাজ নেই।')}
+                    </p>
+                  ) : (
+                    <ul className="mt-3 space-y-2">
+                      {doctorBadgeList.map((badge) => (
+                        <li
+                          key={badge.authorId}
+                          className="rounded-2xl border border-night-700/70 bg-night-950/60 p-3.5"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-mist-50">
+                                {badge.displayName}
+                              </p>
+                              <p className="text-xs text-mist-300">
+                                {badge.specialty.en} · {badge.registryLabel}
+                              </p>
+                              <p className="text-xs tabular-nums text-mist-400">
+                                {badge.verifiedAt} → {badge.expiresAt}
+                              </p>
+                              <p className="mt-1 break-all font-mono text-xs text-mist-500">
+                                {badge.authorId}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(badge.status)}`}
+                            >
+                              {badge.status}
+                            </span>
+                          </div>
+                          {isAdmin && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={badge.status === 'verified'}
+                                onClick={() =>
+                                  void handleFirestoreDoctorBadge(
+                                    badge.authorId,
+                                    'verified',
+                                    badge,
+                                  )
+                                }
+                                className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
+                              >
+                                {tr('Verify badge', 'ব্যাজ যাচাই করুন')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={badge.status === 'revoked'}
+                                onClick={() =>
+                                  void handleFirestoreDoctorBadge(
+                                    badge.authorId,
+                                    'revoked',
+                                    badge,
+                                  )
+                                }
+                                className={`min-h-11 rounded-full border border-rosesoft-300/60 bg-rosesoft-300/15 px-4 text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/25 disabled:opacity-45 ${FOCUS_RING}`}
+                              >
+                                {tr('Revoke badge', 'ব্যাজ বাতিল করুন')}
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {isAdmin && (
+                  <form
+                    onSubmit={(e) => void handleDoctorForm(e)}
+                    className="space-y-3 rounded-3xl border border-night-700/70 bg-night-900 p-4 sm:p-5"
+                  >
+                    <h2 className="font-display text-lg font-medium text-mist-50">
+                      {tr('Verify a doctor', 'ডাক্তার যাচাই করুন')}
+                    </h2>
+                    <p className="text-xs leading-relaxed text-mist-300">
+                      {tr(
+                        'Offline checks first: confirm the BMDC registration and photo ID. Enter the member UID from their account.',
+                        'আগে অফলাইনে যাচাই করুন: BMDC নিবন্ধন ও ফটো আইডি নিশ্চিত করুন। সদস্যের অ্যাকাউন্টের UID লিখুন।',
+                      )}
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block text-sm">
+                        <span className="mb-1 block font-medium text-mist-100">
+                          {tr('Member UID', 'সদস্য UID')}
+                        </span>
+                        <input
+                          type="text"
+                          value={doctorUid}
+                          onChange={(e) => setDoctorUid(e.target.value)}
+                          maxLength={128}
+                          placeholder={tr('Firebase UID', 'Firebase UID')}
+                          className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
+                        />
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block font-medium text-mist-100">
+                          {tr('Display name', 'প্রদর্শিত নাম')}
+                        </span>
+                        <input
+                          type="text"
+                          value={doctorName}
+                          onChange={(e) => setDoctorName(e.target.value)}
+                          maxLength={120}
+                          className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 ${FOCUS_RING}`}
+                        />
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block font-medium text-mist-100">
+                          {tr('Specialty', 'বিশেষজ্ঞতা')}
+                        </span>
+                        <input
+                          type="text"
+                          value={doctorSpecialty}
+                          onChange={(e) => setDoctorSpecialty(e.target.value)}
+                          maxLength={120}
+                          className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 ${FOCUS_RING}`}
+                        />
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block font-medium text-mist-100">
+                          {tr('Registry label', 'নিবন্ধন লেবেল')}
+                        </span>
+                        <input
+                          type="text"
+                          value={doctorRegistry}
+                          onChange={(e) => setDoctorRegistry(e.target.value)}
+                          maxLength={40}
+                          placeholder="BMDC-..."
+                          className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
+                        />
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block font-medium text-mist-100">
+                          {tr('Expires', 'মেয়াদ শেষ')}
+                        </span>
+                        <input
+                          type="date"
+                          value={doctorExpiry}
+                          onChange={(e) => setDoctorExpiry(e.target.value)}
+                          className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 ${FOCUS_RING}`}
+                        />
+                      </label>
+                    </div>
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium text-mist-100">
+                        {tr('Audit note (optional)', 'অডিট নোট (ঐচ্ছিক)')}
+                      </span>
+                      <input
+                        type="text"
+                        value={doctorNote}
+                        onChange={(e) => setDoctorNote(e.target.value)}
+                        maxLength={300}
+                        className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 ${FOCUS_RING}`}
+                      />
+                    </label>
+                    {doctorError && (
+                      <p role="alert" className="text-sm font-medium text-rosesoft-300">
+                        {doctorError}
+                      </p>
+                    )}
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        className={`min-h-11 rounded-full bg-glow-400 px-5 text-sm font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
+                      >
+                        {tr('Verify badge', 'ব্যাজ যাচাই করুন')}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
           </section>
         )}
       </main>
@@ -1639,27 +2345,56 @@ export default function CommunityHost({ onClose }: { onClose: () => void }) {
           targetLabel={reportTarget.label}
           onClose={() => setReportTarget(null)}
           onSubmit={(reason, note) => {
-            const res = reportContent(state, {
-              targetType: reportTarget.targetType,
-              targetId: reportTarget.targetId,
-              postId: reportTarget.postId,
-              reporterId: actorId,
-              reason,
-              note,
-            });
-            updateState(res.state);
-            setReportTarget(null);
-            setFeedback(
-              res.duplicate
-                ? tr(
-                    'You already have an open report for this item.',
-                    'এই আইটেমটির জন্য আপনার একটি খোলা রিপোর্ট আগে থেকেই আছে।',
-                  )
-                : tr(
-                    'Report submitted to the local Moderation queue.',
-                    'রিপোর্টটি লোকাল মডারেশন কিউতে পাঠানো হয়েছে।',
-                  ),
-            );
+            void (async () => {
+              try {
+                if (firestoreMode) {
+                  const res = await remote.actions.report(
+                    reportTarget.targetType,
+                    reportTarget.targetId,
+                    reportTarget.postId,
+                    reason,
+                    note,
+                  );
+                  setReportTarget(null);
+                  setFeedback(
+                    res.duplicate
+                      ? tr(
+                          'You already have an open report for this item.',
+                          'এই আইটেমটির জন্য আপনার একটি খোলা রিপোর্ট আগে থেকেই আছে।',
+                        )
+                      : tr(
+                          'Report submitted to the Moderation queue.',
+                          'রিপোর্টটি মডারেশন কিউতে পাঠানো হয়েছে।',
+                        ),
+                  );
+                  return;
+                }
+                const res = reportContent(state, {
+                  targetType: reportTarget.targetType,
+                  targetId: reportTarget.targetId,
+                  postId: reportTarget.postId,
+                  reporterId: actorId,
+                  reason,
+                  note,
+                });
+                updateLocalState(res.state);
+                setReportTarget(null);
+                setFeedback(
+                  res.duplicate
+                    ? tr(
+                        'You already have an open report for this item.',
+                        'এই আইটেমটির জন্য আপনার একটি খোলা রিপোর্ট আগে থেকেই আছে।',
+                      )
+                    : tr(
+                        'Report submitted to the local Moderation queue.',
+                        'রিপোর্টটি লোকাল মডারেশন কিউতে পাঠানো হয়েছে।',
+                      ),
+                );
+              } catch (err) {
+                setReportTarget(null);
+                setFeedback(actionErrorMessage(err, tr));
+              }
+            })();
           }}
         />
       )}
