@@ -1,7 +1,9 @@
 # Community Feature — Design & Prototype Specification
 
-Status: **Local-only interactive prototype (`/?community=1`, behind `COMMUNITY_ENABLED` flag)**.
-No live Firestore collections, no `firestore.rules` changes, and no public posts are deployed by this PR.
+Status: **The UI is still the local-only interactive prototype (`/?community=1`,
+behind `COMMUNITY_ENABLED`). The production Firestore backend (rules +
+emulator tests) now lives in `firestore.rules`; the shipped prototype does not
+read or write it yet, and no public posts are deployed by this PR.**
 
 ## 1. Purpose & Hard Boundaries
 
@@ -117,59 +119,61 @@ moderationLogs/{logId}            // append-only, moderator/admin read
 3. **Moderator actions:** `approve`, `hide` (soft-hide from public feed, reversible), `remove` (tombstone copy only, reversible only by admin audit), `lock` / `unlock` (prevents new comments while keeping reading available). Every action appends an immutable log entry.
 4. **No dark patterns or guilt:** upvote/downvote aggregates are calm and simple (no follower counts, streaks, leaderboards, or karma pressure). Downvotes are clamped cleanly with `aria-pressed` states and never trigger punitive notifications.
 
-## 6. Draft Firestore Security Rules Blueprint (NOT live in `firestore.rules`)
+## 6. Firestore Security Rules (implemented)
 
-```text
-// Blueprint only — requires separate security audit + emulator tests before enabling backend.
-match /communityPosts/{postId} {
-  allow read: if resource.data.status == 'approved'
-    || (request.auth != null && (resource.data.authorUid == request.auth.uid || isModerator()));
-  allow create: if isVerifiedUser()
-    && request.resource.data.authorUid == request.auth.uid
-    && request.resource.data.authorRoleSnapshot == (isVerifiedDoctor() ? 'verified_doctor' : 'member')
-    && request.resource.data.status in ['approved', 'pending'] // server trigger re-checks flags
-    && request.resource.data.voteScore == 0
-    && request.resource.data.commentCount == 0
-    && request.resource.data.title.size() >= 4 && request.resource.data.title.size() <= 120
-    && request.resource.data.body.size() >= 10 && request.resource.data.body.size() <= 2000;
-  allow update: if isModerator() // status/locked only via field allowlist
-    || (isOwner(resource.data.authorUid) && onlyEditableContentFields());
-  allow delete: if isOwner(resource.data.authorUid) || isAdmin();
-}
-match /communityVotes/{voteId} {
-  allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
-  allow create, update: if isVerifiedUser()
-    && request.resource.data.uid == request.auth.uid
-    && request.resource.data.value in [-1, 1]
-    && voteId == request.resource.data.targetType + '_' + request.resource.data.targetId + '_' + request.auth.uid;
-  allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
-}
-match /doctorBadges/{uid} {
-  allow read: if true;
-  allow write: if false; // Admin SDK / Cloud Function only
-}
-match /moderationLogs/{logId} {
-  allow read: if isModerator();
-  allow create: if isModerator() && request.resource.data.actorUid == request.auth.uid;
-  allow update, delete: if false; // append-only
-}
-```
+The live rules in `firestore.rules` implement the backend and are covered by
+`tests/firestore-rules.ts` (`npm run test:rules`, Firestore emulator, demo
+project only). The prototype UI does not call them yet.
+
+Key invariants:
+
+- **Access:** approved posts and approved comments on approved posts are
+  readable by anyone (including guests); an author reads their own pending
+  item; moderators/admin read every status. Listing requires a matching
+  query (`status == 'approved'`), because Firestore rules are not filters.
+- **Verified doctor:** `authorRoleSnapshot == 'verified_doctor'` requires the
+  `verifiedDoctor` custom claim *and* an active `doctorBadges/{uid}` document
+  (`status == 'verified'`, unexpired). Badges are written only by the owner
+  admin, revoked or expired rather than deleted, and the claim itself must be
+  granted by a trusted backend.
+- **Crisis screening:** `safetyFlags` is a closed enum. Any hold flag
+  (`crisis`, `medical`, `medication-dosage`, `diagnosis-claim`,
+  `invented-contact`) forces `status == 'pending'` *and* requires a matching
+  open `communityReports/{targetType}_{targetId}_{uid}` document in the same
+  write batch, so unreviewed unsafe content cannot reach the public feed.
+- **Vote integrity:** vote documents use deterministic ids
+  (`post_{id}_{uid}` / `comment_{id}_{uid}`), hold only `-1` or `1`, reject
+  self-votes and votes on unapproved content, and can only be changed or
+  deleted by their owner. `voteScore`, `upvotes`, `downvotes`, and
+  `commentCount` are server-owned aggregates: clients cannot write them.
+- **Moderation queue:** status moves only through
+  `pending → approved|hidden|removed`, `approved → hidden|removed`,
+  `hidden → approved|removed`, and `removed → approved` (admin only).
+  Moderators may also toggle `locked`. Content, author identity, safety
+  flags, and aggregates are pinned during moderation.
+- **Audit log:** `moderationLogs` is append-only (`update`/`delete` denied),
+  actor-bound, and moderators read only their own entries; admins read all.
+
+Residual risks are documented in the rules comment block: rules validate
+shape and role, not prose, so a malicious client can omit `safetyFlags`;
+server-side content screening and the aggregate counters remain a Cloud
+Functions follow-up.
 
 ## 7. Prototype vs Production Gap Table
 
-| Area | This PR (Local Prototype) | Production Rollout (Future PRs) |
+| Area | Prototype UI (still local) | Production backend status (this PR) |
 |---|---|---|
-| Storage | Device-local `localStorage` (`psw_community_prototype_v1`), scoped per guest/account | Firestore collections + emulator rules tests |
-| Auth & roles | Preview role switcher (`member`, `verified_doctor`, `moderator`, `admin`) | Firebase Auth + server custom claims |
-| Votes & counts | Pure local toggle math (no double votes per demo user) | Cloud Function / transaction aggregate counter |
-| Safety checks | Real `classifySafety` + `guardModelReply` + PII checks on-device | Same checks mirrored server-side on write |
-| Doctor badge | Fictional sample `BMDC-DEMO-00000` + simulated admin verify/revoke | Offline BMDC review + Admin SDK claim grant + annual expiry |
-| Moderation logs | Local append-only array in state/storage | Append-only Firestore `moderationLogs` collection |
+| Storage | Device-local `localStorage` (`psw_community_prototype_v1`), scoped per guest/account | Firestore rules live; client wiring is a follow-up |
+| Auth & roles | Preview role switcher (`member`, `verified_doctor`, `moderator`, `admin`) | Rules enforce verified user + `verifiedDoctor` claim + active badge; the claim grant still needs a trusted backend |
+| Votes & counts | Pure local toggle math (no double votes per demo user) | Deterministic vote docs, `±1`, no self-votes, no client-written aggregates; counters still need a Cloud Function |
+| Safety checks | Real `classifySafety` + `guardModelReply` + PII checks on-device | Rules force held items to `pending` + a matching report; server-side prose screening is still a function follow-up |
+| Doctor badge | Fictional sample `BMDC-DEMO-00000` + simulated admin verify/revoke | Admin-written `doctorBadges` with schema, expiry, and claim/badge binding enforced |
+| Moderation logs | Local append-only array in state/storage | Firestore `moderationLogs`, append-only + actor-bound, emulator-tested |
 | Media | Text only | Remains text only in v1 (cost/safety) |
 
 ## 8. Launch Prerequisites (Before Turning On Live Backend)
 
-1. Separate backend PR adding live `firestore.rules` + emulator tests for every role/field/size check.
+1. ~~Separate backend PR adding live `firestore.rules` + emulator tests for every role/field/size check.~~ Done: `tests/firestore-rules.ts` covers the community backend under `npm run test:rules`.
 2. Moderator staffing plan & escalation SLA for `crisis-risk` / `medical-advice` reports.
 3. Written Terms of Use, Community Guidelines, and privacy disclosure (EN + native-reviewed BN).
 4. Independent verification workflow for BMDC doctor badge requests + renewal calendar.

@@ -8,6 +8,18 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-29: Community production backend: `firestore.rules` now defines
+  `communityPosts`, nested `comments`, `communityVotes`, `communityReports`,
+  `doctorBadges`, and append-only `moderationLogs` with emulator coverage in
+  `tests/firestore-rules.ts` (25 new cases). The rules enforce verified-account
+  writes, verified-doctor claim + active badge binding, deterministic
+  one-per-user votes with no self-votes and no client-written aggregates,
+  crisis hold flags that must stay `pending` with a matching report in the
+  same batch, a one-way moderation status matrix, and actor-bound immutable
+  audit logs. The prototype UI still runs on `localStorage`; wiring it to
+  these collections and a Cloud Function for vote/comment counters are
+  follow-ups.
+
 - 2026-12-28: Companion helpline re-verification (#565): every shipped
   EN/BN helpline chunk now has a 90-day expiry (was 180), a next-due
   helper and a coverage test; the 2026-12-28 recheck corrected 16263
