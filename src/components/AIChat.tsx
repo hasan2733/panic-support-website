@@ -772,11 +772,24 @@ export default function AIChat({
   // turns, visible/editable/clearable in the info panel. An edited
   // override is stored scoped to the account (guest: session only).
   const memoryScope = uid ?? 'guest';
-  const [memoryOverride, setMemoryOverride] = useState<string | null>(null);
-  const [memoryDraft, setMemoryDraft] = useState('');
-  useEffect(() => {
-    setMemoryOverride(readChatMemoryOverride(memoryScope));
-  }, [memoryScope]);
+  const storedMemoryOverride = useMemo(
+    () => readChatMemoryOverride(memoryScope),
+    [memoryScope],
+  );
+  const [localMemoryOverride, setLocalMemoryOverride] = useState<{
+    scope: string;
+    value: string | null;
+  } | null>(null);
+  const memoryOverride =
+    localMemoryOverride?.scope === memoryScope
+      ? localMemoryOverride.value
+      : storedMemoryOverride;
+  const setMemoryOverride = (value: string | null) =>
+    setLocalMemoryOverride({ scope: memoryScope, value });
+  const [memoryDraftState, setMemoryDraftState] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
   const infoButtonRef = useRef<HTMLButtonElement>(null);
   const [showRail, setShowRail] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -964,9 +977,13 @@ export default function AIChat({
     [sortedMessages],
   );
   const memorySummary = memoryOverride ?? autoMemorySummary;
-  useEffect(() => {
-    setMemoryDraft(memorySummary);
-  }, [memorySummary]);
+  const memoryDraftKey = `${memoryScope}:${memorySummary}`;
+  const memoryDraft =
+    memoryDraftState?.key === memoryDraftKey
+      ? memoryDraftState.value
+      : memorySummary;
+  const setMemoryDraft = (value: string) =>
+    setMemoryDraftState({ key: memoryDraftKey, value });
 
   // Virtualization geometry (#335): measured heights where a bubble
   // has rendered, content estimates elsewhere.
