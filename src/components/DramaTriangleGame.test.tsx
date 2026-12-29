@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 // @ts-expect-error node builtins have no types in this project
 import { resolve } from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DramaTriangleGame from './DramaTriangleGame';
 import { useAuth } from '../context/AuthContext';
@@ -51,7 +51,7 @@ describe('DramaTriangleGame', () => {
     vi.restoreAllMocks();
   });
 
-  it('teaches roles first, then runs an interactive practice with reflection saved', () => {
+  it('teaches roles first, then runs an interactive practice with reflection saved', async () => {
     // Only family-marks is unplayed this round, so the rotating pick is forced.
     seedRecentExcept('family-marks');
     render(<DramaTriangleGame />);
@@ -74,7 +74,13 @@ describe('DramaTriangleGame', () => {
       fireEvent.click(button!);
     }
     expect(screen.getByText(/You found an Adult exit/)).toBeInTheDocument();
-    expect(localStorage.getItem('psw_drama_triangle_reflections_v1')).toContain('victim');
+    // Encrypted at rest (#377): an AES-GCM envelope, no plaintext log.
+    await waitFor(() => {
+      const raw = localStorage.getItem('psw_drama_triangle_reflections_v1');
+      expect(raw).toBeTruthy();
+      expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+      expect(raw).not.toContain('family-marks');
+    });
     // Playing counts the scenario into the round so the next play differs.
     expect(localStorage.getItem(RECENT_STORAGE_KEY)).toContain('family-marks');
 
