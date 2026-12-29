@@ -1485,10 +1485,13 @@ describe('moderators/{email} and moderator powers', () => {
     await assertFails(deleteDoc(doc(modDb, 'directoryOverrides', 'helpline-bd-999')));
     await assertSucceeds(deleteDoc(doc(adminDb(), 'directoryReviews', 'r1')));
     await assertFails(deleteDoc(doc(adminDb(), 'directoryOverrides', 'helpline-bd-999')));
-    const overrideDeleteBatch = writeBatch(adminDb());
-    overrideDeleteBatch.delete(doc(adminDb(), 'directoryOverrides', 'helpline-bd-999'));
+    // One Firestore instance for the whole batch: refs from separate
+    // adminDb() contexts cannot be mixed in a single writeBatch.
+    const admin = adminDb();
+    const overrideDeleteBatch = writeBatch(admin);
+    overrideDeleteBatch.delete(doc(admin, 'directoryOverrides', 'helpline-bd-999'));
     overrideDeleteBatch.set(
-      doc(adminDb(), 'adminAuditLog', 'directory-override-helpline-bd-999-delete-200'),
+      doc(admin, 'adminAuditLog', 'directory-override-helpline-bd-999-delete-200'),
       {
         actorUid: 'admin',
         actorRole: 'admin',
