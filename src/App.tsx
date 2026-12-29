@@ -64,12 +64,12 @@ import {
   readCompanionEnabled,
 } from './lib/companionEnabled';
 import GuestSignInPrompt from './components/GuestSignInPrompt';
+import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
 import {
   ONBOARDING_REPLAY_EVENT,
   isNewToDevice,
   markOnboardingSeen,
 } from './lib/onboarding';
-import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
 
 // Heavier screens (including the signed-in Dashboard, which pulls in
 // Firestore) are split into their own chunks and only downloaded when
