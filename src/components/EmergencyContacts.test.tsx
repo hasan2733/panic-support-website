@@ -190,6 +190,13 @@ describe('EmergencyContacts', () => {
 });
 
 describe('helpline category filter (#471)', () => {
+  beforeEach(() => {
+    // The Bangla test above leaves psw_language='bn' behind; the chip
+    // labels below are queried in English.
+    localStorage.clear();
+    clearEmergencyContactsCache(null);
+  });
+
   it('keeps 999 first under every filter and narrows by category', () => {
     for (const filter of [
       'all',
