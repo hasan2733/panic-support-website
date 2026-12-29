@@ -28,6 +28,7 @@
  * state lands so mounted screens re-render with the real contacts.
  */
 import { PREDEFINED_HELPLINES, type Helpline } from '../data/helplines';
+import { fromBengaliDigits } from '../i18n/digits';
 import { registerEncryptionKeyReset } from './encryptionKeys';
 
 /** Companion helpline chunks expire after 90 days (see #565). */
@@ -119,7 +120,7 @@ export type ValidationResult =
 
 /** Digits only (leading + dropped) — for duplicate comparison. */
 export function phoneDigits(phone: string): string {
-  return phone.replace(/\D/g, '');
+  return fromBengaliDigits(phone).replace(/\D/g, '');
 }
 
 /** Dialable form: keep a leading +, drop spaces/dashes/parentheses. */
@@ -141,7 +142,7 @@ export function validateEmergencyContactInput(
   if (name.length > MAX_CONTACT_NAME_LENGTH) {
     return { ok: false, error: 'name-too-long' };
   }
-  const phone = input.phone.replace(/\s+/g, ' ').trim();
+  const phone = fromBengaliDigits(input.phone).replace(/\s+/g, ' ').trim();
   if (!phone) return { ok: false, error: 'phone-required' };
   // Digits, spaces, dashes, parentheses, and one leading + only.
   if (!/^\+?[\d\s()-]+$/.test(phone)) {
