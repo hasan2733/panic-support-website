@@ -320,20 +320,7 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-panel-footer{max-height:46dvh;overflow-y:auto;overscroll-behavior:contain}
 .cp-crisis-mode .cp-panel-footer{max-height:none;overflow:visible}
 }
-/* Phone-only geometry (Abid phone screenshots 2026-12-29, after
-   #626): three filled bands, face first. (1) A wider portrait plate
-   (132vw / 47dvh, cover-crop anchored high in Avatar2D) makes the
-   face itself ~1.9x larger than the #626 plate (Abid asked for
-   more again after seeing the 94vw, 104vw and 118vw versions), with a fuller mask
-   so the portrait fills its plate instead of fading into a void.
-   (2) The middle band is never empty: idle shows the quick-help
-   chips as a glass band above the sheet; speaking/listening/
-   thinking swaps in the pill + caption + Stop/Talk stack there
-   (chips hide while live, so the two never stack over the face).
-   (3) The sheet is shorter (36dvh) so the greeting-to-safety gap
-   inside it shrinks too. While speaking the sheet gives way to a
-   subtitle overlay (below) so the full face stays visible.
-   Desktop (>=1024px) and tablet rules below/above are unchanged. */
+/* Phone-only geometry: larger face, filled middle, subtitle while live. Desktop/tablet unchanged. */
 @media (max-width:767px){
 .companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.36)}
 .cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.47);width:min(132vw,calc(var(--visual-viewport-height,100dvh)*.60));-webkit-mask-image:linear-gradient(to right,transparent 0,black 8%,black 92%,transparent 100%),linear-gradient(to bottom,transparent 0,black 4%,black 90%,transparent 100%);mask-image:linear-gradient(to right,transparent 0,black 8%,black 92%,transparent 100%),linear-gradient(to bottom,transparent 0,black 4%,black 90%,transparent 100%)}
@@ -342,19 +329,12 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
 .cp-kb .cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.34)}
 .cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.50)}
-/* Middle band (idle): chips leave the sheet and sit as a glass
-   band directly above it, filling the space under the portrait.
-   Containing block is .cp-panel (absolute), so the scroll
-   container does not clip them. Hidden whenever another surface
-   owns the middle: live caption stack, transcript, keyboard,
-   controls, crisis. */
+/* Idle chips band above sheet; hidden when another surface owns middle. */
 .cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);margin:0;padding:10px;border:1px solid var(--cp-panel-border);border-radius:24px;background:var(--cp-glass);backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);box-shadow:0 16px 40px rgba(0,0,0,.35)}
 .cp-chips-row{justify-content:center;-webkit-mask-image:none;mask-image:none}
 .cp-chips-row button{flex:1 1 0;min-height:52px;padding-inline:8px}
 .cp-live .cp-chips,.cp-transcript-open .cp-chips,.cp-kb .cp-chips,.cp-controls-open .cp-chips,.cp-crisis-mode .cp-chips{display:none}
-/* Crisis band re-derived for the larger face: plate top 46px +
-   chin at ~62% of the 47dvh plate (crisis scale .95) ~= 46px +
-   29dvh; the crisis card starts below that, face stays clear. */
+/* Crisis card below chin (46px + 29dvh). */
 .cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}
 .cp-caption-wrap{gap:4px;bottom:calc(var(--cp-sheet-h) + 4px);padding-inline:10px}
 .cp-caption-wrap .cp-live-state{padding:5px 12px;font-size:12px}
@@ -369,15 +349,7 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
 .cp-kb .cp-live-state,.cp-kb .cp-caption-card{display:none}
 .cp-caption-wrap .cp-barge-in button{min-width:96px;padding-inline:18px}
 .cp-panel-scroll{padding:12px 14px 6px}
-/* Speaking/listening/thinking (Abid 2026-12-29): chat becomes a
-   subtitle overlay, not a sheet. The big transcript sheet and its
-   duplicate of the spoken line disappear while live; only the
-   subtitle bar (pill + caption + Stop/Talk) floats above the
-   safety/composer footer, and the portrait plate grows taller
-   behind it, so the full face stays visible and nothing covers
-   eyes/mouth/chin. The full transcript returns in the sheet as
-   soon as speaking ends (and transcript-open/keyboard/controls/
-   crisis keep their own layouts above). */
+/* Live: subtitle overlay, full face visible; transcript returns after. */
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.56)}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel{height:auto;background:transparent;border-top:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}
@@ -387,8 +359,7 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
 html[lang="bn"] .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{line-height:1.6}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-barge-in button{min-height:44px;min-width:88px;padding-inline:18px}
 }
-/* Short phones / landscape / 200% zoom: face stays wide, plate and
-   sheet trade height so the middle band and composer survive. */
+/* Short phones: plate/sheet trade height. */
 @media (max-width:767px) and (max-height:700px){
 .companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.38)}
 .cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.43)}
