@@ -12,6 +12,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [ARCHITECTURE.md](ARCHITECTURE.md) — living: browser SPA, Firebase Auth/Firestore/Hosting, trust boundaries.
 - [TEST_PLAN.md](TEST_PLAN.md) — living: test commands and coverage areas (baseline counts inside are dated).
 - [VISUAL_REGRESSION.md](VISUAL_REGRESSION.md) — living: Playwright screenshot tests for Bangla, night theme, mobile widths.
+- [ACCESSIBILITY_CI.md](ACCESSIBILITY_CI.md) — living: axe accessibility gate for guest screens, EN/BN, day/night, mobile widths.
 - [FLOATING_OVERLAP_REGRESSION.md](FLOATING_OVERLAP_REGRESSION.md) — living checklist: floating chrome must never cover inputs or primary actions.
 - [design-tokens.md](design-tokens.md) — living: colour/radius/shadow/spacing/motion tokens in `src/index.css`.
 - [RTL_READINESS.md](RTL_READINESS.md) — living: i18n architecture, ICU subset, RTL-readiness audit notes.
@@ -28,6 +29,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [HELPLINE_REVERIFICATION.md](HELPLINE_REVERIFICATION.md) — living: helpline re-verification interval and expiry behaviour.
 - [AUDIO-LICENSING.md](AUDIO-LICENSING.md) — living inventory: audio provenance status; do not assume the MIT licence covers audio.
 - [companion-rollback-rehearsal.md](companion-rollback-rehearsal.md) — living checklist: companion flag-flip rollback steps.
+- [SHARE_TARGET_DEVICE_QA.md](SHARE_TARGET_DEVICE_QA.md) — living checklist: installed-PWA share-target/file-handler device verification still outstanding for #391.
 
 ## Safety and privacy
 
@@ -35,6 +37,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [THREAT_MODEL.md](THREAT_MODEL.md) — living: assets, threats/mitigations, residual risks.
 - [BD_MENTAL_HEALTH_DIRECTORY_RESEARCH.md](BD_MENTAL_HEALTH_DIRECTORY_RESEARCH.md) — research dated 2026-12-28: professional-directory sources, consent, re-check cadence.
 - [BETA_FEEDBACK_AGGREGATE.md](BETA_FEEDBACK_AGGREGATE.md) — living: companion beta feedback reduced to counts/medians only, never a person profile.
+- [OFFLINE_VOICE_NAVIGATION.md](OFFLINE_VOICE_NAVIGATION.md) — spike dated 2026-12-29: offline Bangla voice navigation support matrix, fixed grammar and the open engine decision for #455; not a shipped feature.
 
 ## Design notes
 

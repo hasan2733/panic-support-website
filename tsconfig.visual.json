@@ -20,5 +20,10 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["playwright.visual.config.ts", "tests/visual"]
+  "include": [
+    "playwright.visual.config.ts",
+    "playwright.a11y.config.ts",
+    "tests/visual",
+    "tests/a11y"
+  ]
 }

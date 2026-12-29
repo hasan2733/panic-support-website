@@ -8,7 +8,12 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-const NEVER_PRECACHED = /AIChat|EmergencyMap|companion|corpus\.json|\.(mp3|m4a|aac|ogg|opus|wav|webp|glb|vrm)(\.b64)?$|(^|\/)(audio|companion)\//i;
+// db-*.js / index.esm-*.js are the Firestore SDK chunks (#374):
+// they must stay lazy (signed-in screens only), never precached for
+// guests. logo.png is the duplicated 512px logo; the shell ships
+// icon-192.png instead and logo.png must not come back.
+const NEVER_PRECACHED =
+  /AIChat|EmergencyMap|companion|corpus\.json|\.(mp3|m4a|aac|ogg|opus|wav|webp|glb|vrm)(\.b64)?$|(^|\/)(audio|companion)\/|(^|\/)(db|index\.esm)-[^/]*\.js$|(^|\/)logo\.png$/i;
 
 const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 

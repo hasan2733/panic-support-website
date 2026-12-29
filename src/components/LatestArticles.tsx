@@ -518,7 +518,7 @@ export default function LatestArticles() {
                       className="inline-flex min-h-11 items-center text-sm text-mist-500 underline decoration-mist-600/40 underline-offset-2 hover:text-glow-300"
                       aria-label={tr(
                         `Read original article: ${a.title} (opens in a new tab)`,
-                        `মূল প্রবন্ধটি পড়ুন: ${a.title} (নতুন ট্যাবে খুলবে)`,
+                        `মূল প্রবন্ধ ↗: ${a.title} (নতুন ট্যাবে খুলবে)`,
                       )}
                     >
                       {tr('Original article ↗', 'মূল প্রবন্ধ ↗')}

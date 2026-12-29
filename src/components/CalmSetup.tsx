@@ -29,6 +29,7 @@ import { useCalmSetup } from '../hooks/useCalmSetup';
 import { Card, Chip, Field, GhostButton, PageHeader, PrimaryButton, Screen, SectionTitle, Switch } from './ui';
 import { CrisisPillStrip, KaanPeteRoiPill } from './CrisisPills';
 import CalmCard from './CalmCard';
+import WakeLockToggle from './WakeLockToggle';
 import { IconCheck, IconClose, IconHeart, IconSpeaker } from './icons';
 
 function stepLabel(step: PlanStepId, tr: (en: string, bn: string) => string): string {
@@ -243,15 +244,32 @@ export function RecoveryPlanRunner({
   setup,
   onReachSomeone,
   showEmergencyLink = true,
+  showWakeLockToggle = true,
 }: {
   setup: CalmSetup;
   onReachSomeone?: () => void;
   showEmergencyLink?: boolean;
+  /**
+   * Panic Mode renders one calm-space "Keep screen on" switch (#507)
+   * covering every tool, so it hides this surface's own toggle.
+   */
+  showWakeLockToggle?: boolean;
 }) {
   const { tr } = useLanguage();
   const plan = setup.plan.length >= 2 ? setup.plan : [...SUGGESTED_PLAN];
   const [index, setIndex] = useState<number | null>(null);
   const step = index === null ? null : plan[index];
+  // Opt-in state lives here so it survives the pre-start -> running
+  // branch switch; the lock engages only while a step is showing.
+  const [keepScreenOn, setKeepScreenOn] = useState(false);
+  const wakeLockToggle = showWakeLockToggle ? (
+    <WakeLockToggle
+      className="mt-4 border-t border-night-700/70 pt-3"
+      sessionActive={index !== null}
+      keepOn={keepScreenOn}
+      onKeepOnChange={setKeepScreenOn}
+    />
+  ) : null;
 
   if (index === null) {
     return (
@@ -269,6 +287,7 @@ export function RecoveryPlanRunner({
         <PrimaryButton onClick={() => setIndex(0)}>
           {tr('Start my plan', 'আমার পরিকল্পনা শুরু করুন')}
         </PrimaryButton>
+        {wakeLockToggle}
       </div>
     );
   }
@@ -330,6 +349,7 @@ export function RecoveryPlanRunner({
           {last ? tr('Finish', 'শেষ করুন') : tr('Stop here', 'এখানেই থামুন')}
         </GhostButton>
       </div>
+      {wakeLockToggle}
     </div>
   );
 }

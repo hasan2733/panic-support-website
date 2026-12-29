@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GhostButton, PrimaryButton } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
+import WakeLockToggle from './WakeLockToggle';
 
 // Original wording plus two gentle variants per sense (#173); each repeat
 // run rotates wording. Descriptive only — no medical claims.
@@ -42,10 +43,16 @@ type Status = 'ready' | 'running' | 'paused' | 'finished';
 export default function TimedGroundingExercise({
   onClose,
   onFinished,
+  showWakeLockToggle = true,
 }: {
   onClose: () => void;
   /** Fired once when the 60 seconds complete (optional capture). */
   onFinished?: () => void;
+  /**
+   * Panic Mode renders one calm-space "Keep screen on" switch (#507)
+   * covering every tool, so it hides this surface's own toggle.
+   */
+  showWakeLockToggle?: boolean;
 }) {
   const { tr } = useLanguage();
   const [status, setStatus] = useState<Status>('ready');
@@ -134,6 +141,12 @@ export default function TimedGroundingExercise({
             {tr('Do it again', 'আবার করুন')}
           </button>
         </div>
+      )}
+      {showWakeLockToggle && (
+        <WakeLockToggle
+          className="mt-4 border-t border-night-700/70 pt-3"
+          sessionActive={status === 'running' || status === 'paused'}
+        />
       )}
       <div className="mt-4">
         <GhostButton onClick={onClose}>{tr('Exit timed exercise', 'সময়ভিত্তিক অনুশীলন থেকে বেরিয়ে যান')}</GhostButton>
