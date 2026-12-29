@@ -7,9 +7,10 @@ Bangla, night theme and mobile widths before users do.
 
 - Screens (guest mode only): dashboard, Panic Mode (`/?panic=1`),
   chat empty, chat with seeded composer text, daily check-in,
-  Learn (fixed article fixture), Settings.
+  Learn (fixed article fixture), Settings, calm-game practice
+  history (seeded guest game sessions, #345).
 - Matrix: English/Bangla x day/night x mobile (390x844) /
-  desktop (1280x800) = 7 screens x 8 combinations = **56
+  desktop (1280x800) = 8 screens x 8 combinations = **64
   screenshots**, viewport-sized (not full-page).
 - Chromium only. Signed-in screens, the service worker and
   below-the-fold layout are out of scope for this suite.
