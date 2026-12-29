@@ -499,6 +499,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: true,
   },
   {
+    // Conversation memory summary override (#341): user-edited older-turn
+    // summary, scoped per account; guest copy lives in sessionStorage.
+    id: 'chatMemory',
+    kind: 'string',
+    key: (scope) => `psw_chat_memory_v1:${scopeName(scope)}`,
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'keylessModel',
     kind: 'string',
     key: guestBase('psw_keyless_model'),
