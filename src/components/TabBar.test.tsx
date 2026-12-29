@@ -43,6 +43,28 @@ describe('TabBar mobile More menu', () => {
     expect(more).toHaveAttribute('aria-current', 'page');
   });
 
+  it('does not mark the underlying tab current while the More sheet is open', () => {
+    render(
+      <TabBar
+        tab="learn"
+        moreView={null}
+        onTab={() => {}}
+        moreOpen
+        onMoreOpen={() => {}}
+        onMoreSelect={() => {}}
+        navExpanded
+        onNavToggle={() => {}}
+      />,
+    );
+    const learn = screen
+      .getAllByRole('button', { name: /Learn/ })
+      .find((b) => b.closest('nav')?.getAttribute('aria-label') === 'Mobile navigation');
+    expect(learn).toBeDefined();
+    expect(learn).not.toHaveAttribute('aria-current');
+    const more = screen.getByRole('button', { name: /More/ });
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('focuses the current item on open and returns focus to More on select', () => {
     render(<Harness />);
     const more = screen.getByRole('button', { name: /More/ });
