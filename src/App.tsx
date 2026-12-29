@@ -917,6 +917,17 @@ function Shell() {
         onNavToggle={() => setNavExpanded((expanded) => !expanded)}
         onPanic={openPanic}
         onEmergency={() => setShowEmergencyAlert(true)}
+        onCommunity={
+          COMMUNITY_ENABLED
+            ? () => {
+                const url = new URL(window.location.href);
+                url.searchParams.set('community', '1');
+                window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+                setCommunityRoute(true);
+                window.scrollTo({ top: 0 });
+              }
+            : undefined
+        }
         emergencyUid={user?.uid ?? null}
         emergencySenderName={user?.displayName ?? undefined}
         emergencySenderEmail={user?.email ?? undefined}
