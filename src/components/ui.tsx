@@ -1,7 +1,17 @@
 /**
  * Shared presentational pieces. Quiet cards, soft type, large touch targets.
  */
-import { Children, cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  useId,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { readStoredLanguage, useLanguage } from '../i18n/LanguageContext';
 import {
   CRISIS_TEXT_BANNER,
@@ -32,7 +42,7 @@ export function CompanionEntryButton({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="mb-5 min-h-11 w-full rounded-card border border-glow-400/30 bg-glow-500/10 px-4 py-3 text-left text-sm font-semibold text-glow-300"
+      className="press-feedback mb-5 min-h-11 w-full rounded-card border border-glow-400/30 bg-glow-500/10 px-4 py-3 text-left text-sm font-semibold text-glow-300"
     >
       {tr('Stay with me — talk with Joya/Joy', 'আমার সঙ্গে থাকুন — জয়া/জয়ের সঙ্গে কথা বলুন')}
     </button>
@@ -134,13 +144,62 @@ export function PrimaryButton({
   disabled?: boolean;
   className?: string;
 }) {
+  // Soft ripple-bloom from the tap point (#194), reusing the existing
+  // keyframe. Decorative only: aria-hidden, pointer-events-none,
+  // absolutely positioned (no layout shift), capped, and never spawned
+  // when disabled or under reduced motion (OS or sensory profile).
+  // Keyboard activation still gets the scale/deepen via :active.
+  const [ripples, setRipples] = useState<
+    { id: number; x: number; y: number }[]
+  >([]);
+  const rippleId = useRef(0);
+  const spawnRipple = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (disabled || event.button !== 0) return;
+    if (event.currentTarget.closest('.sensory-reduce-motion')) return;
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const ripple = {
+      id: ++rippleId.current,
+      x: ((event.clientX - rect.left) / rect.width) * 100,
+      y: ((event.clientY - rect.top) / rect.height) * 100,
+    };
+    setRipples((current) => [...current.slice(-2), ripple]);
+    // Fallback cleanup if animationend is missed (tab hidden, etc.).
+    window.setTimeout(() => {
+      setRipples((current) =>
+        current.filter((item) => item.id !== ripple.id),
+      );
+    }, 900);
+  };
   return (
     <button
       type={type}
       onClick={onClick}
+      onPointerDown={spawnRipple}
       disabled={disabled}
-      className={`min-h-12 rounded-pill bg-glow-400 disabled:opacity-45 disabled:cursor-not-allowed text-on-accent font-semibold px-5 py-3 w-full hover:bg-glow-300 active:scale-[0.99] transition-transform duration-150 ease-calm ${className}`}
+      className={`press-feedback relative isolate overflow-hidden min-h-12 rounded-pill bg-glow-400 disabled:opacity-45 disabled:cursor-not-allowed text-on-accent font-semibold px-5 py-3 w-full hover:bg-glow-300 ${className}`}
     >
+      {ripples.map((ripple) => (
+        <span
+          key={ripple.id}
+          aria-hidden="true"
+          data-press-ripple=""
+          onAnimationEnd={() =>
+            setRipples((current) =>
+              current.filter((item) => item.id !== ripple.id),
+            )
+          }
+          className="ripple-bloom press-ripple pointer-events-none absolute h-24 w-24 rounded-full border-2 border-on-accent/40 bg-on-accent/10"
+          style={{ left: `${ripple.x}%`, top: `${ripple.y}%` }}
+        />
+      ))}
       {children}
     </button>
   );
@@ -163,7 +222,7 @@ export function GhostButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`min-h-11 rounded-pill border px-4 py-2.5 text-sm font-medium w-full active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 ${
+      className={`press-feedback min-h-11 rounded-pill border px-4 py-2.5 text-sm font-medium w-full disabled:cursor-not-allowed disabled:opacity-45 ${
         danger
           ? 'border-rosesoft-300/30 text-rosesoft-300 hover:bg-rosesoft-300/10'
           : 'border-night-700/70 text-mist-300 hover:bg-night-850 hover:text-mist-100'
@@ -255,7 +314,7 @@ export function Chip({
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`inline-flex min-h-11 items-center justify-center rounded-pill px-4 py-2 text-sm font-medium border whitespace-nowrap ${
+      className={`press-feedback inline-flex min-h-11 items-center justify-center rounded-pill px-4 py-2 text-sm font-medium border whitespace-nowrap ${
         active
           ? 'bg-glow-400/15 border-glow-400/40 text-glow-300'
           : 'bg-night-900/40 border-night-700/70 text-mist-500 hover:text-mist-300 hover:border-night-600'

@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { LogoMark, Switch, confirmDialog } from './ui';
+import { Chip, GhostButton, LogoMark, PrimaryButton, Switch, confirmDialog } from './ui';
 import {
   IconBook,
   IconCalendarCheck,
@@ -193,5 +193,87 @@ describe('LogoMark image dimensions (#286)', () => {
     expect(img).toHaveAttribute('height', '48');
     expect(img?.className).toContain('h-12');
     expect(img?.className).toContain('w-12');
+  });
+});
+
+describe('press feedback (#194)', () => {
+  it('primary, ghost and chip carry the shared press class', () => {
+    render(
+      <>
+        <PrimaryButton>Save</PrimaryButton>
+        <GhostButton onClick={() => {}}>Later</GhostButton>
+        <Chip active={false} onClick={() => {}}>
+          Calm
+        </Chip>
+      </>,
+    );
+    for (const name of ['Save', 'Later', 'Calm']) {
+      expect(screen.getByRole('button', { name }).className).toContain(
+        'press-feedback',
+      );
+    }
+    // 44px+ targets unchanged.
+    expect(screen.getByRole('button', { name: 'Save' }).className).toContain(
+      'min-h-12',
+    );
+    expect(screen.getByRole('button', { name: 'Later' }).className).toContain(
+      'min-h-11',
+    );
+  });
+
+  it('spawns a tap-point ripple on primary press and cleans it up', () => {
+    const { container } = render(<PrimaryButton>Save</PrimaryButton>);
+    const button = screen.getByRole('button', { name: 'Save' });
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 50,
+      right: 200,
+      bottom: 50,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    vi.useFakeTimers();
+    fireEvent.pointerDown(button, { button: 0, clientX: 50, clientY: 25 });
+    const ripple = container.querySelector('[data-press-ripple]');
+    expect(ripple).not.toBeNull();
+    expect(ripple).toHaveAttribute('aria-hidden', 'true');
+    expect((ripple as HTMLElement).style.left).toBe('25%');
+    expect((ripple as HTMLElement).style.top).toBe('50%');
+    act(() => vi.advanceTimersByTime(900));
+    vi.useRealTimers();
+    expect(container.querySelector('[data-press-ripple]')).toBeNull();
+  });
+
+  it('spawns no ripple when disabled or under reduced motion', () => {
+    const disabled = render(<PrimaryButton disabled>Save</PrimaryButton>);
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Save' }), {
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    expect(disabled.container.querySelector('[data-press-ripple]')).toBeNull();
+    disabled.unmount();
+
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as typeof window.matchMedia;
+    try {
+      const reduced = render(<PrimaryButton>Go</PrimaryButton>);
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Go' }), {
+        button: 0,
+        clientX: 10,
+        clientY: 10,
+      });
+      expect(reduced.container.querySelector('[data-press-ripple]')).toBeNull();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });
