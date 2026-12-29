@@ -8,6 +8,16 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-29: One-hand Panic Mode inside Calm space. A big-button,
+  one-thumb layout (left/right hand toggle persisted on-device) puts
+  breathing, 5-4-3-2-1 grounding, Call 999, Kaan Pete Roi, reach
+  someone and "I'm feeling better" in the bottom thumb zone with
+  56-88px targets and almost no reading. Breathing (calm 4-6) starts
+  on the first tap; grounding needs only one big Next per sense.
+  Exactly one 999 link is shown, crisis/medical logic is untouched,
+  and the mode is statically imported into the precached PanicMode
+  chunk so it works offline and for guests. EN/BN throughout.
+
 - 2026-12-29: "Was it panic?" reflective check inside the episode log. A
   one-minute, few-tap chip flow (how it started/peaked, body sensations,
   thoughts and fears, trigger, what they did, how it ended, similar

@@ -557,6 +557,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // One-hand Panic Mode thumb side: device accessibility
+    // preference, like appearance/language.
+    id: 'oneHandSide',
+    kind: 'device-only',
+    key: () => 'psw_one_hand',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'summaryLanguage',
     kind: 'device-only',
     key: () => 'psw_summary_lang',

@@ -9,6 +9,7 @@ import { getUserDoc, setUserDoc } from '../lib/db';
 import type { CopingCard } from '../types';
 import CalmGames from './CalmGames';
 import EmergencyContacts from './EmergencyContacts';
+import OneHandPanic from './OneHandPanic';
 import TimedGroundingExercise from './TimedGroundingExercise';
 
 // Optional post-exercise rating, lazy so the panic chunk stays
@@ -412,6 +413,7 @@ export default function PanicMode({
     canUseLocalPersonalData && setup.preferNonBreathing ? 'non-breathe' : 'all',
   );
   const [groundingMode, setGroundingMode] = useState<'pace' | 'timed'>('pace');
+  const [oneHand, setOneHand] = useState(false);
   // Encrypted calm setup hydrates async after a reload: once it
   // lands, honour a saved non-breathing preference for the initial
   // tab (only the initial choice — never override a tab the user
@@ -427,6 +429,9 @@ export default function PanicMode({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useModalDialog(dialogRef, onClose, closeButtonRef);
+  useEffect(() => {
+    if (oneHand) dialogRef.current?.scrollTo?.({ top: 0 });
+  }, [oneHand]);
 
   // Optional post-exercise coping rating. Privacy gate: a true
   // guest (no user) may save to the guest scope; a signed-in user
@@ -539,7 +544,7 @@ export default function PanicMode({
         <div className="mb-5">
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 sm:flex-nowrap sm:gap-4">
             <div className="min-w-0 flex-1">
-              {!setup.discreet && (
+              {!setup.discreet && !oneHand && (
                 <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.2em] text-glow-300">
                   {t('panic.youAreHere')}
                 </p>
@@ -553,7 +558,7 @@ export default function PanicMode({
                   : t('panic.youAreSafe')}
               </h1>
             </div>
-            {(onReachSomeone || (setup.discreet && onQuickExit)) && (
+            {((onReachSomeone && !oneHand) || (setup.discreet && onQuickExit)) && (
               <div className="order-3 flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto sm:shrink-0">
                 {onReachSomeone && (
                   <button
@@ -585,7 +590,7 @@ export default function PanicMode({
               <IconClose className="h-4 w-4" />
             </button>
           </div>
-          {!setup.sensory.minimalWords && (
+          {!setup.sensory.minimalWords && !oneHand && (
             <p className="mt-2 max-w-[44ch] text-sm leading-relaxed text-mist-500">
               {t('panic.feelingPass')}
             </p>
@@ -608,6 +613,16 @@ export default function PanicMode({
           </p>
         )}
 
+        {oneHand ? (
+          <OneHandPanic
+            guest={guest}
+            onExit={() => setOneHand(false)}
+            onClose={onClose}
+            onLogEpisode={onLogEpisode}
+            onReachSomeone={onReachSomeone}
+          />
+        ) : (
+          <>
         {/* One-tap crisis numbers for everyone, guest or signed in —
             a signed-in user in panic should not have to tap through
             the Reach modal to find 999. */}
@@ -647,6 +662,17 @@ export default function PanicMode({
             )}
           </div>
         </section>
+
+        <button
+          type="button"
+          onClick={() => setOneHand(true)}
+          className="mb-5 flex min-h-16 w-full items-center justify-center rounded-3xl border border-glow-400/50 bg-glow-400/15 px-5 text-center text-lg font-semibold text-glow-300 hover:bg-glow-400/25"
+        >
+          {tr(
+            'One-hand mode — big buttons, one thumb',
+            'এক হাতের মোড — বড় বোতাম, এক বুড়ো আঙুলেই চলবে',
+          )}
+        </button>
 
         {/* Companion entry: below the 999/Kaan numbers, never above
             them. Navigates away via callback; no companion code is
@@ -963,6 +989,8 @@ export default function PanicMode({
           <p className="mt-4 text-center text-xs leading-relaxed text-mist-600">
             {t('panic.guestNote')}
           </p>
+        )}
+          </>
         )}
       </div>
     </div>
