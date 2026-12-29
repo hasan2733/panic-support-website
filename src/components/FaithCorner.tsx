@@ -49,7 +49,6 @@ import {
   SectionTitle,
   confirmDialog,
   fmtDate,
-  NewTabHint,
 } from './ui';
 import { IconHands } from './icons';
 import { useIslamicComfort } from '../context/IslamicComfortContext';
@@ -122,7 +121,7 @@ function QuranCard({
           className="inline-flex min-h-11 items-center font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2 hover:decoration-glow-300"
         >
           {tr('View source', 'সূত্র দেখুন')}
-         <NewTabHint /></a>
+        </a>
       </p>
     </Card>
   );
@@ -410,7 +409,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
               className="inline-flex min-h-11 items-center font-medium text-glow-300 underline"
             >
               {tr('Source ↗', 'সূত্র ↗')}
-             <NewTabHint /></a>
+            </a>
           </div>
         </Card>
         )}
@@ -529,7 +528,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
           className="inline-flex min-h-11 items-center mt-1 inline-block text-sm font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2"
         >
           {VERSE.sourceLabel} ↗
-         <NewTabHint /></a>
+        </a>
       </Card>
 
       <SectionTitle sub={tr('A verse of remembrance with its own recitation.', 'নিজস্ব তিলাওয়াতসহ স্মরণের একটি আয়াত।')}>
@@ -602,7 +601,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
             className="inline-flex min-h-11 items-center font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2"
           >
             {tr('View source', 'সূত্র দেখুন')}
-           <NewTabHint /></a>
+          </a>
         </p>
       </Card>
 
@@ -676,7 +675,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
               className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2"
             >
               {tr('Source and reference ↗', 'সূত্র ও রেফারেন্স ↗')}
-             <NewTabHint /></a>
+            </a>
           </Card>
         ))}
       </div>

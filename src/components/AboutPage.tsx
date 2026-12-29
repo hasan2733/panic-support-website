@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { LogoMark, NewTabHint } from './ui';
+import { LogoMark } from './ui';
 import AppFooter from './AppFooter';
 import {
   FALLBACK_CONTRIBUTORS,
@@ -167,8 +167,8 @@ function ContributorChip({ person }: { person: Contributor }) {
       target="_blank"
       rel="noopener noreferrer"
       aria-label={tr(
-        `${person.name} (@${person.login}) on GitHub (opens in a new tab)`,
-        `${person.name} (@${person.login}) GitHub-এ (নতুন ট্যাবে খুলবে)`,
+        `${person.name} (@${person.login}) on GitHub`,
+        `${person.name} (@${person.login}) GitHub-এ`,
       )}
       className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex min-h-11 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 transition"
     >
@@ -330,7 +330,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               className="text-glow-300 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
             >
               {tr('GitHub discussion #177 →', 'GitHub আলোচনা #177 →')}
-             <NewTabHint /></a>
+            </a>
             <a
               href="/?community=1"
               className="text-glow-300 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
@@ -399,7 +399,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                 className="bg-glow-400 hover:bg-glow-300 text-on-accent inline-flex min-h-11 items-center rounded-full px-6 py-3 font-semibold transition"
               >
                 {c.supportCode}
-               <NewTabHint /></a>
+              </a>
               <a
                 href="https://github.com/hasan2733/panic-support-website"
                 target="_blank"
@@ -407,7 +407,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                 className="border-glow-400/40 text-glow-300 hover:bg-glow-400/10 rounded-full border px-6 py-3 font-semibold transition"
               >
                 ⭐ {c.supportStar}
-               <NewTabHint /></a>
+              </a>
               <a
                 href="https://github.com/hasan2733/panic-support-website/issues/177"
                 target="_blank"
@@ -415,7 +415,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                 className="border-glow-400/40 text-glow-300 hover:bg-glow-400/10 rounded-full border px-6 py-3 font-semibold transition"
               >
                 {c.supportDiscuss}
-               <NewTabHint /></a>
+              </a>
               <a
                 href="https://anotherpanicattack.web.app"
                 target="_blank"
@@ -423,7 +423,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                 className="border-glow-400/40 text-glow-300 hover:bg-glow-400/10 rounded-full border px-6 py-3 font-semibold transition"
               >
                 {c.supportShare}
-               <NewTabHint /></a>
+              </a>
             </div>
           </div>
         </Reveal>

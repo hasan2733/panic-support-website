@@ -11,7 +11,7 @@
 import { useState } from 'react';
 import { DHIKR_PHRASES, DHIKR_SOURCE } from '../data/faith';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Card, NewTabHint } from './ui';
+import { Card } from './ui';
 
 type Target = 0 | 33;
 
@@ -152,7 +152,7 @@ export default function DhikrCounter() {
           className="font-medium text-glow-300 underline decoration-glow-300/40 underline-offset-2"
         >
           {tr('View source', 'উৎস দেখুন')}
-         <NewTabHint /></a>
+        </a>
       </p>
     </Card>
   );

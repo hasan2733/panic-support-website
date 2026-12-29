@@ -66,7 +66,6 @@ import {
   Screen,
   SectionTitle,
   fmtDate,
-  NewTabHint,
 } from './ui';
 import { IconCheck, IconSearch } from './icons';
 
@@ -1745,7 +1744,7 @@ export default function AdminConsole({ onExit }: { onExit: () => void }) {
                             className="font-medium text-glow-300 underline"
                           >
                             Source ↗
-                           <NewTabHint /></a>
+                          </a>
                         )}
                       </div>
                     )}
