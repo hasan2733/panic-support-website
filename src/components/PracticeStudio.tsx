@@ -26,6 +26,7 @@ import {
   type TechniqueCategory,
 } from '../data/techniques';
 import CalmGames, { type CalmGameSessionResult } from './CalmGames';
+import WakeLockToggle from './WakeLockToggle';
 import {
   GAME_LABELS,
   GAME_SESSIONS_EVENT,
@@ -540,6 +541,12 @@ export function Timer({
           {tr('Reset', 'রিসেট করুন')}
         </button>
       </div>
+      {/* Opt-in only (#507): the lock engages while this timer runs
+          and releases on pause, finish, reset or unmount. */}
+      <WakeLockToggle
+        className="mt-3 border-t border-night-700/50 pt-3"
+        sessionActive={running}
+      />
     </div>
   );
 }
