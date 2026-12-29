@@ -443,6 +443,11 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     many: 'sound setting',
     bn: 'শব্দ সেটিং',
   },
+  soundGardenVolume: {
+    one: 'sound volume setting',
+    many: 'sound volume setting',
+    bn: 'শব্দের মাত্রার সেটিং',
+  },
   calmSetup: { one: 'calm setup', many: 'calm setup', bn: 'শান্ত সেটআপ' },
   calmSkillsPath: {
     one: 'Calm Skills Path progress',
