@@ -2911,6 +2911,7 @@ export default function CompanionPrototype({
                     listening={listening}
                     fit="cover"
                     thinking={thinking}
+                    interrupted={interrupted}
                     spokenText={speaking ? caption : undefined}
                     speechStartedAt={speechStartedAt}
                     progressRef={progressRef}
@@ -2975,6 +2976,7 @@ export default function CompanionPrototype({
                 listening={listening}
                 fit="cover"
                 thinking={thinking}
+                interrupted={interrupted}
                 spokenText={speaking ? caption : undefined}
                 speechStartedAt={speechStartedAt}
                 progressRef={progressRef}

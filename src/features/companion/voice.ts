@@ -1001,6 +1001,14 @@ export const SPEECH_PACE_RATE: Record<SpeechPace, number> = {
   gentle: 0.88,
 };
 
+export const SPEECH_CHUNK_PAUSE_MS: Record<SpeechPace, number> = {
+  'panic-guide': 420,
+  crisis: 300,
+  gentle: 280,
+  greeting: 200,
+  normal: 180,
+};
+
 export interface SpeechCallbacks {
   /** Mouth amplitude 0..1 while speaking; called with 0 at the end. */
   onAmplitude?: (value: number) => void;
@@ -1184,12 +1192,19 @@ export function playAudioUrl(
   audio.onerror = fail;
 
   const rhythm = () => {
-    let phase = 0;
+    const t0 = Date.now();
     rhythmTimer = window.setInterval(() => {
-      phase += 1;
-      callbacks.onAmplitude?.(phase % 2 ? 0.85 : 0.15);
+      const t = (Date.now() - t0) / 1000;
+      const env =
+        0.12 +
+        0.74 *
+          Math.pow(
+            Math.abs(Math.sin(t * 6.4)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 2.1))),
+            0.85,
+          );
+      callbacks.onAmplitude?.(Math.min(1, env));
       reportAudioProgress();
-    }, 190);
+    }, 60);
   };
   const startPlayback = () => {
     if (stopped) return;
@@ -1307,6 +1322,7 @@ export function speakDynamic(
   let activeStop: (() => void) | null = null;
   let mouthTimer: number | null = null;
   let resumeTimer: number | null = null;
+  let pauseTimer: number | null = null;
   let abort: AbortController | null = null;
   let preloaded: { chunkIdx: number; audio: HTMLAudioElement } | null = null;
   let activeInner: SpeechHandle | null = null;
@@ -1316,9 +1332,11 @@ export function speakDynamic(
   const clearTimers = () => {
     if (mouthTimer !== null) window.clearInterval(mouthTimer);
     if (resumeTimer !== null) window.clearInterval(resumeTimer);
+    if (pauseTimer !== null) window.clearTimeout(pauseTimer);
     if (watchdogTimer !== null) window.clearTimeout(watchdogTimer);
     mouthTimer = null;
     resumeTimer = null;
+    pauseTimer = null;
     watchdogTimer = null;
   };
   const finishAll = (error: boolean) => {
@@ -1412,7 +1430,12 @@ export function speakDynamic(
         finishAll(false);
         return;
       }
-      speakChunk();
+      // Natural breath pause between sentences; mouth closes gently.
+      callbacks.onAmplitude?.(0);
+      pauseTimer = window.setTimeout(() => {
+        pauseTimer = null;
+        if (!stopped) speakChunk();
+      }, SPEECH_CHUNK_PAUSE_MS[pace]);
     };
 
     const speakChunk = () => {
@@ -1455,8 +1478,13 @@ export function speakDynamic(
           mouthTimer = window.setInterval(() => {
             const t = (Date.now() - t0) / 1000;
             const rhythm =
-              0.45 +
-              0.4 * Math.abs(Math.sin(t * 9.5)) * Math.abs(Math.sin(t * 2.7));
+              0.12 +
+              0.72 *
+                Math.pow(
+                  Math.abs(Math.sin(t * 6.2)) *
+                    (0.45 + 0.55 * Math.abs(Math.sin(t * 2.3))),
+                  0.8,
+                );
             mouth = Math.max(mouth * 0.55, rhythm);
             callbacks.onAmplitude?.(mouth);
           }, 50);

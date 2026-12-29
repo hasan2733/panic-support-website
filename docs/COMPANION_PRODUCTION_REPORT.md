@@ -52,6 +52,15 @@ This document records **honest, verified status** for every requirement — what
    - Connected the previously hardcoded `uNight = 0` shader uniform to `darkTheme` (smooth transition `0` day → `1` night) so the 3D bust sits naturally inside night/midnight rooms.
    - Added subtle eye micro-drift while dwelling, ~8–10% organic left/right expression asymmetry, and phase-offset chest/shoulder breathing.
    - Stopped displaying the previous turn's stale `.cp-caption-card` across Joya's eyes while `thinking` (live captions stay visible during `speaking`).
+8. **Avatar2D full lip-sync & presence parity (`Avatar2D.tsx`, `CompanionPrototype.tsx`):**
+   - Added pure `mouthTarget2D` helper with `amplitudeSeen` + advancing-clock silence gating matching `Avatar3D`.
+   - Fixed `concerned-speaking` pauses to close cleanly (`opacity: 0`) instead of holding a frozen `0.55` mouth over the concerned plate.
+   - Fixed the failed-`closed.webp` fallback so `'closed'` hides the open mouth layer (`opacity: 0`) instead of staying wide open on `'speaking'`.
+   - Added `interrupted` state (centres gaze, closes mouth, `data-interrupted="1"`), occasional organic double-blink (~18%), and voice-linked head micro-nod via DOM writes only.
+9. **Voice naturalness & smooth lip-sync rhythm (`voice.ts`):**
+   - Replaced the jerky 190 ms `0.85/0.15` square-wave fallback rhythm (used by Google `translate_tts` and suspended `AudioContext` MP3s) with a smooth 60 ms organic syllable envelope.
+   - Added calm inter-sentence breath pauses (`SPEECH_CHUNK_PAUSE_MS`: `420 ms` panic-guide, `300 ms` crisis, `280 ms` gentle, `200 ms` greeting, `180 ms` normal) closing the mouth cleanly (`onAmplitude(0)`) between sentences and cancelled immediately on `stop()`.
+   - Lowered device TTS mouth floor (`0.45` → `0.12`) with a softer syllable curve so device TTS lips relax naturally between syllables.
 
 ## 3. Honest Limitations & Quality Gaps
 
