@@ -7,8 +7,9 @@
  *
  * Audio is generated with WebAudio (no audio files). The AudioContext
  * is created lazily on the first tap / Listen press (browser autoplay
- * rules) and closed on unmount. The only thing persisted is the mute
- * choice, in localStorage under 'panic-sound-garden-muted'.
+ * rules) and closed on unmount. The mute choice persists in
+ * localStorage under 'panic-sound-garden-muted'; every 12 stone plays
+ * report one count-only session to the parent (#345).
  *
  * Glow uses an inline transition, so no new CSS is required; the
  * global prefers-reduced-motion rule in index.css already collapses
@@ -16,6 +17,10 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import {
+  GAME_SESSION_THRESHOLDS,
+  reachedGameThreshold,
+} from '../lib/gameSessions';
 
 export const SOUND_GARDEN_MUTED_KEY = 'panic-sound-garden-muted';
 
@@ -67,7 +72,12 @@ function readMuted(): boolean {
   }
 }
 
-export default function SoundGarden() {
+export default function SoundGarden({
+  onSessionComplete,
+}: {
+  /** Called once per 12 stone plays (count only). */
+  onSessionComplete?: (count: number) => void;
+} = {}) {
   const { t } = useLanguage();
   const [muted, setMuted] = useState<boolean>(readMuted);
   const [listening, setListening] = useState(false);
@@ -80,6 +90,7 @@ export default function SoundGarden() {
   const glowTimerRef = useRef<number | null>(null);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const playsRef = useRef(0);
 
   const ensureContext = (): AudioContext | null => {
     if (typeof window === 'undefined') return null;
@@ -114,6 +125,12 @@ export default function SoundGarden() {
   };
 
   const playStone = (index: number, fromListen = false) => {
+    playsRef.current += 1;
+    if (
+      reachedGameThreshold(playsRef.current, GAME_SESSION_THRESHOLDS.garden)
+    ) {
+      onSessionComplete?.(playsRef.current);
+    }
     glow(index);
     if (!fromListen) {
       setAnnounce(t('garden.played', { n: index + 1 }));
