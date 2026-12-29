@@ -176,13 +176,7 @@ interface ChatMessage {
 
 /** Theme tokens: light default, night/midnight overrides (night spec). */
 const THEME_CSS = `
-/* Full-bleed room (ui-design.md §3-5): no stage box, no padded grid,
-   no max-width column. The portrait's own wall/room is extended to
-   every viewport edge by the ambient layer; panel, caption, safety
-   and topbar are quiet glass overlays on that room. The 2.5D plate
-   is height-driven on desktop (a 4:5 plate cover-cropped to 16:9
-   would crop the chin) and feathered wide into its own ambient
-   extension so no rectangle edge survives. */
+/* Full-bleed room; glass overlays. */
 .companion-root{--cp-ink:#eef5ee;--cp-muted:#c7dccb;--cp-accent:#a8d8bc;
 --cp-surface:rgba(255,255,255,.10);--cp-surface-solid:#173a31;
 --cp-border:rgba(238,245,238,.28);--cp-sticky:rgba(10,28,22,.88);
@@ -234,9 +228,7 @@ html[data-theme="night"] .cp-ambient img,html[data-theme="midnight"] .cp-ambient
 .cp-crisis-mode .cp-stage-avatar>div{transform:translateX(-50%) translateY(-5%) scale(.95)}
 .cp-panel{position:absolute;z-index:30;left:0;right:0;bottom:0;display:flex;flex-direction:column;height:var(--cp-sheet-h);max-height:calc(var(--visual-viewport-height,100dvh)*.8);transition:height 240ms cubic-bezier(.22,1,.36,1);background:var(--cp-panel);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);border-top:1px solid var(--cp-panel-border);border-radius:28px 28px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
 .cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.78)}
-/* Controls open (mobile): chat shrinks to a peek so the sheet tiles
-   above it instead of overlapping the transcript; safety row +
-   composer stay pinned and visible in the peek. */
+/* Controls: chat peek, composer pinned. */
 .cp-controls-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.38)}
 .cp-kb .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.62)}
 .cp-panel-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 16px 8px;scrollbar-width:thin;display:flex;flex-direction:column}
@@ -343,9 +335,7 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 html[lang="bn"] .cp-caption-text{line-height:1.5}
 .cp-kb .cp-caption-text{-webkit-line-clamp:1;font-size:14px;line-height:1.45}
 html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
-/* Keyboard open: H is already shrunk, so the pill + caption card
-   would cover the whole face; transcript + sr-only status carry
-   the text (same as transcript-open), Stop/Talk stay reachable. */
+/* Keyboard: hide pill/caption, transcript carries text. */
 .cp-kb .cp-live-state,.cp-kb .cp-caption-card{display:none}
 .cp-caption-wrap .cp-barge-in button{min-width:96px;padding-inline:18px}
 .cp-panel-scroll{padding:12px 14px 6px}
