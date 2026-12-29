@@ -24,16 +24,24 @@
  * the exact `spokenText` (EN / BN script / Roman Bangla) positioned
  * by `progressRef` (MP3 clock) or speechStartedAt+duration, and the
  * *amount* of mouth opening is scaled every frame by the live
- * voice amplitude in `mouthRef` (voice.ts onAmplitude). Without
- * spokenText the shape is amplitude-only. Attack is fast (~45 ms)
- * and release slower (~110 ms) so consonant closures read without
- * snapping. This is viseme-lite, not true phoneme lip-sync — the
- * same honest limit as the 2.5D renderer.
+ * voice amplitude in `mouthRef` (voice.ts onAmplitude). The mouth
+ * only moves while audio is actually playing: once a real amplitude
+ * level has been seen this utterance, silence (pause/mute/gap)
+ * closes it; with no amplitude path, an advancing playback clock
+ * drives a modest viseme floor; speaking state alone stays shut.
+ * Envelope attack ~35 ms, release ~90 ms, closures firmer. This is
+ * viseme-lite, not true phoneme lip-sync — the same honest limit as
+ * the 2.5D renderer. The model is a stylised game character, not
+ * photoreal: shader work (wrap-lit skin, cloth weave/sheen, eye
+ * catchlights, chin/contact grounding) improves material read, but
+ * low-poly shoulders and painted textures remain what they are.
  *
- * Human-feel: irregular blinking (occasional double), gaze
- * saccades with dwell (listening = eye contact, thinking = away),
- * head micro-motion + breathing, concerned = soft brow + lip press
- * (never wide-eye startle). Rendering pauses off-screen/hidden,
+ * Human-feel: irregular blinking (occasional double, fast-close /
+ * slow-open), per-eyeball gaze saccades with dwell (listening = eye
+ * contact, thinking = away), distinct listening/thinking/speaking/
+ * concerned/calm-smile faces, head micro-motion + breathing with
+ * shoulder rise, concerned = soft brow + lip press (never wide-eye
+ * startle). Rendering pauses off-screen/hidden,
  * DPR is capped at 1.75, an FPS watchdog reports sustained <20 fps
  * so Avatar3D can fall back to 2.5D, and everything is disposed.
  */
@@ -98,80 +106,300 @@ export function visemeMorphWeights(
   amount: number,
 ): Record<string, number> {
   const a = Math.max(0, Math.min(1, amount));
+  // Competing mouth morphs are explicitly zeroed so composeFaceTargets
+  // can overwrite (not max-merge) expression mouth shapes: a closure
+  // must beat a smile, and a vowel must release the previous pucker.
+  const zero = {
+    viseme_aa: 0,
+    viseme_CH: 0,
+    viseme_E: 0,
+    viseme_I: 0,
+    viseme_O: 0,
+    viseme_PP: 0,
+    viseme_U: 0,
+    jawOpen: 0,
+    mouthPucker: 0,
+    mouthStretch: 0,
+    mouthStretchLeft: 0,
+    mouthStretchRight: 0,
+  };
   switch (shape) {
     case 'open':
-      return { viseme_aa: 0.72 * a, jawOpen: 0.34 * a };
+      return { ...zero, viseme_aa: 0.7 * a, jawOpen: 0.34 * a };
     case 'oo':
       return {
-        viseme_U: 0.95 * Math.max(a, 0.55),
-        viseme_O: 0.4 * a,
-        mouthPucker: 0.55 * Math.max(a, 0.55),
+        ...zero,
+        viseme_U: 0.95 * Math.max(a, 0.5),
+        viseme_O: 0.38 * a,
+        mouthPucker: 0.55 * Math.max(a, 0.5),
         jawOpen: 0.12 * a,
       };
     case 'ee':
       return {
-        viseme_E: 0.8 * Math.max(a, 0.5),
-        viseme_I: 0.5 * a,
-        mouthStretch: 0.35 * Math.max(a, 0.5),
-        mouthStretchLeft: 0.25 * a,
-        mouthStretchRight: 0.25 * a,
-        jawOpen: 0.1 * a,
+        ...zero,
+        viseme_E: 0.82 * Math.max(a, 0.45),
+        viseme_I: 0.45 * a,
+        viseme_CH: 0.22 * a,
+        mouthStretch: 0.32 * Math.max(a, 0.45),
+        mouthStretchLeft: 0.24 * a,
+        mouthStretchRight: 0.24 * a,
+        jawOpen: 0.11 * a,
       };
     case 'closed':
-      return { viseme_PP: 0.9, mouthPucker: 0.18 };
+      // Firm closure: lips pressed, jaw fully released to shut.
+      return { ...zero, viseme_PP: 0.92, mouthPucker: 0.14 };
   }
 }
 
-/** Expression morphs. Concerned is calm-guide, never startled. */
-export function expressionMorphWeights(
-  expression: AvatarExpression,
-  guideMode: boolean,
-): Record<string, number> {
-  if (guideMode || expression === 'concerned') {
-    return {
-      browInnerUp: 0.5,
-      browDownLeft: 0.12,
-      browDownRight: 0.12,
-      mouthFrown: 0.22,
-      mouthFrownLeft: 0.22,
-      mouthFrownRight: 0.22,
-      mouthPucker: 0.12,
-    };
-  }
-  if (expression === 'smile') {
-    return {
-      mouthSmile: 0.75,
-      mouthSmileLeft: 0.75,
-      mouthSmileRight: 0.75,
-      cheekSquintLeft: 0.4,
-      cheekSquintRight: 0.4,
-      eyeSquintLeft: 0.12,
-      eyeSquintRight: 0.12,
-    };
-  }
-  return { mouthSmile: 0.16, mouthSmileLeft: 0.16, mouthSmileRight: 0.16 };
+/** Distinct face modes; concerned/guide always wins over the rest. */
+export type FaceMode =
+  'idle' | 'listening' | 'thinking' | 'speaking' | 'concerned' | 'calm';
+
+export function faceModeOf(state: {
+  expression: AvatarExpression;
+  guideMode?: boolean;
+  speaking?: boolean;
+  listening?: boolean;
+  thinking?: boolean;
+}): FaceMode {
+  if (state.guideMode || state.expression === 'concerned') return 'concerned';
+  if (state.speaking) return 'speaking';
+  if (state.thinking) return 'thinking';
+  if (state.listening) return 'listening';
+  if (state.expression === 'smile') return 'calm';
+  return 'idle';
 }
 
 /**
- * Voice amplitude → mouth-opening amount. Real TTS/MP3 amplitude
- * rarely reaches 1, so expand the useful range; a speaking floor
- * keeps the mouth alive if the amplitude path is silent (e.g. some
- * TTS engines report no level), while true pauses (shape closed)
- * still close it via the viseme timeline.
+ * Expression morphs per face mode, so listening / thinking / speaking /
+ * concerned / calm-smile read as different faces, not one neutral mask.
+ * Concerned is calm-guide, never startled (no eyeWide anywhere).
  */
-export function amplitudeToAmount(amplitude: number, speaking: boolean): number {
+export function expressionMorphWeights(
+  expression: AvatarExpression,
+  guideMode: boolean,
+  mode: FaceMode = faceModeOf({ expression, guideMode }),
+): Record<string, number> {
+  switch (mode) {
+    case 'concerned':
+      return {
+        browInnerUp: 0.52,
+        browDownLeft: 0.1,
+        browDownRight: 0.1,
+        eyeSquintLeft: 0.08,
+        eyeSquintRight: 0.08,
+        mouthFrown: 0.18,
+        mouthFrownLeft: 0.18,
+        mouthFrownRight: 0.18,
+        mouthPucker: 0.1,
+      };
+    case 'thinking':
+      // Brows drawn slightly together, lips pressed in thought; the
+      // gaze-away + head tilt in the render loop complete the read.
+      return {
+        browDownLeft: 0.3,
+        browDownRight: 0.3,
+        browInnerUp: 0.14,
+        eyeSquintLeft: 0.16,
+        eyeSquintRight: 0.16,
+        mouthPucker: 0.22,
+        mouthFrownLeft: 0.08,
+        mouthFrownRight: 0.08,
+      };
+    case 'listening':
+      // Attentive: brows softly raised, gentle smile, eyes open.
+      return {
+        browInnerUp: 0.3,
+        mouthSmile: 0.26,
+        mouthSmileLeft: 0.26,
+        mouthSmileRight: 0.26,
+        cheekSquintLeft: 0.14,
+        cheekSquintRight: 0.14,
+      };
+    case 'speaking':
+      // Animated but not grinning through vowels; mouth morphs here
+      // are attenuated again in composeFaceTargets.
+      return {
+        browInnerUp: 0.18,
+        mouthSmile: 0.3,
+        mouthSmileLeft: 0.3,
+        mouthSmileRight: 0.3,
+        cheekSquintLeft: 0.18,
+        cheekSquintRight: 0.18,
+      };
+    case 'calm':
+      return {
+        mouthSmile: 0.52,
+        mouthSmileLeft: 0.52,
+        mouthSmileRight: 0.52,
+        cheekSquintLeft: 0.34,
+        cheekSquintRight: 0.34,
+        eyeSquintLeft: 0.14,
+        eyeSquintRight: 0.14,
+        browInnerUp: 0.08,
+      };
+    default:
+      return {
+        mouthSmile: 0.16,
+        mouthSmileLeft: 0.16,
+        mouthSmileRight: 0.16,
+        browInnerUp: 0.05,
+      };
+  }
+}
+
+const MOUTH_MORPHS = /^(viseme_|jawOpen|mouth)/;
+
+/**
+ * Compose one frame of face targets. While speaking, expression mouth
+ * shapes are attenuated and viseme weights overwrite mouth morphs, so
+ * closures actually close over a smile and vowels are not grinned.
+ * Brow/cheek/eye expression survives speech.
+ */
+export function composeFaceTargets(input: {
+  expression: AvatarExpression;
+  guideMode?: boolean;
+  mode: FaceMode;
+  shape: MouthShape;
+  amount: number;
+  speaking: boolean;
+}): Record<string, number> {
+  const targets: Record<string, number> = {};
+  const expression = expressionMorphWeights(
+    input.expression,
+    Boolean(input.guideMode),
+    input.mode,
+  );
+  for (const [name, w] of Object.entries(expression)) {
+    targets[name] = input.speaking && MOUTH_MORPHS.test(name) ? w * 0.3 : w;
+  }
+  if (input.speaking) {
+    for (const [name, w] of Object.entries(
+      visemeMorphWeights(input.shape, input.amount),
+    )) {
+      targets[name] = w;
+    }
+  }
+  return targets;
+}
+
+/**
+ * Voice amplitude → mouth-opening amount. The mouth moves only while
+ * audio is actually playing:
+ * - Once the amplitude path has reported a real level this utterance
+ *   (`amplitudeSeen`), it is trusted: near-zero amplitude (pause,
+ *   mute, gap between sentences, paused player) closes the mouth.
+ * - If no amplitude ever arrives (some TTS engines report no level)
+ *   but the playback clock is advancing (`audioActive`), a modest
+ *   viseme-driven floor keeps the mouth alive.
+ * - Speaking state alone, with neither signal, keeps the mouth shut
+ *   (e.g. the beat before audio starts) instead of flapping silently.
+ */
+export function amplitudeToAmount(
+  amplitude: number,
+  speaking: boolean,
+  signals: { amplitudeSeen?: boolean; audioActive?: boolean } = {},
+): number {
   if (!speaking) return 0;
-  const expanded = Math.pow(Math.max(0, Math.min(1, amplitude)), 0.65) * 1.25;
-  return Math.max(0.45, Math.min(1, expanded));
+  const amp = Math.max(0, Math.min(1, amplitude));
+  if (signals.amplitudeSeen) {
+    if (amp < 0.035) return 0; // silence gate: pause / mute / gap
+    const expanded = Math.pow(amp, 0.65) * 1.25;
+    return Math.max(0.22, Math.min(1, expanded));
+  }
+  if (amp >= 0.035) {
+    return Math.max(0.22, Math.min(1, Math.pow(amp, 0.65) * 1.25));
+  }
+  return signals.audioActive ? 0.42 : 0;
 }
 
-/** Blink envelope 0→1→0 over ~320 ms, eased (slow, calm). */
+/**
+ * Mouth envelope smoothing: fast attack (~35 ms time constant) so
+ * syllable onsets read, slower release (~90 ms) so the mouth does not
+ * chatter between frames; a hard target of 0 (closure/silence) uses a
+ * firmer ~55 ms release so lips meet on PP and on pauses.
+ */
+export function mouthEnvelope(
+  previous: number,
+  target: number,
+  dtMs: number,
+): number {
+  const tau = target > previous ? 35 : target === 0 ? 55 : 90;
+  const k = 1 - Math.exp(-Math.max(0, dtMs) / tau);
+  const next = previous + (target - previous) * k;
+  return Math.abs(next) < 0.004 ? 0 : next;
+}
+
+/**
+ * Crossfade rate (1/s) for one morph. Blink snaps (the envelope is
+ * already shaped; smoothing it again meant lids never fully closed),
+ * closures attack hardest, jaw releases firmly, expression drifts.
+ */
+export function morphCrossfadeRate(
+  name: string,
+  target: number,
+  current: number,
+): number {
+  if (/^eyeBlink/.test(name)) return 90;
+  if (name === 'viseme_PP') return target > current ? 34 : 16;
+  if (MOUTH_MORPHS.test(name)) {
+    if (target > current) return 26;
+    return name === 'jawOpen' ? 15 : 11;
+  }
+  return target > current ? 6.5 : 4.5;
+}
+
+/**
+ * Blink envelope: lids close fast (~120 ms), reopen slower (~220 ms),
+ * like a real blink; a symmetric sine read as sleepy/dead.
+ */
 export function blinkWeight(elapsedMs: number): number {
-  if (elapsedMs <= 0 || elapsedMs >= 320) return 0;
-  return Math.sin((elapsedMs / 320) * Math.PI) ** 1.5;
+  if (elapsedMs <= 0 || elapsedMs >= 340) return 0;
+  if (elapsedMs < 120) {
+    const t = elapsedMs / 120;
+    return t * t * (3 - 2 * t);
+  }
+  const t = (elapsedMs - 120) / 220;
+  return 1 - t * t * (3 - 2 * t);
 }
 
-export function nextBlinkDelayMs(random: () => number, doubleBlink: boolean): number {
+/** Gaze dwell target per mode: eye contact listening, away thinking. */
+export function gazeGoalFor(
+  mode: FaceMode,
+  random: () => number,
+): { x: number; y: number } {
+  switch (mode) {
+    case 'thinking':
+      return { x: (random() - 0.5) * 1.0, y: -0.5 - random() * 0.3 };
+    case 'listening':
+      return { x: (random() - 0.5) * 0.18, y: (random() - 0.5) * 0.12 };
+    case 'concerned':
+      return { x: (random() - 0.5) * 0.24, y: 0.04 + (random() - 0.5) * 0.12 };
+    case 'speaking':
+      return { x: (random() - 0.5) * 0.4, y: (random() - 0.5) * 0.2 };
+    default:
+      return { x: (random() - 0.5) * 0.55, y: (random() - 0.5) * 0.3 };
+  }
+}
+
+/** Shader material family from node+mesh+material names. */
+export type MaterialKind =
+  'skin' | 'eye' | 'hair' | 'cloth' | 'teeth' | 'other';
+export function materialKind(name: string): MaterialKind {
+  const n = name.toLowerCase();
+  if (/brow|lash/.test(n)) return 'hair';
+  if (/eye/.test(n)) return 'eye';
+  if (/teeth|tongue/.test(n)) return 'teeth';
+  if (/hair/.test(n)) return 'hair';
+  if (/polo|sleeve|kurti|dress|shirt|cloth|fabric/.test(n)) return 'cloth';
+  if (/skin|body|head|face/.test(n)) return 'skin';
+  return 'other';
+}
+
+export function nextBlinkDelayMs(
+  random: () => number,
+  doubleBlink: boolean,
+): number {
   return doubleBlink ? 340 + random() * 160 : 1900 + random() * 3400;
 }
 
@@ -220,7 +448,11 @@ interface Gltf {
   scene?: number;
   scenes: { nodes: number[] }[];
   nodes: GltfNode[];
-  meshes: { name?: string; primitives: GltfPrimitive[]; extras?: { targetNames?: string[] } }[];
+  meshes: {
+    name?: string;
+    primitives: GltfPrimitive[];
+    extras?: { targetNames?: string[] };
+  }[];
   materials?: {
     name?: string;
     pbrMetallicRoughness?: {
@@ -236,18 +468,36 @@ interface Gltf {
   textures?: { source?: number }[];
   images?: { bufferView?: number; mimeType?: string; uri?: string }[];
   accessors: GltfAccessor[];
-  bufferViews: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number }[];
+  bufferViews: {
+    buffer: number;
+    byteOffset?: number;
+    byteLength: number;
+    byteStride?: number;
+  }[];
   extras?: { companionFrame?: { focusY?: number; height?: number } };
 }
 
 const COMPONENT_SIZE: Record<number, number> = {
-  5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4,
+  5120: 1,
+  5121: 1,
+  5122: 2,
+  5123: 2,
+  5125: 4,
+  5126: 4,
 };
 const TYPE_COUNT: Record<string, number> = {
-  SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16,
+  SCALAR: 1,
+  VEC2: 2,
+  VEC3: 3,
+  VEC4: 4,
+  MAT4: 16,
 };
 
-function readAccessor(gltf: Gltf, bin: ArrayBuffer, index: number): Float32Array | Uint32Array {
+function readAccessor(
+  gltf: Gltf,
+  bin: ArrayBuffer,
+  index: number,
+): Float32Array | Uint32Array {
   const acc = gltf.accessors[index];
   if (acc.sparse) {
     // Sparse accessor (Blender morph deltas): zeros + indexed overrides.
@@ -258,13 +508,20 @@ function readAccessor(gltf: Gltf, bin: ArrayBuffer, index: number): Float32Array
     const dv = new DataView(bin);
     const idxSize = COMPONENT_SIZE[acc.sparse.indices.componentType];
     for (let i = 0; i < acc.sparse.count; i += 1) {
-      const io = (idxView.byteOffset ?? 0) + (acc.sparse.indices.byteOffset ?? 0) + i * idxSize;
-      const vertex = acc.sparse.indices.componentType === 5125
-        ? dv.getUint32(io, true)
-        : acc.sparse.indices.componentType === 5123
-          ? dv.getUint16(io, true)
-          : dv.getUint8(io);
-      const vo = (valView.byteOffset ?? 0) + (acc.sparse.values.byteOffset ?? 0) + i * comps * 4;
+      const io =
+        (idxView.byteOffset ?? 0) +
+        (acc.sparse.indices.byteOffset ?? 0) +
+        i * idxSize;
+      const vertex =
+        acc.sparse.indices.componentType === 5125
+          ? dv.getUint32(io, true)
+          : acc.sparse.indices.componentType === 5123
+            ? dv.getUint16(io, true)
+            : dv.getUint8(io);
+      const vo =
+        (valView.byteOffset ?? 0) +
+        (acc.sparse.values.byteOffset ?? 0) +
+        i * comps * 4;
       for (let c = 0; c < comps; c += 1) {
         out[vertex * comps + c] = dv.getFloat32(vo + c * 4, true);
       }
@@ -297,12 +554,24 @@ function readAccessor(gltf: Gltf, bin: ArrayBuffer, index: number): Float32Array
       const o = base + i * stride + c * size;
       let v: number;
       switch (acc.componentType) {
-        case 5126: v = dv.getFloat32(o, true); break;
-        case 5123: v = dv.getUint16(o, true) / 65535; break;
-        case 5121: v = dv.getUint8(o) / 255; break;
-        case 5122: v = Math.max(-1, dv.getInt16(o, true) / 32767); break;
-        case 5120: v = Math.max(-1, dv.getInt8(o) / 127); break;
-        default: v = dv.getUint32(o, true); break;
+        case 5126:
+          v = dv.getFloat32(o, true);
+          break;
+        case 5123:
+          v = dv.getUint16(o, true) / 65535;
+          break;
+        case 5121:
+          v = dv.getUint8(o) / 255;
+          break;
+        case 5122:
+          v = Math.max(-1, dv.getInt16(o, true) / 32767);
+          break;
+        case 5120:
+          v = Math.max(-1, dv.getInt8(o) / 127);
+          break;
+        default:
+          v = dv.getUint32(o, true);
+          break;
       }
       out[i * comps + c] = v;
     }
@@ -312,7 +581,8 @@ function readAccessor(gltf: Gltf, bin: ArrayBuffer, index: number): Float32Array
 
 /* 4x4 matrices, column-major (glTF / WebGL convention). */
 type Mat4 = Float32Array;
-const matIdentity = (): Mat4 => new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+const matIdentity = (): Mat4 =>
+  new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 function matMul(a: Mat4, b: Mat4): Mat4 {
   const o = new Float32Array(16);
   for (let c = 0; c < 4; c += 1)
@@ -325,22 +595,49 @@ function matMul(a: Mat4, b: Mat4): Mat4 {
 }
 function matTRS(t: number[], q: number[], s: number[]): Mat4 {
   const [x, y, z, w] = q;
-  const x2 = x + x, y2 = y + y, z2 = z + z;
-  const xx = x * x2, xy = x * y2, xz = x * z2;
-  const yy = y * y2, yz = y * z2, zz = z * z2;
-  const wx = w * x2, wy = w * y2, wz = w * z2;
+  const x2 = x + x,
+    y2 = y + y,
+    z2 = z + z;
+  const xx = x * x2,
+    xy = x * y2,
+    xz = x * z2;
+  const yy = y * y2,
+    yz = y * z2,
+    zz = z * z2;
+  const wx = w * x2,
+    wy = w * y2,
+    wz = w * z2;
   return new Float32Array([
-    (1 - (yy + zz)) * s[0], (xy + wz) * s[0], (xz - wy) * s[0], 0,
-    (xy - wz) * s[1], (1 - (xx + zz)) * s[1], (yz + wx) * s[1], 0,
-    (xz + wy) * s[2], (yz - wx) * s[2], (1 - (xx + yy)) * s[2], 0,
-    t[0], t[1], t[2], 1,
+    (1 - (yy + zz)) * s[0],
+    (xy + wz) * s[0],
+    (xz - wy) * s[0],
+    0,
+    (xy - wz) * s[1],
+    (1 - (xx + zz)) * s[1],
+    (yz + wx) * s[1],
+    0,
+    (xz + wy) * s[2],
+    (yz - wx) * s[2],
+    (1 - (xx + yy)) * s[2],
+    0,
+    t[0],
+    t[1],
+    t[2],
+    1,
   ]);
 }
-function matPerspective(fovY: number, aspect: number, near: number, far: number): Mat4 {
+function matPerspective(
+  fovY: number,
+  aspect: number,
+  near: number,
+  far: number,
+): Mat4 {
   const f = 1 / Math.tan(fovY / 2);
   const o = new Float32Array(16);
-  o[0] = f / aspect; o[5] = f;
-  o[10] = (far + near) / (near - far); o[11] = -1;
+  o[0] = f / aspect;
+  o[5] = f;
+  o[10] = (far + near) / (near - far);
+  o[11] = -1;
   o[14] = (2 * far * near) / (near - far);
   return o;
 }
@@ -369,11 +666,25 @@ uniform sampler2D uMorphTex;   // width=vertexCount, height=morphCount, RGBA32F 
 uniform float uMorphWeights[${MAX_MORPHS}];
 uniform int uMorphCount;
 uniform int uVertexCount;
+uniform float uIsEye;
+uniform vec2 uGaze;            // x right, y up, -1..1
+uniform vec3 uEyeCenterL;      // per-eye centres in local space: the GLB
+uniform vec3 uEyeCenterR;      // ships both eyeballs as ONE mesh, so each
+uniform float uEyeMidX;        // half rotates around its own centre here
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec2 vUv;
+vec3 rotY(vec3 p, float a) {
+  float c = cos(a), s = sin(a);
+  return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+}
+vec3 rotX(vec3 p, float a) {
+  float c = cos(a), s = sin(a);
+  return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
+}
 void main() {
   vec3 pos = aPos;
+  vec3 normal = aNormal;
   for (int i = 0; i < ${MAX_MORPHS}; i++) {
     if (i >= uMorphCount) break;
     float w = uMorphWeights[i];
@@ -381,9 +692,14 @@ void main() {
       pos += w * texelFetch(uMorphTex, ivec2(gl_VertexID, i), 0).xyz;
     }
   }
+  if (uIsEye > 0.5) {
+    vec3 centre = aPos.x < uEyeMidX ? uEyeCenterL : uEyeCenterR;
+    pos = centre + rotX(rotY(pos - centre, uGaze.x * 0.3), -uGaze.y * 0.2);
+    normal = rotX(rotY(normal, uGaze.x * 0.3), -uGaze.y * 0.2);
+  }
   vec4 world = uModel * vec4(pos, 1.0);
   vWorldPos = world.xyz;
-  vNormal = normalize(mat3(uModel) * aNormal);
+  vNormal = normalize(mat3(uModel) * normal);
   vUv = aUv;
   gl_Position = uMvp * vec4(pos, 1.0);
 }`;
@@ -398,12 +714,23 @@ uniform vec4 uBaseColor;
 uniform float uHasMap;
 uniform float uRoughness;
 uniform float uAlphaCutoff;
-uniform float uSkin;      // 1 = skin (wrap diffuse + warm fresnel SSS)
-uniform float uNight;     // 0 day .. 1 night dimming
+uniform int uKind;         // 0 other 1 skin 2 eye 3 hair 4 cloth 5 teeth
+uniform float uNight;      // 0 day .. 1 night dimming
 uniform vec3 uCamPos;
+uniform float uFocusY;     // face focus height (world) for grounding AO
+uniform float uFrameH;
 out vec4 outColor;
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x),
+             mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
 }
 void main() {
   vec4 base = uBaseColor;
@@ -412,28 +739,125 @@ void main() {
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(uCamPos - vWorldPos);
+  bool skin = uKind == 1, eye = uKind == 2, hair = uKind == 3;
+  bool cloth = uKind == 4, teeth = uKind == 5;
+
+  // Procedural micro-variation so flat textures stop reading as
+  // plastic / flat cloth: skin pore mottle, cloth weave + fold tone,
+  // hair strand streaks. All cheap value noise, no extra textures.
+  float rough = uRoughness;
+  if (skin) {
+    float mottle = vnoise(vWorldPos.xy * 160.0) * 0.6
+                 + vnoise(vWorldPos.xz * 90.0) * 0.4;
+    base.rgb *= 0.96 + mottle * 0.08;
+    rough = clamp(rough + (mottle - 0.5) * 0.22, 0.3, 0.9);
+  } else if (cloth) {
+    vec2 weaveUv = vUv * vec2(300.0, 300.0);
+    float weave = sin(weaveUv.x) * sin(weaveUv.y);
+    float fold = vnoise(vec2(vWorldPos.x * 26.0, vWorldPos.y * 9.0));
+    base.rgb *= 0.92 + fold * 0.13 + weave * 0.015;
+    rough = clamp(rough + (fold - 0.5) * 0.18, 0.55, 1.0);
+    vec3 tangent = normalize(cross(N, vec3(0.0, 1.0, 0.0)) + vec3(0.001));
+    N = normalize(N + tangent * weave * 0.045);
+  } else if (teeth) {
+    base.rgb *= 0.8; // teeth/tongue must not glow inside the mouth
+  } else if (eye) {
+    base.rgb *= 1.18; // iris/sclera read at stage size
+  } else if (hair) {
+    float strand = vnoise(vec2(vUv.x * 220.0, vUv.y * 14.0));
+    base.rgb *= 1.12 + strand * 0.6;
+    rough = clamp(rough + (strand - 0.5) * 0.25, 0.35, 0.95);
+  }
+
   // Calm three-point studio: warm key, cool fill, rim from behind.
-  vec3 keyDir = normalize(vec3(0.55, 0.75, 0.85));
-  vec3 fillDir = normalize(vec3(-0.7, 0.15, 0.6));
+  // Ambient is deliberately low and the key directional, so form
+  // (cheek, shoulder) shades instead of washing flat.
+  vec3 keyDir = normalize(vec3(0.55, 0.72, 0.85));
+  vec3 fillDir = normalize(vec3(-0.7, 0.12, 0.62));
   vec3 rimDir = normalize(vec3(-0.45, 0.55, -0.85));
-  float wrap = uSkin * 0.45;
-  float key = clamp((dot(N, keyDir) + wrap) / (1.0 + wrap), 0.0, 1.0);
-  key = pow(key, 1.25);
+  float wrap = skin ? 0.5 : 0.08;
+  float ndl = dot(N, keyDir);
+  float key = pow(clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0), 1.35);
   float fill = clamp(dot(N, fillDir) * 0.5 + 0.5, 0.0, 1.0);
-  float rim = pow(clamp(dot(N, rimDir) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-  vec3 hemi = mix(vec3(0.26, 0.24, 0.22), vec3(0.44, 0.47, 0.45), N.y * 0.5 + 0.5);
-  vec3 H = normalize(keyDir + V);
-  float shininess = mix(90.0, 14.0, uRoughness);
-  float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.34, 0.05, uRoughness);
   float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  vec3 sss = uSkin * fresnel * vec3(0.30, 0.10, 0.06) * key;
-  vec3 col = base.rgb * (hemi + key * vec3(0.92, 0.86, 0.78) + fill * vec3(0.20, 0.24, 0.28));
-  col += base.rgb * rim * vec3(0.35, 0.42, 0.45);
-  col += spec * vec3(1.0, 0.97, 0.92) + sss;
+  float rim = pow(clamp(dot(N, rimDir) * 0.5 + 0.5, 0.0, 1.0), 3.0)
+            * (0.3 + 0.7 * fresnel);
+  vec3 hemi = mix(vec3(0.13, 0.12, 0.11), vec3(0.3, 0.33, 0.31), N.y * 0.5 + 0.5);
+
+  // Specular per family: skin gets a broad sheen + small tight lobe
+  // (never one plastic streak), cloth almost none plus fresnel sheen,
+  // hair a streaky highlight, eyes two hard catchlights.
+  vec3 H = normalize(keyDir + V);
+  float ndh = max(dot(N, H), 0.0);
+  vec3 spec = vec3(0.0);
+  if (skin) {
+    spec = vec3(1.0, 0.94, 0.88) * (pow(ndh, 26.0) * 0.045 + pow(ndh, 130.0) * 0.07);
+  } else if (eye) {
+    vec3 H2 = normalize(normalize(vec3(-0.35, 0.5, 0.8)) + V);
+    spec = vec3(1.0) * (pow(ndh, 150.0) * 2.0
+           + pow(max(dot(N, H2), 0.0), 140.0) * 0.7)
+         + fresnel * vec3(0.1, 0.13, 0.16);
+  } else if (teeth) {
+    base.rgb *= 0.8; // teeth/tongue must not glow inside the mouth
+  } else if (eye) {
+    base.rgb *= 1.18; // iris/sclera read at stage size
+  } else if (hair) {
+    spec = vec3(1.0, 0.95, 0.9) * pow(ndh, mix(70.0, 18.0, rough)) * 0.22;
+  } else if (cloth) {
+    spec = vec3(0.9, 0.95, 0.92) * (pow(ndh, 16.0) * 0.035 + fresnel * 0.07);
+  } else if (teeth) {
+    spec = vec3(1.0) * pow(ndh, 90.0) * 0.22;
+  } else {
+    spec = vec3(1.0, 0.97, 0.92)
+         * pow(ndh, mix(90.0, 14.0, rough)) * mix(0.3, 0.05, rough);
+  }
+
+  // Skin subsurface-ish: warm back-scatter at silhouettes and a
+  // reddened terminator band where the key light wraps away.
+  vec3 sss = vec3(0.0);
+  if (skin) {
+    float back = pow(clamp(dot(V, -keyDir) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+    float terminator = smoothstep(0.35, 0.0, abs(ndl + 0.08));
+    sss = vec3(0.34, 0.11, 0.06) * (fresnel * back * 0.8 + terminator * 0.16);
+  }
+
+  // Grounding AO: soft shadow under the chin / collar and a gentle
+  // falloff toward the bottom of frame, so the bust sits in the
+  // stage instead of floating as a flat cut-out.
+  float chinY = uFocusY - uFrameH * 0.34;
+  float chinBand = exp(-pow((vWorldPos.y - chinY) / (uFrameH * 0.09), 2.0));
+  float front = clamp(dot(N, vec3(0.0, 0.0, 1.0)), 0.0, 1.0);
+  float ao = 1.0 - chinBand * front * (skin || cloth ? 0.3 : 0.12);
+  ao *= mix(0.8, 1.0, smoothstep(uFocusY - uFrameH * 0.66, uFocusY, vWorldPos.y));
+  ao *= 0.86 + 0.14 * (N.y * 0.5 + 0.5);
+
+  vec3 col = base.rgb * ao
+    * (hemi + key * vec3(1.02, 0.94, 0.84) + fill * fill * vec3(0.15, 0.19, 0.23));
+  col += base.rgb * rim * vec3(0.34, 0.42, 0.44) * (hair ? 1.6 : 1.0);
+  col += spec + sss;
   col *= mix(1.0, 0.78, uNight);
-  col = aces(col * 1.04);
+  col = aces(col * 1.06);
   col = pow(col, vec3(1.0 / 2.2));
   outColor = vec4(col, base.a);
+}`;
+
+/* Soft contact-shadow / halo quad drawn behind the bust (clip space). */
+const SHADOW_VERT = `#version 300 es
+layout(location=0) in vec2 aPos;
+out vec2 vP;
+void main() { vP = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+const SHADOW_FRAG = `#version 300 es
+precision highp float;
+in vec2 vP;
+uniform float uAspect;
+out vec4 outColor;
+void main() {
+  vec2 p = vec2(vP.x * uAspect, vP.y);
+  float halo = exp(-dot(p - vec2(0.0, 0.22), p - vec2(0.0, 0.22)) * 3.2);
+  vec2 q = (p - vec2(0.0, -0.78)) / vec2(0.62, 0.2);
+  float contact = exp(-dot(q, q) * 1.6);
+  float a = halo * 0.16 + contact * 0.3;
+  outColor = vec4(vec3(0.01, 0.05, 0.04), a);
 }`;
 
 /* ------------------------------------------------------------------ */
@@ -455,9 +879,11 @@ interface DrawItem {
   alphaCutoff: number;
   transparent: boolean;
   doubleSided: boolean;
-  isSkin: boolean;
+  kind: MaterialKind;
   isEye: boolean;
-  eyeSide: number; // -1 left, +1 right, 0 n/a
+  eyeCenterL: [number, number, number];
+  eyeCenterR: [number, number, number];
+  eyeMidX: number;
   center: [number, number, number];
 }
 
@@ -495,11 +921,43 @@ export async function createAvatar3DEngine(
     throw new Error(`program: ${gl.getProgramInfoLog(program)}`);
   }
   const uni = (name: string) => gl.getUniformLocation(program, name);
-  const uMvp = uni('uMvp'), uModel = uni('uModel'), uMorphTex = uni('uMorphTex');
-  const uMorphCount = uni('uMorphCount'), uVertexCount = uni('uVertexCount');
-  const uMap = uni('uMap'), uBaseColor = uni('uBaseColor'), uHasMap = uni('uHasMap');
-  const uRoughness = uni('uRoughness'), uAlphaCutoff = uni('uAlphaCutoff');
-  const uSkin = uni('uSkin'), uNight = uni('uNight'), uCamPos = uni('uCamPos');
+  const uMvp = uni('uMvp'),
+    uModel = uni('uModel'),
+    uMorphTex = uni('uMorphTex');
+  const uMorphCount = uni('uMorphCount'),
+    uVertexCount = uni('uVertexCount');
+  const uMap = uni('uMap'),
+    uBaseColor = uni('uBaseColor'),
+    uHasMap = uni('uHasMap');
+  const uRoughness = uni('uRoughness'),
+    uAlphaCutoff = uni('uAlphaCutoff');
+  const uKind = uni('uKind'),
+    uNight = uni('uNight'),
+    uCamPos = uni('uCamPos');
+  const uFocusY = uni('uFocusY'),
+    uFrameH = uni('uFrameH');
+  const uIsEye = uni('uIsEye'),
+    uGaze = uni('uGaze');
+  const uEyeCenterL = uni('uEyeCenterL'),
+    uEyeCenterR = uni('uEyeCenterR');
+  const uEyeMidX = uni('uEyeMidX');
+  const shadowProgram = gl.createProgram()!;
+  gl.attachShader(shadowProgram, compile(gl.VERTEX_SHADER, SHADOW_VERT));
+  gl.attachShader(shadowProgram, compile(gl.FRAGMENT_SHADER, SHADOW_FRAG));
+  gl.linkProgram(shadowProgram);
+  const uShadowAspect = gl.getUniformLocation(shadowProgram, 'uAspect');
+  const shadowVao = gl.createVertexArray()!;
+  gl.bindVertexArray(shadowVao);
+  const shadowBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, shadowBuf);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+    gl.STATIC_DRAW,
+  );
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
   const uWeights = gl.getUniformLocation(program, 'uMorphWeights[0]');
 
   /* ---- fetch + parse GLB ---- */
@@ -532,26 +990,37 @@ export async function createAvatar3DEngine(
 
   /* ---- textures ---- */
   const textureCache = new Map<number, WebGLTexture | null>();
-  const loadTexture = async (texIndex: number): Promise<WebGLTexture | null> => {
+  const loadTexture = async (
+    texIndex: number,
+  ): Promise<WebGLTexture | null> => {
     if (textureCache.has(texIndex)) return textureCache.get(texIndex) ?? null;
     const tex = gltf.textures?.[texIndex];
     const image = tex?.source != null ? gltf.images?.[tex.source] : undefined;
     let result: WebGLTexture | null = null;
     if (image?.bufferView != null) {
       const view = gltf.bufferViews[image.bufferView];
-      const bytes = new Uint8Array(
-        bin,
-        view.byteOffset ?? 0,
-        view.byteLength,
-      );
-      const blob = new Blob([bytes.slice()], { type: image.mimeType ?? 'image/png' });
+      const bytes = new Uint8Array(bin, view.byteOffset ?? 0, view.byteLength);
+      const blob = new Blob([bytes.slice()], {
+        type: image.mimeType ?? 'image/png',
+      });
       const bitmap = await createImageBitmap(blob);
       result = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, result);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.SRGB8_ALPHA8,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        bitmap,
+      );
       gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(
+        gl.TEXTURE_2D,
+        gl.TEXTURE_MIN_FILTER,
+        gl.LINEAR_MIPMAP_LINEAR,
+      );
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
@@ -563,10 +1032,23 @@ export async function createAvatar3DEngine(
 
   /* ---- build draw items ---- */
   const items: DrawItem[] = [];
-  const bounds = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+  const bounds = {
+    min: [Infinity, Infinity, Infinity],
+    max: [-Infinity, -Infinity, -Infinity],
+  };
   const dummyTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, dummyTex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(4));
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA32F,
+    1,
+    1,
+    0,
+    gl.RGBA,
+    gl.FLOAT,
+    new Float32Array(4),
+  );
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
@@ -582,28 +1064,45 @@ export async function createAvatar3DEngine(
     const world = matMul(parent, local);
     if (node.mesh != null) {
       const mesh = gltf.meshes[node.mesh];
-      const targetNames = (mesh.extras?.targetNames ?? []).map(normalizeMorphName);
+      const targetNames = (mesh.extras?.targetNames ?? []).map(
+        normalizeMorphName,
+      );
       for (const prim of mesh.primitives) {
         if ((prim.mode ?? 4) !== 4) continue;
-        const pos = readAccessor(gltf, bin, prim.attributes.POSITION) as Float32Array;
+        const pos = readAccessor(
+          gltf,
+          bin,
+          prim.attributes.POSITION,
+        ) as Float32Array;
         const vertexCount = pos.length / 3;
-        const normal = prim.attributes.NORMAL != null
-          ? (readAccessor(gltf, bin, prim.attributes.NORMAL) as Float32Array)
-          : new Float32Array(vertexCount * 3).fill(0);
-        const uv = prim.attributes.TEXCOORD_0 != null
-          ? (readAccessor(gltf, bin, prim.attributes.TEXCOORD_0) as Float32Array)
-          : new Float32Array(vertexCount * 2);
-        const indices = prim.indices != null
-          ? (readAccessor(gltf, bin, prim.indices) as Uint32Array)
-          : Uint32Array.from({ length: vertexCount }, (_, i) => i);
+        const normal =
+          prim.attributes.NORMAL != null
+            ? (readAccessor(gltf, bin, prim.attributes.NORMAL) as Float32Array)
+            : new Float32Array(vertexCount * 3).fill(0);
+        const uv =
+          prim.attributes.TEXCOORD_0 != null
+            ? (readAccessor(
+                gltf,
+                bin,
+                prim.attributes.TEXCOORD_0,
+              ) as Float32Array)
+            : new Float32Array(vertexCount * 2);
+        const indices =
+          prim.indices != null
+            ? (readAccessor(gltf, bin, prim.indices) as Uint32Array)
+            : Uint32Array.from({ length: vertexCount }, (_, i) => i);
         // bounds in world space (approx: transform corners of local bbox)
         const center: [number, number, number] = [0, 0, 0];
         for (let i = 0; i < vertexCount; i += 1) {
-          const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+          const x = pos[i * 3],
+            y = pos[i * 3 + 1],
+            z = pos[i * 3 + 2];
           const wx = world[0] * x + world[4] * y + world[8] * z + world[12];
           const wy = world[1] * x + world[5] * y + world[9] * z + world[13];
           const wz = world[2] * x + world[6] * y + world[10] * z + world[14];
-          center[0] += wx; center[1] += wy; center[2] += wz;
+          center[0] += wx;
+          center[1] += wy;
+          center[2] += wz;
           bounds.min[0] = Math.min(bounds.min[0], wx);
           bounds.min[1] = Math.min(bounds.min[1], wy);
           bounds.min[2] = Math.min(bounds.min[2], wz);
@@ -611,7 +1110,9 @@ export async function createAvatar3DEngine(
           bounds.max[1] = Math.max(bounds.max[1], wy);
           bounds.max[2] = Math.max(bounds.max[2], wz);
         }
-        center[0] /= vertexCount; center[1] /= vertexCount; center[2] /= vertexCount;
+        center[0] /= vertexCount;
+        center[1] /= vertexCount;
+        center[2] /= vertexCount;
 
         const vao = gl.createVertexArray()!;
         gl.bindVertexArray(vao);
@@ -631,16 +1132,20 @@ export async function createAvatar3DEngine(
         gl.bindVertexArray(null);
 
         // morph deltas → RGBA32F texture (width=verts, height=morphs)
-        const morphNames = (prim.targets ?? []).map(
-          (_, i) => targetNames[i] ?? `morph${i}`,
-        ).slice(0, MAX_MORPHS);
+        const morphNames = (prim.targets ?? [])
+          .map((_, i) => targetNames[i] ?? `morph${i}`)
+          .slice(0, MAX_MORPHS);
         let morphTex: WebGLTexture | null = null;
         if (morphNames.length > 0) {
           const data = new Float32Array(vertexCount * morphNames.length * 4);
           morphNames.forEach((_, mi) => {
             const target = prim.targets![mi];
             if (target.POSITION == null) return;
-            const delta = readAccessor(gltf, bin, target.POSITION) as Float32Array;
+            const delta = readAccessor(
+              gltf,
+              bin,
+              target.POSITION,
+            ) as Float32Array;
             for (let v = 0; v < vertexCount; v += 1) {
               const o = (mi * vertexCount + v) * 4;
               data[o] = delta[v * 3];
@@ -651,8 +1156,15 @@ export async function createAvatar3DEngine(
           morphTex = gl.createTexture();
           gl.bindTexture(gl.TEXTURE_2D, morphTex);
           gl.texImage2D(
-            gl.TEXTURE_2D, 0, gl.RGBA32F, vertexCount, morphNames.length,
-            0, gl.RGBA, gl.FLOAT, data,
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA32F,
+            vertexCount,
+            morphNames.length,
+            0,
+            gl.RGBA,
+            gl.FLOAT,
+            data,
           );
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -660,14 +1172,46 @@ export async function createAvatar3DEngine(
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         }
 
-        const material = prim.material != null ? gltf.materials?.[prim.material] : undefined;
+        const material =
+          prim.material != null ? gltf.materials?.[prim.material] : undefined;
         const pbr = material?.pbrMetallicRoughness;
         const base = pbr?.baseColorFactor ?? [1, 1, 1, 1];
         const texture = pbr?.baseColorTexture
           ? await loadTexture(pbr.baseColorTexture.index)
           : null;
-        const name = `${node.name ?? ''} ${mesh.name ?? ''} ${material?.name ?? ''}`.toLowerCase();
-        const isEye = /eye/.test(name) && !/brow|lash|lid/.test(name);
+        const name = `${node.name ?? ''} ${mesh.name ?? ''} ${material?.name ?? ''}`;
+        const kind = materialKind(name);
+        const isEye = kind === 'eye';
+        // Both eyeballs share one mesh: split local verts at mid-X so
+        // the vertex shader can rotate each eye around its own centre
+        // (rotating the pair around their midpoint slid them sideways).
+        let eyeCenterL: [number, number, number] = [0, 0, 0];
+        let eyeCenterR: [number, number, number] = [0, 0, 0];
+        let eyeMidX = 0;
+        if (isEye) {
+          let minX = Infinity,
+            maxX = -Infinity;
+          for (let i = 0; i < vertexCount; i += 1) {
+            minX = Math.min(minX, pos[i * 3]);
+            maxX = Math.max(maxX, pos[i * 3]);
+          }
+          eyeMidX = (minX + maxX) / 2;
+          const sums = { l: [0, 0, 0, 0], r: [0, 0, 0, 0] };
+          for (let i = 0; i < vertexCount; i += 1) {
+            const side = pos[i * 3] < eyeMidX ? sums.l : sums.r;
+            side[0] += pos[i * 3];
+            side[1] += pos[i * 3 + 1];
+            side[2] += pos[i * 3 + 2];
+            side[3] += 1;
+          }
+          const avg = (v: number[]): [number, number, number] => [
+            v[0] / Math.max(v[3], 1),
+            v[1] / Math.max(v[3], 1),
+            v[2] / Math.max(v[3], 1),
+          ];
+          eyeCenterL = avg(sums.l);
+          eyeCenterR = avg(sums.r);
+        }
         items.push({
           vao,
           indexCount: indices.length,
@@ -680,12 +1224,15 @@ export async function createAvatar3DEngine(
           texture,
           baseColor: [base[0], base[1], base[2], base[3] ?? 1],
           roughness: pbr?.roughnessFactor ?? 0.75,
-          alphaCutoff: material?.alphaMode === 'MASK' ? (material.alphaCutoff ?? 0.5) : 0,
+          alphaCutoff:
+            material?.alphaMode === 'MASK' ? (material.alphaCutoff ?? 0.5) : 0,
           transparent: material?.alphaMode === 'BLEND',
           doubleSided: Boolean(material?.doubleSided),
-          isSkin: /skin|body|head|face/.test(name),
+          kind,
           isEye,
-          eyeSide: /left|_l\b|eye\.l/.test(name) ? -1 : 1,
+          eyeCenterL,
+          eyeCenterR,
+          eyeMidX,
           center,
         });
       }
@@ -700,8 +1247,11 @@ export async function createAvatar3DEngine(
 
   const modelHeight = bounds.max[1] - bounds.min[1];
   const frameSpec = gltf.extras?.companionFrame;
-  const frameHeight = frameSpec?.height ?? Math.min(modelHeight * 0.72, 0.6);
-  const focusY = frameSpec?.focusY ?? bounds.max[1] - frameHeight * 0.36;
+  const specHeight = frameSpec?.height ?? Math.min(modelHeight * 0.72, 0.6);
+  const focusY = frameSpec?.focusY ?? bounds.max[1] - specHeight * 0.36;
+  // Slightly tighter than the authored frame: at the shipped crop the
+  // face (and lip-sync) was small and the boxy shoulders dominated.
+  const frameHeight = specHeight * 0.9;
   const centerX = (bounds.min[0] + bounds.max[0]) / 2;
   const centerZ = (bounds.min[2] + bounds.max[2]) / 2;
 
@@ -721,36 +1271,82 @@ export async function createAvatar3DEngine(
   let slowCount = 0;
   let slowTotal = 0;
   let watchdogFired = false;
-  let sequenceCache: { text: string; seq: ReturnType<typeof visemeSequence> } | null = null;
+  let sequenceCache: {
+    text: string;
+    seq: ReturnType<typeof visemeSequence>;
+  } | null = null;
+  // Lip-sync audio gating: amplitudeSeen latches per utterance once a
+  // real level arrives; lastProgress* detects a frozen (paused) clock.
+  let amplitudeSeen = false;
+  let lastSpokenText: string | undefined;
+  let lastProgressValue: number | null = null;
+  let lastProgressChangeAt = 0;
+  let smoothedAmount = 0;
+  const KIND_ID: Record<MaterialKind, number> = {
+    other: 0,
+    skin: 1,
+    eye: 2,
+    hair: 3,
+    cloth: 4,
+    teeth: 5,
+  };
 
   const intersection = new IntersectionObserver(
-    (entries) => { visible = entries[0]?.isIntersecting ?? true; },
+    (entries) => {
+      visible = entries[0]?.isIntersecting ?? true;
+    },
     { threshold: 0.02 },
   );
   intersection.observe(canvas);
 
-  const shapeForFrame = (now: number): MouthShape => {
-    if (frame.state !== 'speaking') return 'closed';
-    if (frame.reducedMotion) return 'open';
+  /**
+   * Mouth shape + whether audio is actually playing this frame.
+   * Silent speaking state (before start, paused, muted) = closed.
+   */
+  const mouthForFrame = (
+    now: number,
+  ): { shape: MouthShape; audioActive: boolean } => {
+    if (frame.state !== 'speaking')
+      return { shape: 'closed', audioActive: false };
     const amplitude = frame.mouthRef.current ?? 0;
+    if (amplitude >= 0.06) amplitudeSeen = true;
+    let progress = frame.progressRef?.current ?? null;
+    if (progress == null && frame.speechStartedAt != null && frame.spokenText) {
+      const duration =
+        frame.speechDurationMs ??
+        estimateSpeechMs(frame.spokenText, frame.language);
+      progress = (now - frame.speechStartedAt) / Math.max(duration, 1);
+    }
+    if (progress != null && progress !== lastProgressValue) {
+      lastProgressValue = progress;
+      lastProgressChangeAt = now;
+    }
+    const clockAdvancing =
+      progress != null &&
+      progress > 0 &&
+      progress < 1 &&
+      now - lastProgressChangeAt < 600;
+    const audioActive = amplitude >= 0.035 || clockAdvancing;
+    // Trusted amplitude path reporting silence (pause/mute/gap), or no
+    // audio signal at all yet: lips stay shut whatever the timeline says.
+    if ((amplitudeSeen && amplitude < 0.035) || !audioActive) {
+      return { shape: 'closed', audioActive };
+    }
     if (frame.spokenText) {
       if (!sequenceCache || sequenceCache.text !== frame.spokenText) {
-        sequenceCache = { text: frame.spokenText, seq: visemeSequence(frame.spokenText) };
-      }
-      let progress = frame.progressRef?.current ?? null;
-      if (progress == null && frame.speechStartedAt != null) {
-        const duration = frame.speechDurationMs
-          ?? estimateSpeechMs(frame.spokenText, frame.language);
-        progress = (now - frame.speechStartedAt) / Math.max(duration, 1);
+        sequenceCache = {
+          text: frame.spokenText,
+          seq: visemeSequence(frame.spokenText),
+        };
       }
       if (progress != null) {
-        const shape = visemeAtProgress(sequenceCache.seq, Math.min(progress, 1));
-        return amplitude > 0 && amplitude < 0.05 && shape !== 'closed' ? 'closed' : shape;
+        return {
+          shape: visemeAtProgress(sequenceCache.seq, Math.min(progress, 1)),
+          audioActive,
+        };
       }
-      // Text known but no clock yet: shape from amplitude, amount too.
-      return amplitudeViseme(Math.max(amplitude, 0.35));
     }
-    return amplitudeViseme(amplitude);
+    return { shape: amplitudeViseme(amplitude), audioActive };
   };
 
   const render = (now: number) => {
@@ -768,31 +1364,78 @@ export async function createAvatar3DEngine(
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
+    // Contact shadow + halo behind the bust, then the model over it.
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.useProgram(shadowProgram);
+    gl.uniform1f(uShadowAspect, w / h);
+    gl.bindVertexArray(shadowVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindVertexArray(null);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+
     const still = frame.reducedMotion;
     const t = now / 1000;
+    const mode = faceModeOf({
+      expression: frame.expression,
+      guideMode: frame.guideMode,
+      speaking: frame.state === 'speaking',
+      listening: frame.listening,
+      thinking: frame.thinking,
+    });
     const breathe = still ? 0 : Math.sin(t * ((2 * Math.PI) / 5.2));
-    const nod = !still && frame.listening ? Math.max(0, Math.sin(t * 1.7)) * 0.018 : 0;
-    const tilt = frame.guideMode || frame.expression === 'concerned'
-      ? 0.04
-      : frame.listening ? 0.028 : 0.01;
-    const headRotY = still ? 0 : gaze.x * 0.16 + Math.sin(t * 0.37) * 0.014;
-    const headRotX = still ? 0 : -gaze.y * 0.07 + breathe * 0.006 + nod;
-    const headRotZ = still ? 0 : Math.sin(t * 0.23) * tilt;
+    const listenNod =
+      !still && mode === 'listening'
+        ? Math.max(0, Math.sin(t * 1.7)) * 0.014
+        : 0;
+    // Small emphasis nod driven by the live mouth envelope, so head
+    // motion is tied to the voice instead of a free-running timer.
+    const speakNod =
+      !still && mode === 'speaking'
+        ? smoothedAmount * 0.012 * (0.5 + 0.5 * Math.sin(t * 6.3))
+        : 0;
+    const tilt =
+      mode === 'concerned'
+        ? 0.045
+        : mode === 'listening'
+          ? 0.03
+          : mode === 'thinking'
+            ? -0.035
+            : 0.012;
+    const headRotY = still ? 0 : gaze.x * 0.15 + Math.sin(t * 0.37) * 0.013;
+    const headRotX = still
+      ? 0
+      : -gaze.y * 0.06 +
+        breathe * 0.005 +
+        listenNod +
+        speakNod +
+        (mode === 'thinking' ? 0.03 : 0);
+    const headRotZ = still ? 0 : Math.sin(t * 0.23) * tilt + tilt * 0.4;
 
     // Rotate the whole bust around the neck pivot (focus point).
     const pivotY = focusY - frameHeight * 0.32;
     const group = matMul(
-      matTranslate(centerX, pivotY + breathe * 0.0035, centerZ),
+      matTranslate(centerX, pivotY + breathe * 0.0016, centerZ),
       matMul(
         matRotateY(headRotY),
-        matMul(matRotateX(headRotX), matMul(matRotateZ(headRotZ),
-          matTranslate(-centerX, -pivotY, -centerZ))),
+        matMul(
+          matRotateX(headRotX),
+          matMul(
+            matRotateZ(headRotZ),
+            matTranslate(-centerX, -pivotY, -centerZ),
+          ),
+        ),
       ),
     );
     const aspect = w / h;
     const fov = 0.5; // ~28.6°
     const dist = frameHeight / 2 / Math.tan(fov / 2);
-    const camPos: [number, number, number] = [centerX, focusY + frameHeight * 0.03, centerZ + dist];
+    const camPos: [number, number, number] = [
+      centerX,
+      focusY + frameHeight * 0.03,
+      centerZ + dist,
+    ];
     const view = matTranslate(-camPos[0], -camPos[1], -camPos[2]);
     const proj = matPerspective(fov, aspect, 0.05, 50);
     const viewProj = matMul(proj, view);
@@ -800,25 +1443,31 @@ export async function createAvatar3DEngine(
     gl.useProgram(program);
     gl.uniform3f(uCamPos, camPos[0], camPos[1], camPos[2]);
     gl.uniform1f(uNight, 0);
+    gl.uniform1f(uFocusY, focusY);
+    gl.uniform1f(uFrameH, frameHeight);
 
     for (const item of items) {
       let model = matMul(group, item.nodeMatrix);
-      if (/teeth|tongue/.test(item.nodeName.toLowerCase())) {
+      if (item.kind === 'teeth') {
         const jaw = currentWeights.get('jawOpen') ?? 0;
         if (jaw > 0.01) {
-          model = matMul(matTranslate(0, -jaw * 0.014, jaw * 0.004), model);
+          model = matMul(matTranslate(0, -jaw * 0.016, jaw * 0.004), model);
         }
       }
-      if (item.isEye && !still) {
-        // Gaze: rotate eyeball around its own centre.
-        const c = item.center;
-        const eyeRot = matMul(
-          matTranslate(c[0], c[1], c[2]),
-          matMul(matRotateY(gaze.x * 0.32), matMul(matRotateX(-gaze.y * 0.22),
-            matTranslate(-c[0], -c[1], -c[2]))),
-        );
-        model = matMul(group, matMul(eyeRot, item.nodeMatrix));
+      if (
+        !still &&
+        (item.kind === 'cloth' || item.nodeName.includes('torso'))
+      ) {
+        // Shoulders/chest rise with the breath a little more than the
+        // head, instead of the whole bust bobbing as one rigid block.
+        model = matMul(matTranslate(0, breathe * 0.0026, 0), model);
       }
+      // Gaze rotates each eyeball in the vertex shader (see uIsEye).
+      gl.uniform1f(uIsEye, item.isEye && !still ? 1 : 0);
+      gl.uniform2f(uGaze, gaze.x, gaze.y);
+      gl.uniform3f(uEyeCenterL, ...item.eyeCenterL);
+      gl.uniform3f(uEyeCenterR, ...item.eyeCenterR);
+      gl.uniform1f(uEyeMidX, item.eyeMidX);
       gl.uniformMatrix4fv(uModel, false, model);
       gl.uniformMatrix4fv(uMvp, false, matMul(viewProj, model));
       gl.activeTexture(gl.TEXTURE0);
@@ -828,7 +1477,7 @@ export async function createAvatar3DEngine(
       gl.uniform4f(uBaseColor, ...item.baseColor);
       gl.uniform1f(uRoughness, item.roughness);
       gl.uniform1f(uAlphaCutoff, item.alphaCutoff);
-      gl.uniform1f(uSkin, item.isSkin ? 1 : 0);
+      gl.uniform1i(uKind, KIND_ID[item.kind]);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, item.morphTex ?? dummyTex);
       gl.uniform1i(uMorphTex, 1);
@@ -875,25 +1524,46 @@ export async function createAvatar3DEngine(
     const dt = dtMs / 1000;
     const still = frame.reducedMotion;
 
-    /* mouth shape from viseme timeline, amount from live amplitude */
-    const shape = shapeForFrame(now);
+    /* Mouth: shape from viseme timeline, amount from live amplitude,
+       gated on audio actually playing; envelope attack/release. */
+    if (frame.spokenText !== lastSpokenText) {
+      lastSpokenText = frame.spokenText;
+      amplitudeSeen = false;
+      lastProgressValue = null;
+    }
+    if (frame.state !== 'speaking') amplitudeSeen = false;
+    const speaking = frame.state === 'speaking';
+    const { shape, audioActive } = mouthForFrame(now);
     if (shape !== currentShape) {
       currentShape = shape;
       canvas.dataset.currentShape = shape;
       options.onShapeChange?.(shape);
     }
-    const amount = amplitudeToAmount(
-      frame.mouthRef.current ?? 0,
-      frame.state === 'speaking',
+    const targetAmount =
+      amplitudeToAmount(frame.mouthRef.current ?? 0, speaking, {
+        amplitudeSeen,
+        audioActive,
+      }) * (still ? 0.35 : 1);
+    smoothedAmount = mouthEnvelope(smoothedAmount, targetAmount, dtMs);
+    const mode = faceModeOf({
+      expression: frame.expression,
+      guideMode: frame.guideMode,
+      speaking,
+      listening: frame.listening,
+      thinking: frame.thinking,
+    });
+    const targets = new Map<string, number>(
+      Object.entries(
+        composeFaceTargets({
+          expression: frame.expression,
+          guideMode: frame.guideMode,
+          mode,
+          shape,
+          amount: smoothedAmount,
+          speaking,
+        }),
+      ),
     );
-    const targets = new Map<string, number>();
-    const addAll = (weights: Record<string, number>) => {
-      for (const [name, w] of Object.entries(weights)) {
-        targets.set(name, Math.max(targets.get(name) ?? 0, w));
-      }
-    };
-    addAll(expressionMorphWeights(frame.expression, Boolean(frame.guideMode)));
-    if (frame.state === 'speaking') addAll(visemeMorphWeights(shape, amount));
 
     /* blink */
     let blink = options.freezePose?.blink ?? 0;
@@ -904,9 +1574,12 @@ export async function createAvatar3DEngine(
       }
       if (blinkStartedAt >= 0) {
         blink = blinkWeight(now - blinkStartedAt);
-        if (now - blinkStartedAt > 320) {
+        if (now - blinkStartedAt > 340) {
           blinkStartedAt = -1;
-          nextBlinkAt = now + nextBlinkDelayMs(Math.random, pendingDouble);
+          nextBlinkAt =
+            now +
+            nextBlinkDelayMs(Math.random, pendingDouble) *
+              (speaking ? 1.35 : 1);
           pendingDouble = false;
         }
       }
@@ -919,14 +1592,14 @@ export async function createAvatar3DEngine(
     if (options.freezePose?.gazeX != null) {
       gaze = { x: options.freezePose.gazeX, y: options.freezePose.gazeY ?? 0 };
     } else if (!still && now >= nextGazeAt) {
-      const r = Math.random;
-      if (frame.thinking) gazeGoal = { x: (r() - 0.5) * 0.9, y: -0.45 - r() * 0.3 };
-      else if (frame.listening) gazeGoal = { x: (r() - 0.5) * 0.22, y: (r() - 0.5) * 0.14 };
-      else gazeGoal = { x: (r() - 0.5) * 0.55, y: (r() - 0.5) * 0.3 };
-      nextGazeAt = now + 900 + r() * 2200;
+      gazeGoal = gazeGoalFor(mode, Math.random);
+      // Listening holds eye contact longer; thinking dwells away.
+      nextGazeAt =
+        now + (mode === 'listening' ? 1600 : 900) + Math.random() * 2200;
     }
     if (!still && options.freezePose?.gazeX == null) {
-      const k = Math.min(1, dt * 14);
+      // Saccades are fast jumps, then dwell: a slow glide read as dead.
+      const k = 1 - Math.exp(-dt * 26);
       gaze = {
         x: gaze.x + (gazeGoal.x - gaze.x) * k,
         y: gaze.y + (gazeGoal.y - gaze.y) * k,
@@ -941,11 +1614,11 @@ export async function createAvatar3DEngine(
     for (const name of allNames) {
       const target = targets.get(name) ?? 0;
       const current = currentWeights.get(name) ?? 0;
-      const isMouth = /viseme|jaw|mouth/.test(name);
-      const rate = target > current ? (isMouth ? 22 : 7) : (isMouth ? 9 : 5);
-      const next = still && !isMouth
-        ? target
-        : current + (target - current) * Math.min(1, dt * rate);
+      const rate = morphCrossfadeRate(name, target, current);
+      const next =
+        still && !MOUTH_MORPHS.test(name)
+          ? target
+          : current + (target - current) * (1 - Math.exp(-dt * rate));
       currentWeights.set(name, Math.abs(next) < 0.001 ? 0 : next);
     }
 
