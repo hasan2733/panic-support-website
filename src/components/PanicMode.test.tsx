@@ -402,3 +402,20 @@ describe('PanicMode coping capture', () => {
     expect(screen.getByText(/শুধু এই ডিভাইসে এনক্রিপ্ট/)).toBeInTheDocument();
   });
 });
+
+describe('PanicMode one-hand mode entry', () => {
+  it('opens one-hand mode with exactly one 999 and returns to all tools', () => {
+    localStorage.setItem('psw_language', 'en');
+    render(<PanicMode guest onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /One-hand mode/ }));
+    expect(
+      screen.getByRole('button', { name: 'Breathe with me' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Call 999/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'All calm tools' }));
+    expect(
+      screen.getByRole('button', { name: /One-hand mode/ }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Call 999/ })).toHaveLength(1);
+  });
+});
