@@ -11,9 +11,10 @@ import { join } from 'node:path';
  * would be a maintenance trap. Instead it proves, on every PR:
  *  - the guest chooser and panel render in EN and BN at phone width,
  *  - exactly one visible `tel:999` and the composer stay reachable,
- *  - phone geometry keeps the avatar face clear of the speaking
- *    pill/caption/Stop-Talk stack and the sheet short, while the
- *    desktop side panel is unchanged,
+ *  - phone geometry is three filled bands (large face plate,
+ *    chips/caption middle band, short sheet) with the face clear
+ *    of the speaking stack, while the desktop side panel is
+ *    unchanged,
  *  - there is no horizontal overflow at 360px,
  *  - picking a companion actually starts the voice greeting
  *    (`data-avatar-state="speaking"`), and
@@ -161,6 +162,7 @@ async function layoutGeometry(page: Page) {
       panel: rect('.cp-panel'),
       avatar: rect('.cp-stage-avatar > div'),
       caption: rect('.cp-caption-wrap'),
+      chips: rect('.cp-chips'),
       composer: rect('textarea'),
     };
   });
@@ -174,16 +176,30 @@ async function expectLayoutGeometry(page: Page) {
   expect(g.composer!.bottom).toBeLessThanOrEqual(g.vh + 1);
   expect(g.composer!.top).toBeGreaterThanOrEqual(0);
   if (g.vw <= 767) {
-    // Phone: sheet is about half the screen, not 65dvh.
-    expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.56);
+    const speaking = !!g.caption && g.caption.height > 0;
+    if (speaking) {
+      // Speaking: subtitle overlay — panel is footer only
+      // (safety + composer), no chat sheet over the face.
+      expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.27);
+    } else {
+      // Idle phone: short sheet (36dvh), not 52/65dvh.
+      expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.44);
+      expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.34);
+    }
     expect(g.avatar).not.toBeNull();
-    // Portrait sits below the topbar in the clear band.
-    expect(g.avatar!.top).toBeGreaterThanOrEqual(56);
-    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * 0.38);
+    // Face first: wide plate below the topbar, face larger than
+    // the #626 plate (78vw / 34dvh); taller still while speaking
+    // behind the subtitle bar.
+    expect(g.avatar!.top).toBeGreaterThanOrEqual(44);
+    expect(g.avatar!.height).toBeGreaterThanOrEqual(g.vh * (speaking ? 0.52 : 0.43));
+    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * (speaking ? 0.60 : 0.49));
+    expect(g.avatar!.width).toBeGreaterThanOrEqual(g.vw * 1.20);
+    expect(g.avatar!.width).toBeLessThanOrEqual(g.vw * 1.34);
     if (g.caption && g.caption.height > 0) {
-      // Caption stack may touch the chin/neck only: its top stays in
-      // the lower part of the portrait, never over the eyes/mouth
-      // (upper 55% of the plate stays clear).
+      // Subtitle stack sits below the chin: its top stays in the
+      // lower part of the portrait, never over eyes/mouth/chin
+      // (upper 55% of the plate stays clear), and above the
+      // safety/composer footer.
       expect(g.caption.top).toBeGreaterThanOrEqual(
         g.avatar!.top + g.avatar!.height * 0.55,
       );
@@ -275,7 +291,16 @@ for (const lang of ['en', 'bn'] as Lang[]) {
       expect(await visible999(page)).toBe(1);
       expect(await hasHorizontalOverflow(page)).toBe(false);
       await expectLayoutGeometry(page);
-      await capture(page, testInfo, `companion-panel-${lang}-360`);
+      if (testInfo.project.name === 'mobile') {
+        // Idle middle band is filled: chips sit above the sheet,
+        // close under the portrait — no empty gap band.
+        const g = await layoutGeometry(page);
+        expect(g.chips).not.toBeNull();
+        expect(g.chips!.height).toBeGreaterThanOrEqual(44);
+        expect(g.chips!.bottom).toBeLessThanOrEqual(g.panel!.top);
+        expect(g.chips!.top - g.avatar!.bottom).toBeLessThanOrEqual(48);
+      }
+      await capture(page, testInfo, `companion-idle-${lang}-360`);
     });
   });
 }
