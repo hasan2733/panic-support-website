@@ -241,6 +241,8 @@ html[lang="bn"] .cp-transcript{line-height:1.7}
 .cp-caption-wrap{position:absolute;z-index:20;left:0;right:0;bottom:calc(var(--cp-sheet-h) + 6px);display:flex;flex-direction:column;align-items:center;gap:6px;padding-inline:12px;pointer-events:none}
 .cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.78 + 10px)}
 .cp-transcript-open .cp-caption-card{display:none}
+/* #210 scrolled=transcript-open geometry; :not(.cp-live) so #629 subtitle/face wins. Phone override below. */
+@media (max-width:1023px){.cp-scrolled:not(.cp-live) .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.3)}.cp-scrolled:not(.cp-live) .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.78)}.cp-scrolled:not(.cp-live) .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.78 + 10px)}.cp-scrolled:not(.cp-live) .cp-caption-card{display:none}}
 .cp-controls-open .cp-caption-wrap{display:none}
 .cp-kb .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.62 + 8px)}
 .cp-caption-glass{background:var(--cp-glass-strong);backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);border:1px solid rgba(255,255,255,.22);box-shadow:0 16px 40px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
@@ -319,13 +321,17 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
 .cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}
 .cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
+/* #210 phone scrolled .36/.68 (not pre-#629 .30/.78). */
+.cp-scrolled:not(.cp-live) .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
+.cp-scrolled:not(.cp-live) .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}
+.cp-scrolled:not(.cp-live) .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
 .cp-kb .cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.34)}
 .cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.50)}
 /* Idle chips band above sheet; hidden when another surface owns middle. */
 .cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);margin:0;padding:10px;border:1px solid var(--cp-panel-border);border-radius:24px;background:var(--cp-glass);backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);box-shadow:0 16px 40px rgba(0,0,0,.35)}
 .cp-chips-row{justify-content:center;-webkit-mask-image:none;mask-image:none}
 .cp-chips-row button{flex:1 1 0;min-height:52px;padding-inline:8px}
-.cp-live .cp-chips,.cp-transcript-open .cp-chips,.cp-kb .cp-chips,.cp-controls-open .cp-chips,.cp-crisis-mode .cp-chips{display:none}
+.cp-live .cp-chips,.cp-transcript-open .cp-chips,.cp-scrolled .cp-chips,.cp-kb .cp-chips,.cp-controls-open .cp-chips,.cp-crisis-mode .cp-chips{display:none}
 /* Crisis card below chin (46px + 29dvh). */
 .cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}
 .cp-caption-wrap{gap:4px;bottom:calc(var(--cp-sheet-h) + 4px);padding-inline:10px}
@@ -1008,6 +1014,8 @@ export default function CompanionPrototype({
   const [showHelp, setShowHelp] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  // #210 scroll-linked header shrink (hysteresis in onChatScroll).
+  const [chatScrolled, setChatScrolled] = useState(false);
   const [activeChip, setActiveChip] = useState<string | null>(null);
   const [online, setOnline] = useState(
     () => typeof navigator === 'undefined' || navigator.onLine !== false,
@@ -1464,9 +1472,18 @@ export default function CompanionPrototype({
   // Near-bottom tracks the panel scroll container (not window):
   // the transcript scrolls inside .cp-panel-scroll.
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
+  // #210: shrink the stage header once the reader scrolls into the
+  // messages; expand again near the top. Hysteresis (enter >48px,
+  // exit <8px) stops flicker, and state only changes on a crossing,
+  // so scroll events never re-render per pixel. Both nested
+  // scrollers feed this: whichever one actually scrolls wins.
+  const onChatScroll = (scrollTop: number) => {
+    setChatScrolled((prev) => (prev ? scrollTop >= 8 : scrollTop > 48));
+  };
   const onPanelScroll = () => {
     const el = panelScrollRef.current;
     if (!el) return;
+    onChatScroll(el.scrollTop);
     const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
     nearBottomRef.current = remaining < 180;
     if (nearBottomRef.current) setNewBelow(false);
@@ -3214,7 +3231,7 @@ export default function CompanionPrototype({
 
   return (
     <main
-      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
+      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${chatScrolled && !kbOpen && !showControls && !crisisActive ? 'cp-scrolled' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
     >
       <style>{THEME_CSS}</style>
       {/* Ambient room: blurred/darkened portrait extension fills every
@@ -4385,6 +4402,7 @@ export default function CompanionPrototype({
               )}
               <div
                 ref={logRef}
+                onScroll={(e) => onChatScroll(e.currentTarget.scrollTop)}
                 role="log"
                 aria-live="polite"
                 aria-label={tr('Conversation', 'কথোপকথন')}
