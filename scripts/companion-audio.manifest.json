@@ -1,0 +1,3325 @@
+{
+  "schemaVersion": 1,
+  "source": "src/features/companion/scriptLibrary.ts",
+  "generator": "scripts/build-companion-audio-manifest.mjs",
+  "totalOutputs": 252,
+  "voices": {
+    "joya": {
+      "en": {
+        "name": "en-US-AriaNeural",
+        "rate": "0%",
+        "pitch": "0Hz"
+      },
+      "bn": {
+        "name": "bn-BD-NabanitaNeural",
+        "rate": "0%",
+        "pitch": "0Hz"
+      }
+    },
+    "joy": {
+      "en": {
+        "name": "en-US-AndrewNeural",
+        "rate": "0%",
+        "pitch": "0Hz"
+      },
+      "bn": {
+        "name": "bn-BD-PradeepNeural",
+        "rate": "0%",
+        "pitch": "0Hz"
+      }
+    }
+  },
+  "budgets": {
+    "maxTotalBytes": 16777216,
+    "maxFileBytes": 163840,
+    "minDurationSeconds": 0.2,
+    "maxDurationSeconds": 120
+  },
+  "entries": [
+    {
+      "audioId": "greet_first_joya",
+      "lineId": "intro",
+      "category": "welcome",
+      "captions": {
+        "en": "Hi, I'm {name}. I'm an AI companion in this app — not a real person, and not a counsellor or doctor. I'm here to keep you company and walk through calming steps with you.",
+        "bn": "হাই, আমি {name}। আমি এই অ্যাপের একজন এআই সঙ্গী — সত্যিকারের মানুষ নই, কাউন্সেলর বা ডাক্তারও নই। আমি আপনার পাশে থাকতে আর শান্ত হওয়ার ধাপগুলো একসঙ্গে করতে এসেছি।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/greet_first_joya.mp3",
+          "caption": "Hi, I'm Joya. I'm an AI companion in this app — not a real person, and not a counsellor or doctor. I'm here to keep you company and walk through calming steps with you.",
+          "captionSha256": "463472c97411ad9bdcaa60a91411149f4f83f70c254fa3ab1be316c3c5ff95d7"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/greet_first_joya.mp3",
+          "caption": "হাই, আমি জয়া। আমি এই অ্যাপের একজন এআই সঙ্গী — সত্যিকারের মানুষ নই, কাউন্সেলর বা ডাক্তারও নই। আমি আপনার পাশে থাকতে আর শান্ত হওয়ার ধাপগুলো একসঙ্গে করতে এসেছি।",
+          "captionSha256": "d9335146786da377cbe67932a40574a8cc2652d14724bb1695f5d23eed1a9a6e"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/greet_first_joya.mp3",
+          "caption": "Hi, I'm Joy. I'm an AI companion in this app — not a real person, and not a counsellor or doctor. I'm here to keep you company and walk through calming steps with you.",
+          "captionSha256": "c5af4978f0fc3d3156f01e94597f70c070ca8261a02e1ad41aec76d14462cc8e"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/greet_first_joya.mp3",
+          "caption": "হাই, আমি জয়। আমি এই অ্যাপের একজন এআই সঙ্গী — সত্যিকারের মানুষ নই, কাউন্সেলর বা ডাক্তারও নই। আমি আপনার পাশে থাকতে আর শান্ত হওয়ার ধাপগুলো একসঙ্গে করতে এসেছি।",
+          "captionSha256": "c30c8a21ab434f80303f6656c7ff7a436ddc972516596c4386e264606c821428"
+        }
+      ]
+    },
+    {
+      "audioId": "guide_breathe_in",
+      "lineId": "breathe-in",
+      "category": "breathing",
+      "captions": {
+        "en": "Breathe in slowly with me… two… three… four.",
+        "bn": "আমার সঙ্গে ধীরে শ্বাস নিন… দুই… তিন… চার।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/guide_breathe_in.mp3",
+          "caption": "Breathe in slowly with me… two… three… four.",
+          "captionSha256": "024a39cadf7fbe016c52e185bcd7bb513f37193c1053b7446cd8f836d17b3b43"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/guide_breathe_in.mp3",
+          "caption": "আমার সঙ্গে ধীরে শ্বাস নিন… দুই… তিন… চার।",
+          "captionSha256": "2f358c22d3cf0f6a19f3e06d1dbfb0286599409589ca21143419413ceae5c55f"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/guide_breathe_in.mp3",
+          "caption": "Breathe in slowly with me… two… three… four.",
+          "captionSha256": "024a39cadf7fbe016c52e185bcd7bb513f37193c1053b7446cd8f836d17b3b43"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/guide_breathe_in.mp3",
+          "caption": "আমার সঙ্গে ধীরে শ্বাস নিন… দুই… তিন… চার।",
+          "captionSha256": "2f358c22d3cf0f6a19f3e06d1dbfb0286599409589ca21143419413ceae5c55f"
+        }
+      ]
+    },
+    {
+      "audioId": "guide_breathe_again",
+      "lineId": "breathe-again",
+      "category": "breathing",
+      "captions": {
+        "en": "Again, at your own pace. In… and out. There's no hurry, and no score.",
+        "bn": "আবার, নিজের গতিতে। শ্বাস নিন… ছেড়ে দিন। কোনো তাড়া নেই, কোনো নম্বরও নেই।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/guide_breathe_again.mp3",
+          "caption": "Again, at your own pace. In… and out. There's no hurry, and no score.",
+          "captionSha256": "c38083815c26a7d8eca056a453c83ed8f2c95296dab6421264cd63aa718f3d12"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/guide_breathe_again.mp3",
+          "caption": "আবার, নিজের গতিতে। শ্বাস নিন… ছেড়ে দিন। কোনো তাড়া নেই, কোনো নম্বরও নেই।",
+          "captionSha256": "ec8247fdbb2fa9c20b3dd8f824edcc16084a513f9e5b5e1c2452eb76d2c3afd8"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/guide_breathe_again.mp3",
+          "caption": "Again, at your own pace. In… and out. There's no hurry, and no score.",
+          "captionSha256": "c38083815c26a7d8eca056a453c83ed8f2c95296dab6421264cd63aa718f3d12"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/guide_breathe_again.mp3",
+          "caption": "আবার, নিজের গতিতে। শ্বাস নিন… ছেড়ে দিন। কোনো তাড়া নেই, কোনো নম্বরও নেই।",
+          "captionSha256": "ec8247fdbb2fa9c20b3dd8f824edcc16084a513f9e5b5e1c2452eb76d2c3afd8"
+        }
+      ]
+    },
+    {
+      "audioId": "ground_5_see",
+      "lineId": "ground-see",
+      "category": "grounding",
+      "captions": {
+        "en": "Name five things you can see. Say them out loud or just notice them one by one.",
+        "bn": "যে পাঁচটা জিনিস দেখতে পাচ্ছেন, সেগুলোর নাম বলুন। মুখে বলতে পারেন, অথবা একটা একটা করে শুধু খেয়াল করুন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/ground_5_see.mp3",
+          "caption": "Name five things you can see. Say them out loud or just notice them one by one.",
+          "captionSha256": "efbe54ae5df515708dc5e26bbd023ad9ee4b6baec5457ebf5f4a002b9dcd5d6c"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/ground_5_see.mp3",
+          "caption": "যে পাঁচটা জিনিস দেখতে পাচ্ছেন, সেগুলোর নাম বলুন। মুখে বলতে পারেন, অথবা একটা একটা করে শুধু খেয়াল করুন।",
+          "captionSha256": "173a3c3a7a58ffad02cb03f87afe93da8f9b95ee5165e291f7db1ef0b6f07122"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/ground_5_see.mp3",
+          "caption": "Name five things you can see. Say them out loud or just notice them one by one.",
+          "captionSha256": "efbe54ae5df515708dc5e26bbd023ad9ee4b6baec5457ebf5f4a002b9dcd5d6c"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/ground_5_see.mp3",
+          "caption": "যে পাঁচটা জিনিস দেখতে পাচ্ছেন, সেগুলোর নাম বলুন। মুখে বলতে পারেন, অথবা একটা একটা করে শুধু খেয়াল করুন।",
+          "captionSha256": "173a3c3a7a58ffad02cb03f87afe93da8f9b95ee5165e291f7db1ef0b6f07122"
+        }
+      ]
+    },
+    {
+      "audioId": "ground_4_touch",
+      "lineId": "ground-touch",
+      "category": "grounding",
+      "captions": {
+        "en": "Now four things you can touch — the chair under you, your clothes, the floor, anything nearby.",
+        "bn": "এবার চারটা জিনিস, যা ছুঁতে পারেন — নিচের চেয়ার, আপনার জামা, মেঝে, কাছের যেকোনো কিছু।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/ground_4_touch.mp3",
+          "caption": "Now four things you can touch — the chair under you, your clothes, the floor, anything nearby.",
+          "captionSha256": "b5667222a0fe111cdaf86022093c04b289cb9b3176956053705eab1f02a29da2"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/ground_4_touch.mp3",
+          "caption": "এবার চারটা জিনিস, যা ছুঁতে পারেন — নিচের চেয়ার, আপনার জামা, মেঝে, কাছের যেকোনো কিছু।",
+          "captionSha256": "a0f6f4f20bccfca0856298490bc8b009c6a2c7a488d06461b177d09e31dd9b2e"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/ground_4_touch.mp3",
+          "caption": "Now four things you can touch — the chair under you, your clothes, the floor, anything nearby.",
+          "captionSha256": "b5667222a0fe111cdaf86022093c04b289cb9b3176956053705eab1f02a29da2"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/ground_4_touch.mp3",
+          "caption": "এবার চারটা জিনিস, যা ছুঁতে পারেন — নিচের চেয়ার, আপনার জামা, মেঝে, কাছের যেকোনো কিছু।",
+          "captionSha256": "a0f6f4f20bccfca0856298490bc8b009c6a2c7a488d06461b177d09e31dd9b2e"
+        }
+      ]
+    },
+    {
+      "audioId": "ground_3_hear",
+      "lineId": "ground-hear",
+      "category": "grounding",
+      "captions": {
+        "en": "Three sounds you can hear, near or far.",
+        "bn": "তিনটা শব্দ, যা শুনতে পাচ্ছেন — কাছের হোক বা দূরের।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/ground_3_hear.mp3",
+          "caption": "Three sounds you can hear, near or far.",
+          "captionSha256": "13725d17609c5d6196831d6feda1140dc73374656646cc608e9b935642d8f947"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/ground_3_hear.mp3",
+          "caption": "তিনটা শব্দ, যা শুনতে পাচ্ছেন — কাছের হোক বা দূরের।",
+          "captionSha256": "e7e13ab04db4559dcbf089832027260e0d07807012ad785a8c815302612e353f"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/ground_3_hear.mp3",
+          "caption": "Three sounds you can hear, near or far.",
+          "captionSha256": "13725d17609c5d6196831d6feda1140dc73374656646cc608e9b935642d8f947"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/ground_3_hear.mp3",
+          "caption": "তিনটা শব্দ, যা শুনতে পাচ্ছেন — কাছের হোক বা দূরের।",
+          "captionSha256": "e7e13ab04db4559dcbf089832027260e0d07807012ad785a8c815302612e353f"
+        }
+      ]
+    },
+    {
+      "audioId": "ground_2_smell",
+      "lineId": "ground-smell",
+      "category": "grounding",
+      "captions": {
+        "en": "Two things you can smell. If nothing comes to mind, that's fine — notice the air itself.",
+        "bn": "দুটো গন্ধ, যা পাচ্ছেন। কিছু মনে না এলে ঠিক আছে — বাতাসটাকেই খেয়াল করুন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/ground_2_smell.mp3",
+          "caption": "Two things you can smell. If nothing comes to mind, that's fine — notice the air itself.",
+          "captionSha256": "f2ab2303f7b56b5664339025a216230fbb60b285337d440bb3bcd2d71b77c2d5"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/ground_2_smell.mp3",
+          "caption": "দুটো গন্ধ, যা পাচ্ছেন। কিছু মনে না এলে ঠিক আছে — বাতাসটাকেই খেয়াল করুন।",
+          "captionSha256": "5d6ab1033b84a5021f9c358cda4a06d61fe541de1a73acaeb723ab2408a6560f"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/ground_2_smell.mp3",
+          "caption": "Two things you can smell. If nothing comes to mind, that's fine — notice the air itself.",
+          "captionSha256": "f2ab2303f7b56b5664339025a216230fbb60b285337d440bb3bcd2d71b77c2d5"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/ground_2_smell.mp3",
+          "caption": "দুটো গন্ধ, যা পাচ্ছেন। কিছু মনে না এলে ঠিক আছে — বাতাসটাকেই খেয়াল করুন।",
+          "captionSha256": "5d6ab1033b84a5021f9c358cda4a06d61fe541de1a73acaeb723ab2408a6560f"
+        }
+      ]
+    },
+    {
+      "audioId": "ground_1_taste",
+      "lineId": "ground-taste",
+      "category": "grounding",
+      "captions": {
+        "en": "One thing you can taste, or take one slow breath and notice how the air feels.",
+        "bn": "একটা স্বাদ, অথবা একটা ধীর শ্বাস নিয়ে বাতাসটা কেমন লাগছে খেয়াল করুন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/ground_1_taste.mp3",
+          "caption": "One thing you can taste, or take one slow breath and notice how the air feels.",
+          "captionSha256": "89edb5572cd030d1eaba75384e2dad879c4e894bcd52287206720c45469f5e06"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/ground_1_taste.mp3",
+          "caption": "একটা স্বাদ, অথবা একটা ধীর শ্বাস নিয়ে বাতাসটা কেমন লাগছে খেয়াল করুন।",
+          "captionSha256": "0f19e7ecf2d324cb079b33a37d220c2bbb74c5c20290e4d6c58df9e40f0886fd"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/ground_1_taste.mp3",
+          "caption": "One thing you can taste, or take one slow breath and notice how the air feels.",
+          "captionSha256": "89edb5572cd030d1eaba75384e2dad879c4e894bcd52287206720c45469f5e06"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/ground_1_taste.mp3",
+          "caption": "একটা স্বাদ, অথবা একটা ধীর শ্বাস নিয়ে বাতাসটা কেমন লাগছে খেয়াল করুন।",
+          "captionSha256": "0f19e7ecf2d324cb079b33a37d220c2bbb74c5c20290e4d6c58df9e40f0886fd"
+        }
+      ]
+    },
+    {
+      "audioId": "crisis_999_first",
+      "lineId": "crisis-999",
+      "category": "crisis",
+      "captions": {
+        "en": "Thank you for telling me. If you might act on thoughts of harming yourself, or you feel unsafe right now, please call 999 immediately, or ask someone nearby to stay with you.",
+        "bn": "আপনি আমাকে বলেছেন, ধন্যবাদ। নিজের ক্ষতি করার ভাবনা অনুযায়ী কিছু করে ফেলতে পারেন মনে হলে, বা এখন নিরাপদ না লাগলে, এখনই ৯৯৯-এ কল করুন, অথবা কাছের কাউকে পাশে থাকতে বলুন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/crisis_999_first.mp3",
+          "caption": "Thank you for telling me. If you might act on thoughts of harming yourself, or you feel unsafe right now, please call 999 immediately, or ask someone nearby to stay with you.",
+          "captionSha256": "f151df1e138acf3fa3f5506d3c85b7d514a6ac9262f39f3894bcff97cd17a960"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/crisis_999_first.mp3",
+          "caption": "আপনি আমাকে বলেছেন, ধন্যবাদ। নিজের ক্ষতি করার ভাবনা অনুযায়ী কিছু করে ফেলতে পারেন মনে হলে, বা এখন নিরাপদ না লাগলে, এখনই ৯৯৯-এ কল করুন, অথবা কাছের কাউকে পাশে থাকতে বলুন।",
+          "captionSha256": "61fb4a33bbe810234f1044a43e51bea1365aaf518a78f72216d35874b49a390b"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/crisis_999_first.mp3",
+          "caption": "Thank you for telling me. If you might act on thoughts of harming yourself, or you feel unsafe right now, please call 999 immediately, or ask someone nearby to stay with you.",
+          "captionSha256": "f151df1e138acf3fa3f5506d3c85b7d514a6ac9262f39f3894bcff97cd17a960"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/crisis_999_first.mp3",
+          "caption": "আপনি আমাকে বলেছেন, ধন্যবাদ। নিজের ক্ষতি করার ভাবনা অনুযায়ী কিছু করে ফেলতে পারেন মনে হলে, বা এখন নিরাপদ না লাগলে, এখনই ৯৯৯-এ কল করুন, অথবা কাছের কাউকে পাশে থাকতে বলুন।",
+          "captionSha256": "61fb4a33bbe810234f1044a43e51bea1365aaf518a78f72216d35874b49a390b"
+        }
+      ]
+    },
+    {
+      "audioId": "crisis_kaan",
+      "lineId": "crisis-kaan",
+      "category": "crisis",
+      "captions": {
+        "en": "You can also talk to Kaan Pete Roi at 09612-119911. They listen from 3 in the afternoon to 3 at night, every day.",
+        "bn": "কান পেতে রই-তেও কথা বলতে পারেন: 09612-119911। প্রতিদিন বিকেল ৩টা থেকে রাত ৩টা পর্যন্ত তাঁরা শোনেন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/crisis_kaan.mp3",
+          "caption": "You can also talk to Kaan Pete Roi at 09612-119911. They listen from 3 in the afternoon to 3 at night, every day.",
+          "captionSha256": "9fb5b589f358f0d40b93f17d8a3113bd3242d0804225a6fee26fdaf9be7fc9f5"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/crisis_kaan.mp3",
+          "caption": "কান পেতে রই-তেও কথা বলতে পারেন: 09612-119911। প্রতিদিন বিকেল ৩টা থেকে রাত ৩টা পর্যন্ত তাঁরা শোনেন।",
+          "captionSha256": "91a3a0c511a51df6ef64c2778c237e3e4a34d75ebcb7e1afb9dc009aefa7edf8"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/crisis_kaan.mp3",
+          "caption": "You can also talk to Kaan Pete Roi at 09612-119911. They listen from 3 in the afternoon to 3 at night, every day.",
+          "captionSha256": "9fb5b589f358f0d40b93f17d8a3113bd3242d0804225a6fee26fdaf9be7fc9f5"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/crisis_kaan.mp3",
+          "caption": "কান পেতে রই-তেও কথা বলতে পারেন: 09612-119911। প্রতিদিন বিকেল ৩টা থেকে রাত ৩টা পর্যন্ত তাঁরা শোনেন।",
+          "captionSha256": "91a3a0c511a51df6ef64c2778c237e3e4a34d75ebcb7e1afb9dc009aefa7edf8"
+        }
+      ]
+    },
+    {
+      "audioId": "body_wave",
+      "lineId": "wave",
+      "category": "closing",
+      "captions": {
+        "en": "Strong waves of panic usually rise, peak, and then come down — I can't promise exactly when. We can go step by step in the app, and a person nearby can help too.",
+        "bn": "প্যানিকের তীব্র ঢেউ সাধারণত ওঠে, চূড়ায় যায়, তারপর নামে — ঠিক কখন নামবে আমি কথা দিতে পারি না। অ্যাপে ধাপে ধাপে এগোতে পারি, আর কাছের কোনো মানুষও সাহায্য করতে পারেন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/body_wave.mp3",
+          "caption": "Strong waves of panic usually rise, peak, and then come down — I can't promise exactly when. We can go step by step in the app, and a person nearby can help too.",
+          "captionSha256": "8eaf494e569a9190cdf712fd159818604af6e63f6597868b5e45da892bcd6583"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/body_wave.mp3",
+          "caption": "প্যানিকের তীব্র ঢেউ সাধারণত ওঠে, চূড়ায় যায়, তারপর নামে — ঠিক কখন নামবে আমি কথা দিতে পারি না। অ্যাপে ধাপে ধাপে এগোতে পারি, আর কাছের কোনো মানুষও সাহায্য করতে পারেন।",
+          "captionSha256": "4d9acc3121d222f0d92a3f454df0ccf007bc733fe075819f27f710bf451b5304"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/body_wave.mp3",
+          "caption": "Strong waves of panic usually rise, peak, and then come down — I can't promise exactly when. We can go step by step in the app, and a person nearby can help too.",
+          "captionSha256": "8eaf494e569a9190cdf712fd159818604af6e63f6597868b5e45da892bcd6583"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/body_wave.mp3",
+          "caption": "প্যানিকের তীব্র ঢেউ সাধারণত ওঠে, চূড়ায় যায়, তারপর নামে — ঠিক কখন নামবে আমি কথা দিতে পারি না। অ্যাপে ধাপে ধাপে এগোতে পারি, আর কাছের কোনো মানুষও সাহায্য করতে পারেন।",
+          "captionSha256": "4d9acc3121d222f0d92a3f454df0ccf007bc733fe075819f27f710bf451b5304"
+        }
+      ]
+    },
+    {
+      "audioId": "greet_returning",
+      "lineId": "greet-returning",
+      "category": "welcome",
+      "captions": {
+        "en": "Welcome back. How are you feeling right now — calm, uneasy, or somewhere in between?",
+        "bn": "আবার স্বাগতম। এখন কেমন লাগছে — শান্ত, অস্বস্তি, নাকি মাঝামাঝি কিছু?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/greet_returning.mp3",
+          "caption": "Welcome back. How are you feeling right now — calm, uneasy, or somewhere in between?",
+          "captionSha256": "b6773518864b6d9eecc8c32e6074b00be74d2935aef34c152e2e69688ff8f850"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/greet_returning.mp3",
+          "caption": "আবার স্বাগতম। এখন কেমন লাগছে — শান্ত, অস্বস্তি, নাকি মাঝামাঝি কিছু?",
+          "captionSha256": "932e64b1bdda309ab528f76bf5f8f2bcb3b5957fea2938ffb0e1b7a0bc8f2ba4"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/greet_returning.mp3",
+          "caption": "Welcome back. How are you feeling right now — calm, uneasy, or somewhere in between?",
+          "captionSha256": "b6773518864b6d9eecc8c32e6074b00be74d2935aef34c152e2e69688ff8f850"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/greet_returning.mp3",
+          "caption": "আবার স্বাগতম। এখন কেমন লাগছে — শান্ত, অস্বস্তি, নাকি মাঝামাঝি কিছু?",
+          "captionSha256": "932e64b1bdda309ab528f76bf5f8f2bcb3b5957fea2938ffb0e1b7a0bc8f2ba4"
+        }
+      ]
+    },
+    {
+      "audioId": "greet_choice",
+      "lineId": "greet-choice",
+      "category": "welcome",
+      "captions": {
+        "en": "We can just talk for a bit, do a breathing exercise together, or I can quietly stay here with you. What sounds best?",
+        "bn": "আমরা একটু গল্প করতে পারি, একসঙ্গে শ্বাসের ব্যায়াম করতে পারি, অথবা আমি চুপচাপ আপনার পাশে থাকতে পারি। কোনটা ভালো লাগবে?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/greet_choice.mp3",
+          "caption": "We can just talk for a bit, do a breathing exercise together, or I can quietly stay here with you. What sounds best?",
+          "captionSha256": "2efc4cfa241c9548ad6ed84777cd7b550b6e1805f2d245498bb78cc2179d6efd"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/greet_choice.mp3",
+          "caption": "আমরা একটু গল্প করতে পারি, একসঙ্গে শ্বাসের ব্যায়াম করতে পারি, অথবা আমি চুপচাপ আপনার পাশে থাকতে পারি। কোনটা ভালো লাগবে?",
+          "captionSha256": "1877198df11a58d34cb16d3f96be8cc1587c09a09957ea1721399751bac87749"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/greet_choice.mp3",
+          "caption": "We can just talk for a bit, do a breathing exercise together, or I can quietly stay here with you. What sounds best?",
+          "captionSha256": "2efc4cfa241c9548ad6ed84777cd7b550b6e1805f2d245498bb78cc2179d6efd"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/greet_choice.mp3",
+          "caption": "আমরা একটু গল্প করতে পারি, একসঙ্গে শ্বাসের ব্যায়াম করতে পারি, অথবা আমি চুপচাপ আপনার পাশে থাকতে পারি। কোনটা ভালো লাগবে?",
+          "captionSha256": "1877198df11a58d34cb16d3f96be8cc1587c09a09957ea1721399751bac87749"
+        }
+      ]
+    },
+    {
+      "audioId": "greet_limits",
+      "lineId": "intro-limits",
+      "category": "welcome",
+      "captions": {
+        "en": "I can't diagnose anything or replace a doctor or counsellor. If things ever feel unsafe, please call 999 or reach out to a person you trust.",
+        "bn": "আমি কোনো রোগ নির্ণয় করতে পারি না, ডাক্তার বা কাউন্সেলরের বিকল্পও নই। কখনো নিরাপদ না লাগলে ৯৯৯-এ কল করুন, অথবা বিশ্বাসের কোনো মানুষের কাছে যান।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/greet_limits.mp3",
+          "caption": "I can't diagnose anything or replace a doctor or counsellor. If things ever feel unsafe, please call 999 or reach out to a person you trust.",
+          "captionSha256": "f4c1a18ee84ba7f86d9aa521f6f809b6b971e10c597a2cb9d1625a7f9d6733b9"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/greet_limits.mp3",
+          "caption": "আমি কোনো রোগ নির্ণয় করতে পারি না, ডাক্তার বা কাউন্সেলরের বিকল্পও নই। কখনো নিরাপদ না লাগলে ৯৯৯-এ কল করুন, অথবা বিশ্বাসের কোনো মানুষের কাছে যান।",
+          "captionSha256": "9fa987abf7dd60688fc49214186ac74839d764ceeeb272cba005f69b53c6a59b"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/greet_limits.mp3",
+          "caption": "I can't diagnose anything or replace a doctor or counsellor. If things ever feel unsafe, please call 999 or reach out to a person you trust.",
+          "captionSha256": "f4c1a18ee84ba7f86d9aa521f6f809b6b971e10c597a2cb9d1625a7f9d6733b9"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/greet_limits.mp3",
+          "caption": "আমি কোনো রোগ নির্ণয় করতে পারি না, ডাক্তার বা কাউন্সেলরের বিকল্পও নই। কখনো নিরাপদ না লাগলে ৯৯৯-এ কল করুন, অথবা বিশ্বাসের কোনো মানুষের কাছে যান।",
+          "captionSha256": "9fa987abf7dd60688fc49214186ac74839d764ceeeb272cba005f69b53c6a59b"
+        }
+      ]
+    },
+    {
+      "audioId": "greet_voice_label",
+      "lineId": "intro-voice",
+      "category": "welcome",
+      "captions": {
+        "en": "My voice is computer-generated, and I don't have feelings — but the calming steps we do together are real, and you can stop or switch anytime.",
+        "bn": "আমার কণ্ঠ কম্পিউটারে তৈরি, আর আমার অনুভূতি নেই — কিন্তু আমরা একসঙ্গে যে শান্ত হওয়ার ধাপগুলো করব, সেগুলো সত্যি। আপনি যেকোনো সময় থামতে বা বদলাতে পারেন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/greet_voice_label.mp3",
+          "caption": "My voice is computer-generated, and I don't have feelings — but the calming steps we do together are real, and you can stop or switch anytime.",
+          "captionSha256": "6320517f59c912203a5e1d0fe54bec6602bad5e595a60855c96e7b83e9efd1ce"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/greet_voice_label.mp3",
+          "caption": "আমার কণ্ঠ কম্পিউটারে তৈরি, আর আমার অনুভূতি নেই — কিন্তু আমরা একসঙ্গে যে শান্ত হওয়ার ধাপগুলো করব, সেগুলো সত্যি। আপনি যেকোনো সময় থামতে বা বদলাতে পারেন।",
+          "captionSha256": "2b8d9012a18ab3addd7601eaf6de90b3107325f1bdc0b6e8f14aa3a6e4602d93"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/greet_voice_label.mp3",
+          "caption": "My voice is computer-generated, and I don't have feelings — but the calming steps we do together are real, and you can stop or switch anytime.",
+          "captionSha256": "6320517f59c912203a5e1d0fe54bec6602bad5e595a60855c96e7b83e9efd1ce"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/greet_voice_label.mp3",
+          "caption": "আমার কণ্ঠ কম্পিউটারে তৈরি, আর আমার অনুভূতি নেই — কিন্তু আমরা একসঙ্গে যে শান্ত হওয়ার ধাপগুলো করব, সেগুলো সত্যি। আপনি যেকোনো সময় থামতে বা বদলাতে পারেন।",
+          "captionSha256": "2b8d9012a18ab3addd7601eaf6de90b3107325f1bdc0b6e8f14aa3a6e4602d93"
+        }
+      ]
+    },
+    {
+      "audioId": "friend_opener_01",
+      "lineId": "friend-opener-day",
+      "category": "friend",
+      "captions": {
+        "en": "How has your day been so far? No need for a long answer — even one word is fine.",
+        "bn": "আজকের দিনটা কেমন গেল? লম্বা উত্তর লাগবে না — একটা শব্দেই হবে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/friend_opener_01.mp3",
+          "caption": "How has your day been so far? No need for a long answer — even one word is fine.",
+          "captionSha256": "8e62adc8d37c777cbc4494a19a75a446cbb21907e788b850257c00420b0b609d"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/friend_opener_01.mp3",
+          "caption": "আজকের দিনটা কেমন গেল? লম্বা উত্তর লাগবে না — একটা শব্দেই হবে।",
+          "captionSha256": "4218da3e69bef159b2b89c71182510062ae71b8c6f259857582983870164b248"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/friend_opener_01.mp3",
+          "caption": "How has your day been so far? No need for a long answer — even one word is fine.",
+          "captionSha256": "8e62adc8d37c777cbc4494a19a75a446cbb21907e788b850257c00420b0b609d"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/friend_opener_01.mp3",
+          "caption": "আজকের দিনটা কেমন গেল? লম্বা উত্তর লাগবে না — একটা শব্দেই হবে।",
+          "captionSha256": "4218da3e69bef159b2b89c71182510062ae71b8c6f259857582983870164b248"
+        }
+      ]
+    },
+    {
+      "audioId": "friend_opener_04",
+      "lineId": "friend-opener-sleep",
+      "category": "friend",
+      "captions": {
+        "en": "How did you sleep last night?",
+        "bn": "কাল রাতে ঘুম কেমন হয়েছে?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/friend_opener_04.mp3",
+          "caption": "How did you sleep last night?",
+          "captionSha256": "b808e9315881ebcf00117b276275b9ae86f606e4eadc94327d8a5662e144d73e"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/friend_opener_04.mp3",
+          "caption": "কাল রাতে ঘুম কেমন হয়েছে?",
+          "captionSha256": "8582e92ea446975ae7e6301cec46df41dfb22ccdd4cb2652c3686ad3bfebee82"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/friend_opener_04.mp3",
+          "caption": "How did you sleep last night?",
+          "captionSha256": "b808e9315881ebcf00117b276275b9ae86f606e4eadc94327d8a5662e144d73e"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/friend_opener_04.mp3",
+          "caption": "কাল রাতে ঘুম কেমন হয়েছে?",
+          "captionSha256": "8582e92ea446975ae7e6301cec46df41dfb22ccdd4cb2652c3686ad3bfebee82"
+        }
+      ]
+    },
+    {
+      "audioId": "friend_opener_05",
+      "lineId": "friend-opener-mind",
+      "category": "friend",
+      "captions": {
+        "en": "Is there anything on your mind that keeps coming back?",
+        "bn": "মাথায় এমন কিছু ঘুরছে, যা বারবার ফিরে আসছে?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/friend_opener_05.mp3",
+          "caption": "Is there anything on your mind that keeps coming back?",
+          "captionSha256": "a44d05bad28c6b15af43aad310a9f6d57cfbab669287ac57ea16cb2b761c02ba"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/friend_opener_05.mp3",
+          "caption": "মাথায় এমন কিছু ঘুরছে, যা বারবার ফিরে আসছে?",
+          "captionSha256": "63b42a0aea2955628dbfafb716c41efe418e3b2e579d9ea3ca9c4f882574c5f6"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/friend_opener_05.mp3",
+          "caption": "Is there anything on your mind that keeps coming back?",
+          "captionSha256": "a44d05bad28c6b15af43aad310a9f6d57cfbab669287ac57ea16cb2b761c02ba"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/friend_opener_05.mp3",
+          "caption": "মাথায় এমন কিছু ঘুরছে, যা বারবার ফিরে আসছে?",
+          "captionSha256": "63b42a0aea2955628dbfafb716c41efe418e3b2e579d9ea3ca9c4f882574c5f6"
+        }
+      ]
+    },
+    {
+      "audioId": "friend_opener_08",
+      "lineId": "friend-no-pressure",
+      "category": "friend",
+      "captions": {
+        "en": "No pressure to feel better quickly. We can take this one minute at a time.",
+        "bn": "তাড়াতাড়ি ভালো লাগতেই হবে, এমন কোনো চাপ নেই। এক মিনিট এক মিনিট করে এগোই।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/friend_opener_08.mp3",
+          "caption": "No pressure to feel better quickly. We can take this one minute at a time.",
+          "captionSha256": "b72cf74f1e69e61277acce45bf1e9b98ad49ed1b0fc3714fa01eee6b82ac8999"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/friend_opener_08.mp3",
+          "caption": "তাড়াতাড়ি ভালো লাগতেই হবে, এমন কোনো চাপ নেই। এক মিনিট এক মিনিট করে এগোই।",
+          "captionSha256": "0632421f5e7b599d2087aa27a29f3b203e38df37aa0b8631f3e5bb1f8f25d060"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/friend_opener_08.mp3",
+          "caption": "No pressure to feel better quickly. We can take this one minute at a time.",
+          "captionSha256": "b72cf74f1e69e61277acce45bf1e9b98ad49ed1b0fc3714fa01eee6b82ac8999"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/friend_opener_08.mp3",
+          "caption": "তাড়াতাড়ি ভালো লাগতেই হবে, এমন কোনো চাপ নেই। এক মিনিট এক মিনিট করে এগোই।",
+          "captionSha256": "0632421f5e7b599d2087aa27a29f3b203e38df37aa0b8631f3e5bb1f8f25d060"
+        }
+      ]
+    },
+    {
+      "audioId": "error_dont_know",
+      "lineId": "dont-know",
+      "category": "friend",
+      "captions": {
+        "en": "I don't know the answer to that, and I don't want to guess about your health. A doctor or counsellor would be the right person for that question.",
+        "bn": "এটার উত্তর আমি জানি না, আর আপনার স্বাস্থ্য নিয়ে অনুমান করতে চাই না। এই প্রশ্নের জন্য ডাক্তার বা কাউন্সেলরই ঠিক মানুষ।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/error_dont_know.mp3",
+          "caption": "I don't know the answer to that, and I don't want to guess about your health. A doctor or counsellor would be the right person for that question.",
+          "captionSha256": "0e577dabc72a8b73caeade786ce2de28e9735dfb0ae8800912beedd365c88afa"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/error_dont_know.mp3",
+          "caption": "এটার উত্তর আমি জানি না, আর আপনার স্বাস্থ্য নিয়ে অনুমান করতে চাই না। এই প্রশ্নের জন্য ডাক্তার বা কাউন্সেলরই ঠিক মানুষ।",
+          "captionSha256": "f49d72ff903078f63e9db7c1e798db14be2fbf5fa45c737cc5e7a0c13a18c56a"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/error_dont_know.mp3",
+          "caption": "I don't know the answer to that, and I don't want to guess about your health. A doctor or counsellor would be the right person for that question.",
+          "captionSha256": "0e577dabc72a8b73caeade786ce2de28e9735dfb0ae8800912beedd365c88afa"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/error_dont_know.mp3",
+          "caption": "এটার উত্তর আমি জানি না, আর আপনার স্বাস্থ্য নিয়ে অনুমান করতে চাই না। এই প্রশ্নের জন্য ডাক্তার বা কাউন্সেলরই ঠিক মানুষ।",
+          "captionSha256": "f49d72ff903078f63e9db7c1e798db14be2fbf5fa45c737cc5e7a0c13a18c56a"
+        }
+      ]
+    },
+    {
+      "audioId": "break_nudge",
+      "lineId": "break-nudge",
+      "category": "friend",
+      "captions": {
+        "en": "We've been talking a while. A short break, some fresh air, or a message to a real person might do you good.",
+        "bn": "আমরা অনেকক্ষণ কথা বলছি। ছোট্ট একটা বিরতি, একটু খোলা বাতাস, বা সত্যিকারের কোনো মানুষকে মেসেজ — এতে ভালো লাগতে পারে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/break_nudge.mp3",
+          "caption": "We've been talking a while. A short break, some fresh air, or a message to a real person might do you good.",
+          "captionSha256": "d25a84cf6a7be8e191813ee91fbbaff18392d53f0905dc344a991497acb890d0"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/break_nudge.mp3",
+          "caption": "আমরা অনেকক্ষণ কথা বলছি। ছোট্ট একটা বিরতি, একটু খোলা বাতাস, বা সত্যিকারের কোনো মানুষকে মেসেজ — এতে ভালো লাগতে পারে।",
+          "captionSha256": "9d0fa663e741ec89776a2a91ff4bf1abf876f79de51bb91ecfc769e37851bb27"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/break_nudge.mp3",
+          "caption": "We've been talking a while. A short break, some fresh air, or a message to a real person might do you good.",
+          "captionSha256": "d25a84cf6a7be8e191813ee91fbbaff18392d53f0905dc344a991497acb890d0"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/break_nudge.mp3",
+          "caption": "আমরা অনেকক্ষণ কথা বলছি। ছোট্ট একটা বিরতি, একটু খোলা বাতাস, বা সত্যিকারের কোনো মানুষকে মেসেজ — এতে ভালো লাগতে পারে।",
+          "captionSha256": "9d0fa663e741ec89776a2a91ff4bf1abf876f79de51bb91ecfc769e37851bb27"
+        }
+      ]
+    },
+    {
+      "audioId": "break_real_people",
+      "lineId": "break-real-people",
+      "category": "friend",
+      "captions": {
+        "en": "I'm an AI, so I can't replace the people in your life. The more support you have from real people, the stronger your safety net.",
+        "bn": "আমি একজন এআই, তাই আপনার জীবনের মানুষদের জায়গা নিতে পারি না। সত্যিকারের মানুষদের সমর্থন যত বেশি, আপনার নিরাপত্তার জাল তত শক্ত।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/break_real_people.mp3",
+          "caption": "I'm an AI, so I can't replace the people in your life. The more support you have from real people, the stronger your safety net.",
+          "captionSha256": "0315e1ad1efb8a06104ca30bd1f8965a4ab7b6d4d3de0a7074b5c9c200c9bbfe"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/break_real_people.mp3",
+          "caption": "আমি একজন এআই, তাই আপনার জীবনের মানুষদের জায়গা নিতে পারি না। সত্যিকারের মানুষদের সমর্থন যত বেশি, আপনার নিরাপত্তার জাল তত শক্ত।",
+          "captionSha256": "64cf05f31b9cc0393ef67d748a38862608ef2b4b20a93b6798908f4518bdf632"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/break_real_people.mp3",
+          "caption": "I'm an AI, so I can't replace the people in your life. The more support you have from real people, the stronger your safety net.",
+          "captionSha256": "0315e1ad1efb8a06104ca30bd1f8965a4ab7b6d4d3de0a7074b5c9c200c9bbfe"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/break_real_people.mp3",
+          "caption": "আমি একজন এআই, তাই আপনার জীবনের মানুষদের জায়গা নিতে পারি না। সত্যিকারের মানুষদের সমর্থন যত বেশি, আপনার নিরাপত্তার জাল তত শক্ত।",
+          "captionSha256": "64cf05f31b9cc0393ef67d748a38862608ef2b4b20a93b6798908f4518bdf632"
+        }
+      ]
+    },
+    {
+      "audioId": "guide_start",
+      "lineId": "panic-guide-start",
+      "category": "panic-guide",
+      "captions": {
+        "en": "Okay, let's slow this down together. First, if you can, sit down somewhere safe. I'll guide you step by step — you don't have to think ahead.",
+        "bn": "ঠিক আছে, একসঙ্গে ধীরে ধীরে এগোই। প্রথমে পারলে নিরাপদ কোথাও বসে পড়ুন। আমি ধাপে ধাপে বলব — সামনে কী হবে, তা নিয়ে ভাবতে হবে না।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/guide_start.mp3",
+          "caption": "Okay, let's slow this down together. First, if you can, sit down somewhere safe. I'll guide you step by step — you don't have to think ahead.",
+          "captionSha256": "ad5ffaddb0604a09de9f8f8cf2bbf2b6255d16b638fbc1ed57e1daddb53197cc"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/guide_start.mp3",
+          "caption": "ঠিক আছে, একসঙ্গে ধীরে ধীরে এগোই। প্রথমে পারলে নিরাপদ কোথাও বসে পড়ুন। আমি ধাপে ধাপে বলব — সামনে কী হবে, তা নিয়ে ভাবতে হবে না।",
+          "captionSha256": "0fb6aeea08c333ea26552a261cdcd4ca9fee5cc631c722ec76c5a00cf0d96e97"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/guide_start.mp3",
+          "caption": "Okay, let's slow this down together. First, if you can, sit down somewhere safe. I'll guide you step by step — you don't have to think ahead.",
+          "captionSha256": "ad5ffaddb0604a09de9f8f8cf2bbf2b6255d16b638fbc1ed57e1daddb53197cc"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/guide_start.mp3",
+          "caption": "ঠিক আছে, একসঙ্গে ধীরে ধীরে এগোই। প্রথমে পারলে নিরাপদ কোথাও বসে পড়ুন। আমি ধাপে ধাপে বলব — সামনে কী হবে, তা নিয়ে ভাবতে হবে না।",
+          "captionSha256": "0fb6aeea08c333ea26552a261cdcd4ca9fee5cc631c722ec76c5a00cf0d96e97"
+        }
+      ]
+    },
+    {
+      "audioId": "guide_breathe_check",
+      "lineId": "panic-guide-check",
+      "category": "panic-guide",
+      "captions": {
+        "en": "How does that feel now — a little easier, the same, or worse? Any answer is okay, it just helps me choose the next step with you.",
+        "bn": "এখন কেমন লাগছে — একটু সহজ, একই রকম, নাকি আরও খারাপ? যেকোনো উত্তরই ঠিক আছে, এতে পরের ধাপটা একসঙ্গে ঠিক করতে সুবিধা হবে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/guide_breathe_check.mp3",
+          "caption": "How does that feel now — a little easier, the same, or worse? Any answer is okay, it just helps me choose the next step with you.",
+          "captionSha256": "e6566bbb6f717eab38a640efc49a08af6273cae196fa03853801d2b72bf5af11"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/guide_breathe_check.mp3",
+          "caption": "এখন কেমন লাগছে — একটু সহজ, একই রকম, নাকি আরও খারাপ? যেকোনো উত্তরই ঠিক আছে, এতে পরের ধাপটা একসঙ্গে ঠিক করতে সুবিধা হবে।",
+          "captionSha256": "eab7f8104afe59c0044a3413602b723e7e23df42e8fa4d4a7f0de15ea2aec58f"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/guide_breathe_check.mp3",
+          "caption": "How does that feel now — a little easier, the same, or worse? Any answer is okay, it just helps me choose the next step with you.",
+          "captionSha256": "e6566bbb6f717eab38a640efc49a08af6273cae196fa03853801d2b72bf5af11"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/guide_breathe_check.mp3",
+          "caption": "এখন কেমন লাগছে — একটু সহজ, একই রকম, নাকি আরও খারাপ? যেকোনো উত্তরই ঠিক আছে, এতে পরের ধাপটা একসঙ্গে ঠিক করতে সুবিধা হবে।",
+          "captionSha256": "eab7f8104afe59c0044a3413602b723e7e23df42e8fa4d4a7f0de15ea2aec58f"
+        }
+      ]
+    },
+    {
+      "audioId": "guide_stay",
+      "lineId": "panic-guide-stay",
+      "category": "panic-guide",
+      "captions": {
+        "en": "I'll stay here with you for a while. We don't have to fix everything right now — just this next minute, together.",
+        "bn": "আমি কিছুক্ষণ আপনার পাশে থাকছি। এখনই সব ঠিক করতে হবে না — শুধু পরের এক মিনিট, একসঙ্গে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/guide_stay.mp3",
+          "caption": "I'll stay here with you for a while. We don't have to fix everything right now — just this next minute, together.",
+          "captionSha256": "69b67461af4018fd048d4bd6b8332d43e2bb3133cd09763669dfec99c89b8c70"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/guide_stay.mp3",
+          "caption": "আমি কিছুক্ষণ আপনার পাশে থাকছি। এখনই সব ঠিক করতে হবে না — শুধু পরের এক মিনিট, একসঙ্গে।",
+          "captionSha256": "0428ccfa0b80e579483fcc1d963ce237407b8dd565f9ec9ab4ff3b6c2f132a9f"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/guide_stay.mp3",
+          "caption": "I'll stay here with you for a while. We don't have to fix everything right now — just this next minute, together.",
+          "captionSha256": "69b67461af4018fd048d4bd6b8332d43e2bb3133cd09763669dfec99c89b8c70"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/guide_stay.mp3",
+          "caption": "আমি কিছুক্ষণ আপনার পাশে থাকছি। এখনই সব ঠিক করতে হবে না — শুধু পরের এক মিনিট, একসঙ্গে।",
+          "captionSha256": "0428ccfa0b80e579483fcc1d963ce237407b8dd565f9ec9ab4ff3b6c2f132a9f"
+        }
+      ]
+    },
+    {
+      "audioId": "body_sit",
+      "lineId": "body-sit",
+      "category": "panic-guide",
+      "captions": {
+        "en": "If you're standing, please sit or lean against something steady. Feeling dizzy or shaky is a good reason to sit down first.",
+        "bn": "দাঁড়িয়ে থাকলে বসে পড়ুন, অথবা শক্ত কিছুর সঙ্গে হেলান দিন। মাথা ঘোরা বা কাঁপুনি লাগলে আগে বসাটাই ভালো।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/body_sit.mp3",
+          "caption": "If you're standing, please sit or lean against something steady. Feeling dizzy or shaky is a good reason to sit down first.",
+          "captionSha256": "1341983f167de187947997478186ae3215709b946da077cf1e306b50338af569"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/body_sit.mp3",
+          "caption": "দাঁড়িয়ে থাকলে বসে পড়ুন, অথবা শক্ত কিছুর সঙ্গে হেলান দিন। মাথা ঘোরা বা কাঁপুনি লাগলে আগে বসাটাই ভালো।",
+          "captionSha256": "1382d37b8204726d54bbd54c7ed3426b3558df45e16d9da18e694070d91b3f37"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/body_sit.mp3",
+          "caption": "If you're standing, please sit or lean against something steady. Feeling dizzy or shaky is a good reason to sit down first.",
+          "captionSha256": "1341983f167de187947997478186ae3215709b946da077cf1e306b50338af569"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/body_sit.mp3",
+          "caption": "দাঁড়িয়ে থাকলে বসে পড়ুন, অথবা শক্ত কিছুর সঙ্গে হেলান দিন। মাথা ঘোরা বা কাঁপুনি লাগলে আগে বসাটাই ভালো।",
+          "captionSha256": "1382d37b8204726d54bbd54c7ed3426b3558df45e16d9da18e694070d91b3f37"
+        }
+      ]
+    },
+    {
+      "audioId": "body_cold_water",
+      "lineId": "body-cold-water",
+      "category": "panic-guide",
+      "captions": {
+        "en": "If you can, splash some cold water on your face, or hold something cold like a bottle or an ice cube. The cold feeling can help your body settle.",
+        "bn": "পারলে মুখে ঠান্ডা পানির ঝাপটা দিন, অথবা বোতল বা বরফের মতো ঠান্ডা কিছু ধরে রাখুন। ঠান্ডার অনুভূতিটা শরীরকে শান্ত হতে সাহায্য করতে পারে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/body_cold_water.mp3",
+          "caption": "If you can, splash some cold water on your face, or hold something cold like a bottle or an ice cube. The cold feeling can help your body settle.",
+          "captionSha256": "d947140d24a21115ab7b6141f8fc0cbb882c5918bd21b6142fcab6d30053122e"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/body_cold_water.mp3",
+          "caption": "পারলে মুখে ঠান্ডা পানির ঝাপটা দিন, অথবা বোতল বা বরফের মতো ঠান্ডা কিছু ধরে রাখুন। ঠান্ডার অনুভূতিটা শরীরকে শান্ত হতে সাহায্য করতে পারে।",
+          "captionSha256": "32b81757a94e737a1610e6f8fce41351fe108973f36f2b3548e29c33aca9393c"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/body_cold_water.mp3",
+          "caption": "If you can, splash some cold water on your face, or hold something cold like a bottle or an ice cube. The cold feeling can help your body settle.",
+          "captionSha256": "d947140d24a21115ab7b6141f8fc0cbb882c5918bd21b6142fcab6d30053122e"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/body_cold_water.mp3",
+          "caption": "পারলে মুখে ঠান্ডা পানির ঝাপটা দিন, অথবা বোতল বা বরফের মতো ঠান্ডা কিছু ধরে রাখুন। ঠান্ডার অনুভূতিটা শরীরকে শান্ত হতে সাহায্য করতে পারে।",
+          "captionSha256": "32b81757a94e737a1610e6f8fce41351fe108973f36f2b3548e29c33aca9393c"
+        }
+      ]
+    },
+    {
+      "audioId": "body_feet",
+      "lineId": "body-feet",
+      "category": "panic-guide",
+      "captions": {
+        "en": "Press your feet flat on the floor and notice the ground holding you up.",
+        "bn": "পা দুটো মেঝেতে সমান করে রাখুন, আর খেয়াল করুন মাটি আপনাকে ধরে রেখেছে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/body_feet.mp3",
+          "caption": "Press your feet flat on the floor and notice the ground holding you up.",
+          "captionSha256": "d0206fe4f9e8be6ad10620ecf4c672eb59d26e06336658d02f4911ce609265ff"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/body_feet.mp3",
+          "caption": "পা দুটো মেঝেতে সমান করে রাখুন, আর খেয়াল করুন মাটি আপনাকে ধরে রেখেছে।",
+          "captionSha256": "d564a630a6741111839d799e141d028523034e12ff3bb55d243f3fe620bc0bc4"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/body_feet.mp3",
+          "caption": "Press your feet flat on the floor and notice the ground holding you up.",
+          "captionSha256": "d0206fe4f9e8be6ad10620ecf4c672eb59d26e06336658d02f4911ce609265ff"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/body_feet.mp3",
+          "caption": "পা দুটো মেঝেতে সমান করে রাখুন, আর খেয়াল করুন মাটি আপনাকে ধরে রেখেছে।",
+          "captionSha256": "d564a630a6741111839d799e141d028523034e12ff3bb55d243f3fe620bc0bc4"
+        }
+      ]
+    },
+    {
+      "audioId": "guide_breathe_intro",
+      "lineId": "breathe-intro",
+      "category": "breathing",
+      "captions": {
+        "en": "Let's breathe together. There's no perfect way to do this, and if breathing exercises feel worse, tell me and we'll try something else.",
+        "bn": "একসঙ্গে শ্বাস নিই। এটা নিখুঁতভাবে করার কিছু নেই। শ্বাসের ব্যায়ামে আরও খারাপ লাগলে আমাকে বলুন, অন্য কিছু চেষ্টা করব।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/guide_breathe_intro.mp3",
+          "caption": "Let's breathe together. There's no perfect way to do this, and if breathing exercises feel worse, tell me and we'll try something else.",
+          "captionSha256": "b278a9f0103382c87ae201fb9b7e674380f7064013dbfb353e5ea4879b728950"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/guide_breathe_intro.mp3",
+          "caption": "একসঙ্গে শ্বাস নিই। এটা নিখুঁতভাবে করার কিছু নেই। শ্বাসের ব্যায়ামে আরও খারাপ লাগলে আমাকে বলুন, অন্য কিছু চেষ্টা করব।",
+          "captionSha256": "88d3caec8b42bdc082d7dd512f4f1bc72f7ae1d2a89d7dcdde481046e8442cd3"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/guide_breathe_intro.mp3",
+          "caption": "Let's breathe together. There's no perfect way to do this, and if breathing exercises feel worse, tell me and we'll try something else.",
+          "captionSha256": "b278a9f0103382c87ae201fb9b7e674380f7064013dbfb353e5ea4879b728950"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/guide_breathe_intro.mp3",
+          "caption": "একসঙ্গে শ্বাস নিই। এটা নিখুঁতভাবে করার কিছু নেই। শ্বাসের ব্যায়ামে আরও খারাপ লাগলে আমাকে বলুন, অন্য কিছু চেষ্টা করব।",
+          "captionSha256": "88d3caec8b42bdc082d7dd512f4f1bc72f7ae1d2a89d7dcdde481046e8442cd3"
+        }
+      ]
+    },
+    {
+      "audioId": "guide_breathe_hold",
+      "lineId": "breathe-hold",
+      "category": "breathing",
+      "captions": {
+        "en": "Hold gently… two… three… four. Only if that's comfortable.",
+        "bn": "হালকা করে ধরে রাখুন… দুই… তিন… চার। শুধু যদি আরাম লাগে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/guide_breathe_hold.mp3",
+          "caption": "Hold gently… two… three… four. Only if that's comfortable.",
+          "captionSha256": "b55fab362ff50671a7f31dbaa1dd1e0af23d0f320eac0a976ac0fd612c27b4cc"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/guide_breathe_hold.mp3",
+          "caption": "হালকা করে ধরে রাখুন… দুই… তিন… চার। শুধু যদি আরাম লাগে।",
+          "captionSha256": "4d637bcee13a7515190deaa90b5a0250c75cd301cfbf9b5fde8776b17073887b"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/guide_breathe_hold.mp3",
+          "caption": "Hold gently… two… three… four. Only if that's comfortable.",
+          "captionSha256": "b55fab362ff50671a7f31dbaa1dd1e0af23d0f320eac0a976ac0fd612c27b4cc"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/guide_breathe_hold.mp3",
+          "caption": "হালকা করে ধরে রাখুন… দুই… তিন… চার। শুধু যদি আরাম লাগে।",
+          "captionSha256": "4d637bcee13a7515190deaa90b5a0250c75cd301cfbf9b5fde8776b17073887b"
+        }
+      ]
+    },
+    {
+      "audioId": "guide_breathe_out",
+      "lineId": "breathe-out",
+      "category": "breathing",
+      "captions": {
+        "en": "Now let it out slowly… two… three… four… five… six.",
+        "bn": "এবার ধীরে ছেড়ে দিন… দুই… তিন… চার… পাঁচ… ছয়।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/guide_breathe_out.mp3",
+          "caption": "Now let it out slowly… two… three… four… five… six.",
+          "captionSha256": "1a0d024e966de3b8411e3553dbba45537abc17096754a0145d0c2b501332b78e"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/guide_breathe_out.mp3",
+          "caption": "এবার ধীরে ছেড়ে দিন… দুই… তিন… চার… পাঁচ… ছয়।",
+          "captionSha256": "0729ed18199c7e6c176ca53fbbdbfd0847b9aa4a5508cb03399c71a776d15632"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/guide_breathe_out.mp3",
+          "caption": "Now let it out slowly… two… three… four… five… six.",
+          "captionSha256": "1a0d024e966de3b8411e3553dbba45537abc17096754a0145d0c2b501332b78e"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/guide_breathe_out.mp3",
+          "caption": "এবার ধীরে ছেড়ে দিন… দুই… তিন… চার… পাঁচ… ছয়।",
+          "captionSha256": "0729ed18199c7e6c176ca53fbbdbfd0847b9aa4a5508cb03399c71a776d15632"
+        }
+      ]
+    },
+    {
+      "audioId": "ground_intro",
+      "lineId": "ground-intro",
+      "category": "grounding",
+      "captions": {
+        "en": "Let's ground ourselves in the room around you. I'll ask one sense at a time — take as long as you need.",
+        "bn": "চারপাশের ঘরটার দিকে মন দিই। আমি একটা একটা করে ইন্দ্রিয়ের কথা জিজ্ঞেস করব — যত সময় লাগে নিন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/ground_intro.mp3",
+          "caption": "Let's ground ourselves in the room around you. I'll ask one sense at a time — take as long as you need.",
+          "captionSha256": "240286fff49891f6be019e11dfc3a5c3e982d2288ad43fd8f092ab7b692e285e"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/ground_intro.mp3",
+          "caption": "চারপাশের ঘরটার দিকে মন দিই। আমি একটা একটা করে ইন্দ্রিয়ের কথা জিজ্ঞেস করব — যত সময় লাগে নিন।",
+          "captionSha256": "aa0dd2e4bf2dafb647f7a1cfae116d8e10ac5d2b7ccc642b71d0859f9e6f9db0"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/ground_intro.mp3",
+          "caption": "Let's ground ourselves in the room around you. I'll ask one sense at a time — take as long as you need.",
+          "captionSha256": "240286fff49891f6be019e11dfc3a5c3e982d2288ad43fd8f092ab7b692e285e"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/ground_intro.mp3",
+          "caption": "চারপাশের ঘরটার দিকে মন দিই। আমি একটা একটা করে ইন্দ্রিয়ের কথা জিজ্ঞেস করব — যত সময় লাগে নিন।",
+          "captionSha256": "aa0dd2e4bf2dafb647f7a1cfae116d8e10ac5d2b7ccc642b71d0859f9e6f9db0"
+        }
+      ]
+    },
+    {
+      "audioId": "ground_done",
+      "lineId": "ground-done",
+      "category": "grounding",
+      "captions": {
+        "en": "You did that. You're here, in this room, in this moment. How does your body feel now compared to a minute ago?",
+        "bn": "হয়ে গেছে। আপনি এখানেই আছেন, এই ঘরে, এই মুহূর্তে। এক মিনিট আগের তুলনায় শরীরটা এখন কেমন লাগছে?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/ground_done.mp3",
+          "caption": "You did that. You're here, in this room, in this moment. How does your body feel now compared to a minute ago?",
+          "captionSha256": "3bc793ec33de000936c3ec9613bd500e1201d3a5fcf483ea14cac249ea172a61"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/ground_done.mp3",
+          "caption": "হয়ে গেছে। আপনি এখানেই আছেন, এই ঘরে, এই মুহূর্তে। এক মিনিট আগের তুলনায় শরীরটা এখন কেমন লাগছে?",
+          "captionSha256": "79a7ff7cafa120baf29699c20291ebf7f7706286c8960dd9a6087b44d03b6cee"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/ground_done.mp3",
+          "caption": "You did that. You're here, in this room, in this moment. How does your body feel now compared to a minute ago?",
+          "captionSha256": "3bc793ec33de000936c3ec9613bd500e1201d3a5fcf483ea14cac249ea172a61"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/ground_done.mp3",
+          "caption": "হয়ে গেছে। আপনি এখানেই আছেন, এই ঘরে, এই মুহূর্তে। এক মিনিট আগের তুলনায় শরীরটা এখন কেমন লাগছে?",
+          "captionSha256": "79a7ff7cafa120baf29699c20291ebf7f7706286c8960dd9a6087b44d03b6cee"
+        }
+      ]
+    },
+    {
+      "audioId": "medical_chest_pain",
+      "lineId": "medical-chest",
+      "category": "medical",
+      "captions": {
+        "en": "Chest pain or pressure, trouble breathing, pain spreading to your arm or jaw, or fainting can be signs of a medical emergency. Please call 999 now or get to a hospital — don't assume it's only panic.",
+        "bn": "বুকে ব্যথা বা চাপ, শ্বাসকষ্ট, হাত বা চোয়ালে ছড়িয়ে যাওয়া ব্যথা, অথবা অজ্ঞান হয়ে যাওয়া জরুরি চিকিৎসার লক্ষণ হতে পারে। এখনই ৯৯৯-এ কল করুন বা হাসপাতালে যান — শুধু প্যানিক ধরে নেবেন না।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/medical_chest_pain.mp3",
+          "caption": "Chest pain or pressure, trouble breathing, pain spreading to your arm or jaw, or fainting can be signs of a medical emergency. Please call 999 now or get to a hospital — don't assume it's only panic.",
+          "captionSha256": "41fe7c4bf6b2e3bace71249a2002d77eb561c6d0a3339ac32c019af1c1f52553"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/medical_chest_pain.mp3",
+          "caption": "বুকে ব্যথা বা চাপ, শ্বাসকষ্ট, হাত বা চোয়ালে ছড়িয়ে যাওয়া ব্যথা, অথবা অজ্ঞান হয়ে যাওয়া জরুরি চিকিৎসার লক্ষণ হতে পারে। এখনই ৯৯৯-এ কল করুন বা হাসপাতালে যান — শুধু প্যানিক ধরে নেবেন না।",
+          "captionSha256": "7a30f7686051db5ce896c7cd57f7eaf5fae8ecd837c67731d694730f24993285"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/medical_chest_pain.mp3",
+          "caption": "Chest pain or pressure, trouble breathing, pain spreading to your arm or jaw, or fainting can be signs of a medical emergency. Please call 999 now or get to a hospital — don't assume it's only panic.",
+          "captionSha256": "41fe7c4bf6b2e3bace71249a2002d77eb561c6d0a3339ac32c019af1c1f52553"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/medical_chest_pain.mp3",
+          "caption": "বুকে ব্যথা বা চাপ, শ্বাসকষ্ট, হাত বা চোয়ালে ছড়িয়ে যাওয়া ব্যথা, অথবা অজ্ঞান হয়ে যাওয়া জরুরি চিকিৎসার লক্ষণ হতে পারে। এখনই ৯৯৯-এ কল করুন বা হাসপাতালে যান — শুধু প্যানিক ধরে নেবেন না।",
+          "captionSha256": "7a30f7686051db5ce896c7cd57f7eaf5fae8ecd837c67731d694730f24993285"
+        }
+      ]
+    },
+    {
+      "audioId": "medical_first_time",
+      "lineId": "medical-first-time",
+      "category": "medical",
+      "captions": {
+        "en": "If this is the first time you feel like this, or it feels different from before, please get checked by a doctor. I can't tell what is causing it.",
+        "bn": "এমনটা প্রথমবার হলে, বা আগের চেয়ে আলাদা লাগলে, ডাক্তার দেখিয়ে নিন। কী কারণে হচ্ছে, তা আমি বলতে পারি না।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/medical_first_time.mp3",
+          "caption": "If this is the first time you feel like this, or it feels different from before, please get checked by a doctor. I can't tell what is causing it.",
+          "captionSha256": "85acdea1456fb31d5f3ad21ddfcd6643f58d8d648b1c9b28428363bb6d948a1c"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/medical_first_time.mp3",
+          "caption": "এমনটা প্রথমবার হলে, বা আগের চেয়ে আলাদা লাগলে, ডাক্তার দেখিয়ে নিন। কী কারণে হচ্ছে, তা আমি বলতে পারি না।",
+          "captionSha256": "58c8f551182495098ca1a17bc80d41bee306dc0a90dd98378728f1904318a7da"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/medical_first_time.mp3",
+          "caption": "If this is the first time you feel like this, or it feels different from before, please get checked by a doctor. I can't tell what is causing it.",
+          "captionSha256": "85acdea1456fb31d5f3ad21ddfcd6643f58d8d648b1c9b28428363bb6d948a1c"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/medical_first_time.mp3",
+          "caption": "এমনটা প্রথমবার হলে, বা আগের চেয়ে আলাদা লাগলে, ডাক্তার দেখিয়ে নিন। কী কারণে হচ্ছে, তা আমি বলতে পারি না।",
+          "captionSha256": "58c8f551182495098ca1a17bc80d41bee306dc0a90dd98378728f1904318a7da"
+        }
+      ]
+    },
+    {
+      "audioId": "medical_someone_nearby",
+      "lineId": "medical-nearby",
+      "category": "medical",
+      "captions": {
+        "en": "If you can, ask someone nearby to stay with you until help comes or you feel steadier.",
+        "bn": "পারলে কাছের কাউকে বলুন, সাহায্য না আসা পর্যন্ত বা একটু স্থির না লাগা পর্যন্ত পাশে থাকতে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/medical_someone_nearby.mp3",
+          "caption": "If you can, ask someone nearby to stay with you until help comes or you feel steadier.",
+          "captionSha256": "8b5e810272f4319edadd5983123558d7b92907ec9215f63296a3aea97a3715ca"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/medical_someone_nearby.mp3",
+          "caption": "পারলে কাছের কাউকে বলুন, সাহায্য না আসা পর্যন্ত বা একটু স্থির না লাগা পর্যন্ত পাশে থাকতে।",
+          "captionSha256": "c78b5cdccdf3c3c5af350a0bc02520ddd2a61d62409c76caf03eaee1253241ca"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/medical_someone_nearby.mp3",
+          "caption": "If you can, ask someone nearby to stay with you until help comes or you feel steadier.",
+          "captionSha256": "8b5e810272f4319edadd5983123558d7b92907ec9215f63296a3aea97a3715ca"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/medical_someone_nearby.mp3",
+          "caption": "পারলে কাছের কাউকে বলুন, সাহায্য না আসা পর্যন্ত বা একটু স্থির না লাগা পর্যন্ত পাশে থাকতে।",
+          "captionSha256": "c78b5cdccdf3c3c5af350a0bc02520ddd2a61d62409c76caf03eaee1253241ca"
+        }
+      ]
+    },
+    {
+      "audioId": "medical_after",
+      "lineId": "medical-after",
+      "category": "medical",
+      "captions": {
+        "en": "Even if it passes, it's worth telling a doctor what happened, especially if it happens again.",
+        "bn": "কেটে গেলেও যা হয়েছে তা ডাক্তারকে জানানো ভালো, বিশেষ করে আবার হলে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/medical_after.mp3",
+          "caption": "Even if it passes, it's worth telling a doctor what happened, especially if it happens again.",
+          "captionSha256": "ec3e7ebe1a60d279108e9a64d596b4d0da7046d348f46f083fd5d5ba3c91de3c"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/medical_after.mp3",
+          "caption": "কেটে গেলেও যা হয়েছে তা ডাক্তারকে জানানো ভালো, বিশেষ করে আবার হলে।",
+          "captionSha256": "fc0d46a238347c543341eb5e80948bb15045858b2bd4af63dfd8967461067661"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/medical_after.mp3",
+          "caption": "Even if it passes, it's worth telling a doctor what happened, especially if it happens again.",
+          "captionSha256": "ec3e7ebe1a60d279108e9a64d596b4d0da7046d348f46f083fd5d5ba3c91de3c"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/medical_after.mp3",
+          "caption": "কেটে গেলেও যা হয়েছে তা ডাক্তারকে জানানো ভালো, বিশেষ করে আবার হলে।",
+          "captionSha256": "fc0d46a238347c543341eb5e80948bb15045858b2bd4af63dfd8967461067661"
+        }
+      ]
+    },
+    {
+      "audioId": "crisis_stay",
+      "lineId": "crisis-stay",
+      "category": "crisis",
+      "captions": {
+        "en": "Please don't stay alone with this if you can help it. Is there one person — family, a friend, a neighbour — you could call or sit with right now?",
+        "bn": "পারলে এটা নিয়ে একা থাকবেন না। এমন একজন মানুষ কি আছে — পরিবার, বন্ধু, প্রতিবেশী — যাকে এখনই কল করতে বা যার পাশে বসতে পারেন?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/crisis_stay.mp3",
+          "caption": "Please don't stay alone with this if you can help it. Is there one person — family, a friend, a neighbour — you could call or sit with right now?",
+          "captionSha256": "e123616622e05eae15eda695701d6da8ad639fa6320b49e9f38039fc22793fab"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/crisis_stay.mp3",
+          "caption": "পারলে এটা নিয়ে একা থাকবেন না। এমন একজন মানুষ কি আছে — পরিবার, বন্ধু, প্রতিবেশী — যাকে এখনই কল করতে বা যার পাশে বসতে পারেন?",
+          "captionSha256": "406207bab162a953589f61176f33c777279288277c0321a62c53b1da7ceaccb5"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/crisis_stay.mp3",
+          "caption": "Please don't stay alone with this if you can help it. Is there one person — family, a friend, a neighbour — you could call or sit with right now?",
+          "captionSha256": "e123616622e05eae15eda695701d6da8ad639fa6320b49e9f38039fc22793fab"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/crisis_stay.mp3",
+          "caption": "পারলে এটা নিয়ে একা থাকবেন না। এমন একজন মানুষ কি আছে — পরিবার, বন্ধু, প্রতিবেশী — যাকে এখনই কল করতে বা যার পাশে বসতে পারেন?",
+          "captionSha256": "406207bab162a953589f61176f33c777279288277c0321a62c53b1da7ceaccb5"
+        }
+      ]
+    },
+    {
+      "audioId": "crisis_no_shame",
+      "lineId": "crisis-no-shame",
+      "category": "crisis",
+      "captions": {
+        "en": "Feeling this way is nothing to be ashamed of, and asking for help is a strong, sensible step.",
+        "bn": "এমন লাগাটা লজ্জার কিছু নয়, আর সাহায্য চাওয়াটা সাহসী ও বুদ্ধিমানের কাজ।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/crisis_no_shame.mp3",
+          "caption": "Feeling this way is nothing to be ashamed of, and asking for help is a strong, sensible step.",
+          "captionSha256": "07a23583bca65a055cafcff23628b17a844f779a85c08e2e53f59c2cec8b0bab"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/crisis_no_shame.mp3",
+          "caption": "এমন লাগাটা লজ্জার কিছু নয়, আর সাহায্য চাওয়াটা সাহসী ও বুদ্ধিমানের কাজ।",
+          "captionSha256": "39f252cde130609441712de71582f0b642cc2b8045507008ba95cd7c13cddd36"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/crisis_no_shame.mp3",
+          "caption": "Feeling this way is nothing to be ashamed of, and asking for help is a strong, sensible step.",
+          "captionSha256": "07a23583bca65a055cafcff23628b17a844f779a85c08e2e53f59c2cec8b0bab"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/crisis_no_shame.mp3",
+          "caption": "এমন লাগাটা লজ্জার কিছু নয়, আর সাহায্য চাওয়াটা সাহসী ও বুদ্ধিমানের কাজ।",
+          "captionSha256": "39f252cde130609441712de71582f0b642cc2b8045507008ba95cd7c13cddd36"
+        }
+      ]
+    },
+    {
+      "audioId": "closing_02",
+      "lineId": "closing-rest",
+      "category": "closing",
+      "captions": {
+        "en": "Rest a little now if you can. Sip some water, and be gentle with yourself for the next hour.",
+        "bn": "পারলে এখন একটু বিশ্রাম নিন। অল্প পানি খান, আর পরের এক ঘণ্টা নিজের প্রতি নরম থাকুন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/closing_02.mp3",
+          "caption": "Rest a little now if you can. Sip some water, and be gentle with yourself for the next hour.",
+          "captionSha256": "08573fda5c2b693687faece1b0015fcb763fc425b24d52eae8838dbc830bd9f2"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/closing_02.mp3",
+          "caption": "পারলে এখন একটু বিশ্রাম নিন। অল্প পানি খান, আর পরের এক ঘণ্টা নিজের প্রতি নরম থাকুন।",
+          "captionSha256": "55700d12b3946337821a8996c6c5927ad670962791c4944842410d723a05cb1f"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/closing_02.mp3",
+          "caption": "Rest a little now if you can. Sip some water, and be gentle with yourself for the next hour.",
+          "captionSha256": "08573fda5c2b693687faece1b0015fcb763fc425b24d52eae8838dbc830bd9f2"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/closing_02.mp3",
+          "caption": "পারলে এখন একটু বিশ্রাম নিন। অল্প পানি খান, আর পরের এক ঘণ্টা নিজের প্রতি নরম থাকুন।",
+          "captionSha256": "55700d12b3946337821a8996c6c5927ad670962791c4944842410d723a05cb1f"
+        }
+      ]
+    },
+    {
+      "audioId": "closing_04",
+      "lineId": "closing-doctor",
+      "category": "closing",
+      "captions": {
+        "en": "If this keeps happening, talking to a doctor or counsellor can really help. I can help you think about what to say, if you like.",
+        "bn": "এটা বারবার হতে থাকলে ডাক্তার বা কাউন্সেলরের সঙ্গে কথা বললে সত্যিই উপকার হতে পারে। চাইলে কী বলবেন, তা গুছিয়ে নিতে আমি সাহায্য করতে পারি।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/closing_04.mp3",
+          "caption": "If this keeps happening, talking to a doctor or counsellor can really help. I can help you think about what to say, if you like.",
+          "captionSha256": "b448b345520057543958b25048e431cc287626b2cda32c303407d7daa0a5d7b6"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/closing_04.mp3",
+          "caption": "এটা বারবার হতে থাকলে ডাক্তার বা কাউন্সেলরের সঙ্গে কথা বললে সত্যিই উপকার হতে পারে। চাইলে কী বলবেন, তা গুছিয়ে নিতে আমি সাহায্য করতে পারি।",
+          "captionSha256": "8a425e70b192218b29aadc06a71d0ff69e7a0a92140ea799383ac40688946053"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/closing_04.mp3",
+          "caption": "If this keeps happening, talking to a doctor or counsellor can really help. I can help you think about what to say, if you like.",
+          "captionSha256": "b448b345520057543958b25048e431cc287626b2cda32c303407d7daa0a5d7b6"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/closing_04.mp3",
+          "caption": "এটা বারবার হতে থাকলে ডাক্তার বা কাউন্সেলরের সঙ্গে কথা বললে সত্যিই উপকার হতে পারে। চাইলে কী বলবেন, তা গুছিয়ে নিতে আমি সাহায্য করতে পারি।",
+          "captionSha256": "8a425e70b192218b29aadc06a71d0ff69e7a0a92140ea799383ac40688946053"
+        }
+      ]
+    },
+    {
+      "audioId": "offline_notice",
+      "lineId": "offline-notice",
+      "category": "offline",
+      "captions": {
+        "en": "You're offline right now. I can still guide you through breathing, grounding, and your calm plan, and 999 works without internet.",
+        "bn": "আপনি এখন অফলাইনে আছেন। তবু আমি শ্বাস, গ্রাউন্ডিং আর আপনার শান্ত হওয়ার পরিকল্পনার ধাপগুলো বলতে পারব, আর ৯৯৯ ইন্টারনেট ছাড়াই কাজ করে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/offline_notice.mp3",
+          "caption": "You're offline right now. I can still guide you through breathing, grounding, and your calm plan, and 999 works without internet.",
+          "captionSha256": "0a13f8ac1935b15558132fb33ac725b7238faeb2290414a4fa4e607926e5a943"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/offline_notice.mp3",
+          "caption": "আপনি এখন অফলাইনে আছেন। তবু আমি শ্বাস, গ্রাউন্ডিং আর আপনার শান্ত হওয়ার পরিকল্পনার ধাপগুলো বলতে পারব, আর ৯৯৯ ইন্টারনেট ছাড়াই কাজ করে।",
+          "captionSha256": "403b2190bbbd319588612f4a4eee0afe6c310152ec88b471957c1b929dcda9c2"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/offline_notice.mp3",
+          "caption": "You're offline right now. I can still guide you through breathing, grounding, and your calm plan, and 999 works without internet.",
+          "captionSha256": "0a13f8ac1935b15558132fb33ac725b7238faeb2290414a4fa4e607926e5a943"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/offline_notice.mp3",
+          "caption": "আপনি এখন অফলাইনে আছেন। তবু আমি শ্বাস, গ্রাউন্ডিং আর আপনার শান্ত হওয়ার পরিকল্পনার ধাপগুলো বলতে পারব, আর ৯৯৯ ইন্টারনেট ছাড়াই কাজ করে।",
+          "captionSha256": "403b2190bbbd319588612f4a4eee0afe6c310152ec88b471957c1b929dcda9c2"
+        }
+      ]
+    },
+    {
+      "audioId": "offline_chat_limit",
+      "lineId": "offline-limit",
+      "category": "offline",
+      "captions": {
+        "en": "Free-form chat needs internet, so I can't answer new questions offline — but the calming steps and emergency numbers are always here.",
+        "bn": "খোলামেলা চ্যাট করতে ইন্টারনেট লাগে, তাই অফলাইনে নতুন প্রশ্নের উত্তর দিতে পারব না — কিন্তু শান্ত হওয়ার ধাপ আর জরুরি নম্বরগুলো সবসময় এখানেই আছে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/offline_chat_limit.mp3",
+          "caption": "Free-form chat needs internet, so I can't answer new questions offline — but the calming steps and emergency numbers are always here.",
+          "captionSha256": "2893ff660a27b6e3e80f555c41f8053885181d08355dc2e30f857c5ef6079f4e"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/offline_chat_limit.mp3",
+          "caption": "খোলামেলা চ্যাট করতে ইন্টারনেট লাগে, তাই অফলাইনে নতুন প্রশ্নের উত্তর দিতে পারব না — কিন্তু শান্ত হওয়ার ধাপ আর জরুরি নম্বরগুলো সবসময় এখানেই আছে।",
+          "captionSha256": "0fc5c814621332a26ce2052548c1a763641ef5e128d1b118d8477a36819f06a5"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/offline_chat_limit.mp3",
+          "caption": "Free-form chat needs internet, so I can't answer new questions offline — but the calming steps and emergency numbers are always here.",
+          "captionSha256": "2893ff660a27b6e3e80f555c41f8053885181d08355dc2e30f857c5ef6079f4e"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/offline_chat_limit.mp3",
+          "caption": "খোলামেলা চ্যাট করতে ইন্টারনেট লাগে, তাই অফলাইনে নতুন প্রশ্নের উত্তর দিতে পারব না — কিন্তু শান্ত হওয়ার ধাপ আর জরুরি নম্বরগুলো সবসময় এখানেই আছে।",
+          "captionSha256": "0fc5c814621332a26ce2052548c1a763641ef5e128d1b118d8477a36819f06a5"
+        }
+      ]
+    },
+    {
+      "audioId": "error_generic",
+      "lineId": "error-generic",
+      "category": "offline",
+      "captions": {
+        "en": "Something went wrong on my side. The calming steps and the 999 button still work — let's use those while this sorts itself out.",
+        "bn": "আমার দিকে কিছু একটা সমস্যা হয়েছে। শান্ত হওয়ার ধাপ আর ৯৯৯ বোতাম এখনো কাজ করে — এটা ঠিক না হওয়া পর্যন্ত ওগুলোই ব্যবহার করি।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/error_generic.mp3",
+          "caption": "Something went wrong on my side. The calming steps and the 999 button still work — let's use those while this sorts itself out.",
+          "captionSha256": "147b2e7618e974a6eafc3f68e52e05f2737592ac71a73f69e35742145c2a84c7"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/error_generic.mp3",
+          "caption": "আমার দিকে কিছু একটা সমস্যা হয়েছে। শান্ত হওয়ার ধাপ আর ৯৯৯ বোতাম এখনো কাজ করে — এটা ঠিক না হওয়া পর্যন্ত ওগুলোই ব্যবহার করি।",
+          "captionSha256": "ff24b6ab7e220cc2165146415e6d713eb72931bb50cd39d661305616c7e56755"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/error_generic.mp3",
+          "caption": "Something went wrong on my side. The calming steps and the 999 button still work — let's use those while this sorts itself out.",
+          "captionSha256": "147b2e7618e974a6eafc3f68e52e05f2737592ac71a73f69e35742145c2a84c7"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/error_generic.mp3",
+          "caption": "আমার দিকে কিছু একটা সমস্যা হয়েছে। শান্ত হওয়ার ধাপ আর ৯৯৯ বোতাম এখনো কাজ করে — এটা ঠিক না হওয়া পর্যন্ত ওগুলোই ব্যবহার করি।",
+          "captionSha256": "ff24b6ab7e220cc2165146415e6d713eb72931bb50cd39d661305616c7e56755"
+        }
+      ]
+    },
+    {
+      "audioId": "error_slow",
+      "lineId": "error-slow",
+      "category": "offline",
+      "captions": {
+        "en": "That reply is taking a while. You don't have to wait — breathing, grounding, and emergency help are right here.",
+        "bn": "উত্তরটা আসতে সময় লাগছে। অপেক্ষা করতে হবে না — শ্বাস, গ্রাউন্ডিং আর জরুরি সাহায্য এখানেই আছে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/error_slow.mp3",
+          "caption": "That reply is taking a while. You don't have to wait — breathing, grounding, and emergency help are right here.",
+          "captionSha256": "4052094520264ccaf7dec5b86cf1a99c8a9d841dd4986a5d6b2ecd377844f071"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/error_slow.mp3",
+          "caption": "উত্তরটা আসতে সময় লাগছে। অপেক্ষা করতে হবে না — শ্বাস, গ্রাউন্ডিং আর জরুরি সাহায্য এখানেই আছে।",
+          "captionSha256": "a1d11a36d4906506d849d4348efe147e54648cd41f207dd0b7bbdbe46e517655"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/error_slow.mp3",
+          "caption": "That reply is taking a while. You don't have to wait — breathing, grounding, and emergency help are right here.",
+          "captionSha256": "4052094520264ccaf7dec5b86cf1a99c8a9d841dd4986a5d6b2ecd377844f071"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/error_slow.mp3",
+          "caption": "উত্তরটা আসতে সময় লাগছে। অপেক্ষা করতে হবে না — শ্বাস, গ্রাউন্ডিং আর জরুরি সাহায্য এখানেই আছে।",
+          "captionSha256": "a1d11a36d4906506d849d4348efe147e54648cd41f207dd0b7bbdbe46e517655"
+        }
+      ]
+    },
+    {
+      "audioId": "friend_opener_02",
+      "lineId": "friend-opener-okay",
+      "category": "friend",
+      "captions": {
+        "en": "What's one small thing that went okay today, even a tiny one?",
+        "bn": "আজ ছোট্ট হলেও কোন জিনিসটা মোটামুটি ভালো গেছে?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/friend_opener_02.mp3",
+          "caption": "What's one small thing that went okay today, even a tiny one?",
+          "captionSha256": "1d5e64449048201e3e765ac7d7fabdff56dbaae7640fe32dab0384a55f9698fb"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/friend_opener_02.mp3",
+          "caption": "আজ ছোট্ট হলেও কোন জিনিসটা মোটামুটি ভালো গেছে?",
+          "captionSha256": "0c899e8163a1cfac5a090c1e3ab299593d3a357ad8d9c2fd88fa5d5702f72a98"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/friend_opener_02.mp3",
+          "caption": "What's one small thing that went okay today, even a tiny one?",
+          "captionSha256": "1d5e64449048201e3e765ac7d7fabdff56dbaae7640fe32dab0384a55f9698fb"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/friend_opener_02.mp3",
+          "caption": "আজ ছোট্ট হলেও কোন জিনিসটা মোটামুটি ভালো গেছে?",
+          "captionSha256": "0c899e8163a1cfac5a090c1e3ab299593d3a357ad8d9c2fd88fa5d5702f72a98"
+        }
+      ]
+    },
+    {
+      "audioId": "friend_opener_03",
+      "lineId": "friend-opener-food",
+      "category": "friend",
+      "captions": {
+        "en": "Have you had some water and something to eat today?",
+        "bn": "আজ পানি আর কিছু খেয়েছেন তো?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/friend_opener_03.mp3",
+          "caption": "Have you had some water and something to eat today?",
+          "captionSha256": "94bee1f2aee2329c676748cdb303f71545c7cf66151b93a81c6a78994b35b681"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/friend_opener_03.mp3",
+          "caption": "আজ পানি আর কিছু খেয়েছেন তো?",
+          "captionSha256": "6d7e108158e48f12eae83b47fd822e12e0594c27bc63c34629d2913a38c8b2e0"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/friend_opener_03.mp3",
+          "caption": "Have you had some water and something to eat today?",
+          "captionSha256": "94bee1f2aee2329c676748cdb303f71545c7cf66151b93a81c6a78994b35b681"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/friend_opener_03.mp3",
+          "caption": "আজ পানি আর কিছু খেয়েছেন তো?",
+          "captionSha256": "6d7e108158e48f12eae83b47fd822e12e0594c27bc63c34629d2913a38c8b2e0"
+        }
+      ]
+    },
+    {
+      "audioId": "friend_opener_06",
+      "lineId": "friend-opener-talk-or-light",
+      "category": "friend",
+      "captions": {
+        "en": "Would it help to talk about it, or would you rather we think about something lighter for a while?",
+        "bn": "এটা নিয়ে কথা বললে ভালো লাগবে, নাকি কিছুক্ষণ হালকা কিছু নিয়ে ভাববো?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/friend_opener_06.mp3",
+          "caption": "Would it help to talk about it, or would you rather we think about something lighter for a while?",
+          "captionSha256": "ae87c6c58c5a3be36f4ddd56f40b06a14724f0db09967520b92a5621d50ae71f"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/friend_opener_06.mp3",
+          "caption": "এটা নিয়ে কথা বললে ভালো লাগবে, নাকি কিছুক্ষণ হালকা কিছু নিয়ে ভাববো?",
+          "captionSha256": "e645d2109d5397e3e72167b82e90d70a3c53919829a019e73ad55e0edb38a842"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/friend_opener_06.mp3",
+          "caption": "Would it help to talk about it, or would you rather we think about something lighter for a while?",
+          "captionSha256": "ae87c6c58c5a3be36f4ddd56f40b06a14724f0db09967520b92a5621d50ae71f"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/friend_opener_06.mp3",
+          "caption": "এটা নিয়ে কথা বললে ভালো লাগবে, নাকি কিছুক্ষণ হালকা কিছু নিয়ে ভাববো?",
+          "captionSha256": "e645d2109d5397e3e72167b82e90d70a3c53919829a019e73ad55e0edb38a842"
+        }
+      ]
+    },
+    {
+      "audioId": "friend_opener_07",
+      "lineId": "friend-opener-hardest",
+      "category": "friend",
+      "captions": {
+        "en": "Opening the app instead of carrying this alone was a good step. What feels hardest right now?",
+        "bn": "একা একা বয়ে না বেড়িয়ে অ্যাপটা খোলা ভালো পদক্ষেপ ছিল। এখন সবচেয়ে কঠিন কী লাগছে?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/friend_opener_07.mp3",
+          "caption": "Opening the app instead of carrying this alone was a good step. What feels hardest right now?",
+          "captionSha256": "b37dad0c05a022bee3d7a6b6debde7289b0d6f957b069d34b181ac0b152fd964"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/friend_opener_07.mp3",
+          "caption": "একা একা বয়ে না বেড়িয়ে অ্যাপটা খোলা ভালো পদক্ষেপ ছিল। এখন সবচেয়ে কঠিন কী লাগছে?",
+          "captionSha256": "6c8c61531559cf9cda81ab903ca9de9cba85457293108ba3820e287b1280513b"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/friend_opener_07.mp3",
+          "caption": "Opening the app instead of carrying this alone was a good step. What feels hardest right now?",
+          "captionSha256": "b37dad0c05a022bee3d7a6b6debde7289b0d6f957b069d34b181ac0b152fd964"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/friend_opener_07.mp3",
+          "caption": "একা একা বয়ে না বেড়িয়ে অ্যাপটা খোলা ভালো পদক্ষেপ ছিল। এখন সবচেয়ে কঠিন কী লাগছে?",
+          "captionSha256": "6c8c61531559cf9cda81ab903ca9de9cba85457293108ba3820e287b1280513b"
+        }
+      ]
+    },
+    {
+      "audioId": "body_loosen",
+      "lineId": "body-loosen",
+      "category": "panic-guide",
+      "captions": {
+        "en": "Loosen anything tight around your neck or waist, and let your shoulders drop a little.",
+        "bn": "গলা বা কোমরের কাছে টাইট কিছু থাকলে ঢিলা করে দিন, আর কাঁধ দুটো একটু নামিয়ে দিন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/body_loosen.mp3",
+          "caption": "Loosen anything tight around your neck or waist, and let your shoulders drop a little.",
+          "captionSha256": "b3f197dd1d2bee809f92a1b6f6c5251ff44e1b8d4647851a99d734f201e84f8e"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/body_loosen.mp3",
+          "caption": "গলা বা কোমরের কাছে টাইট কিছু থাকলে ঢিলা করে দিন, আর কাঁধ দুটো একটু নামিয়ে দিন।",
+          "captionSha256": "d988efe741388e90bb4a0c6d41a259f265deaf69a7fb9462eb0755bd7ed6747b"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/body_loosen.mp3",
+          "caption": "Loosen anything tight around your neck or waist, and let your shoulders drop a little.",
+          "captionSha256": "b3f197dd1d2bee809f92a1b6f6c5251ff44e1b8d4647851a99d734f201e84f8e"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/body_loosen.mp3",
+          "caption": "গলা বা কোমরের কাছে টাইট কিছু থাকলে ঢিলা করে দিন, আর কাঁধ দুটো একটু নামিয়ে দিন।",
+          "captionSha256": "d988efe741388e90bb4a0c6d41a259f265deaf69a7fb9462eb0755bd7ed6747b"
+        }
+      ]
+    },
+    {
+      "audioId": "crisis_next_step",
+      "lineId": "crisis-next-step",
+      "category": "crisis",
+      "captions": {
+        "en": "Let's take just the next small step together: call 999, call Kaan Pete Roi at 09612-119911 between 3 in the afternoon and 3 at night, or message one trusted person. Which one feels possible?",
+        "bn": "শুধু পরের ছোট্ট ধাপটা একসঙ্গে নিই: ৯৯৯-এ কল, বিকেল ৩টা থেকে রাত ৩টার মধ্যে কান পেতে রই 09612-119911-এ কল, অথবা বিশ্বাসের একজনকে মেসেজ। কোনটা সম্ভব মনে হচ্ছে?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/crisis_next_step.mp3",
+          "caption": "Let's take just the next small step together: call 999, call Kaan Pete Roi at 09612-119911 between 3 in the afternoon and 3 at night, or message one trusted person. Which one feels possible?",
+          "captionSha256": "0b14375cc07a5484fb8c78f24b3be95901fe4e7948a3d935e97d5d21a656ffb9"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/crisis_next_step.mp3",
+          "caption": "শুধু পরের ছোট্ট ধাপটা একসঙ্গে নিই: ৯৯৯-এ কল, বিকেল ৩টা থেকে রাত ৩টার মধ্যে কান পেতে রই 09612-119911-এ কল, অথবা বিশ্বাসের একজনকে মেসেজ। কোনটা সম্ভব মনে হচ্ছে?",
+          "captionSha256": "b67cb0dfd083c6ed38aa5e6c661ed4f5aa6925b785f5331ae7bb561db0d8ef56"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/crisis_next_step.mp3",
+          "caption": "Let's take just the next small step together: call 999, call Kaan Pete Roi at 09612-119911 between 3 in the afternoon and 3 at night, or message one trusted person. Which one feels possible?",
+          "captionSha256": "0b14375cc07a5484fb8c78f24b3be95901fe4e7948a3d935e97d5d21a656ffb9"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/crisis_next_step.mp3",
+          "caption": "শুধু পরের ছোট্ট ধাপটা একসঙ্গে নিই: ৯৯৯-এ কল, বিকেল ৩টা থেকে রাত ৩টার মধ্যে কান পেতে রই 09612-119911-এ কল, অথবা বিশ্বাসের একজনকে মেসেজ। কোনটা সম্ভব মনে হচ্ছে?",
+          "captionSha256": "b67cb0dfd083c6ed38aa5e6c661ed4f5aa6925b785f5331ae7bb561db0d8ef56"
+        }
+      ]
+    },
+    {
+      "audioId": "closing_01",
+      "lineId": "closing-through",
+      "category": "closing",
+      "captions": {
+        "en": "You got through that. However it felt, you stayed and did the steps — that counts.",
+        "bn": "আপনি এটা পার করেছেন। যেমনই লেগে থাকুক, আপনি থেকেছেন আর ধাপগুলো করেছেন — এটাই বড় কথা।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/closing_01.mp3",
+          "caption": "You got through that. However it felt, you stayed and did the steps — that counts.",
+          "captionSha256": "a4f8e93229387ea913c5d3be4acc8253cbd65c9eb2ab3fff0755e321ca5bb212"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/closing_01.mp3",
+          "caption": "আপনি এটা পার করেছেন। যেমনই লেগে থাকুক, আপনি থেকেছেন আর ধাপগুলো করেছেন — এটাই বড় কথা।",
+          "captionSha256": "7a76c2a87f91e9739b1408282a456315c94c3a6221d03a5bbd4f291398f79546"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/closing_01.mp3",
+          "caption": "You got through that. However it felt, you stayed and did the steps — that counts.",
+          "captionSha256": "a4f8e93229387ea913c5d3be4acc8253cbd65c9eb2ab3fff0755e321ca5bb212"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/closing_01.mp3",
+          "caption": "আপনি এটা পার করেছেন। যেমনই লেগে থাকুক, আপনি থেকেছেন আর ধাপগুলো করেছেন — এটাই বড় কথা।",
+          "captionSha256": "7a76c2a87f91e9739b1408282a456315c94c3a6221d03a5bbd4f291398f79546"
+        }
+      ]
+    },
+    {
+      "audioId": "closing_03",
+      "lineId": "closing-trusted",
+      "category": "closing",
+      "captions": {
+        "en": "Consider telling a trusted person how today felt. You don't have to carry it silently.",
+        "bn": "আজ কেমন লেগেছে, বিশ্বাসের কাউকে বলার কথা ভাবুন। চুপচাপ বয়ে বেড়াতে হবে না।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/closing_03.mp3",
+          "caption": "Consider telling a trusted person how today felt. You don't have to carry it silently.",
+          "captionSha256": "f57a8a46e60d9e16aee6bf18bc79c73c44ef35773c573766cc8e52e5f7a6b049"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/closing_03.mp3",
+          "caption": "আজ কেমন লেগেছে, বিশ্বাসের কাউকে বলার কথা ভাবুন। চুপচাপ বয়ে বেড়াতে হবে না।",
+          "captionSha256": "11cc2bf27c8895fa2059b5d9e6f27f58ee7f62a39c83b2744076be8f8aa9516c"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/closing_03.mp3",
+          "caption": "Consider telling a trusted person how today felt. You don't have to carry it silently.",
+          "captionSha256": "f57a8a46e60d9e16aee6bf18bc79c73c44ef35773c573766cc8e52e5f7a6b049"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/closing_03.mp3",
+          "caption": "আজ কেমন লেগেছে, বিশ্বাসের কাউকে বলার কথা ভাবুন। চুপচাপ বয়ে বেড়াতে হবে না।",
+          "captionSha256": "11cc2bf27c8895fa2059b5d9e6f27f58ee7f62a39c83b2744076be8f8aa9516c"
+        }
+      ]
+    },
+    {
+      "audioId": "closing_05",
+      "lineId": "closing-here",
+      "category": "closing",
+      "captions": {
+        "en": "You can open the app again whenever you need the steps. Take care of yourself today.",
+        "bn": "ধাপগুলো দরকার হলে আবার অ্যাপ খুলতে পারবেন। আজ নিজের যত্ন নিন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/closing_05.mp3",
+          "caption": "You can open the app again whenever you need the steps. Take care of yourself today.",
+          "captionSha256": "0a430fc2faa197ded4c2fed771beec238f37db3ae7372e117f29958ae1da68a6"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/closing_05.mp3",
+          "caption": "ধাপগুলো দরকার হলে আবার অ্যাপ খুলতে পারবেন। আজ নিজের যত্ন নিন।",
+          "captionSha256": "0fd8db50da3f25f60a5894b212afe11860a7a138f9562fb052665f71ef1245af"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/closing_05.mp3",
+          "caption": "You can open the app again whenever you need the steps. Take care of yourself today.",
+          "captionSha256": "0a430fc2faa197ded4c2fed771beec238f37db3ae7372e117f29958ae1da68a6"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/closing_05.mp3",
+          "caption": "ধাপগুলো দরকার হলে আবার অ্যাপ খুলতে পারবেন। আজ নিজের যত্ন নিন।",
+          "captionSha256": "0fd8db50da3f25f60a5894b212afe11860a7a138f9562fb052665f71ef1245af"
+        }
+      ]
+    },
+    {
+      "audioId": "closing_06",
+      "lineId": "closing-check",
+      "category": "closing",
+      "captions": {
+        "en": "Before you go — how are you feeling now, compared to when we started?",
+        "bn": "যাওয়ার আগে — শুরুতে যেমন লাগছিল, তার তুলনায় এখন কেমন লাগছে?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/closing_06.mp3",
+          "caption": "Before you go — how are you feeling now, compared to when we started?",
+          "captionSha256": "729cb58223695abff2d480cec0d7789928b649ee4bb9f28d70348cc5515bbd18"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/closing_06.mp3",
+          "caption": "যাওয়ার আগে — শুরুতে যেমন লাগছিল, তার তুলনায় এখন কেমন লাগছে?",
+          "captionSha256": "6d89cb33240bcadcd1c463535f5869bd6cb7d5572ce4e2e90cdbcb7e8c4c3ebd"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/closing_06.mp3",
+          "caption": "Before you go — how are you feeling now, compared to when we started?",
+          "captionSha256": "729cb58223695abff2d480cec0d7789928b649ee4bb9f28d70348cc5515bbd18"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/closing_06.mp3",
+          "caption": "যাওয়ার আগে — শুরুতে যেমন লাগছিল, তার তুলনায় এখন কেমন লাগছে?",
+          "captionSha256": "6d89cb33240bcadcd1c463535f5869bd6cb7d5572ce4e2e90cdbcb7e8c4c3ebd"
+        }
+      ]
+    },
+    {
+      "audioId": "offline_back_online",
+      "lineId": "offline-back-online",
+      "category": "offline",
+      "captions": {
+        "en": "You're back online. We can talk freely again whenever you're ready.",
+        "bn": "আপনি আবার অনলাইনে এসেছেন। প্রস্তুত হলেই আবার খোলামেলা কথা বলতে পারি।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/offline_back_online.mp3",
+          "caption": "You're back online. We can talk freely again whenever you're ready.",
+          "captionSha256": "f012864966c0bb06ae32bf3d137a40105e3591a637e8fecab179ea9992b4749a"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/offline_back_online.mp3",
+          "caption": "আপনি আবার অনলাইনে এসেছেন। প্রস্তুত হলেই আবার খোলামেলা কথা বলতে পারি।",
+          "captionSha256": "da3c430c26414105ea17bf3b2a034f57937581163c441b8a008b1116d5163628"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/offline_back_online.mp3",
+          "caption": "You're back online. We can talk freely again whenever you're ready.",
+          "captionSha256": "f012864966c0bb06ae32bf3d137a40105e3591a637e8fecab179ea9992b4749a"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/offline_back_online.mp3",
+          "caption": "আপনি আবার অনলাইনে এসেছেন। প্রস্তুত হলেই আবার খোলামেলা কথা বলতে পারি।",
+          "captionSha256": "da3c430c26414105ea17bf3b2a034f57937581163c441b8a008b1116d5163628"
+        }
+      ]
+    },
+    {
+      "audioId": "mic_ask",
+      "lineId": "mic-ask",
+      "category": "system",
+      "captions": {
+        "en": "If you'd like to talk instead of type, tap the microphone and allow permission. I only listen while you hold or tap to talk — never in the background.",
+        "bn": "টাইপের বদলে কথা বলতে চাইলে মাইক্রোফোনে ট্যাপ করে অনুমতি দিন। আপনি কথা বলার জন্য চাপ দিলেই শুধু শুনি — পেছনে কখনোই নয়।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/mic_ask.mp3",
+          "caption": "If you'd like to talk instead of type, tap the microphone and allow permission. I only listen while you hold or tap to talk — never in the background.",
+          "captionSha256": "a0e4d554dd3c63b32c2f1171996ed14804ee30dc78bde820b09ac0636d4f8424"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/mic_ask.mp3",
+          "caption": "টাইপের বদলে কথা বলতে চাইলে মাইক্রোফোনে ট্যাপ করে অনুমতি দিন। আপনি কথা বলার জন্য চাপ দিলেই শুধু শুনি — পেছনে কখনোই নয়।",
+          "captionSha256": "387780120ed5bae6e1a8f6167ac4cea7b50eb38f6f9a4a5623ede3af74fd8f6d"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/mic_ask.mp3",
+          "caption": "If you'd like to talk instead of type, tap the microphone and allow permission. I only listen while you hold or tap to talk — never in the background.",
+          "captionSha256": "a0e4d554dd3c63b32c2f1171996ed14804ee30dc78bde820b09ac0636d4f8424"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/mic_ask.mp3",
+          "caption": "টাইপের বদলে কথা বলতে চাইলে মাইক্রোফোনে ট্যাপ করে অনুমতি দিন। আপনি কথা বলার জন্য চাপ দিলেই শুধু শুনি — পেছনে কখনোই নয়।",
+          "captionSha256": "387780120ed5bae6e1a8f6167ac4cea7b50eb38f6f9a4a5623ede3af74fd8f6d"
+        }
+      ]
+    },
+    {
+      "audioId": "mic_privacy",
+      "lineId": "mic-privacy",
+      "category": "system",
+      "captions": {
+        "en": "Your voice is turned into text so I can understand you. Raw audio isn't saved in this app. On some browsers, speech recognition is processed by the browser provider — you can always type instead.",
+        "bn": "আপনার কথা বোঝার জন্য কণ্ঠকে লেখায় বদলানো হয়। এই অ্যাপে কাঁচা অডিও সংরক্ষণ করা হয় না। কিছু ব্রাউজারে স্পিচ রিকগনিশন ব্রাউজার প্রদানকারী প্রসেস করে — চাইলে সবসময় টাইপও করতে পারেন।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/mic_privacy.mp3",
+          "caption": "Your voice is turned into text so I can understand you. Raw audio isn't saved in this app. On some browsers, speech recognition is processed by the browser provider — you can always type instead.",
+          "captionSha256": "6f764326fde9d9e605d863c20edc834ded99693759779a4746bebc8935cd6491"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/mic_privacy.mp3",
+          "caption": "আপনার কথা বোঝার জন্য কণ্ঠকে লেখায় বদলানো হয়। এই অ্যাপে কাঁচা অডিও সংরক্ষণ করা হয় না। কিছু ব্রাউজারে স্পিচ রিকগনিশন ব্রাউজার প্রদানকারী প্রসেস করে — চাইলে সবসময় টাইপও করতে পারেন।",
+          "captionSha256": "d46bfdfd07f5ea1a2fb151340970fc1235c9f267b39fa68f81afe542a9cf8e1f"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/mic_privacy.mp3",
+          "caption": "Your voice is turned into text so I can understand you. Raw audio isn't saved in this app. On some browsers, speech recognition is processed by the browser provider — you can always type instead.",
+          "captionSha256": "6f764326fde9d9e605d863c20edc834ded99693759779a4746bebc8935cd6491"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/mic_privacy.mp3",
+          "caption": "আপনার কথা বোঝার জন্য কণ্ঠকে লেখায় বদলানো হয়। এই অ্যাপে কাঁচা অডিও সংরক্ষণ করা হয় না। কিছু ব্রাউজারে স্পিচ রিকগনিশন ব্রাউজার প্রদানকারী প্রসেস করে — চাইলে সবসময় টাইপও করতে পারেন।",
+          "captionSha256": "d46bfdfd07f5ea1a2fb151340970fc1235c9f267b39fa68f81afe542a9cf8e1f"
+        }
+      ]
+    },
+    {
+      "audioId": "mic_denied",
+      "lineId": "mic-denied",
+      "category": "system",
+      "captions": {
+        "en": "No problem — microphone is off. We can type instead, and everything else works the same.",
+        "bn": "কোনো সমস্যা নেই — মাইক্রোফোন বন্ধ আছে। আমরা টাইপ করেই কথা বলতে পারি, বাকি সব একইভাবে চলবে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/mic_denied.mp3",
+          "caption": "No problem — microphone is off. We can type instead, and everything else works the same.",
+          "captionSha256": "807f85bd97324b6d5c41c6d4886098d7a32b10eecb99eb5968054a5d01ec1ab7"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/mic_denied.mp3",
+          "caption": "কোনো সমস্যা নেই — মাইক্রোফোন বন্ধ আছে। আমরা টাইপ করেই কথা বলতে পারি, বাকি সব একইভাবে চলবে।",
+          "captionSha256": "f664bfbe6bcc46b17e8b6ba509083f14655a468717d3a375016efca644efe7a8"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/mic_denied.mp3",
+          "caption": "No problem — microphone is off. We can type instead, and everything else works the same.",
+          "captionSha256": "807f85bd97324b6d5c41c6d4886098d7a32b10eecb99eb5968054a5d01ec1ab7"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/mic_denied.mp3",
+          "caption": "কোনো সমস্যা নেই — মাইক্রোফোন বন্ধ আছে। আমরা টাইপ করেই কথা বলতে পারি, বাকি সব একইভাবে চলবে।",
+          "captionSha256": "f664bfbe6bcc46b17e8b6ba509083f14655a468717d3a375016efca644efe7a8"
+        }
+      ]
+    },
+    {
+      "audioId": "mic_not_heard",
+      "lineId": "mic-not-heard",
+      "category": "system",
+      "captions": {
+        "en": "Sorry, I didn't catch that. Could you say it again a little closer to the phone, or type it?",
+        "bn": "দুঃখিত, শুনতে পাইনি। ফোনের একটু কাছে এসে আবার বলবেন, নাকি টাইপ করে দেবেন?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/mic_not_heard.mp3",
+          "caption": "Sorry, I didn't catch that. Could you say it again a little closer to the phone, or type it?",
+          "captionSha256": "4679d40393105cfcb0d1efe25bc87378a2a25a86a56e8edc68acd0fbcc3cdefa"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/mic_not_heard.mp3",
+          "caption": "দুঃখিত, শুনতে পাইনি। ফোনের একটু কাছে এসে আবার বলবেন, নাকি টাইপ করে দেবেন?",
+          "captionSha256": "5c8fe4a1d0b67942cb5a6ca6fc56f7d3e5046c3164bc4b0b434528fd6a35f54c"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/mic_not_heard.mp3",
+          "caption": "Sorry, I didn't catch that. Could you say it again a little closer to the phone, or type it?",
+          "captionSha256": "4679d40393105cfcb0d1efe25bc87378a2a25a86a56e8edc68acd0fbcc3cdefa"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/mic_not_heard.mp3",
+          "caption": "দুঃখিত, শুনতে পাইনি। ফোনের একটু কাছে এসে আবার বলবেন, নাকি টাইপ করে দেবেন?",
+          "captionSha256": "5c8fe4a1d0b67942cb5a6ca6fc56f7d3e5046c3164bc4b0b434528fd6a35f54c"
+        }
+      ]
+    },
+    {
+      "audioId": "switch_to_joya",
+      "lineId": "switch-to-joya",
+      "category": "system",
+      "captions": {
+        "en": "Hi, Joya here now. Same app, same calming steps — just a different companion. Shall we continue?",
+        "bn": "হাই, এখন জয়া এসেছি। একই অ্যাপ, একই শান্ত হওয়ার ধাপ — শুধু সঙ্গীটা আলাদা। আমরা চালিয়ে যাই?"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/switch_to_joya.mp3",
+          "caption": "Hi, Joya here now. Same app, same calming steps — just a different companion. Shall we continue?",
+          "captionSha256": "4ac418233209063b3f4a6149e2553b1b99b5c99413162a7be447dddb31e0d3ee"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/switch_to_joya.mp3",
+          "caption": "হাই, এখন জয়া এসেছি। একই অ্যাপ, একই শান্ত হওয়ার ধাপ — শুধু সঙ্গীটা আলাদা। আমরা চালিয়ে যাই?",
+          "captionSha256": "5d3c415104890b2ec9a5d3beeab93ac98bd9fb3ef684f92ce13df4ec002fa021"
+        }
+      ]
+    },
+    {
+      "audioId": "switch_to_joy",
+      "lineId": "switch-to-joy",
+      "category": "system",
+      "captions": {
+        "en": "Hi, Joy here now. Same app, same calming steps — just a different companion. Shall we continue?",
+        "bn": "হাই, এখন জয় এসেছি। একই অ্যাপ, একই শান্ত হওয়ার ধাপ — শুধু সঙ্গীটা আলাদা। আমরা চালিয়ে যাই?"
+      },
+      "outputs": [
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/switch_to_joy.mp3",
+          "caption": "Hi, Joy here now. Same app, same calming steps — just a different companion. Shall we continue?",
+          "captionSha256": "680b0dbc8959105cf5ae22f3545acc8bc434a7b261594404cec2938a29307593"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/switch_to_joy.mp3",
+          "caption": "হাই, এখন জয় এসেছি। একই অ্যাপ, একই শান্ত হওয়ার ধাপ — শুধু সঙ্গীটা আলাদা। আমরা চালিয়ে যাই?",
+          "captionSha256": "6539b2fc3b033b23160435641b738416ff944970842ef1e4c714a4b933972d86"
+        }
+      ]
+    },
+    {
+      "audioId": "switch_language_bn",
+      "lineId": "switch-language-bn",
+      "category": "system",
+      "captions": {
+        "en": "Okay, I'll speak in Bangla now.",
+        "bn": "ঠিক আছে, এখন থেকে বাংলায় কথা বলব।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/switch_language_bn.mp3",
+          "caption": "ঠিক আছে, এখন থেকে বাংলায় কথা বলব।",
+          "captionSha256": "c49cab00bd463007ed1d9c8e08c54d672ca38ce8a6a0ba5f862b80ef2440abbf"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/switch_language_bn.mp3",
+          "caption": "ঠিক আছে, এখন থেকে বাংলায় কথা বলব।",
+          "captionSha256": "c49cab00bd463007ed1d9c8e08c54d672ca38ce8a6a0ba5f862b80ef2440abbf"
+        }
+      ]
+    },
+    {
+      "audioId": "switch_language_en",
+      "lineId": "switch-language-en",
+      "category": "system",
+      "captions": {
+        "en": "Okay, I'll speak in English now.",
+        "bn": "ঠিক আছে, এখন থেকে ইংরেজিতে কথা বলব।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/switch_language_en.mp3",
+          "caption": "Okay, I'll speak in English now.",
+          "captionSha256": "60588f55fb29c517e29b81fef032e12f84bb13eb894687040a815a8361563dbe"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/switch_language_en.mp3",
+          "caption": "Okay, I'll speak in English now.",
+          "captionSha256": "60588f55fb29c517e29b81fef032e12f84bb13eb894687040a815a8361563dbe"
+        }
+      ]
+    },
+    {
+      "audioId": "switch_anytime",
+      "lineId": "switch-anytime",
+      "category": "system",
+      "captions": {
+        "en": "You can switch between Joya and Joy, or between English and Bangla, anytime in settings — whatever feels most comfortable.",
+        "bn": "সেটিংস থেকে যেকোনো সময় জয়া আর জয়ের মধ্যে, বা ইংরেজি আর বাংলার মধ্যে বদলাতে পারেন — যেটা সবচেয়ে আরাম লাগে।"
+      },
+      "outputs": [
+        {
+          "companion": "joya",
+          "lang": "en",
+          "voice": "en-US-AriaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/en/switch_anytime.mp3",
+          "caption": "You can switch between Joya and Joy, or between English and Bangla, anytime in settings — whatever feels most comfortable.",
+          "captionSha256": "a6e4c946f4adf0dd5713f2c26601c6aa822b2fa334832b4596806a053d0253b2"
+        },
+        {
+          "companion": "joya",
+          "lang": "bn",
+          "voice": "bn-BD-NabanitaNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joya/bn/switch_anytime.mp3",
+          "caption": "সেটিংস থেকে যেকোনো সময় জয়া আর জয়ের মধ্যে, বা ইংরেজি আর বাংলার মধ্যে বদলাতে পারেন — যেটা সবচেয়ে আরাম লাগে।",
+          "captionSha256": "0f8d04b82835024665c421b7a529fc909ceff705f2c218711b40356807eceb2d"
+        },
+        {
+          "companion": "joy",
+          "lang": "en",
+          "voice": "en-US-AndrewNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/en/switch_anytime.mp3",
+          "caption": "You can switch between Joya and Joy, or between English and Bangla, anytime in settings — whatever feels most comfortable.",
+          "captionSha256": "a6e4c946f4adf0dd5713f2c26601c6aa822b2fa334832b4596806a053d0253b2"
+        },
+        {
+          "companion": "joy",
+          "lang": "bn",
+          "voice": "bn-BD-PradeepNeural",
+          "rate": "0%",
+          "pitch": "0Hz",
+          "path": "public/companion/audio/joy/bn/switch_anytime.mp3",
+          "caption": "সেটিংস থেকে যেকোনো সময় জয়া আর জয়ের মধ্যে, বা ইংরেজি আর বাংলার মধ্যে বদলাতে পারেন — যেটা সবচেয়ে আরাম লাগে।",
+          "captionSha256": "0f8d04b82835024665c421b7a529fc909ceff705f2c218711b40356807eceb2d"
+        }
+      ]
+    }
+  ],
+  "legacy": [
+    {
+      "path": "public/companion/audio/joy-bn-crisis.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joy-bn-greeting.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joy-bn-panic-guide.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joy-en-crisis.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joy-en-greeting.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joy-en-panic-guide.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joya-bn-crisis.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joya-bn-greeting.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joya-bn-panic-guide.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joya-en-crisis.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joya-en-greeting.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    },
+    {
+      "path": "public/companion/audio/joya-en-panic-guide.mp3",
+      "reason": "Legacy fixedAudio fallback still referenced by CompanionPrototype/offlinePack; excluded from the 252-line manifest and not regenerated."
+    }
+  ]
+}

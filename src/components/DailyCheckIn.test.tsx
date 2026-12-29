@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import DailyCheckIn from './DailyCheckIn';
+import { EGO_STATES } from '../lib/checkin';
 import { readLocalCheckIns } from '../lib/checkinStorage';
 import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 
@@ -47,6 +48,48 @@ describe('DailyCheckIn', () => {
     const saved = await readLocalCheckIns(null);
     expect(saved).toHaveLength(1);
     expect(saved[0].time.activities).toBe(0.5);
+  });
+
+  it('links each egogram question group to its help text', () => {
+    localStorage.setItem('psw_checkin_learned_guest', '1');
+    render(<DailyCheckIn />);
+
+    const groups = screen.getAllByRole('radiogroup');
+    expect(groups).toHaveLength(5);
+
+    const helpIds = groups.map((group) =>
+      group.getAttribute('aria-describedby'),
+    );
+    expect(helpIds.every(Boolean)).toBe(true);
+    expect(new Set(helpIds).size).toBe(5);
+
+    const helpTexts = helpIds.map((id) => {
+      const help = document.getElementById(id!);
+      expect(help).not.toBeNull();
+      expect(help).toHaveAttribute('hidden');
+      return help!.textContent;
+    });
+    expect(new Set(helpTexts)).toEqual(
+      new Set(EGO_STATES.map((state) => state.plain.en)),
+    );
+
+    const toggle = screen.getByRole('button', {
+      name: `(${EGO_STATES[0].id} ?)`,
+    });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls');
+    const controlledHelp = document.getElementById(
+      toggle.getAttribute('aria-controls')!,
+    );
+    expect(controlledHelp).toHaveTextContent(EGO_STATES[0].plain.en);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(controlledHelp).not.toHaveAttribute('hidden');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(controlledHelp).toHaveAttribute('hidden');
   });
 
   it('report tab is honest when empty and offers periods + CSV', async () => {
