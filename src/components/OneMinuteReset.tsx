@@ -14,6 +14,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
+import { gentleHaptic } from '../lib/comfortPrefs';
 
 type Stage = 'intro' | 'shoulders' | 'breath' | 'cold' | 'feet' | 'done';
 type BreathPhase = 'in' | 'out';
@@ -35,11 +36,10 @@ const STEP_TEXT: Record<
 };
 
 function vibrate() {
-  try {
-    navigator.vibrate?.(30);
-  } catch {
-    // Vibration is a nicety only; never let it break the reset.
-  }
+  // #197: opt-in only — gentleHaptic is a no-op unless the user
+  // enabled "Gentle vibration" in Settings (default off), and only
+  // ever uses the specified step-complete pattern.
+  gentleHaptic('stepComplete');
 }
 
 function prefersReducedMotion(): boolean {

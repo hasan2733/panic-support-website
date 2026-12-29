@@ -684,6 +684,13 @@ export default function Dashboard({
                         ? '—'
                         : tile.value}
                   </span>
+                  {/* #282: render the warm empty-state hint (e.g. first
+                      check-in) instead of leaving the tile bare. */}
+                  {tile.hint && !loading && !loadError && (
+                    <span className="mt-1 block text-xs leading-relaxed text-glow-300">
+                      {tile.hint}
+                    </span>
+                  )}
                   <span className="mt-1 flex items-center gap-1 text-xs text-mist-300">
                     {tile.done && !loading && (
                       <IconCheck className="h-3.5 w-3.5 text-glow-300" />
@@ -708,7 +715,7 @@ export default function Dashboard({
                     loadError
                       ? tr('could not load', 'লোড করা যায়নি')
                       : tile.value
-                  }`}
+                  }${tile.hint && !loadError ? `. ${tile.hint}` : ''}`}
                   className={`${className} press-feedback hover:border-glow-400/40`}
                 >
                   {content}
