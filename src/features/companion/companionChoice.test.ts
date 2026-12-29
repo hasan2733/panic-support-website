@@ -68,6 +68,8 @@ describe('companion prefs', () => {
       avatar3d: true,
       replyLanguage: 'rb' as const,
       liveMic: true,
+      aiSending: true,
+      aiConsentSeen: true,
     };
     writeCompanionPrefs(prefs, 'uid-2');
     expect(companionPrefsStorageKey('uid-2')).toBe('psw_companion_prefs_uid-2');

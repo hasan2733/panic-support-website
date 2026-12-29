@@ -53,10 +53,14 @@
 import { getKeylessModelId, resolveKeylessModel } from '../../lib/chatProvider';
 import {
   buildKeylessChatRequest,
+  guardStreamedReply,
   type ChatApiMessage,
 } from '../../lib/chatRequest';
+import { readChatStream } from '../../lib/chatStream';
 import { isFaithChoice } from '../../lib/faithChoice';
 import {
+  KEYLESS_FIRST_RESPONSE_TIMEOUT_MS,
+  KEYLESS_STREAM_IDLE_TIMEOUT_MS,
   buildKeylessFallbackChain,
   runKeylessAutoRoute,
 } from '../../lib/keylessAutoRoute';
@@ -70,6 +74,7 @@ import { detectTheme } from '../../lib/offlineGuideText';
 import { guardNumbers, retrieveChunks } from './rag';
 import type { DayJourneyChatContext } from './dayJourney';
 import { SCRIPT_LINES } from './scriptLibrary';
+import { splitReplySentences } from './sentenceStream';
 
 /** Language the companion replies in: English, Bangla script
  *  (আপনি), or Roman Bangla (apni). Detected from the user's own
@@ -114,6 +119,27 @@ export interface CompanionTurnInput {
   signal?: AbortSignal;
   /** Low-data: local-first friend turn, zero LLM/corpus fetch. */
   lowData?: boolean;
+  /** AI consent / Settings toggle. False = never call a provider;
+   *  reply locally (app library + on-device coach) instead. */
+  aiSending?: boolean;
+  /**
+   * Stream guarded complete sentences as they arrive. The first
+   * sentence may be spoken while later sentences are still being
+   * generated. Never used for crisis/medical/panic-guide routes.
+   */
+  onSentence?: (sentence: string, info: { index: number }) => void;
+  /** Route/expression known before generation, so the avatar and
+   *  captions can settle while the first sentence streams. */
+  onMeta?: (meta: CompanionStreamMeta) => void;
+}
+
+export interface CompanionStreamMeta {
+  source: CompanionTurnResult['source'];
+  mode: CompanionTurnResult['mode'];
+  expression: 'neutral' | 'smile' | 'concerned';
+  emotion: NonNullable<CompanionTurnResult['emotion']>;
+  replyLanguage: ReplyLanguage;
+  stage: CbtStage;
 }
 
 export interface CompanionTurnResult {
@@ -1748,6 +1774,120 @@ async function attemptModel(
 }
 
 /**
+ * One streamed keyless attempt. Emits guarded complete sentences as
+ * they arrive (via `emit`) while returning the full reply at the
+ * end. A provider that ignores `stream: true` still works: its JSON
+ * body is parsed, then its sentences are emitted at once.
+ *
+ * If the stream dies after at least one sentence was already
+ * released, the attempt throws an `AbortError` so the fallback chain
+ * stops instead of starting a second, different reply. The caller
+ * then keeps the released prefix.
+ */
+async function attemptModelStreaming(
+  model: Parameters<typeof buildKeylessChatRequest>[0],
+  messages: ChatApiMessage[],
+  signal: AbortSignal | undefined,
+  maxTokens: number,
+  deadline: number,
+  emit: (sentence: string, index: number) => void,
+  acceptGuarded: (guardedPrefix: string) => boolean,
+  sanitize: (partial: string) => string,
+): Promise<string> {
+  const controller = new AbortController();
+  let firstTimer: ReturnType<typeof setTimeout> | null = setTimeout(
+    () => controller.abort(),
+    Math.max(
+      1,
+      Math.min(KEYLESS_FIRST_RESPONSE_TIMEOUT_MS, deadline - Date.now()),
+    ),
+  );
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const armIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(
+      () => controller.abort(),
+      Math.max(
+        1,
+        Math.min(KEYLESS_STREAM_IDLE_TIMEOUT_MS, deadline - Date.now()),
+      ),
+    );
+  };
+  const onCallerAbort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener('abort', onCallerAbort, { once: true });
+
+  let released = '';
+  let index = 0;
+  const release = (full: string) => {
+    // Full output guards (numbers, register, safety) run on every
+    // complete-sentence prefix, not only at the end: a sentence must
+    // never be spoken before it passes the same gates as the reply.
+    const guarded = sanitize(guardStreamedReply(full));
+    if (!guarded.startsWith(released) || guarded.length <= released.length)
+      return;
+    // Hold the first sentence until the complete guarded prefix
+    // passes the same language/anti-repeat gates as the final reply.
+    if (!acceptGuarded(guarded)) return;
+    released = guarded;
+    for (const sentence of splitReplySentences(guarded).slice(index)) {
+      emit(sentence, index);
+      index += 1;
+    }
+  };
+
+  try {
+    const { url, init } = buildKeylessChatRequest(
+      model,
+      messages,
+      maxTokens,
+      true,
+    );
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    if (!res.ok) throw new Error(`keyless model unavailable (${res.status})`);
+    if (firstTimer) clearTimeout(firstTimer);
+    firstTimer = null;
+    armIdle();
+    const contentType = res.headers?.get?.('content-type') ?? '';
+    if (res.body && contentType.includes('text/event-stream')) {
+      const full = await readChatStream(res.body, {
+        signal: controller.signal,
+        onText: (soFar) => {
+          armIdle();
+          release(soFar);
+        },
+        onActivity: armIdle,
+      });
+      release(full);
+      return full;
+    }
+    const text = await readReplyText(res);
+    release(text);
+    return text;
+  } catch (error) {
+    const aborted =
+      typeof error === 'object' &&
+      error !== null &&
+      (error as { name?: unknown }).name === 'AbortError';
+    if (released && !signal?.aborted) {
+      // Keep the safe prefix the person already heard; never append a
+      // different fallback reply to it, whatever the provider error.
+      throw new DOMException('stream committed', 'AbortError');
+    }
+    if (aborted && !signal?.aborted) {
+      const timeoutError = new Error('keyless model timed out');
+      (timeoutError as { cause?: unknown }).cause = error;
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    if (firstTimer) clearTimeout(firstTimer);
+    if (idleTimer) clearTimeout(idleTimer);
+    signal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
+/**
  * Output guard for generated text: the shared safety guard, then
  * the RAG numbers guard (only 999 and 09612-119911 may survive as
  * phone-like numbers). A guard failure keeps the safety-guarded
@@ -1823,6 +1963,27 @@ const ROMAN_PANIC_GUIDE = [
   'Ekhon kemon lagche — ektu shohoj, eki rokom, naki aro kharap? Jekono uttori thik ache, ete porer dhapta eksathe thik korte subidha hobe.',
   'Sharirik lokkhoner mane ami bolte pari na. Buke betha ba chap, shashkoshto, oggan hoye jawa, othoba notun, gurutoro ba shabhabiker cheye alada lokkhon thakle panic dhore na niye prothome 999-e call korun ba joruri jotno nin.',
 ];
+
+function streamMeta(
+  result: CompanionTurnResult,
+  lang: ReplyLanguage,
+  stage: CbtStage,
+): CompanionStreamMeta {
+  return {
+    source: result.source,
+    mode: result.mode,
+    expression: result.expression,
+    emotion:
+      result.emotion ??
+      (result.expression === 'concerned'
+        ? 'concerned'
+        : result.expression === 'smile'
+          ? 'warm'
+          : 'calm'),
+    replyLanguage: result.replyLanguage ?? lang,
+    stage: result.stage ?? stage,
+  };
+}
 
 async function runCompanionTurnInner(
   input: CompanionTurnInput,
@@ -2014,7 +2175,12 @@ async function runCompanionTurnInner(
   // 3. Friend mode: safety bypass done -> retrieve -> generative
   //    reply -> guards -> emotion/expression for voice + avatar.
   const distressed = classification.tier === 'distress';
-  if (input.lowData) return localCoachReply(effectiveInput, 'friend', lang, stage);
+  const expression = distressed || stage === 'settle' ? 'concerned' : 'smile';
+  if (input.lowData) {
+    const local = localCoachReply(effectiveInput, 'friend', lang, stage);
+    input.onMeta?.(streamMeta(local, lang, stage));
+    return local;
+  }
   let hits: RagHit[];
   try {
     hits = await retrieve(effectiveInput, 4, lang, stage);
@@ -2082,7 +2248,20 @@ async function runCompanionTurnInner(
       };
     }
     hits = hits.filter((h) => !h.chunk.faith_gated);
-    if (!hits.length) return localCoachReply(effectiveInput, 'friend', lang, stage);
+    if (!hits.length)
+      return localCoachReply(effectiveInput, 'friend', lang, stage);
+  }
+
+  // AI consent declined / Settings OFF: never call a provider. The
+  // app library extract still answers info questions on device; every
+  // other shape uses the on-device coach.
+  if (input.aiSending === false) {
+    const local =
+      stage === 'info'
+        ? extractiveReply(effectiveInput, hits, lang)
+        : localCoachReply(effectiveInput, 'friend', lang, stage);
+    input.onMeta?.(streamMeta(local, lang, stage));
+    return local;
   }
 
   // Honest offline: info questions get the cited extract; every
@@ -2098,6 +2277,34 @@ async function runCompanionTurnInner(
     resolveKeylessModel(getKeylessModelId()),
   ).slice(0, MAX_CHAIN_MODELS);
 
+  const corpusLang = lang === 'rb' ? 'bn' : lang;
+  const sameLang = hits.filter((h) => h.chunk.language === corpusLang);
+  const citations = citationsOf(
+    (sameLang.length ? sameLang : hits).slice(0, 3),
+  );
+  const success = (reply: string): CompanionTurnResult => ({
+    reply,
+    mode: 'friend',
+    expression,
+    source: 'rag-llm',
+    citations,
+  });
+  input.onMeta?.({
+    source: 'rag-llm',
+    mode: 'friend',
+    expression,
+    emotion: expression === 'concerned' ? 'concerned' : 'warm',
+    replyLanguage: lang,
+    stage,
+  });
+
+  const streamedSentences: string[] = [];
+  const streaming = Boolean(input.onSentence);
+  const acceptGuarded = (prefix: string) =>
+    replyLanguageOk(prefix, lang) &&
+    !replyTooSimilar(prefix, input.history) &&
+    !resuggestsBannedStep(prefix, ctx);
+
   let generated = '';
   const turnDeadline = Date.now() + TOTAL_TURN_BUDGET_MS;
   try {
@@ -2105,13 +2312,27 @@ async function runCompanionTurnInner(
       chain,
       offlineModel: resolveKeylessModel('local:cbt-coach'),
       attempt: (model) =>
-        attemptModel(
-          model,
-          messages,
-          input.signal,
-          stage === 'plan' ? MAX_TOKENS_PLAN : MAX_TOKENS,
-          turnDeadline,
-        ),
+        streaming
+          ? attemptModelStreaming(
+              model,
+              messages,
+              input.signal,
+              stage === 'plan' ? MAX_TOKENS_PLAN : MAX_TOKENS,
+              turnDeadline,
+              (sentence, index) => {
+                streamedSentences.push(sentence);
+                input.onSentence?.(sentence, { index });
+              },
+              acceptGuarded,
+              (partial) => guardGenerated(partial, lang),
+            )
+          : attemptModel(
+              model,
+              messages,
+              input.signal,
+              stage === 'plan' ? MAX_TOKENS_PLAN : MAX_TOKENS,
+              turnDeadline,
+            ),
       offlineReply: () => '',
     });
     if (!result.usedOffline) generated = result.reply;
@@ -2121,6 +2342,12 @@ async function runCompanionTurnInner(
       error !== null &&
       (error as { name?: unknown }).name === 'AbortError'
     ) {
+      if (input.signal?.aborted) return offlineFixedReply(effectiveInput, lang);
+      // The stream died after a safe sentence was already released:
+      // keep that prefix instead of speaking a different reply.
+      if (streamedSentences.length) {
+        return success(streamedSentences.join(' '));
+      }
       return offlineFixedReply(effectiveInput, lang);
     }
     generated = '';
@@ -2145,15 +2372,7 @@ async function runCompanionTurnInner(
   ) {
     return fallback('friend');
   }
-  const corpusLang = lang === 'rb' ? 'bn' : lang;
-  const sameLang = hits.filter((h) => h.chunk.language === corpusLang);
-  return {
-    reply: guarded,
-    mode: 'friend',
-    expression: distressed || stage === 'settle' ? 'concerned' : 'smile',
-    source: 'rag-llm',
-    citations: citationsOf((sameLang.length ? sameLang : hits).slice(0, 3)),
-  };
+  return success(guarded);
 }
 
 /**

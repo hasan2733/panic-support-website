@@ -217,3 +217,57 @@ for (const lang of ['en', 'bn'] as Lang[]) {
     });
   });
 }
+
+/*
+ * First-send AI consent + provenance proof. Network is blocked, so
+ * declining must still produce a complete on-device reply: no dead
+ * end, and the transcript labels it honestly as on device.
+ */
+for (const lang of ['en', 'bn'] as Lang[]) {
+  test.describe(`companion consent proof ${lang}`, () => {
+    test.use({ locale: lang === 'bn' ? 'bn-BD' : 'en-US' });
+
+    test(`consent before AI, then on-device reply ${lang}`, async ({
+      page,
+    }, testInfo) => {
+      await openCompanion(page, lang);
+      await chooseCompanion(page, lang);
+
+      const box = page.locator('textarea:visible').first();
+      await box.fill(
+        lang === 'bn'
+          ? 'উদ্বেগ হলে গ্রাউন্ডিং কীভাবে সাহায্য করে?'
+          : 'How can grounding help when I feel anxious?',
+      );
+      await page
+        .getByRole('button', { name: lang === 'bn' ? 'পাঠান' : 'Send' })
+        .click();
+
+      await expect(page.locator('#cp-ai-consent-title')).toBeVisible({
+        timeout: 8_000,
+      });
+      expect(await visible999(page)).toBe(1);
+      expect(await hasHorizontalOverflow(page)).toBe(false);
+      await capture(page, testInfo, `companion-ai-consent-${lang}`);
+
+      await page
+        .getByRole('button', {
+          name:
+            lang === 'bn'
+              ? 'উত্তর এই ডিভাইসেই রাখুন'
+              : 'Keep replies on this device',
+        })
+        .click();
+
+      await expect(
+        page.getByText(
+          lang === 'bn' ? 'ডিভাইসেই তৈরি উত্তর' : 'On-device reply',
+        ),
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator('#cp-ai-consent-title')).toHaveCount(0);
+      expect(await visible999(page)).toBe(1);
+      expect(await hasHorizontalOverflow(page)).toBe(false);
+      await capture(page, testInfo, `companion-on-device-${lang}`);
+    });
+  });
+}

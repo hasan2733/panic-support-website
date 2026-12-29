@@ -130,14 +130,14 @@ export const HELP_SECTIONS: HelpSectionContent[] = [
       en: [
         'Your choice of Joya or Joy and your companion settings are saved only on this device, separately for guest use and for each account. They are not synced to your account, are not included in backups, and signing out or deleting your data removes them. Your language choice is saved on this device and, if you are signed in, synced to your account so it follows you; the reply language is also told to the AI service so it can answer in that language.',
         'Conversations with the companion are for this session only. The app does not save a transcript of this chat.',
-        'To write a reply, the app may send your current message, up to the last eight messages of this conversation, short notes about what you have mentioned in this chat (for example body sensations or steps you tried), the reply language, and short excerpts from this app\'s public library to external AI services (such as LLM7 or Pollinations) that generate the reply. If one service cannot answer, another may be tried with the same text. Your name, account details, companion choice and faith choice are not included. Fixed calming, crisis, medical and faith-based replies are prepared on this device and are not sent, and those exchanges are also left out of the history sent later.',
+        "To write a reply, the app may send your current message, up to the last twelve messages of this conversation, short notes about what you have mentioned in this chat (for example body sensations or steps you tried), the reply language, and short excerpts from this app's public library to external AI services (such as LLM7 or Pollinations) that generate the reply. If one service cannot answer, another may be tried with the same text. Your name, account details, companion choice and faith choice are not included. Fixed calming, crisis, medical and faith-based replies are prepared on this device and are not sent, and those exchanges are also left out of the history sent later.",
         'Your journal, check-ins, and other personal records in this app are not used by the companion and are not part of its library.',
         'Please avoid sharing passwords, financial details, or other sensitive information in chat.',
       ],
       bn: [
         'জয়া বা জয়ের পছন্দ আর সঙ্গীর সেটিংস শুধু এই ডিভাইসেই সংরক্ষিত থাকে — গেস্ট ব্যবহার আর প্রতিটি অ্যাকাউন্টের জন্য আলাদাভাবে। এগুলো আপনার অ্যাকাউন্টে সিঙ্ক হয় না, ব্যাকআপেও থাকে না, আর সাইন আউট করলে বা তথ্য মুছে ফেললে এগুলোও মুছে যায়। আপনার ভাষার পছন্দ এই ডিভাইসে থাকে এবং আপনি সাইন ইন করা থাকলে অ্যাকাউন্টেও সিঙ্ক হয়, যাতে অন্য ডিভাইসেও একই ভাষা থাকে; উত্তর কোন ভাষায় হবে, তা এআই সেবাকেও জানানো হয় যাতে সে সেই ভাষাতেই উত্তর দিতে পারে।',
         'সঙ্গীর সঙ্গে কথোপকথন শুধু এই সেশনের জন্য। এই অ্যাপ এই চ্যাটের কোনো লিখিত রেকর্ড সংরক্ষণ করে না।',
-        'উত্তর লেখার জন্য অ্যাপ আপনার বর্তমান বার্তা, এই কথোপকথনের শেষ আটটি পর্যন্ত বার্তা, এই চ্যাটে আপনি যা উল্লেখ করেছেন তার ছোট নোট (যেমন শরীরের অনুভূতি বা আপনি যে পদক্ষেপ চেষ্টা করেছেন), উত্তরের ভাষা, আর এই অ্যাপের পাবলিক লাইব্রেরির ছোট ছোট অংশ উত্তর তৈরি করা বাইরের এআই সেবাগুলোর (যেমন LLM7 বা Pollinations) কাছে পাঠাতে পারে। একটি সেবা উত্তর দিতে না পারলে একই লেখা অন্য সেবার কাছেও যেতে পারে। আপনার নাম, অ্যাকাউন্টের তথ্য, সঙ্গীর পছন্দ আর বিশ্বাসের পছন্দ এর সঙ্গে পাঠানো হয় না। নির্দিষ্ট শান্ত করার, সংকটের, চিকিৎসা-জরুরি আর বিশ্বাসভিত্তিক উত্তর এই ডিভাইসেই তৈরি হয়, পাঠানো হয় না; পরে পাঠানো ইতিহাস থেকেও সেই কথোপকথনগুলো বাদ থাকে।',
+        'উত্তর লেখার জন্য অ্যাপ আপনার বর্তমান বার্তা, এই কথোপকথনের শেষ বারোটি পর্যন্ত বার্তা, এই চ্যাটে আপনি যা উল্লেখ করেছেন তার ছোট নোট (যেমন শরীরের অনুভূতি বা আপনি যে পদক্ষেপ চেষ্টা করেছেন), উত্তরের ভাষা, আর এই অ্যাপের পাবলিক লাইব্রেরির ছোট ছোট অংশ উত্তর তৈরি করা বাইরের এআই সেবাগুলোর (যেমন LLM7 বা Pollinations) কাছে পাঠাতে পারে। একটি সেবা উত্তর দিতে না পারলে একই লেখা অন্য সেবার কাছেও যেতে পারে। আপনার নাম, অ্যাকাউন্টের তথ্য, সঙ্গীর পছন্দ আর বিশ্বাসের পছন্দ এর সঙ্গে পাঠানো হয় না। নির্দিষ্ট শান্ত করার, সংকটের, চিকিৎসা-জরুরি আর বিশ্বাসভিত্তিক উত্তর এই ডিভাইসেই তৈরি হয়, পাঠানো হয় না; পরে পাঠানো ইতিহাস থেকেও সেই কথোপকথনগুলো বাদ থাকে।',
         'এই অ্যাপে আপনার জার্নাল, চেক-ইন আর অন্যান্য ব্যক্তিগত রেকর্ড সঙ্গী ব্যবহার করে না, আর সেগুলো এর লাইব্রেরির অংশও নয়।',
         'অনুগ্রহ করে চ্যাটে পাসওয়ার্ড, আর্থিক তথ্য বা অন্য সংবেদনশীল তথ্য দেবেন না।',
       ],
@@ -175,12 +175,12 @@ export const HELP_SECTIONS: HelpSectionContent[] = [
     },
     body: {
       en: [
-        'Voice input is optional and only starts after you allow it. The microphone listens only while you press the talk button.',
-        'Voice input uses your browser\'s speech recognition. In most browsers (including Chrome) your voice is sent to the browser maker — in Chrome, to Google — to turn it into text; it does not stay only on your phone. This app does not record or store your voice, and you will see and can edit the text before anything is sent. We remember this choice on this device for this account; you can withdraw it any time in the companion settings.',
+        'Voice input is optional and only starts after you allow it. The microphone listens only after you tap or hold the talk button, and stops when you tap again, after a short silence, or after 30 seconds.',
+        "Voice input uses your browser's speech recognition. In most browsers (including Chrome) your voice is sent to the browser maker — in Chrome, to Google — to turn it into text; it does not stay only on your phone. This app does not record or store your voice, and you will see and can edit the text before anything is sent. We remember this choice on this device for this account; you can withdraw it any time in the companion settings.",
         'You can always type instead. Typing avoids the microphone and browser speech recognition.',
       ],
       bn: [
-        'ভয়েস ইনপুট ঐচ্ছিক এবং আপনি অনুমতি দেওয়ার পরই কেবল শুরু হয়। আপনি কথা বলার বোতাম চাপলেই কেবল মাইক্রোফোন শোনে।',
+        'ভয়েস ইনপুট ঐচ্ছিক এবং আপনি অনুমতি দেওয়ার পরই কেবল শুরু হয়। আপনি কথা বলার বোতামে ট্যাপ বা চেপে ধরলেই মাইক্রোফোন শোনে, আর আবার ট্যাপ করলে, কিছুক্ষণ নীরবতা থাকলে, বা ৩০ সেকেন্ড পর থামে।',
         'ভয়েস ইনপুটে আপনার ব্রাউজারের স্পিচ রিকগনিশন ব্যবহার হয়। বেশিরভাগ ব্রাউজারে (Chrome-সহ) আপনার কণ্ঠ লেখায় রূপান্তরের জন্য ব্রাউজার নির্মাতার কাছে পাঠানো হয় — Chrome-এ Google-এর কাছে; এটি শুধু আপনার ফোনেই থাকে না। এই অ্যাপ আপনার কণ্ঠ রেকর্ড বা সংরক্ষণ করে না, আর কিছু পাঠানোর আগে আপনি লেখাটি দেখে বদলাতে পারবেন। এই অ্যাকাউন্টের জন্য এই পছন্দটি এই ডিভাইসে মনে রাখা হবে; সঙ্গীর সেটিংস থেকে যেকোনো সময় আপনি এটি তুলে নিতে পারবেন।',
         'আপনি সবসময় টাইপ করে লিখতে পারেন। টাইপ করলে মাইক্রোফোন আর ব্রাউজারের স্পিচ রিকগনিশন ব্যবহার হয় না।',
       ],
@@ -196,7 +196,7 @@ export const HELP_SECTIONS: HelpSectionContent[] = [
     body: {
       en: [
         'Joya and Joy speak with computer-generated voices. They are not recordings of real people.',
-        'Fixed calming lines are prepared in advance and play from the app. Other replies are spoken by a voice on your device when one is available; some device voices are online voices provided by your browser maker, which means the reply text is sent to them to be spoken. If your device has no voice for the reply language, the reply text may be sent to Google Translate to be spoken — only if you turn on Online voice in controls (it is off by default, and crisis and medical replies never use it). The Google voice is a single female voice, not Joya or Joy\'s own voice, and it is an unofficial route. You can keep online voices off and read captions instead; fixed lines still play.',
+        "Fixed calming lines are prepared in advance and play from the app. Other replies are spoken by a voice on your device when one is available; some device voices are online voices provided by your browser maker, which means the reply text is sent to them to be spoken. If your device has no voice for the reply language, the reply text may be sent to Google Translate to be spoken — only if you turn on Online voice in controls (it is off by default, and crisis and medical replies never use it). The Google voice is a single female voice, not Joya or Joy's own voice, and it is an unofficial route. You can keep online voices off and read captions instead; fixed lines still play.",
         'Bangla replies are never spoken in an English voice. If no Bangla voice route is available, they are shown as text with captions. Low data also stops online voices and voice-line downloads; replies stay as text.',
         'You can mute the voice and read captions instead at any time.',
       ],
@@ -354,14 +354,25 @@ export const HELP_FAQ: HelpFaqContent[] = [
     },
   },
   {
+    id: 'ai_off',
+    q: {
+      en: 'Can I stop my text going to an AI service?',
+      bn: 'আমার লেখা এআই সেবার কাছে যাওয়া বন্ধ করতে পারি?',
+    },
+    a: {
+      en: 'Yes. Turn off AI replies in controls (it is also asked once before your first friend reply). Friend replies are then written on this device. Crisis, medical and calming scripts always stay on device either way, and calling 999 still works.',
+      bn: 'হ্যাঁ। নিয়ন্ত্রণ থেকে এআই উত্তর বন্ধ করুন (প্রথম বন্ধুর উত্তর দেওয়ার আগেও একবার জিজ্ঞেস করা হয়)। তখন বন্ধুর উত্তর এই ডিভাইসেই লেখা হয়। সংকট, চিকিৎসা-জরুরি আর শান্ত করার স্ক্রিপ্ট দুই ক্ষেত্রেই ডিভাইসেই থাকে, আর ৯৯৯-এ কল সবসময় কাজ করে।',
+    },
+  },
+  {
     id: 'mic_privacy',
     q: {
       en: 'What happens to my voice if I use the microphone?',
       bn: 'মাইক্রোফোন ব্যবহার করলে আমার কণ্ঠের কী হয়?',
     },
     a: {
-      en: 'The microphone only listens while you press the talk button. In Chrome, your voice is sent to Google to turn it into text. This app does not record or store your voice. You can always type instead.',
-      bn: 'আপনি কথা বলার বোতাম চাপলেই কেবল মাইক্রোফোন শোনে। Chrome-এ আপনার কণ্ঠ লেখায় রূপান্তরের জন্য Google-এর কাছে পাঠানো হয়। এই অ্যাপ আপনার কণ্ঠ রেকর্ড বা সংরক্ষণ করে না। আপনি সবসময় টাইপ করে লিখতে পারেন।',
+      en: 'The microphone only listens after you tap or hold the talk button, and stops when you tap again, after a short silence, or after 30 seconds. In Chrome, your voice is sent to Google to turn it into text. This app does not record or store your voice. You can always type instead.',
+      bn: 'আপনি কথা বলার বোতামে ট্যাপ বা চেপে ধরলেই মাইক্রোফোন শোনে, আর আবার ট্যাপ করলে, কিছুক্ষণ নীরবতা থাকলে, বা ৩০ সেকেন্ড পর থামে। Chrome-এ আপনার কণ্ঠ লেখায় রূপান্তরের জন্য Google-এর কাছে পাঠানো হয়। এই অ্যাপ আপনার কণ্ঠ রেকর্ড বা সংরক্ষণ করে না। আপনি সবসময় টাইপ করে লিখতে পারেন।',
     },
   },
   {

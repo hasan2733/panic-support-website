@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../../context/AuthContext';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import CompanionPrototype from './CompanionPrototype';
+import { AI_CONSENT_COPY } from './aiConsent';
 import { COMPANIONS } from './companionTypes';
 import { SCRIPT_LINES, lineText } from './scriptLibrary';
 import {
@@ -23,7 +24,21 @@ vi.mock('./turnEngine', async (importOriginal) => {
   };
 });
 
-function renderPanel() {
+function renderPanel(opts: { seedAiConsent?: boolean } = {}) {
+  // These suites exercise the panel after consent. Seed it while
+  // preserving any pref the test wrote first (muted, lowData, ...).
+  if (opts.seedAiConsent !== false) {
+    try {
+      const raw = localStorage.getItem('psw_companion_prefs');
+      const prefs = raw ? JSON.parse(raw) : {};
+      localStorage.setItem(
+        'psw_companion_prefs',
+        JSON.stringify({ ...prefs, aiConsentSeen: true }),
+      );
+    } catch {
+      /* storage unavailable */
+    }
+  }
   return render(
     <AuthProvider>
       <LanguageProvider>
@@ -276,7 +291,9 @@ describe('CompanionPrototype help, citations, mic, keyboard', () => {
       target: { value: 'What is grounding?' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText('AI reply · app library')).toBeInTheDocument();
+    expect(
+      await screen.findByText('AI reply · app library'),
+    ).toBeInTheDocument();
     expect(screen.getByText('From the app library')).toBeInTheDocument();
     expect(screen.queryByText('Third source')).toBeNull();
     fireEvent.click(
@@ -996,8 +1013,12 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
     );
     try {
       renderPanel();
-      // Nothing is flipped before the user chooses.
-      expect(storedPrefs()).toEqual({ muted: true, onlineVoice: false });
+      // Nothing is flipped before the user chooses (the test helper
+      // seeds only the unrelated AI-consent flag).
+      expect(storedPrefs()).toMatchObject({
+        muted: true,
+        onlineVoice: false,
+      });
       expect(
         screen.getByRole('button', { name: 'Start with voice' }),
       ).toBeInTheDocument();
@@ -1239,7 +1260,9 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
       expect(css).toContain(
         '.cp-notice{display:grid;grid-template-columns:auto minmax(0,1fr) auto',
       );
-      expect(css).toContain('.cp-notice .cp-notice-action{grid-column:1/-1;grid-row:2');
+      expect(css).toContain(
+        '.cp-notice .cp-notice-action{grid-column:1/-1;grid-row:2',
+      );
       expect(audio.some((a) => a.src.includes('translate'))).toBe(false);
       expect(
         screen.getByRole('button', {
@@ -1580,9 +1603,155 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
       expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
       expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
       // After exiting crisis, Replay stays disabled because crisis cleared replay.
-      expect(screen.queryByRole('button', { name: 'Replay last reply' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Replay last reply' }),
+      ).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('AI consent and reply provenance', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    runCompanionTurn.mockReset();
+    window.history.replaceState(null, '', '/?companion=1');
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
+  });
+
+  it('asks once before the first friend reply and sends nothing until answered', async () => {
+    renderPanel({ seedAiConsent: false });
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'How can grounding help when I feel anxious?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(
+      await screen.findByText(AI_CONSENT_COPY.en.title),
+    ).toBeInTheDocument();
+    expect(runCompanionTurn).not.toHaveBeenCalled();
+
+    runCompanionTurn.mockResolvedValueOnce({
+      reply: 'I hear you. Let us take one slow breath.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'rag-llm',
+      citations: [],
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: AI_CONSENT_COPY.en.accept }),
+    );
+    await waitFor(() => expect(runCompanionTurn).toHaveBeenCalled());
+    expect(runCompanionTurn.mock.calls[0][0]).toMatchObject({
+      aiSending: true,
+    });
+    const stored = JSON.parse(localStorage.getItem('psw_companion_prefs')!);
+    expect(stored.aiConsentSeen).toBe(true);
+    expect(stored.aiSending).toBe(true);
+  });
+
+  it('declining keeps the turn on device and remembers the choice', async () => {
+    renderPanel({ seedAiConsent: false });
+    runCompanionTurn.mockResolvedValueOnce({
+      reply: 'I hear you. Let us take one slow breath.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'How can grounding help when I feel anxious?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: AI_CONSENT_COPY.en.decline,
+      }),
+    );
+    await waitFor(() => expect(runCompanionTurn).toHaveBeenCalled());
+    expect(runCompanionTurn.mock.calls[0][0]).toMatchObject({
+      aiSending: false,
+    });
+    const stored = JSON.parse(localStorage.getItem('psw_companion_prefs')!);
+    expect(stored.aiConsentSeen).toBe(true);
+    expect(stored.aiSending).toBe(false);
+    expect(await screen.findByText('On-device reply')).toBeInTheDocument();
+  });
+
+  it('crisis bypasses the consent card so help is never delayed', async () => {
+    renderPanel({ seedAiConsent: false });
+    runCompanionTurn.mockResolvedValueOnce({
+      reply: 'Please call 999 now.',
+      mode: 'crisis',
+      expression: 'concerned',
+      source: 'fixed',
+      citations: [],
+    });
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'I want to hurt myself' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(runCompanionTurn).toHaveBeenCalled();
+    expect(
+      screen.queryByText(AI_CONSENT_COPY.en.title),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows each streamed sentence as it is spoken, labelled AI + library', async () => {
+    runCompanionTurn.mockImplementationOnce(async (args: unknown) => {
+      const a = args as {
+        onMeta?: (m: unknown) => void;
+        onSentence?: (s: string) => void;
+      };
+      a.onMeta?.({
+        source: 'rag-llm',
+        mode: 'friend',
+        expression: 'smile',
+        emotion: 'warm',
+        replyLanguage: 'en',
+        stage: 'notice',
+      });
+      a.onSentence?.('I hear you.');
+      a.onSentence?.('Let us take one slow breath.');
+      return {
+        reply: 'I hear you. Let us take one slow breath.',
+        mode: 'friend',
+        expression: 'smile',
+        source: 'rag-llm',
+        citations: [],
+      };
+    });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'How can grounding help when I feel anxious?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(
+      await screen.findByText('I hear you. Let us take one slow breath.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('AI reply · app library')).toBeInTheDocument();
+  });
+
+  it('fixed safety messages are labelled fixed, not AI', async () => {
+    renderPanel();
+    runCompanionTurn.mockResolvedValueOnce({
+      reply: 'Please call 999 now.',
+      mode: 'crisis',
+      expression: 'concerned',
+      source: 'fixed',
+      citations: [],
+    });
+    fireEvent.change(screen.getByLabelText(/Message Joya/), {
+      target: { value: 'I want to hurt myself' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('alertdialog');
+    expect(screen.getByText('Fixed safety script')).toBeInTheDocument();
   });
 });
