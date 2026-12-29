@@ -13,11 +13,7 @@ export type AppLocale = 'en-GB' | 'bn-BD';
 export const localeForLanguage = (language: Language): AppLocale =>
   language === 'bn' ? 'bn-BD' : 'en-GB';
 
-const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
-
-export function toBengaliDigits(value: string | number): string {
-  return String(value).replace(/\d/g, (digit) => BN_DIGITS[Number(digit)]);
-}
+export { fromBengaliDigits, toBengaliDigits } from './digits';
 
 export function formatNumber(
   value: number,

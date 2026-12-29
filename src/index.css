@@ -978,6 +978,38 @@ select:focus-visible {
   outline-offset: 1px;
 }
 
+/* prefers-contrast: more (#488): users who ask their OS for more
+   contrast get stronger secondary text, borders/dividers and focus
+   ring in every theme. Token overrides only — secondary mist tokens
+   collapse to the theme's primary text colour and border night
+   tokens to its strongest border tone, which strengthens both light
+   themes (darker) and dark themes (lighter). Default appearance is
+   untouched; forced-colors mode above/below still wins with system
+   colours. Selector specificity matches the per-theme blocks and
+   this sits after them, so it overrides every theme. */
+@media (prefers-contrast: more) {
+  html,
+  html[data-theme] {
+    --color-mist-300: var(--color-mist-100);
+    --color-mist-400: var(--color-mist-100);
+    --color-mist-500: var(--color-mist-100);
+    --color-mist-600: var(--color-mist-100);
+    --color-night-600: var(--color-night-500);
+    --color-night-700: var(--color-night-500);
+    --input-border: var(--color-night-500);
+    --chart-axis-text: var(--color-mist-100);
+  }
+  :focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 3px solid var(--color-mist-50);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px
+      color-mix(in srgb, var(--color-glow-500) 45%, transparent);
+  }
+}
+
 html {
   scroll-behavior: smooth;
 }

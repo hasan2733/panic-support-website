@@ -107,6 +107,8 @@ import {
   checkRateLimit,
 } from '../lib/rateLimit';
 import { useLanguage } from '../i18n/LanguageContext';
+import { formatDateTime as formatAppDateTime } from '../i18n/format';
+import type { Language } from '../i18n/LanguageContext';
 import type { ChatMessage, TrustedContact } from '../types';
 import {
   Card,
@@ -135,10 +137,8 @@ import {
 } from './icons';
 import { Call999Pill, KaanPeteRoiPill } from './CrisisPills';
 
-function formatDateTime(ts: number): string {
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString([], {
+function formatDateTime(ts: number, language: Language): string {
+  return formatAppDateTime(ts, language, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -330,6 +330,7 @@ export function PanicShortcutBar({
   onEmergency,
   onSettings,
   onPanic,
+  sidebarExpanded = false,
 }: {
   contact: TrustedContact | null;
   /** The latest message looks like a crisis: make the bar stand out. */
@@ -337,6 +338,8 @@ export function PanicShortcutBar({
   onEmergency?: () => void;
   onSettings: () => void;
   onPanic?: () => void;
+  /** True when the desktop expanded sidebar already renders a direct tel:999 link. */
+  sidebarExpanded?: boolean;
 }) {
   const { tr } = useLanguage();
   const [breathingOpen, setBreathingOpen] = useState(false);
@@ -410,7 +413,12 @@ export function PanicShortcutBar({
           aria-label={tr('Panic shortcuts', 'প্যানিকের দ্রুত সহায়তা')}
           className="flex flex-nowrap gap-1"
         >
-          <Call999Pill />
+          {/* Hidden at lg+ only when the expanded sidebar already displays
+              tel:999, so exactly one visible 999 link remains (same pattern
+              as CalmSetup). Mobile and collapsed-sidebar keep this pill. */}
+          <span className={sidebarExpanded ? 'shrink-0 lg:hidden' : 'shrink-0'}>
+            <Call999Pill />
+          </span>
           {contact && tel ? (
             <>
               <a
@@ -619,7 +627,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
   onCopy: (id: string, text: string) => void;
   onRegenerate?: (text: string) => void;
 }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
   const m = message;
   return (
     <div
@@ -683,7 +691,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
               m.role === 'user' ? 'text-glow-300/70' : 'text-mist-600'
             }`}
           >
-            <span>{formatDateTime(m.timestamp ?? m.createdAt)}</span>
+            <span>{formatDateTime(m.timestamp ?? m.createdAt, language)}</span>
             {m.role === 'user' ? (
               <IconSent className="h-3.5 w-3.5 opacity-70" />
             ) : null}
@@ -699,10 +707,13 @@ export default function AIChat({
   onPanic,
   onEmergency,
   onOpenCompanion,
+  sidebarExpanded = false,
 }: {
   onSettings: () => void;
   onPanic?: () => void;
   onEmergency?: () => void;
+  /** True when the desktop expanded sidebar already renders a direct tel:999 link. */
+  sidebarExpanded?: boolean;
   /**
    * Navigate to the AI companion (Joya/Joy) screen. Callback only —
    * the companion is its own lazy screen, never embedded here.
@@ -3179,6 +3190,7 @@ export default function AIChat({
             onEmergency={onEmergency}
             onSettings={onSettings}
             onPanic={onPanic}
+            sidebarExpanded={sidebarExpanded}
           />
 
           {/* Compact composer: prompts / mic / voice-replies are 44px icon
