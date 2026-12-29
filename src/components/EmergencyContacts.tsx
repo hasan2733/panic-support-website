@@ -13,11 +13,7 @@
  * pattern used across the app.
  */
 import { useEffect, useRef, useState } from 'react';
-import {
-  SAFETY_RULES,
-  type Helpline,
-  type HelplineCategory,
-} from '../data/helplines';
+import { SAFETY_RULES, type Helpline } from '../data/helplines';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   addEmergencyContact,
