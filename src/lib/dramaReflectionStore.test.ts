@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import {
   appendDramaReflection,
   clearDramaReflections,
@@ -23,6 +24,8 @@ const entry = (id: string, trigger = 'secret-trigger'): ReflectionEntry => ({
 });
 
 describe('dramaReflectionStore (#377)', () => {
+  // jsdom has no IndexedDB; the device key lives there.
+  beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     localStorage.clear();
     clearDramaReflections(null);

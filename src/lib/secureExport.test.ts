@@ -467,6 +467,7 @@ describe('registry coverage', () => {
     'encrypted-journal-draft',
     'encrypted-guest-safety-plan',
     'encrypted-calm-setup',
+    'encrypted-drama-reflections',
     'json',
     'string',
     'boolean',

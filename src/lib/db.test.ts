@@ -154,7 +154,15 @@ describe('export v2 / import / wipe', () => {
     });
     localStorage.setItem(
       'psw_drama_triangle_reflections_v1:user-a',
-      JSON.stringify([{ id: 'd1' }]),
+      JSON.stringify([{
+        id: 'd1',
+        date: '2026-12-20',
+        scenarioId: 'family-marks',
+        enteredAs: 'victim',
+        path: ['victim', 'adult'],
+        exited: true,
+        trigger: 'marks',
+      }]),
     );
     localStorage.setItem('psw_toolbox_user-a', '["chat"]');
 
@@ -162,7 +170,15 @@ describe('export v2 / import / wipe', () => {
     expect(data.schemaVersion).toBe(2);
     expect(data.firestore.episodes).toHaveLength(1);
     expect(data.episodes).toEqual(data.firestore.episodes); // legacy top-level
-    expect(data.local.dramaReflections).toEqual([{ id: 'd1' }]);
+    expect(data.local.dramaReflections).toEqual([{
+        id: 'd1',
+        date: '2026-12-20',
+        scenarioId: 'family-marks',
+        enteredAs: 'victim',
+        path: ['victim', 'adult'],
+        exited: true,
+        trigger: 'marks',
+      }]);
     expect(data.local.toolbox).toEqual(['chat']);
     expect(JSON.stringify(data)).not.toContain('secret');
     expect(JSON.stringify(data)).toContain('[redacted]');

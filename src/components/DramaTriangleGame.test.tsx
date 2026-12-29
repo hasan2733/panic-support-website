@@ -3,7 +3,16 @@ import { readFileSync } from 'node:fs';
 // @ts-expect-error node builtins have no types in this project
 import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import DramaTriangleGame from './DramaTriangleGame';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -42,6 +51,9 @@ const seedRecentExcept = (...keep: string[]) =>
   );
 
 describe('DramaTriangleGame', () => {
+  // Reflections are encrypted at rest (#377); jsdom needs a fake
+  // IndexedDB for the device key or writes stay memory-only.
+  beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     localStorage.clear();
     setUser(null);
