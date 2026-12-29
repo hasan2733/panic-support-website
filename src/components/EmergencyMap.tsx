@@ -5,6 +5,13 @@ import { IconGround } from './icons';
 import { HospitalMap } from './HospitalMap';
 import { isProvenanceStale } from '../lib/directoryProvenance';
 import {
+  clearLastHospitalSearch,
+  loadLastHospitalSearch,
+  saveLastHospitalSearch,
+  type SavedHospitalSearch,
+} from '../lib/hospitalCache';
+import { formatDateTime } from '../i18n/format';
+import {
   dedupeHospitals,
   fetchModeRoute,
   formatDurationMin,
@@ -235,7 +242,7 @@ async function fetchHospitals(
 }
 
 export function EmergencyMap() {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
   const [location, setLocation] = useState<Location | null>(null);
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [status, setStatus] = useState<Status>('idle');
@@ -243,6 +250,10 @@ export function EmergencyMap() {
   const [notice, setNotice] = useState<{ en: string; bn: string } | null>(null);
   const [radiusKm, setRadiusKm] = useState(SEARCH_RADII_METRES[0] / 1000);
   const [manualPlace, setManualPlace] = useState('');
+  // Offline last search (#477): loaded on open, no location requested.
+  const [savedSearch, setSavedSearch] = useState<SavedHospitalSearch | null>(
+    () => loadLastHospitalSearch(),
+  );
   const [tilesFailed, setTilesFailed] = useState(false);
   const [mapRetryKey, setMapRetryKey] = useState(0);
   const mapCardRef = useRef<HTMLDivElement | null>(null);
@@ -271,6 +282,7 @@ export function EmergencyMap() {
   // Last successful results for this session only (in memory, never
   // persisted), so a transient refresh failure keeps showing them instead
   // of blanking the screen with an error.
+  const searchAreaLabelRef = useRef('');
   const lastGoodRef = useRef<{
     location: Location;
     hospitals: Hospital[];
@@ -301,6 +313,14 @@ export function EmergencyMap() {
         radiusKm: radiusKmValue,
         routing: 'straight-line',
       };
+      if (initial.length > 0) {
+        saveLastHospitalSearch(
+          initial,
+          radiusKmValue,
+          searchAreaLabelRef.current,
+        );
+        setSavedSearch(loadLastHospitalSearch());
+      }
       if (found.length === 0) return;
       setRoutingPending(true);
       void rankHospitalsByRoute(current, found, { signal }).then((ranked) => {
@@ -403,6 +423,7 @@ export function EmergencyMap() {
 
     const searchFromLocation = (current: Location) => {
         if (!isCurrent()) return;
+        searchAreaLabelRef.current = '';
         setLocation(current);
         setStatus('searching');
 
@@ -576,6 +597,7 @@ export function EmergencyMap() {
         }
         current = { latitude: Number(first.lat), longitude: Number(first.lon) };
       }
+      searchAreaLabelRef.current = coords ? '' : text;
       setLocation(current);
       const controller = new AbortController();
       let found: Hospital[] = [];
@@ -705,8 +727,8 @@ export function EmergencyMap() {
         kicker={tr('Emergency support', 'জরুরি সহায়তা')}
         title={tr('Nearby hospitals', 'কাছের হাসপাতাল')}
         sub={tr(
-          'Find hospitals near you, ranked by driving route. Your location is only requested when you tap the button below, is sent to the OpenStreetMap search, map-tile and routing services (OSRM and routing.openstreetmap.de) for this lookup (and to Google Maps only if the fallback map is shown or you tap Directions), and is not saved by this app.',
-          'গাড়ির রুট অনুযায়ী সাজানো কাছের হাসপাতাল খুঁজুন। নিচের বোতামে ট্যাপ করলেই কেবল আপনার লোকেশন চাওয়া হয়, এই খোঁজের জন্য তা OpenStreetMap অনুসন্ধান, মানচিত্র-টাইল ও রুটিং সেবায় (OSRM ও routing.openstreetmap.de) পাঠানো হয় (এবং Google Maps-এ কেবল তখনই, যখন বিকল্প মানচিত্র দেখানো হয় বা আপনি দিকনির্দেশে ট্যাপ করেন), আর এই অ্যাপ তা সংরক্ষণ করে না।',
+          'Find hospitals near you, ranked by driving route. Your location is only requested when you tap the button below, is sent to the OpenStreetMap search, map-tile and routing services (OSRM and routing.openstreetmap.de) for this lookup (and to Google Maps only if the fallback map is shown or you tap Directions), and is not saved by this app. Only the result list (names, addresses, phone numbers) is saved on this device for offline viewing — never your coordinates — and you can clear it below.',
+          'গাড়ির রুট অনুযায়ী সাজানো কাছের হাসপাতাল খুঁজুন। নিচের বোতামে ট্যাপ করলেই কেবল আপনার লোকেশন চাওয়া হয়, এই খোঁজের জন্য তা OpenStreetMap অনুসন্ধান, মানচিত্র-টাইল ও রুটিং সেবায় (OSRM ও routing.openstreetmap.de) পাঠানো হয় (এবং Google Maps-এ কেবল তখনই, যখন বিকল্প মানচিত্র দেখানো হয় বা আপনি দিকনির্দেশে ট্যাপ করেন), আর এই অ্যাপ তা সংরক্ষণ করে না। শুধু ফলাফলের তালিকা (নাম, ঠিকানা, ফোন নম্বর) অফলাইনে দেখার জন্য এই ডিভাইসে সংরক্ষিত হয় — আপনার কোঅর্ডিনেট কখনো নয় — এবং নিচে তা মুছে ফেলতে পারবেন।',
         )}
       />
 
@@ -742,6 +764,84 @@ export function EmergencyMap() {
           >
             {tr('Or open a map search instead', 'অথবা বদলে মানচিত্র অনুসন্ধান খুলুন')}
            <NewTabHint /></a>
+        </Card>
+      )}
+
+      {savedSearch && status !== 'done' && (
+        <Card className="mb-4 border-rosesoft-300/30">
+          <p role="status" className="text-sm leading-relaxed text-mist-100">
+            {tr(
+              `Saved results from ${formatDateTime(savedSearch.savedAt, language)}${savedSearch.areaLabel ? ` near ${savedSearch.areaLabel}` : ''} — may be out of date. Distances are from that saved search, not from where you are now. In an emergency, call 999 first.`,
+              `সংরক্ষিত ফলাফল ${formatDateTime(savedSearch.savedAt, language)} থেকে${savedSearch.areaLabel ? `, ${savedSearch.areaLabel}-এর কাছে` : ''} — পুরনো হতে পারে। দূরত্বগুলো সেই সংরক্ষিত খোঁজ থেকে, এখন আপনি যেখানে আছেন সেখান থেকে নয়। জরুরি পরিস্থিতিতে প্রথমে 999-এ কল করুন।`,
+            )}
+          </p>
+          <a
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
+            href="tel:999"
+          >
+            {tr('Call 999 (emergency)', '999-এ কল করুন (জরুরি)')}
+          </a>
+          <div className="mt-2 space-y-3">
+            {savedSearch.hospitals.map((hospital, index) => (
+              <div key={hospital.id} className="rounded-2xl border border-night-700/60 p-3.5">
+                <h3 className="font-medium text-mist-100">
+                  {index + 1}. {hospital.name === 'Hospital (name unavailable)' ? tr('Hospital (name unavailable)', 'হাসপাতাল (নাম পাওয়া যায়নি)') : hospital.name}
+                </h3>
+                <p className="mt-1 text-xs text-mist-500">
+                  {tr(
+                    `About ${hospital.distanceKm.toFixed(1)} km away in the saved search`,
+                    `সংরক্ষিত খোঁজে প্রায় ${hospital.distanceKm.toFixed(1)} কিমি দূরে ছিল`,
+                  )}
+                  {hospital.emergency ? tr(' · Emergency department listed', ' · জরুরি বিভাগ তালিকাভুক্ত আছে') : ''}
+                  {hospital.tertiary ? tr(' · Tertiary hospital', ' · টারশিয়ারি হাসপাতাল') : ''}
+                </p>
+                {hospital.address && (
+                  <p className="mt-1 text-sm text-mist-500">{hospital.address}</p>
+                )}
+                {hospital.phone ? (
+                  <a
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
+                    href={telHref(hospital.phone)}
+                  >
+                    {tr(`Call ${hospital.phone}`, `কল করুন ${hospital.phone}`)}
+                  </a>
+                ) : (
+                  <span className="inline-flex min-h-11 items-center text-xs text-mist-500">
+                    {tr('Phone number not listed', 'ফোন নম্বর দেওয়া নেই')}
+                  </span>
+                )}
+                {hospital.phone && hospital.phoneSource === 'directory' && (
+                  <p className="text-xs text-mist-500">
+                    {tr('Number from official listing', 'অফিসিয়াল তালিকা থেকে নম্বর')}
+                    {hospital.phoneVerifiedOn
+                      ? tr(` · last verified ${hospital.phoneVerifiedOn}`, ` · সর্বশেষ যাচাই ${hospital.phoneVerifiedOn}`)
+                      : ''}
+                    {hospital.phoneSourceDetail
+                      ? ` · ${tr('Source:', 'উৎস:')} ${hospital.phoneSourceDetail.replace(/^https?:\/\//, '')}`
+                      : ''}
+                  </p>
+                )}
+                {hospital.phone && hospital.phoneSource === 'osm' && (
+                  <p className="text-xs text-mist-500">
+                    {tr(
+                      'Number from the OpenStreetMap listing — not verified by us; it may be out of date',
+                      'নম্বরটি OpenStreetMap তালিকা থেকে — আমাদের যাচাই করা নয়; পুরনো হতে পারে',
+                    )}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              clearLastHospitalSearch();
+              setSavedSearch(null);
+            }}
+            className="mt-3 flex min-h-11 items-center justify-center rounded-2xl border border-night-700/60 px-4 text-sm font-medium text-mist-100"
+          >
+            {tr('Clear saved results', 'সংরক্ষিত ফলাফল মুছে ফেলুন')}
+          </button>
         </Card>
       )}
 
