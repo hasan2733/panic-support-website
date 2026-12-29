@@ -44,7 +44,8 @@
     "test:visual": "playwright test --config=playwright.visual.config.ts",
     "test:visual:update": "playwright test --config=playwright.visual.config.ts --update-snapshots",
     "test:rules": "npx -y firebase-tools@15.39.0 emulators:exec --only firestore --project demo-panic-support \"vitest run --config vitest.rules.config.ts\"",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "eval:companion:live": "node scripts/eval-companion-live.mjs"
   },
   "type": "module",
   "version": "1.0.0",
