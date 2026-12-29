@@ -36,9 +36,17 @@
  * Guide mode (`guideMode`, or concerned expression while speaking)
  * uses concerned-speaking — never a smiling mouth in panic/crisis.
  *
+ * Smile: the existing closed plate is a gentle closed-lip smile, so
+ * idle `smile` shows that plate on the mouth layer (no new asset,
+ * no extra mounted layer) once extras idle-prefetch — first paint
+ * stays neutral-only. Speaking visemes replace it on the same img;
+ * guide/concerned always overrides it. The eye-band blink overlay
+ * sits above the mouth layer so a smiling (or speaking/concerned)
+ * face still blinks.
+ *
  * Still / paused modes:
  * - lowData prop OR Save-Data / 2g: exactly one 480w still
- *   (concerned still in guide/concerned, else neutral).
+ *   (concerned in guide/concerned, closed for smile, else neutral).
  * - reducedMotion: fully still — no breathing/blink/crossfade/mouth
  *   cycling; one steady frame while talking.
  * - Hidden tab or off-screen (IntersectionObserver +
@@ -518,10 +526,17 @@ export default function Avatar2D({
   const sizes = width === 480 ? AVATAR_SIZES_480 : AVATAR_SIZES;
   const speaking = state === 'speaking';
   const concerned = expression === 'concerned' || guideMode;
-  // Smile asset does not exist yet: 'smile' honestly renders neutral
-  // (never a fake smile layer). Guide/crisis always concerned, so a
-  // mis-tagged smile line can never smile in crisis.
-  const effectiveExpression = concerned ? 'concerned' : 'neutral';
+  // Idle smile = existing closed plate (gentle closed-lip smile) on
+  // the mouth layer. Guide/crisis always concerned, so a mis-tagged
+  // smile line can never smile in crisis; speaking visemes replace
+  // the smile on the same img.
+  const smiling = expression === 'smile' && !concerned;
+  const smileIdle = smiling && !speaking;
+  const effectiveExpression = concerned
+    ? 'concerned'
+    : smiling
+      ? 'smile'
+      : 'neutral';
   const guideSpeaking = speaking && concerned;
   const visemeAllowed = !slowConnection();
 
@@ -669,7 +684,11 @@ export default function Avatar2D({
     const nod = nodEl.current;
     if (!el) return;
     if (!speaking || still) {
-      el.style.opacity = '0';
+      // Idle smile rests on the closed plate; a failed closed plate
+      // falls back to the neutral base, never an open mouth.
+      const showSmile = smileIdle && !failedShapes.current.has('closed');
+      if (showSmile) mouthShape.current = 'closed';
+      el.style.opacity = showSmile ? '1' : '0';
       if (nod) nod.style.transform = '';
       containerRef.current?.setAttribute('data-mouth-shape', 'closed');
       return;
@@ -737,7 +756,12 @@ export default function Avatar2D({
         layer = 'speaking';
         if (picked.layer === 'closed') target = 0;
       }
-      if (layer !== mouthShape.current && target > 0) {
+      // React may have reset src (idle-smile closed -> speaking) while
+      // mouthShape still names the old plate; verify the actual src.
+      const srcMatchesLayer = new RegExp(
+        `-${layer}(?:-480w)?\\.webp$`,
+      ).test(el.src);
+      if (target > 0 && (layer !== mouthShape.current || !srcMatchesLayer)) {
         mouthShape.current = layer;
         el.src = companionLayerSrc(companion, layer, width);
         fadeStart = now;
@@ -765,6 +789,7 @@ export default function Avatar2D({
     };
   }, [
     speaking,
+    smileIdle,
     still,
     reducedMotion,
     animationActive,
@@ -838,10 +863,18 @@ export default function Avatar2D({
     !still && !mouthFailed && (extrasReady || speaking || guideMode);
   const mouthInitialLayer: AvatarLayer = concerned
     ? 'concerned-speaking'
-    : 'speaking';
-  // Reduced motion: one steady mouth frame while speaking.
-  const steadyMouthOpacity =
-    reducedMotion && speaking && !still ? (guideSpeaking ? 0.95 : 0.92) : 0;
+    : smileIdle
+      ? 'closed'
+      : 'speaking';
+  // Idle smile rests fully on the closed plate; reduced motion holds
+  // one steady mouth frame while speaking.
+  const steadyMouthOpacity = smileIdle
+    ? 1
+    : reducedMotion && speaking && !still
+      ? guideSpeaking
+        ? 0.95
+        : 0.92
+      : 0;
 
   return (
     <div
@@ -902,7 +935,7 @@ export default function Avatar2D({
             <img
               src={companionLayerSrc(
                 companion,
-                concerned ? 'concerned' : 'neutral',
+                concerned ? 'concerned' : smiling ? 'closed' : 'neutral',
                 480,
               )}
               alt=""
@@ -950,10 +983,58 @@ export default function Avatar2D({
                   }}
                 />
               )}
-              {/* Eye-band blink overlay while concerned/speaking: only
-                  the eye region of the blink plate shows; mouth and
-                  expression below stay concerned/speaking. */}
-              {showExpression && (concerned || speaking) && (
+              {/* 3 — mouth: speaking/oo/ee/closed/concerned-speaking;
+                  idle smile rests here on the closed plate. */}
+              {showMouth && (
+                <img
+                  ref={mouthEl}
+                  src={companionLayerSrc(companion, mouthInitialLayer, width)}
+                  alt=""
+                  draggable={false}
+                  width={720}
+                  height={900}
+                  loading="lazy"
+                  fetchPriority="low"
+                  decoding="async"
+                  onError={() => {
+                    // A failed shape never retries; speaking frame stays.
+                    // Identify the failed plate from the actual src —
+                    // mouthShape can lag a React src reset (smile).
+                    const failedLayer =
+                      (mouthEl.current?.src.match(
+                        /-(concerned-speaking|speaking|closed|oo|ee)(?:-480w)?\.webp$/,
+                      )?.[1] as AvatarLayer | undefined) ??
+                      mouthShape.current;
+                    failedShapes.current.add(failedLayer);
+                    if (failedLayer === 'speaking') setMouthFailed(true);
+                    else if (!speaking && mouthEl.current) {
+                      // Idle smile's closed plate failed: hide the
+                      // layer so the neutral base shows, never swap
+                      // in an open speaking mouth at rest.
+                      mouthEl.current.style.opacity = '0';
+                    } else if (mouthEl.current) {
+                      mouthShape.current = 'speaking';
+                      mouthEl.current.src = companionLayerSrc(
+                        companion,
+                        'speaking',
+                        width,
+                      );
+                    }
+                  }}
+                  className={`${layerClass} ${
+                    smileIdle && animate
+                      ? 'transition-opacity duration-200 ease-out'
+                      : ''
+                  }`}
+                  style={{ opacity: steadyMouthOpacity }}
+                />
+              )}
+              {/* Eye-band blink overlay above the mouth layer while
+                  concerned/speaking/smiling: only the eye region of
+                  the blink plate shows, so the opaque mouth/expression
+                  plate below never swallows the blink and the mouth
+                  below the band never flashes the neutral plate. */}
+              {showExpression && (concerned || speaking || smileIdle) && (
                 <img
                   src={companionLayerSrc(companion, 'blink', width)}
                   srcSet={layerSrcSet(companion, 'blink')}
@@ -969,39 +1050,8 @@ export default function Avatar2D({
                   className={`${layerClass} ${animate ? 'transition-opacity duration-75 ease-out' : ''}`}
                   style={{
                     opacity: blinking ? 1 : 0,
-                    // Eye band only: mouth/chin below never flash
-                    // the neutral plate.
                     clipPath: 'inset(23% 0 60% 0)',
                   }}
-                />
-              )}
-              {/* 3 — mouth: speaking/oo/ee/closed/concerned-speaking */}
-              {showMouth && (
-                <img
-                  ref={mouthEl}
-                  src={companionLayerSrc(companion, mouthInitialLayer, width)}
-                  alt=""
-                  draggable={false}
-                  width={720}
-                  height={900}
-                  loading="lazy"
-                  fetchPriority="low"
-                  decoding="async"
-                  onError={() => {
-                    // A failed shape never retries; speaking frame stays.
-                    failedShapes.current.add(mouthShape.current);
-                    if (mouthShape.current === 'speaking') setMouthFailed(true);
-                    else if (mouthEl.current) {
-                      mouthShape.current = 'speaking';
-                      mouthEl.current.src = companionLayerSrc(
-                        companion,
-                        'speaking',
-                        width,
-                      );
-                    }
-                  }}
-                  className={layerClass}
-                  style={{ opacity: steadyMouthOpacity }}
                 />
               )}
             </>

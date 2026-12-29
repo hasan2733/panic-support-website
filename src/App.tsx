@@ -66,6 +66,11 @@ import {
 import GuestSignInPrompt from './components/GuestSignInPrompt';
 import KeyboardShortcutHelp from './components/KeyboardShortcutHelp';
 import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
+import {
+  ONBOARDING_REPLAY_EVENT,
+  isNewToDevice,
+  markOnboardingSeen,
+} from './lib/onboarding';
 
 // Heavier screens (including the signed-in Dashboard, which pulls in
 // Firestore) are split into their own chunks and only downloaded when
@@ -90,6 +95,9 @@ const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
 const SharePacketViewer = lazy(() => import('./components/SharePacketViewer'));
 const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
+// First-run onboarding (#202): lazy so returning users never
+// download it; shown once per device, replayable from Settings.
+const Onboarding = lazy(() => import('./components/Onboarding'));
 // Slow-connection suggestion (#388) is not first-paint critical, so it
 // stays out of the entry chunk; the preference check itself is tiny.
 const DataSaverSuggestion = lazy(() =>
@@ -191,6 +199,19 @@ function Shell() {
     if (!COMPANION_ENABLED) void purgeCompanionCaches();
   }, []);
   const [neutralOpen, setNeutralOpen] = useState(false);
+  // Onboarding (#202): once per device for genuinely new devices
+  // (prior guest/language/appearance signals count as existing
+  // users). Rendered only inside the main shell below, and never
+  // over Panic Mode / emergency / companion.
+  const [onboardingOpen, setOnboardingOpen] = useState(() =>
+    isNewToDevice(),
+  );
+  useEffect(() => {
+    const replay = () => setOnboardingOpen(true);
+    window.addEventListener(ONBOARDING_REPLAY_EVENT, replay);
+    return () =>
+      window.removeEventListener(ONBOARDING_REPLAY_EVENT, replay);
+  }, []);
   const [screenAnnouncement, setScreenAnnouncement] = useState('');
   const mainRef = useRef<HTMLElement>(null);
   const prevScreenRef = useRef<string | null>(null);
@@ -896,6 +917,8 @@ function Shell() {
         return (
           <CalmSetupScreen
             onQuickExit={() => setNeutralOpen(true)}
+            onEmergency={() => setShowEmergencyAlert(true)}
+            trustedScope={user?.uid ?? null}
             sidebarExpanded={navExpanded}
           />
         );
@@ -1189,6 +1212,31 @@ function Shell() {
           shell (guests included, PIN-locked excluded by the gates
           above). The panel takes no props, so App supplies the
           back chrome; its own 999/Kaan bar stays inside the panel. */}
+      {/* Onboarding (#202): Skip/Finish land on the Dashboard;
+          help-now exits straight into Calm space. Suppressed while
+          any crisis/companion surface is open. */}
+      {onboardingOpen &&
+        !panicOpen &&
+        !guestPanicOpen &&
+        !showEmergencyAlert &&
+        !companionOpen && (
+          <ErrorBoundary>
+            <Suspense fallback={null}>
+              <Onboarding
+                onDone={() => {
+                  markOnboardingSeen();
+                  setOnboardingOpen(false);
+                  goTab('home');
+                }}
+                onNeedHelpNow={() => {
+                  markOnboardingSeen();
+                  setOnboardingOpen(false);
+                  openPanic();
+                }}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
       {COMPANION_ENABLED &&
         companionEnabled &&
         companionOpen &&

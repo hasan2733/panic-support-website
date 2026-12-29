@@ -527,16 +527,26 @@ export default function Dashboard({
             <button
               type="button"
               onClick={onPanic}
-              className="inline-flex min-h-14 items-center justify-center gap-2.5 rounded-full bg-glow-400 px-7 text-base font-semibold text-on-accent shadow-[0_10px_28px_rgba(36,56,43,0.16)] transition-transform hover:bg-glow-300 active:scale-[0.99]"
+              className="press-feedback inline-flex min-h-14 items-center justify-center gap-2.5 rounded-full bg-glow-400 px-7 text-base font-semibold text-on-accent shadow-[0_10px_28px_rgba(36,56,43,0.16)] hover:bg-glow-300"
             >
               <IconHelp className="h-5 w-5" />
               {t('games.calmNow')}
             </button>
+            {onMore && (
+              <button
+                type="button"
+                onClick={() => onMore('calm-plan')}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-glow-400/40 bg-glow-500/15 px-5 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
+              >
+                <IconHeart className="h-5 w-5" />
+                {tr('My Calm Card', 'আমার শান্ত কার্ড')}
+              </button>
+            )}
             {onEmergency && (
               <button
                 type="button"
                 onClick={onEmergency}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/10 px-5 text-sm font-semibold text-mist-50 hover:bg-rosesoft-300/15"
+                className="press-feedback inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-rosesoft-300/40 bg-rosesoft-300/10 px-5 text-sm font-semibold text-mist-50 hover:bg-rosesoft-300/15"
               >
                 <IconHeart className="h-5 w-5 text-rosesoft-300" />
                 {t('dash.cardReachTitle')}
@@ -670,7 +680,7 @@ export default function Dashboard({
                       ? tr('could not load', 'লোড করা যায়নি')
                       : tile.value
                   }`}
-                  className={`${className} transition-colors hover:border-glow-400/40`}
+                  className={`${className} press-feedback hover:border-glow-400/40`}
                 >
                   {content}
                 </button>

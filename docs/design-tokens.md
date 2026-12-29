@@ -67,14 +67,16 @@ panel padding `--spacing-panel` (`p-panel`, 1rem).
 
 | Token | Value | Matches |
 | --- | --- | --- |
-| `--motion-fast` | `150ms` | Tailwind transition default (button transform, dock width) |
+| `--motion-fast` | `150ms` | Tailwind transition default (dock width) |
+| `--motion-press` | `160ms` | Press feedback scale/deepen (`.press-feedback`, #194) |
 | `--motion-base` | `200ms` | Global `button` colour/background/border transition |
 | `--motion-slow` | `280ms` | Screen transition (`screen-in`/`screen-out`) |
 | `--ease-calm` | `cubic-bezier(0.4, 0, 0.2, 1)` | Tailwind default curve (`ease-calm`) |
 | `--ease-calm-out` | `cubic-bezier(0, 0, 0.2, 1)` | The `ease-out` curve the global button transition already used |
 
 The reduced-motion block in `index.css` still overrides animation and
-transition durations; tokens must never be used to bypass it. Longer
+transition durations, and removes the press scale/ripple entirely
+(colour-only feedback); tokens must never be used to bypass it. Longer
 ambient animations (breathing, rise-in, orbs) keep their own durations —
 they are content pacing, not UI motion.
 
