@@ -153,6 +153,44 @@ Firestore security rules have emulator-based tests (`npm run test:rules`, needs 
 - The Firebase web config in the client is public by design; real protection comes from Firestore rules
 - No paid services required
 
+## Sign-in troubleshooting
+
+You never need an account to get help — guest mode opens instantly in the
+[live app](https://anotherpanicattack.web.app/). Sign-in only adds private
+sync across devices (journal, episode history and similar personal data).
+If sign-in is not working, use guest mode first and sort sign-in out later;
+never troubleshoot sign-in during a crisis.
+
+**The popup was blocked.** GitHub sign-in opens a popup window, and some
+browsers block it. Allow popups **for this site only** in your browser's
+site settings (you do not need to turn your popup blocker off everywhere),
+then try again. If the sign-in screen offers a redirect option instead,
+that works too. Google sign-in does not use a popup: it sends you to
+Google's own account-chooser page and back.
+
+**You signed in with the wrong account.** Your synced data belongs to the
+account you signed in with, so under a different account your journal and
+history can look "missing" — they are still under the first account. Sign
+out in the app, sign in again, and pick the intended account on the
+Google/GitHub chooser page. Guest data on this device is kept in a
+separate guest scope and is not wiped by signing in or out.
+
+**Sign-in seems stuck or failed.** Close or cancel any half-open sign-in
+popup, wait a few seconds, check your connection, then retry once from the
+[live app](https://anotherpanicattack.web.app/) — tapping sign-in
+repeatedly can cancel the attempt already in progress. If your browser
+restricts cookies or site storage (for example in a private/incognito
+window), allow cookies/site data for this site, or try a normal window.
+Trying a different browser is a last step, not the first.
+
+**Keep your account safe.** Only ever type your Google/GitHub password or
+verification code on Google's or GitHub's own sign-in page — never in this
+app, and never share a password, one-time code or recovery code with
+anyone. Maintainers will never ask for credentials or private data, in an
+issue or anywhere else; if you report a sign-in problem, describe the
+error message only and leave out your email address and any screenshots
+that show account details.
+
 ## Admin & moderators
 
 The unlisted `/admin` console is for the owner admin (owner GitHub account or
