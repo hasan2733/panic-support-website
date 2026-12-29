@@ -44,6 +44,10 @@ export interface CompanionPrefs {
    *  reconsent banner. Cleared by any explicit voice choice;
    *  unrelated pref writes preserve it so the ask is not lost. */
   needsVoiceReconsent: boolean;
+  /** Companion on/off (#209). Default ON (entry points predate the
+   *  toggle); only explicit false hides entry points/deep link.
+   *  Main chat/voice are never affected. */
+  enabled: boolean;
   muted: boolean;
   captionsOn: boolean;
   reducedMotion: boolean;
@@ -70,6 +74,7 @@ export interface CompanionPrefs {
 export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
   prefsVersion: COMPANION_PREFS_VERSION,
   needsVoiceReconsent: false,
+  enabled: true,
   muted: false,
   captionsOn: true,
   reducedMotion: false,
@@ -150,6 +155,7 @@ export function readCompanionPrefs(
       needsVoiceReconsent:
         parsed.needsVoiceReconsent === true ||
         (storedVersion < COMPANION_PREFS_VERSION && muted && !onlineVoice),
+      enabled: parsed.enabled !== false,
       muted,
       // Captions default on; only an explicit false turns them off.
       captionsOn: parsed.captionsOn !== false,

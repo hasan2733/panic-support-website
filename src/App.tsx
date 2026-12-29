@@ -59,6 +59,10 @@ import {
 import type { PracticeTarget } from './features/skillsPath/calmSkillsContent';
 import type { CompanionExitKind } from './features/companion/companionTypes';
 import { readGuestMode, writeGuestMode } from './lib/guestMode';
+import {
+  COMPANION_PREFS_CHANGED_EVENT,
+  readCompanionEnabled,
+} from './lib/companionEnabled';
 import GuestSignInPrompt from './components/GuestSignInPrompt';
 import { runScreenTransition, skipScreenTransition } from './lib/viewTransition';
 
@@ -160,6 +164,26 @@ function Shell() {
   // signed-in users alike, and only rendered inside the main shell
   // below, so the auth/PIN-lock gates above it apply unchanged.
   const [companionOpen, setCompanionOpen] = useState(false);
+  // Companion on/off (#209): device-local pref, default on. Off hides
+  // every companion entry point + deep link; chat/voice untouched.
+  // Settings card stays reachable so it can be turned back on.
+  const [companionEnabled, setCompanionEnabled] = useState(() =>
+    readCompanionEnabled(getActiveDataScope()),
+  );
+  useEffect(() => {
+    const sync = () => {
+      const next = readCompanionEnabled(user?.uid ?? getActiveDataScope());
+      setCompanionEnabled(next);
+      if (!next) setCompanionOpen(false);
+    };
+    sync();
+    window.addEventListener(COMPANION_PREFS_CHANGED_EVENT, sync);
+    window.addEventListener(DATA_SCOPE_CHANGED_EVENT, sync);
+    return () => {
+      window.removeEventListener(COMPANION_PREFS_CHANGED_EVENT, sync);
+      window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, sync);
+    };
+  }, [user]);
   // Rollback flag off: purge the companion offline pack so cached
   // URLs cannot reveal a previous companion/language choice.
   useEffect(() => {
@@ -506,6 +530,12 @@ function Shell() {
   // the sign-in/verify screens, or while PIN-locked, where this
   // guest rendering must not reach account-scoped screens.
   const openCompanion =
+    COMPANION_ENABLED && companionEnabled && signedInScreen
+      ? () => setCompanionOpen(true)
+      : undefined;
+  // Settings always gets the callback (flag permitting) so the card —
+  // and the on/off switch — stays reachable while companion is off.
+  const openCompanionFromSettings =
     COMPANION_ENABLED && signedInScreen
       ? () => setCompanionOpen(true)
       : undefined;
@@ -616,7 +646,7 @@ function Shell() {
   // unverified users deliberately reach it too (guest feature;
   // gating would wall off a person in distress) — choice persists
   // under uid scope, no chooser repeat after verifying.
-  if (COMPANION_ENABLED && !(user && pinLocked) && companionRoute) {
+  if (COMPANION_ENABLED && companionEnabled && !(user && pinLocked) && companionRoute) {
     const exitKind: CompanionExitKind = !user
       ? 'guest'
       : needsEmailVerification(user)
@@ -856,7 +886,7 @@ function Shell() {
         return (
           <Settings
             onSignIn={() => setAuthOpen(true)}
-            onOpenCompanion={openCompanion}
+            onOpenCompanion={openCompanionFromSettings}
           />
         );
       case 'emergency-map':
@@ -1158,6 +1188,7 @@ function Shell() {
           above). The panel takes no props, so App supplies the
           back chrome; its own 999/Kaan bar stays inside the panel. */}
       {COMPANION_ENABLED &&
+        companionEnabled &&
         companionOpen &&
         companionScreen(() => setCompanionOpen(false))}
     </div>
