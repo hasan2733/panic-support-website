@@ -330,7 +330,7 @@ export function Chip({
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`press-feedback inline-flex min-h-11 items-center justify-center rounded-pill px-4 py-2 text-sm font-medium border whitespace-nowrap ${
+      className={`press-feedback inline-flex min-h-11 shrink-0 items-center justify-center rounded-pill px-4 py-2 text-sm font-medium border whitespace-nowrap ${
         active
           ? 'bg-glow-400/15 border-glow-400/40 text-glow-300'
           : 'bg-night-900/40 border-night-700/70 text-mist-500 hover:text-mist-300 hover:border-night-600'

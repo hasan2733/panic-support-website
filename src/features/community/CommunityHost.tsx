@@ -1710,7 +1710,7 @@ export default function CommunityHost({
               {/* Search + sort + New post toolbar */}
               <div className="space-y-3 rounded-3xl border border-night-700/70 bg-night-900/90 p-3.5 sm:p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative min-w-0 flex-1 basis-52">
+                  <div className="relative min-w-0 flex-1 basis-full sm:basis-52">
                     <label htmlFor="community-search" className="sr-only">
                       {tr('Search posts and comments', 'পোস্ট ও মন্তব্য খুঁজুন')}
                     </label>

@@ -77,9 +77,12 @@
   --map-route-fallback: #6b7280;
   --map-overlay-bg: rgba(255, 255, 255, 0.95);
   --map-overlay-fg: #1d2b24;
-  --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    sans-serif;
-  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  /* Noto Sans Bengali sits in the stack so Bangla text renders even when
+     the UI is English (language toggle, AI badge, Bangla post titles):
+     Figtree has no Bengali glyphs and the system fallbacks can miss them. */
+  --font-sans: "Figtree", "Noto Sans Bengali", ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces", "Noto Sans Bengali", ui-serif, Georgia, serif;
   /* Design tokens (#192): values match the visuals already shipped, so
      migrating a component to a token must not change how it looks.
      --radius-sm/md/lg keep Tailwind's existing scale (rounded-sm/md/lg
@@ -1782,8 +1785,12 @@ h3,
 h4 {
   overflow-wrap: break-word;
 }
-main :where(.grid, .flex) > * {
-  min-width: 0;
+/* Must live in @layer base: unlayered rules beat every layered utility, so
+   as plain CSS this stripped the min-width from `min-w-11` tap targets. */
+@layer base {
+  main :where(.grid, .flex) > * {
+    min-width: 0;
+  }
 }
 button,
 input,
