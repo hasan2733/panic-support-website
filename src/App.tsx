@@ -865,6 +865,8 @@ function Shell() {
         return (
           <CalmSetupScreen
             onQuickExit={() => setNeutralOpen(true)}
+            onEmergency={() => setShowEmergencyAlert(true)}
+            trustedScope={user?.uid ?? null}
             sidebarExpanded={navExpanded}
           />
         );

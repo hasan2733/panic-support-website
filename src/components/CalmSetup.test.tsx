@@ -203,3 +203,24 @@ describe('NonBreathingPath', () => {
     expect(screen.getByText(/furthest sound/)).toBeInTheDocument();
   });
 });
+
+describe('CalmSetupScreen My Calm Card (#213)', () => {
+  it('shows the calm card at the top with safety line and Emergency callback, still one tel:999', () => {
+    const onEmergency = vi.fn();
+    wrap(<CalmSetupScreen onQuickExit={vi.fn()} onEmergency={onEmergency} />);
+    expect(screen.getByText('When panic comes, I will…')).toBeInTheDocument();
+    expect(
+      screen.getByText('If you feel unsafe, seek urgent help'),
+    ).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Emergency help' }));
+    expect(onEmergency).toHaveBeenCalledTimes(1);
+    // Card sits above the plan grid.
+    const card = screen.getByText('When panic comes, I will…');
+    const steps = screen.getByText('My steps');
+    expect(
+      card.compareDocumentPosition(steps) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
