@@ -43,6 +43,7 @@ import {
 import { deterministicSafetyReply } from '../../lib/safetyPolicy';
 import Avatar2D from './Avatar2D';
 import {
+  COMPANION_PREFS_VERSION,
   companionPrefsStorageKey,
   purgeCompanionOfflineCache,
   readCompanionBetaAck,
@@ -123,6 +124,26 @@ import {
 const Avatar3D = lazy(() => import('./avatar3d/Avatar3D'));
 
 type Tr = (en: string, bn: string) => string;
+
+/**
+ * The exact last spoken reply, kept only in memory so turning
+ * online voice on (toggle, reconsent banner, no-voice notice)
+ * can replay those same words instead of silence. Crisis and
+ * medical replies are never recorded here, and a crisis-pace
+ * reply carries onlineAllowed:false — replay can never send
+ * crisis/medical text to an online voice route.
+ */
+type LastReplay =
+  | {
+      kind: 'text';
+      text: string;
+      displayText?: string;
+      pace: SpeechPace;
+      emotion?: CompanionTurnResult['emotion'];
+      onlineAllowed: boolean;
+    }
+  | { kind: 'script'; line: ScriptLine; onlineAllowed: true }
+  | { kind: 'fixed'; line: 'greeting'; onlineAllowed: false };
 type Citation = CompanionTurnResult['citations'][number];
 
 interface ChatMessage {
@@ -155,14 +176,15 @@ const THEME_CSS = `
 --cp-crisis-bg:#2a1418;--cp-crisis-ink:#f6d7db;--cp-notice-dot:#e8b04b;
 --cp-primary:#25755f;--cp-on-primary:#ffffff;--cp-user-bubble:#25755f;--cp-chip:rgba(255,255,255,.13);
 --cp-panel:var(--cp-glass);--cp-panel-border:rgba(238,245,238,.28);
---cp-inset:28px;--cp-panel-w:clamp(400px,26vw,500px);--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.42)}
-@media (max-width:379px){.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.46)}}
+--cp-inset:28px;--cp-panel-w:clamp(400px,26vw,500px);--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.65)}
+@media (max-width:379px){.companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.66)}}
 html[data-theme="midnight"] .companion-root{--cp-ink:#e6eff8;--cp-muted:#c3d6ea;
 --cp-accent:#a9cdec;--cp-focus:#a9cdec;--cp-stage:#0d2138;--cp-stage-deep:#0a1a2e;
 --cp-glass:rgba(10,22,38,.80);--cp-glass-strong:rgba(7,16,28,.90);
 --cp-primary:#2b5f86;--cp-user-bubble:#2b5f86;--cp-panel-border:rgba(169,205,236,.30)}
 .companion-root a:focus-visible,.companion-root button:focus-visible,
-.companion-root textarea:focus-visible,.companion-root summary:focus-visible{
+.companion-root textarea:focus-visible,.companion-root input:focus-visible,
+.companion-root summary:focus-visible{
 outline:3px solid var(--cp-focus);outline-offset:2px}
 @media (forced-colors:active){.companion-root a,.companion-root button{
 border:1px solid ButtonText}}
@@ -179,7 +201,7 @@ html[lang="bn"] .companion-root .font-display{line-height:1.35}
 html[lang="bn"] .companion-root p{line-height:1.7}
 @keyframes cp-fade-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .cp-enter{animation:cp-fade-rise 220ms cubic-bezier(.22,1,.36,1)}
-@media (prefers-reduced-motion:reduce){.cp-enter{animation:none}.companion-root button:active:not(:disabled){transform:none}}
+@media (prefers-reduced-motion:reduce){.cp-enter{animation:none}.companion-root button:active:not(:disabled){transform:none}.cp-panel,.cp-stage-avatar>div{transition:none}}
 .cp-root{position:relative;height:var(--visual-viewport-height,100dvh);overflow:hidden;background:var(--cp-stage-deep)}
 .cp-ambient{position:absolute;inset:0;overflow:hidden;background:radial-gradient(60rem 42rem at 30% 34%,var(--cp-wall,#3d5a48) 0%,var(--cp-stage) 58%,var(--cp-stage-deep) 100%)}
 .cp-ambient img{position:absolute;inset:-8%;width:116%;height:116%;object-fit:cover;object-position:50% 16%;filter:blur(72px) saturate(.68) brightness(.66);transform:scale(1.18) translateX(-6%)}
@@ -188,14 +210,19 @@ html[data-theme="night"] .cp-ambient img,html[data-theme="midnight"] .cp-ambient
 .cp-layout{position:absolute;inset:0}
 .cp-stage{position:absolute;inset:0;overflow:hidden;--companion-portrait-filter:brightness(.96) saturate(.97)}
 .cp-stage-avatar{position:absolute;inset:0}
-.cp-stage-avatar>div{position:absolute;left:50%;top:8px;height:calc(var(--visual-viewport-height,100dvh)*.56);width:min(100vw,calc(var(--visual-viewport-height,100dvh)*.448));transform:translateX(-50%);transition:transform 240ms cubic-bezier(.22,1,.36,1),height 240ms cubic-bezier(.22,1,.36,1);
+.cp-stage-avatar>div{position:absolute;left:50%;top:4px;height:calc(var(--visual-viewport-height,100dvh)*.42);width:min(100vw,calc(var(--visual-viewport-height,100dvh)*.336));transform:translateX(-50%);transition:transform 240ms cubic-bezier(.22,1,.36,1),height 240ms cubic-bezier(.22,1,.36,1);
 -webkit-mask-image:linear-gradient(to right,transparent 0,black 22%,black 78%,transparent 100%),linear-gradient(to bottom,transparent 0,black 7%,black 82%,transparent 100%);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent 0,black 22%,black 78%,transparent 100%),linear-gradient(to bottom,transparent 0,black 7%,black 82%,transparent 100%);mask-composite:intersect}
 .cp-calm .cp-stage-avatar>div{transition:none}
-.cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.5)}
-.cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.4)}
+.cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
+.cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.3)}
+.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.56)}
 .cp-crisis-mode .cp-stage-avatar>div{transform:translateX(-50%) translateY(-5%) scale(.95)}
-.cp-panel{position:absolute;z-index:30;left:0;right:0;bottom:0;display:flex;flex-direction:column;height:var(--cp-sheet-h);max-height:calc(var(--visual-viewport-height,100dvh)*.72);background:var(--cp-panel);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);border-top:1px solid var(--cp-panel-border);border-radius:28px 28px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
-.cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.72)}
+.cp-panel{position:absolute;z-index:30;left:0;right:0;bottom:0;display:flex;flex-direction:column;height:var(--cp-sheet-h);max-height:calc(var(--visual-viewport-height,100dvh)*.8);transition:height 240ms cubic-bezier(.22,1,.36,1);background:var(--cp-panel);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);border-top:1px solid var(--cp-panel-border);border-radius:28px 28px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
+.cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.78)}
+/* Controls open (mobile): chat shrinks to a peek so the sheet tiles
+   above it instead of overlapping the transcript; safety row +
+   composer stay pinned and visible in the peek. */
+.cp-controls-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.38)}
 .cp-kb .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.62)}
 .cp-panel-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 16px 8px;scrollbar-width:thin;display:flex;flex-direction:column}
 .cp-transcript-wrap{flex:1;min-height:0;display:flex;flex-direction:column}
@@ -205,34 +232,55 @@ html[lang="bn"] .cp-transcript{line-height:1.7}
 .companion-root textarea::placeholder{color:#c8dcc9;opacity:1}
 .cp-chips-row{-webkit-mask-image:linear-gradient(to right,black 88%,transparent 100%);mask-image:linear-gradient(to right,black 88%,transparent 100%)}
 .cp-caption-wrap{position:absolute;z-index:20;left:0;right:0;bottom:calc(var(--cp-sheet-h) + 12px);display:flex;flex-direction:column;align-items:center;gap:8px;padding-inline:16px;pointer-events:none}
-.cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.72 + 12px)}
+.cp-transcript-open .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.78 + 10px)}
+.cp-transcript-open .cp-caption-card{display:none}
+.cp-controls-open .cp-caption-wrap{display:none}
 .cp-kb .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.62 + 8px)}
 .cp-caption-glass{background:var(--cp-glass-strong);backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);border:1px solid rgba(255,255,255,.22);box-shadow:0 16px 40px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
-.cp-caption-text{font-size:17px;line-height:1.55;font-weight:550;min-height:calc(2*1lh);display:flex;align-items:center;justify-content:center;text-align:center;overflow-wrap:break-word;hyphens:none;text-wrap:balance}
-html[lang="bn"] .cp-caption-text{line-height:1.65;text-wrap:wrap}
-.cp-kb .cp-caption-text{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;min-height:1lh;font-size:15px;line-height:1.5}
+.cp-caption-text{font-size:15px;line-height:1.5;font-weight:550;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:1lh;text-align:center;overflow-wrap:break-word;hyphens:none}
+html[lang="bn"] .cp-caption-text{line-height:1.6}
+.cp-kb .cp-caption-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:1lh;font-size:15px;line-height:1.5}
 html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.6}
 .cp-live-pill{display:none}
 .cp-topbar{position:absolute;z-index:50;left:12px;right:12px;top:0;display:flex;align-items:center;gap:8px;padding-top:max(.75rem,env(safe-area-inset-top))}
 .cp-topname{font-size:19px;line-height:1.25;font-weight:600}
 .cp-ai-short{display:none}
-@media (max-width:379px){.cp-ai-full{display:none}.cp-ai-short{display:inline}}
+@media (max-width:639px){.cp-ai-full{display:none}.cp-ai-short{display:inline}}
 @media (max-width:299px){.cp-topbar{flex-wrap:wrap;align-items:flex-start}}
-.cp-safety{position:relative;z-index:40;display:flex;gap:8px;margin:8px 14px 0}
+.cp-safety{position:relative;z-index:40;flex:none;display:flex;gap:8px;margin:8px 14px 0}
 .cp-safety>a:first-child{flex:.85;min-width:0;font-size:15px;padding-inline:8px}
 @media (max-width:399px){.cp-safety .cp-phone-icon{display:none}}
 .cp-safety .cp-kaan{flex:1.45;min-width:0;padding-inline:6px;background:var(--cp-glass-strong);color:var(--cp-ink);border:1px solid var(--cp-border);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .cp-kaan-name{font-size:11px;letter-spacing:-.01em}
 .cp-kaan-num{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
-.cp-notice{display:flex;align-items:center;gap:8px;border-top:1px solid var(--cp-border);padding:6px 2px 8px;font-size:13px;line-height:1.5;color:var(--cp-muted)}
-.cp-notice-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--cp-notice-dot)}
+.cp-notice{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px solid var(--cp-border);border-radius:18px;background:var(--cp-surface);padding:8px 8px 8px 14px;margin-bottom:8px;font-size:14.5px;line-height:1.55;color:var(--cp-ink)}
+.cp-notice-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--cp-notice-dot)}
 .cp-notice-text{flex:1;min-width:0}
 .cp-notice button{min-height:44px;flex:none;border-radius:999px;padding-inline:12px;font-weight:600;color:var(--cp-accent)}
 .cp-notice .cp-notice-x{width:44px;padding:0;color:var(--cp-muted);font-size:16px}
-.cp-controls{position:absolute;z-index:60;left:12px;right:12px;bottom:calc(var(--cp-sheet-h) + 12px);max-height:calc(var(--visual-viewport-height,100dvh) - var(--cp-sheet-h) - 284px);overflow-y:auto;overscroll-behavior:contain;border-radius:28px;background:var(--cp-glass-strong);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);box-shadow:0 24px 64px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14);padding:16px;color:var(--cp-ink)}
-.cp-controls h2{font-size:15px;font-weight:700;color:var(--cp-ink);margin:20px 0 8px}
-.cp-controls h2:first-child{margin-top:0}
-.cp-journey,.cp-settings{flex:none}
+.cp-controls{position:absolute;z-index:60;left:12px;right:12px;top:calc(max(.75rem,env(safe-area-inset-top)) + 56px);bottom:calc(var(--visual-viewport-height,100dvh)*.38 + 12px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid var(--cp-panel-border);border-radius:28px;background:var(--cp-glass-strong);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);box-shadow:0 24px 64px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14);padding:0 16px 20px;color:var(--cp-ink)}
+.cp-controls-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-inline:-16px;padding:12px 16px 10px;background:linear-gradient(var(--cp-glass-strong),var(--cp-glass-strong)),#07130f;border-bottom:1px solid var(--cp-border)}
+.cp-controls-head h2{font-size:17px;font-weight:700;color:var(--cp-ink);margin:0}
+.cp-group{margin-top:18px}
+.cp-group>h3,.cp-controls>h3{font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--cp-accent);margin:0 0 8px}
+.cp-controls>h3{margin-top:22px}
+.cp-controls .cp-help-toggle button{width:100%;min-height:52px;border-radius:16px;text-align:left}
+.cp-group-rows{display:flex;flex-direction:column;gap:8px}
+.cp-controls .cp-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;border-radius:16px;background:rgba(255,255,255,.10);padding:10px 14px;text-align:left;font-size:14.5px;font-weight:600;line-height:1.45;color:var(--cp-ink);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+html[lang="bn"] .cp-controls .cp-toggle{line-height:1.6}
+.cp-controls .cp-toggle[aria-pressed="true"]{background:#e8f2e7;color:#12332e;font-weight:700;box-shadow:inset 0 0 0 2px var(--cp-accent)}
+.cp-controls .cp-toggle:disabled{opacity:.75}
+.cp-state{flex:none;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;background:rgba(255,255,255,.16);color:var(--cp-muted)}
+.cp-toggle[aria-pressed="true"] .cp-state{background:var(--cp-primary);color:var(--cp-on-primary)}
+.cp-action-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cp-controls .cp-action{min-height:52px;border-radius:16px;background:transparent;padding:10px 12px;font-size:14.5px;font-weight:600;line-height:1.45;color:var(--cp-ink);box-shadow:inset 0 0 0 1px var(--cp-border)}
+html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
+.cp-controls .cp-action:disabled{opacity:.5}
+.cp-lang-label{display:block;font-size:13px;font-weight:600;color:var(--cp-muted);margin-bottom:6px}
+.cp-segment{display:flex;flex-wrap:wrap;overflow:hidden;border-radius:16px;border:1px solid var(--cp-border);font-size:14px;font-weight:600}
+.cp-segment button{flex:1 1 40%;min-height:48px;padding-inline:8px;background:var(--cp-surface);color:var(--cp-ink);line-height:1.4}
+.cp-segment button[aria-checked="true"]{background:#e8f2e7;color:#12332e;font-weight:700;box-shadow:inset 0 0 0 2px var(--cp-accent)}
+.cp-notice .cp-notice-action{flex:1 1 220px;background:var(--cp-primary);color:var(--cp-on-primary);text-align:center}.cp-journey,.cp-settings{flex:none}
 @keyframes cp-eq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
 .cp-eq-bar{width:3px;height:14px;border-radius:2px;background:#7ee2b8;transform-origin:center;animation:cp-eq .9s ease-in-out infinite}
 @keyframes cp-dot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
@@ -267,15 +315,18 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.6}
 .cp-panel-scroll{padding:20px 20px 12px}
 .cp-panel-footer{padding:8px 18px 18px}
 .cp-topbar{left:var(--cp-inset);right:calc(var(--cp-panel-w) + var(--cp-inset)*2);padding-top:var(--cp-inset)}
-.cp-caption-wrap{left:0;right:calc(var(--cp-panel-w) + var(--cp-inset)*2);bottom:104px;padding-inline:32px}
-.cp-caption-text{font-size:20px}
+.cp-caption-wrap{left:0;right:calc(var(--cp-panel-w) + var(--cp-inset)*2);bottom:96px;padding-inline:32px}
+.cp-caption-text{font-size:17px;line-height:1.55;display:flex;align-items:center;justify-content:center;min-height:calc(2*1lh);-webkit-line-clamp:none;overflow:visible}
+html[lang="bn"] .cp-caption-text{line-height:1.65}
+.cp-controls-open .cp-panel{height:auto}
 .cp-live-pill{display:inline-flex}
 .cp-safety{position:absolute;left:calc(var(--cp-inset)*2 + var(--cp-panel-w) - 100vw);bottom:0;margin:0;width:min(470px,calc(100vw - var(--cp-panel-w) - var(--cp-inset)*3))}
 .cp-safety a{min-height:56px}
 .cp-safety>a:first-child{flex:.95;font-size:16px;padding-inline:20px}
 .cp-safety .cp-kaan{flex:1.35;padding-inline:12px}
 .cp-kaan-name{font-size:12px}
-.cp-controls{left:auto;right:var(--cp-inset);top:calc(var(--cp-inset) + 56px);bottom:var(--cp-inset);width:var(--cp-panel-w);max-height:none}
+.cp-controls-open .cp-stage-avatar>div{transform:translateX(-16%) scale(.84);transform-origin:50% 0}
+.cp-controls{left:var(--cp-inset);right:auto;top:calc(var(--cp-inset) + 64px);bottom:92px;width:min(400px,calc(100vw - var(--cp-panel-w) - var(--cp-inset)*3));max-height:none}
 .cp-crisis{left:auto!important;right:var(--cp-inset)!important;top:var(--cp-inset);bottom:auto!important;width:var(--cp-panel-w);max-height:calc(100dvh - var(--cp-inset)*2 - 120px);overflow:hidden;display:flex;flex-direction:column}
 .cp-crisis-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .cp-crisis-actions{display:flex;flex-direction:column;gap:8px}
@@ -283,7 +334,7 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.6}
 .cp-crisis-mode .cp-panel-scroll{display:flex;visibility:hidden}
 .cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*1.04)}
 .cp-kb .cp-caption-wrap{bottom:104px}
-.cp-kb .cp-caption-text{display:flex;-webkit-line-clamp:none;font-size:20px;line-height:1.55;min-height:calc(2*1lh)}
+.cp-kb .cp-caption-text{display:flex;-webkit-line-clamp:none;font-size:17px;line-height:1.55;min-height:calc(2*1lh)}
 }
 @media (min-width:1440px){.companion-root{--cp-inset:28px;--cp-panel-w:clamp(400px,26vw,500px)}}
 @media (min-width:1024px) and (max-width:1279px){.companion-root{--cp-panel-w:360px}}
@@ -1005,6 +1056,7 @@ export default function CompanionPrototype({
   const mouthRef = useRef(0);
   const progressRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechHandle | null>(null);
+  const lastReplayRef = useRef<LastReplay | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
@@ -1339,14 +1391,18 @@ export default function CompanionPrototype({
   const updatePrefs = useCallback((patch: Partial<CompanionPrefs>) => {
     setHasStoredPrefs(true);
     setPrefs((prev) => {
-      const next = { ...prev, ...patch };
+      const next = {
+        ...prev,
+        ...patch,
+        prefsVersion: COMPANION_PREFS_VERSION,
+      };
       writeCompanionPrefs(next);
       return next;
     });
   }, []);
 
   const speakFixed = useCallback(
-    (kind: FixedLineKind) => {
+    (kind: FixedLineKind, opts: { forceUnmuted?: boolean } = {}) => {
       unlockVoice();
       if (!choice) return;
       stopMic(); // zero overlap: TTS stops mic
@@ -1355,7 +1411,13 @@ export default function CompanionPrototype({
       setCaption(fixedLineText(kind, language, choice));
       setExpression(kind === 'greeting' ? 'smile' : 'concerned');
       setNoticeState(null);
-      if (prefs.muted) return;
+      // Only the greeting is replayable; crisis/guide lines clear
+      // any earlier reply so they can never be replayed online.
+      lastReplayRef.current =
+        kind === 'greeting'
+          ? { kind: 'fixed', line: 'greeting', onlineAllowed: false }
+          : null;
+      if (prefs.muted && !opts.forceUnmuted) return;
       // Low-data: no fixed MP3 fetch except the crisis line.
       if (prefs.lowData && kind !== 'crisis') return;
       speechRef.current = playFixedLine(choice, language, kind, {
@@ -1399,6 +1461,11 @@ export default function CompanionPrototype({
       pace: SpeechPace = 'normal',
       displayText?: string,
       turnEmotion?: CompanionTurnResult['emotion'],
+      opts: {
+        allowOnlineVoice?: boolean;
+        forceUnmuted?: boolean;
+        recordReplay?: boolean;
+      } = {},
     ) => {
       // Emotion -> voice pace: concerned slows to 'gentle' (online
       // still allowed), calm-guide uses the guide pace, and a gentle
@@ -1423,7 +1490,20 @@ export default function CompanionPrototype({
       // twin spoken (never Roman to TTS, never BN caption for Roman).
       setCaption(displayText ?? text);
       setNoticeState(null);
-      if (prefs.muted) return;
+      // Record the exact words before the mute check so turning
+      // voice on later replays this reply. Crisis pace (incl.
+      // gentle-boundary) is never online-allowed on replay.
+      if (opts.recordReplay !== false) {
+        lastReplayRef.current = {
+          kind: 'text',
+          text,
+          displayText,
+          pace,
+          emotion: turnEmotion,
+          onlineAllowed: pace !== 'crisis',
+        };
+      }
+      if (prefs.muted && !opts.forceUnmuted) return;
       const { outcome, handle } = speakDynamic(
         text,
         choice,
@@ -1460,7 +1540,13 @@ export default function CompanionPrototype({
           },
         },
         pace,
-        { lowData: prefs.lowData, allowOnlineVoice: prefs.onlineVoice },
+        {
+          lowData: prefs.lowData,
+          // Explicit override wins (toggle/banner/notice just
+          // turned online voice on; prefs state has not landed
+          // yet). Crisis pace is still blocked inside voice.ts.
+          allowOnlineVoice: opts.allowOnlineVoice ?? prefs.onlineVoice,
+        },
       );
       speechRef.current = handle;
       if (outcome === 'no-bangla-voice') {
@@ -1501,6 +1587,10 @@ export default function CompanionPrototype({
       // medical speaks the medical reply text itself (no crisis MP3
       // under a medical bubble).
       stopAll();
+      // Crisis/medical words are never recorded for replay, and
+      // any earlier reply is dropped so nothing pre-crisis can
+      // be replayed through an online route afterwards.
+      lastReplayRef.current = null;
       // Dismiss the phone keyboard first: the crisis popup is fixed
       // above the composer, and on iOS the overlay keyboard would
       // otherwise cover the only visible tel:999.
@@ -1864,6 +1954,7 @@ export default function CompanionPrototype({
     void purgeCompanionOfflineCache();
     setChoice(null);
     setPending(null);
+    lastReplayRef.current = null;
     setMessages([]);
     captionSourceRef.current = null;
     setCaption('');
@@ -1872,7 +1963,14 @@ export default function CompanionPrototype({
     setCrisisActive(false);
   };
 
-  const speakScript = (line: ScriptLine) => {
+  const speakScript = (
+    line: ScriptLine,
+    opts: {
+      allowOnlineVoice?: boolean;
+      forceUnmuted?: boolean;
+      recordReplay?: boolean;
+    } = {},
+  ) => {
     unlockVoice();
     if (!choice) return;
     setShowControls(false);
@@ -1889,7 +1987,14 @@ export default function CompanionPrototype({
     captionSourceRef.current = { kind: 'script', line };
     setCaption(lineText(line, language, choice));
     setNoticeState(null);
-    if (prefs.muted) return;
+    if (opts.recordReplay !== false) {
+      lastReplayRef.current = {
+        kind: 'script',
+        line,
+        onlineAllowed: true,
+      };
+    }
+    if (prefs.muted && !opts.forceUnmuted) return;
     const { outcome, handle } = playScriptLine(
       choice,
       language,
@@ -1924,7 +2029,10 @@ export default function CompanionPrototype({
             'ভয়েস লাইনটি লোড হয়নি। আপনি নিচের ধাপগুলো পড়তে পারেন — একই কথাই লেখা আছে।',
           ),
       },
-      { lowData: prefs.lowData, allowOnlineVoice: prefs.onlineVoice },
+      {
+        lowData: prefs.lowData,
+        allowOnlineVoice: opts.allowOnlineVoice ?? prefs.onlineVoice,
+      },
     );
     speechRef.current = handle;
     if (outcome === 'no-bangla-voice')
@@ -1939,6 +2047,113 @@ export default function CompanionPrototype({
         'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
         'voice',
       );
+  };
+
+  /* -------- Voice reconsent / online-voice enable + replay -------- */
+
+  /**
+   * Replay the exact last reply with the just-chosen voice route.
+   * Falls back to the greeting (reconsent) or a short test line
+   * (toggle) when there is no reply yet, so turning voice on is
+   * never met with silence. Crisis/medical text is never in
+   * lastReplayRef, and crisis-pace replies stay device-only.
+   */
+  const replayLastReply = (
+    allowOnlineVoice: boolean,
+    fallback: 'greeting' | 'test-line',
+  ) => {
+    unlockVoice();
+    const last = lastReplayRef.current;
+    if (last?.kind === 'text') {
+      speakText(last.text, last.pace, last.displayText, last.emotion, {
+        allowOnlineVoice: allowOnlineVoice && last.onlineAllowed,
+        forceUnmuted: true,
+        recordReplay: false,
+      });
+    } else if (last?.kind === 'script') {
+      speakScript(last.line, {
+        allowOnlineVoice,
+        forceUnmuted: true,
+        recordReplay: false,
+      });
+    } else if (last?.kind === 'fixed' || fallback === 'greeting') {
+      if (prefs.lowData && choice) {
+        // Low-data skips the greeting MP3 fetch; speak the same
+        // greeting words with the device voice instead of silence.
+        speakText(
+          fixedLineText('greeting', language, choice),
+          'normal',
+          undefined,
+          undefined,
+          {
+            allowOnlineVoice: false,
+            forceUnmuted: true,
+            recordReplay: false,
+          },
+        );
+      } else {
+        speakFixed('greeting', { forceUnmuted: true });
+      }
+    } else {
+      speakText(
+        language === 'bn'
+          ? 'অনলাইন কণ্ঠ চালু হয়েছে, আমি আপনার পাশে আছি।'
+          : 'Online voice is on, I am here with you.',
+        'normal',
+        undefined,
+        undefined,
+        {
+          allowOnlineVoice,
+          forceUnmuted: true,
+          recordReplay: false,
+        },
+      );
+    }
+  };
+
+  /** One-time reconsent for pre-migration muted + online-off prefs. */
+  const answerVoiceReconsent = (
+    answer: 'start-with-voice' | 'device-only' | 'captions-only',
+  ) => {
+    unlockVoice();
+    if (answer === 'captions-only') {
+      stopSpeech();
+      // Explicit post-migration choice: muted, versioned, and
+      // honoured from now on — the banner never returns.
+      updatePrefs({
+        muted: true,
+        onlineVoice: false,
+        needsVoiceReconsent: false,
+      });
+      return;
+    }
+    const online = answer === 'start-with-voice';
+    setShowControls(false);
+    updatePrefs({
+      onlineVoice: online,
+      muted: false,
+      needsVoiceReconsent: false,
+    });
+    replayLastReply(online, 'greeting');
+  };
+
+  /**
+   * Online-voice toggle / no-voice notice action: turning online
+   * voice ON always unmutes and immediately replays the last
+   * reply (or a short test line), so the user hears the result
+   * of the tap instead of wondering whether it worked.
+   */
+  const enableOnlineVoiceAndListen = (
+    fallback: 'greeting' | 'test-line' = 'test-line',
+  ) => {
+    unlockVoice();
+    setShowControls(false);
+    updatePrefs({
+      onlineVoice: true,
+      muted: false,
+      needsVoiceReconsent: false,
+    });
+    replayLastReply(true, fallback);
   };
 
   /* ---------------- Mic: consent, hold+tap, review ---------------- */
@@ -2275,8 +2490,11 @@ export default function CompanionPrototype({
 
   const chipClass =
     'min-h-[44px] shrink-0 whitespace-nowrap rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)] shadow-sm lg:flex-1';
-  const controlClass =
-    'min-h-[44px] w-full rounded-full bg-white/[0.18] px-2 text-[13px] font-semibold leading-tight text-[#f4efe4] ring-1 ring-white/25 disabled:bg-white/5 disabled:text-[#c9d8c6] disabled:ring-white/10';
+  const statePill = (on: boolean) => (
+    <span aria-hidden className="cp-state">
+      {on ? tr('On', 'চালু') : tr('Off', 'বন্ধ')}
+    </span>
+  );
   const exitLabel =
     exitKind === 'guest'
       ? tr('Continue as guest', 'অতিথি হিসেবে চালিয়ে যান')
@@ -2579,7 +2797,7 @@ export default function CompanionPrototype({
 
   return (
     <main
-      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
+      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
     >
       <style>{THEME_CSS}</style>
       {/* Ambient room: blurred/darkened portrait extension fills every
@@ -2771,235 +2989,309 @@ export default function CompanionPrototype({
           </div>
 
           {showControls && !crisisActive && (
-            <div className="cp-enter cp-controls">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h2 className="!m-0">{tr('Controls', 'নিয়ন্ত্রণ')}</h2>
+            <div
+              className="cp-enter cp-controls"
+              role="group"
+              aria-label={tr('Controls', 'নিয়ন্ত্রণ')}
+            >
+              <div className="cp-controls-head">
+                <h2>{tr('Controls', 'নিয়ন্ত্রণ')}</h2>
                 <button
                   type="button"
                   onClick={() => setShowControls(false)}
                   aria-label={tr('Close controls', 'নিয়ন্ত্রণ বন্ধ করুন')}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.14] text-lg text-white ring-1 ring-white/25"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/[0.14] text-lg text-white ring-1 ring-white/25"
                 >
                   <span aria-hidden>×</span>
                 </button>
               </div>
-              <AiDisclosure tr={tr} dark />
-              <div className="mt-3">
-                <div className="grid grid-cols-2 gap-2">
+              <div className="pt-3">
+                <AiDisclosure tr={tr} dark />
+              </div>
+
+              <section className="cp-group" aria-labelledby="cp-g-voice">
+                <h3 id="cp-g-voice">{tr('Voice', 'কণ্ঠ')}</h3>
+                <div className="cp-group-rows">
+                  <div className="cp-action-row">
+                    <button
+                      type="button"
+                      className="cp-action"
+                      onClick={() => {
+                        setShowControls(false);
+                        speakFixed('greeting');
+                      }}
+                    >
+                      {tr('Hear greeting', 'শুভেচ্ছা শুনুন')}
+                    </button>
+                    <button
+                      type="button"
+                      className="cp-action"
+                      onClick={stopAll}
+                      disabled={!speaking && !thinking && !listening}
+                    >
+                      {tr('Stop', 'থামান')}
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    className={controlClass}
-                    onClick={() => {
-                      setShowControls(false);
-                      speakFixed('greeting');
-                    }}
-                  >
-                    {tr('Hear greeting', 'শুভেচ্ছা শুনুন')}
-                  </button>
-                  <button
-                    type="button"
-                    className={controlClass}
-                    onClick={stopAll}
-                    disabled={!speaking && !thinking && !listening}
-                  >
-                    {tr('Stop', 'থামান')}
-                  </button>
-                  <button
-                    type="button"
-                    className={controlClass}
-                    aria-pressed={prefs.muted}
+                    className="cp-toggle"
+                    aria-pressed={!prefs.muted}
                     onClick={() => {
                       if (!prefs.muted) stopSpeech();
-                      updatePrefs({ muted: !prefs.muted });
+                      // An explicit mute/unmute is a voice choice:
+                      // it also answers the one-time reconsent ask.
+                      updatePrefs({
+                        muted: !prefs.muted,
+                        needsVoiceReconsent: false,
+                      });
                     }}
                   >
+<span>
                     {prefs.muted
-                      ? tr('Voice off · captions only', 'ভয়েস বন্ধ · শুধু ক্যাপশন')
-                      : tr('Voice on', 'ভয়েস চালু')}
-                  </button>
+                      ? tr(
+                          'Voice: OFF (captions only) · tap to turn voice on',
+                          'কণ্ঠ: বন্ধ (শুধু ক্যাপশন) · চালু করতে ট্যাপ করুন',
+                        )
+                      : tr(
+                          'Voice: ON · tap to mute (captions only)',
+                          'কণ্ঠ: চালু · বন্ধ করতে ট্যাপ করুন (শুধু ক্যাপশন)',
+                        )}
+                    </span>
+                    {statePill(!prefs.muted)}                  </button>
                   <button
                     type="button"
-                    className={controlClass}
+                    className="cp-toggle"
                     aria-pressed={true}
                     disabled
                   >
-                    {tr('Captions · always on', 'ক্যাপশন · সবসময় চালু')}
+                    <span>
+                      {tr('Captions · always on', 'ক্যাপশন · সবসময় চালু')}
+                    </span>
+                    {statePill(true)}
                   </button>
                   <button
                     type="button"
-                    className={controlClass}
+                    className="cp-toggle"
+                    aria-pressed={prefs.onlineVoice}
+                    onClick={() => {
+                      if (prefs.onlineVoice && !prefs.muted) {
+                        // Turning online voice off stops current
+                        // speech immediately; no further requests.
+                        stopSpeech();
+                        updatePrefs({
+                          onlineVoice: false,
+                          needsVoiceReconsent: false,
+                        });
+                      } else {
+                        // ON (or unmute while already on): unmutes
+                        // and replays the last reply / test line.
+                        enableOnlineVoiceAndListen();
+                      }
+                    }}
+                  >
+<span>
+                    {prefs.onlineVoice && !prefs.muted
+                      ? tr(
+                          'Online voice: ON · tap to turn off (device voice only)',
+                          'অনলাইন কণ্ঠ: চালু · বন্ধ করতে ট্যাপ করুন (শুধু ডিভাইসের কণ্ঠ)',
+                        )
+                      : prefs.onlineVoice
+                        ? tr(
+                            'Online voice: ON but muted · tap to unmute and listen',
+                            'অনলাইন কণ্ঠ: চালু কিন্তু কণ্ঠ বন্ধ · শুনতে ট্যাপ করুন',
+                          )
+                        : tr(
+                            'Online voice: OFF · tap to turn on and listen',
+                            'অনলাইন কণ্ঠ: বন্ধ · চালু করে শুনতে ট্যাপ করুন',
+                          )}
+                    </span>
+                    {statePill(prefs.onlineVoice && !prefs.muted)}                  </button>
+                </div>
+              </section>
+
+              <section className="cp-group" aria-labelledby="cp-g-avatar">
+                <h3 id="cp-g-avatar">{tr('Avatar', 'অবতার')}</h3>
+                <div className="cp-group-rows">
+                  <div className="cp-action-row">
+                    <button
+                      type="button"
+                      className="cp-action"
+                      onClick={() =>
+                        pickCompanion(choice === 'joya' ? 'joy' : 'joya')
+                      }
+                    >
+                      {tr(
+                        `Switch to ${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.en}`,
+                        `${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.bn}-তে যান`,
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="cp-action"
+                      onClick={clearChoice}
+                    >
+                      {tr('Clear my choice', 'আমার পছন্দ মুছুন')}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="cp-toggle"
+                    aria-pressed={prefs.avatar3d}
+                    onClick={() => updatePrefs({ avatar3d: !prefs.avatar3d })}
+                  >
+                    <span>
+                      {prefs.avatar3d
+                        ? tr(
+                            '3D beta on · tap for picture',
+                            '3D বেটা চালু · ছবির জন্য ট্যাপ করুন',
+                          )
+                        : tr('3D beta off · picture', '3D বেটা বন্ধ · ছবি')}
+                    </span>
+                    {statePill(prefs.avatar3d)}
+                  </button>
+                  {prefs.avatar3d && (
+                    <p className="text-xs leading-relaxed text-[var(--cp-muted)]">
+                      {tr(
+                        '3D beta: an original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated. Low data or offline returns to the picture.',
+                        '3D বেটা: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি। কম ডেটা বা অফলাইনে ছবিতে ফিরে যাবে।',
+                      )}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="cp-toggle"
                     aria-pressed={prefs.reducedMotion}
                     onClick={() =>
                       updatePrefs({ reducedMotion: !prefs.reducedMotion })
                     }
                   >
-                    {tr('Calm motion', 'শান্ত গতি')}
+                    <span>{tr('Calm motion', 'শান্ত গতি')}</span>
+                    {statePill(prefs.reducedMotion)}
                   </button>
                   <button
                     type="button"
-                    className={controlClass}
+                    className="cp-toggle"
                     aria-pressed={prefs.lowData}
                     onClick={() => updatePrefs({ lowData: !prefs.lowData })}
                   >
-                    {tr('Low data / still picture', 'কম ডেটা / স্থির ছবি')}
+                    <span>
+                      {tr('Low data / still picture', 'কম ডেটা / স্থির ছবি')}
+                    </span>
+                    {statePill(prefs.lowData)}
                   </button>
-                  <button
-                    type="button"
-                    className={controlClass}
-                    aria-pressed={prefs.onlineVoice}
-                    onClick={() => {
-                      // Turning online voice off stops current
-                      // speech immediately; no further requests.
-                      if (prefs.onlineVoice) stopSpeech();
-                      updatePrefs({ onlineVoice: !prefs.onlineVoice });
-                    }}
-                  >
-                    {prefs.onlineVoice
-                      ? tr(
-                          'Online voice on · Google may speak replies',
-                          'অনলাইন কণ্ঠ চালু · Google উত্তর শোনাতে পারে',
-                        )
-                      : tr(
-                          'Device voice only · online voice off',
-                          'শুধু ডিভাইসের কণ্ঠ · অনলাইন কণ্ঠ বন্ধ',
-                        )}
-                  </button>
-                  <button
-                    type="button"
-                    className={controlClass}
-                    aria-pressed={prefs.avatar3d}
-                    onClick={() => updatePrefs({ avatar3d: !prefs.avatar3d })}
-                  >
-                    {prefs.avatar3d
-                      ? tr(
-                          '3D beta on · tap for picture',
-                          '3D বেটা চালু · ছবির জন্য ট্যাপ করুন',
-                        )
-                      : tr('3D beta off · picture', '3D বেটা বন্ধ · ছবি')}
-                  </button>
-                  {micSupported && (
+                </div>
+              </section>
+
+              {micSupported && (
+                <section className="cp-group" aria-labelledby="cp-g-mic">
+                  <h3 id="cp-g-mic">{tr('Microphone', 'মাইক্রোফোন')}</h3>
+                  <div className="cp-group-rows">
                     <button
                       type="button"
-                      className={controlClass}
+                      className="cp-toggle"
                       aria-pressed={liveMicLive}
                       onClick={toggleLiveMic}
                     >
-                      {liveMicLive
-                        ? tr(
-                            'Live mic on · tap to stop',
-                            'লাইভ মাইক চালু · থামাতে ট্যাপ করুন',
-                          )
-                        : tr(
-                            'Live mic off · tap to talk hands-free',
-                            'লাইভ মাইক বন্ধ · হাত ছাড়া কথা বলতে ট্যাপ করুন',
-                          )}
+                      <span>
+                        {liveMicLive
+                          ? tr(
+                              'Live mic on · tap to stop',
+                              'লাইভ মাইক চালু · থামাতে ট্যাপ করুন',
+                            )
+                          : tr(
+                              'Live mic off · tap to talk hands-free',
+                              'লাইভ মাইক বন্ধ · হাত ছাড়া কথা বলতে ট্যাপ করুন',
+                            )}
+                      </span>
+                      {statePill(liveMicLive)}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className={controlClass}
-                    onClick={() =>
-                      pickCompanion(choice === 'joya' ? 'joy' : 'joya')
-                    }
-                  >
-                    {tr(
-                      `Switch to ${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.en}`,
-                      `${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.bn}-তে যান`,
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className={controlClass}
-                    onClick={clearChoice}
-                  >
-                    {tr('Clear my choice', 'আমার পছন্দ মুছুন')}
-                  </button>
-                </div>
-              </div>
-              <h2>{tr('Help', 'সাহায্য')}</h2>
-              <div className="flex">{helpToggle}</div>
-              {showHelp && <HelpSection tr={tr} language={language} />}
-              {micSupported && !crisisActive && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[#c9d8c6]">
-                  <span id="companion-speech-lang-label">
-                    {tr('Speech language', 'কথা বলার ভাষা')}
-                  </span>
-                  <span
-                    role="radiogroup"
-                    aria-labelledby="companion-speech-lang-label"
-                    className="inline-flex overflow-hidden rounded-full border border-[var(--cp-border)] font-semibold"
-                  >
-                    {(['en', 'bn'] as const).map((lang) => (
-                      <button
-                        key={lang}
-                        type="button"
-                        role="radio"
-                        aria-checked={speechLang === lang}
-                        onClick={() => setSpeechLang(lang)}
-                        className={`min-h-[44px] px-3 ${
-                          speechLang === lang
-                            ? 'bg-[var(--cp-primary)] font-bold text-[var(--cp-on-primary)]'
-                            : 'bg-[var(--cp-surface)] text-[var(--cp-ink)]'
-                        }`}
+                    <div>
+                      <span
+                        id="companion-speech-lang-label"
+                        className="cp-lang-label"
                       >
-                        {lang === 'en' ? 'English' : 'বাংলা'}
-                      </button>
-                    ))}
-                  </span>
-                  {listening && (
+                        {tr('Speech language', 'কথা বলার ভাষা')}
+                      </span>
+                      <span
+                        role="radiogroup"
+                        aria-labelledby="companion-speech-lang-label"
+                        className="cp-segment"
+                      >
+                        {(['en', 'bn'] as const).map((lang) => (
+                          <button
+                            key={lang}
+                            type="button"
+                            role="radio"
+                            aria-checked={speechLang === lang}
+                            onClick={() => setSpeechLang(lang)}
+                          >
+                            {lang === 'en' ? 'English' : 'বাংলা'}
+                          </button>
+                        ))}
+                      </span>
+                    </div>
+                    {listening && (
+                      <span
+                        role="status"
+                        className="min-w-0 break-words text-sm font-semibold"
+                      >
+                        {tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')}
+                        {interim ? ` — ${interim}` : ''}
+                      </span>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              <section className="cp-group" aria-labelledby="cp-g-language">
+                <h3 id="cp-g-language">{tr('Language', 'ভাষা')}</h3>
+                <div className="cp-group-rows">
+                  <div>
                     <span
-                      role="status"
-                      className="min-w-0 break-words font-semibold"
+                      id="companion-reply-lang-label"
+                      className="cp-lang-label"
                     >
-                      {tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')}
-                      {interim ? ` — ${interim}` : ''}
+                      {tr('Reply language', 'উত্তরের ভাষা')}
                     </span>
-                  )}
-                </div>
-              )}
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[#c9d8c6]">
-                <span id="companion-reply-lang-label">
-                  {tr('Reply language', 'উত্তরের ভাষা')}
-                </span>
-                <span
-                  role="radiogroup"
-                  aria-labelledby="companion-reply-lang-label"
-                  className="inline-flex flex-wrap overflow-hidden rounded-full border border-[var(--cp-border)] font-semibold"
-                >
-                  {(
-                    [
-                      ['auto', 'Auto', 'স্বয়ংক্রিয়'],
-                      ['en', 'English', 'English'],
-                      ['bn', 'বাংলা', 'বাংলা'],
-                      ['rb', 'Roman Bangla', 'Roman Bangla'],
-                    ] as const
-                  ).map(([value, en, bn]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="radio"
-                      aria-label={tr(
-                        `Reply language: ${en}`,
-                        `উত্তরের ভাষা: ${bn}`,
-                      )}
-                      aria-checked={prefs.replyLanguage === value}
-                      onClick={() => updatePrefs({ replyLanguage: value })}
-                      className={`min-h-[44px] px-3 ${prefs.replyLanguage === value ? 'bg-[var(--cp-primary)] font-bold text-[var(--cp-on-primary)]' : 'bg-[var(--cp-surface)] text-[var(--cp-ink)]'}`}
+                    <span
+                      role="radiogroup"
+                      aria-labelledby="companion-reply-lang-label"
+                      className="cp-segment"
                     >
-                      {tr(en, bn)}
-                    </button>
-                  ))}
-                </span>
-              </div>
-              {prefs.avatar3d && (
-                <p className="mt-2 text-xs leading-relaxed text-[var(--cp-muted)]">
-                  {tr(
-                    '3D beta: an original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated. Low data or offline returns to the picture.',
-                    '3D বেটা: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি। কম ডেটা বা অফলাইনে ছবিতে ফিরে যাবে।',
-                  )}
-                </p>
-              )}
-              <h2>{tr('Day journey', 'দিনের যাত্রা')}</h2>
+                      {(
+                        [
+                          ['auto', 'Auto', 'স্বয়ংক্রিয়'],
+                          ['en', 'English', 'English'],
+                          ['bn', 'বাংলা', 'বাংলা'],
+                          ['rb', 'Roman Bangla', 'Roman Bangla'],
+                        ] as const
+                      ).map(([value, en, bn]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          role="radio"
+                          aria-label={tr(
+                            `Reply language: ${en}`,
+                            `উত্তরের ভাষা: ${bn}`,
+                          )}
+                          aria-checked={prefs.replyLanguage === value}
+                          onClick={() => updatePrefs({ replyLanguage: value })}
+                        >
+                          {tr(en, bn)}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <section className="cp-group" aria-labelledby="cp-g-help">
+                <h3 id="cp-g-help">{tr('Help', 'সাহায্য')}</h3>
+                <div className="cp-help-toggle">{helpToggle}</div>
+                {showHelp && <HelpSection tr={tr} language={language} />}
+              </section>
+
+              <h3>{tr('Day journey', 'দিনের যাত্রা')}</h3>
               {journeyOffered && (
                 <section
                   aria-label={journeyVm.title}
@@ -3012,7 +3304,7 @@ export default function CompanionPrototype({
                     className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-2 text-left"
                   >
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-bold text-[var(--cp-ink)]">
+                      <span className="block break-words text-sm font-bold text-[var(--cp-ink)]">
                         {journeyVm.title}
                       </span>
                       <span className="mt-0.5 flex items-center gap-2 text-xs font-semibold text-[var(--cp-accent)]">
@@ -3342,7 +3634,7 @@ export default function CompanionPrototype({
                 </section>
               )}
 
-              <h2>{tr('Calming lines', 'শান্ত হওয়ার লাইন')}</h2>
+              <h3>{tr('Calming lines', 'শান্ত হওয়ার লাইন')}</h3>
               {!crisisActive && (
                 <details className="group mt-3 w-full">
                   <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between rounded-2xl bg-[var(--cp-surface)] px-4 text-sm font-bold text-[var(--cp-ink)] ring-1 ring-[var(--cp-border)] [&::-webkit-details-marker]:hidden">
@@ -3487,8 +3779,8 @@ export default function CompanionPrototype({
                   {interim}
                 </p>
               )}
-              {caption && !listening && (
-                <div className="cp-caption-glass w-[min(680px,100%)] rounded-[24px] px-[18px] py-[14px] text-center lg:rounded-[28px] lg:px-7 lg:py-[18px]">
+              {caption && !listening && (speaking || thinking) && (
+                <div className="cp-caption-card cp-caption-glass w-[min(560px,100%)] rounded-full px-5 py-2.5 text-center lg:rounded-[28px] lg:px-7 lg:py-4">
                   <p
                     lang={isRomanBangla(caption) ? 'bn-Latn' : language}
                     className="cp-caption-text text-white"
@@ -3704,6 +3996,42 @@ export default function CompanionPrototype({
           </div>
           {!crisisActive && <SafetyCluster tr={tr} />}
           <div className="cp-panel-footer">
+            {prefs.needsVoiceReconsent && !crisisActive && (
+              <section
+                aria-label={tr('Voice choice', 'কণ্ঠের পছন্দ')}
+                className="mb-2 rounded-2xl bg-[var(--cp-surface)] p-3 text-sm leading-relaxed text-[var(--cp-ink)] ring-1 ring-[var(--cp-border)]"
+              >
+                <p>
+                  {tr(
+                    'Voice was off from before. Would you like replies spoken now? With online voice, if this device has no Bangla or English voice, the reply text may go to Google or your browser maker to speak it. Crisis and medical replies never leave this device.',
+                    'আগে থেকে কণ্ঠ বন্ধ ছিল। এখন কি উত্তরগুলো শুনতে চান? অনলাইন কণ্ঠে, এই ডিভাইসে বাংলা বা ইংরেজি কণ্ঠ না থাকলে, উত্তর শোনাতে লেখাটি Google বা আপনার ব্রাউজার নির্মাতার কাছে পাঠানো হতে পারে। সংকট ও চিকিৎসা-সংক্রান্ত উত্তর কখনো এই ডিভাইস ছাড়ে না।',
+                  )}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="min-h-[44px] rounded-full bg-[var(--cp-primary)] px-4 text-sm font-bold text-[var(--cp-on-primary)]"
+                    onClick={() => answerVoiceReconsent('start-with-voice')}
+                  >
+                    {tr('Start with voice', 'কণ্ঠসহ শুরু করুন')}
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                    onClick={() => answerVoiceReconsent('device-only')}
+                  >
+                    {tr('Device voice only', 'শুধু ডিভাইসের কণ্ঠ')}
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
+                    onClick={() => answerVoiceReconsent('captions-only')}
+                  >
+                    {tr('Keep captions only', 'শুধু ক্যাপশন রাখুন')}
+                  </button>
+                </div>
+              </section>
+            )}
             {micConsentOpen && !listening && (
               <div
                 role="group"
@@ -3827,8 +4155,15 @@ export default function CompanionPrototype({
                 <span aria-hidden className="cp-notice-dot" />
                 <span className="cp-notice-text">{notice[language]}</span>
                 {notice.kind === 'voice' && (
-                  <button type="button" onClick={() => setShowControls(true)}>
-                    {tr('Captions', 'ক্যাপশন')}
+                  <button
+                    type="button"
+                    className="cp-notice-action"
+                    onClick={() => enableOnlineVoiceAndListen('greeting')}
+                  >
+                    {tr(
+                      'Turn on online voice and listen',
+                      'অনলাইন কণ্ঠ চালু করে শুনুন',
+                    )}
                   </button>
                 )}
                 <button

@@ -5,7 +5,12 @@ import { LanguageProvider } from '../../i18n/LanguageContext';
 import CompanionPrototype from './CompanionPrototype';
 import { COMPANIONS } from './companionTypes';
 import { SCRIPT_LINES, lineText } from './scriptLibrary';
-import { configureVoiceProviders, fixedLineText, pickVoice } from './voice';
+import {
+  clearSpeechDedupe,
+  configureVoiceProviders,
+  fixedLineText,
+  pickVoice,
+} from './voice';
 
 // turnEngine is another stream's file; mock the agreed API so this
 // suite tests the panel, not the engine.
@@ -810,6 +815,8 @@ describe('UI stream: declutter + duplicate-free switch', () => {
     // Greeting: once in the transcript (caption is the live view).
     const log = screen.getByRole('log');
     expect(log.textContent?.match(/Hi, I'm Joya,/g)).toHaveLength(1);
+    // No duplicate caption card while idle: transcript is the one copy.
+    expect(document.querySelector('.cp-caption-card')).toBeNull();
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
   });
 
@@ -914,5 +921,587 @@ describe('day journey UI wiring', () => {
     expect((await screen.findAllByText(/Day 3 of 7/)).length).toBeGreaterThan(
       0,
     );
+  });
+});
+
+describe('voice reconsent migration, online toggle, no-voice notice', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    runCompanionTurn.mockReset();
+    window.history.replaceState(null, '', '/?companion=1');
+    localStorage.setItem('psw_companion_choice', 'joya');
+    clearSpeechDedupe();
+  });
+
+  function stubVoiceAndAudio(
+    voices: { name: string; lang: string; localService?: boolean }[],
+  ) {
+    configureVoiceProviders({ allowGoogleTranslate: true });
+    const speak = vi.fn();
+    const cancel = vi.fn();
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => voices.map((v) => ({ localService: true, ...v })),
+      speak,
+      cancel,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        lang = '';
+        voice: unknown = null;
+        rate = 1;
+        pitch = 1;
+        onboundary: unknown = null;
+        onstart: unknown = null;
+        onend: unknown = null;
+        onerror: unknown = null;
+        constructor(public text: string) {}
+      },
+    );
+    const audio: { src: string; play: ReturnType<typeof vi.fn> }[] = [];
+    vi.stubGlobal(
+      'Audio',
+      class {
+        preload = '';
+        preservesPitch = true;
+        playbackRate = 1;
+        onended = null;
+        onerror = null;
+        ontimeupdate = null;
+        duration = 1;
+        currentTime = 0;
+        play = vi.fn(() => Promise.resolve());
+        constructor(public src: string) {
+          audio.push(this);
+        }
+        pause() {}
+        removeAttribute() {}
+      },
+    );
+    const storedPrefs = () =>
+      JSON.parse(localStorage.getItem('psw_companion_prefs')!);
+    return { speak, cancel, audio, storedPrefs };
+  }
+
+  it('legacy muted + online-off: banner asks once, Start with voice unmutes, enables online, replays greeting', () => {
+    const { audio, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' },
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true, onlineVoice: false }),
+    );
+    try {
+      renderPanel();
+      // Nothing is flipped before the user chooses.
+      expect(storedPrefs()).toEqual({ muted: true, onlineVoice: false });
+      expect(
+        screen.getByRole('button', { name: 'Start with voice' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Device voice only' }),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Start with voice' }));
+      expect(storedPrefs()).toMatchObject({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: false,
+        onlineVoice: true,
+      });
+      expect(
+        screen.queryByRole('button', { name: 'Keep captions only' }),
+      ).toBeNull();
+      // Greeting replayed inside the tap.
+      expect(
+        audio.some(
+          (a) =>
+            a.src.includes('joya-en-greeting') && a.play.mock.calls.length > 0,
+        ),
+      ).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('Keep captions only: muted + versioned, banner never returns', () => {
+    const { storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' },
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true, onlineVoice: false }),
+    );
+    try {
+      const first = renderPanel();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Keep captions only' }),
+      );
+      expect(storedPrefs()).toMatchObject({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: true,
+        onlineVoice: false,
+      });
+      first.unmount();
+      renderPanel();
+      expect(
+        screen.queryByRole('button', { name: 'Start with voice' }),
+      ).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('Device voice only (BN banner): unmutes, online stays off, greeting replays', () => {
+    const { audio, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' },
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true, onlineVoice: false }),
+    );
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('radio', { name: 'বাংলা' }));
+      fireEvent.click(screen.getByRole('button', { name: 'শুধু ডিভাইসের কণ্ঠ' }));
+      expect(storedPrefs()).toMatchObject({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: false,
+        onlineVoice: false,
+      });
+      expect(
+        audio.some(
+          (a) =>
+            a.src.includes('joya-bn-greeting') && a.play.mock.calls.length > 0,
+        ),
+      ).toBe(true);
+      // BN toggle label also states state + action.
+      fireEvent.click(screen.getByRole('button', { name: 'আরও নিয়ন্ত্রণ' }));
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'অনলাইন কণ্ঠ: বন্ধ · চালু করে শুনতে ট্যাপ করুন',
+        }),
+      );
+      expect(storedPrefs()).toMatchObject({
+        muted: false,
+        onlineVoice: true,
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'আরও নিয়ন্ত্রণ' }));
+      expect(
+        screen.getByRole('button', {
+          name: 'অনলাইন কণ্ঠ: চালু · বন্ধ করতে ট্যাপ করুন (শুধু ডিভাইসের কণ্ঠ)',
+        }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('online toggle ON unmutes and replays the exact last reply; labels state state + action', async () => {
+    const { speak, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' },
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: true,
+        onlineVoice: false,
+      }),
+    );
+    runCompanionTurn.mockResolvedValue({
+      reply: 'I am here with you.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    try {
+      renderPanel();
+      // No banner for versioned prefs.
+      expect(
+        screen.queryByRole('button', { name: 'Start with voice' }),
+      ).toBeNull();
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'hello' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(
+        (await screen.findAllByText('I am here with you.')).length,
+      ).toBeGreaterThan(0);
+      expect(speak).not.toHaveBeenCalled(); // muted: caption only
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+      const toggle = screen.getByRole('button', {
+        name: 'Online voice: OFF · tap to turn on and listen',
+      });
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(toggle);
+      expect(storedPrefs()).toMatchObject({
+        muted: false,
+        onlineVoice: true,
+      });
+      // Exact last reply replayed, not a test line.
+      expect(speak).toHaveBeenCalled();
+      expect(speak.mock.calls[speak.mock.calls.length - 1]?.[0].text).toBe(
+        'I am here with you.',
+      );
+      // Reopen controls: label now states ON + the off action.
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+      const onToggle = screen.getByRole('button', {
+        name: 'Online voice: ON · tap to turn off (device voice only)',
+      });
+      expect(onToggle).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(onToggle);
+      expect(storedPrefs()).toMatchObject({ onlineVoice: false });
+      expect(
+        screen.getByRole('button', {
+          name: 'Online voice: OFF · tap to turn on and listen',
+        }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('online toggle ON with no reply yet speaks a short test line', () => {
+    const { speak, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' },
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: true,
+        onlineVoice: false,
+      }),
+    );
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Online voice: OFF · tap to turn on and listen',
+        }),
+      );
+      expect(storedPrefs()).toMatchObject({
+        muted: false,
+        onlineVoice: true,
+      });
+      expect(speak.mock.calls[speak.mock.calls.length - 1]?.[0].text).toBe(
+        'Online voice is on, I am here with you.',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('no-Bangla-voice notice action enables online + unmutes and replays the exact reply online', async () => {
+    const { audio, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' }, // no Bangla device voice
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: false,
+        onlineVoice: false,
+      }),
+    );
+    runCompanionTurn.mockResolvedValue({
+      reply: 'আমি আপনার পাশে আছি।',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    try {
+      renderPanel();
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'mon kharap' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(
+        await screen.findByText(/No Bangla voice on this device/),
+      ).toBeInTheDocument();
+      expect(audio.some((a) => a.src.includes('translate'))).toBe(false);
+      expect(
+        screen.getByRole('button', {
+          name: 'Turn on online voice and listen',
+        }),
+      ).toBeInTheDocument();
+      // Mute after the notice: the action must unmute too.
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Voice: ON · tap to mute (captions only)',
+        }),
+      );
+      expect(storedPrefs()).toMatchObject({ muted: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Close controls' }));
+      // Same action, BN label after a language switch.
+      fireEvent.click(screen.getByRole('radio', { name: 'বাংলা' }));
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'অনলাইন কণ্ঠ চালু করে শুনুন',
+        }),
+      );
+      expect(storedPrefs()).toMatchObject({
+        muted: false,
+        onlineVoice: true,
+      });
+      // The exact reply goes to the online BN route and is disclosed.
+      expect(
+        await screen.findByText(/Google Translate দিয়ে শোনানো হচ্ছে/),
+      ).toBeInTheDocument();
+      const online = audio.find((a) => a.src.includes('tl=bn'));
+      expect(online).toBeDefined();
+      expect(decodeURIComponent(online!.src)).toContain('আমি আপনার পাশে আছি।');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('crisis reply never goes online, and toggling online after crisis does not replay it', async () => {
+    const { speak, audio, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' },
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: false,
+        onlineVoice: true,
+      }),
+    );
+    runCompanionTurn.mockResolvedValue({
+      reply: 'Please call 999 now.',
+      mode: 'crisis',
+      expression: 'concerned',
+      source: 'fixed',
+      citations: [],
+    });
+    try {
+      renderPanel();
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'help' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+      expect(audio.some((a) => a.src.includes('translate'))).toBe(false);
+      expect(
+        speak.mock.calls.some((c) =>
+          String(c[0].text).includes('Please call 999'),
+        ),
+      ).toBe(false);
+      fireEvent.click(
+        screen.getByRole('button', { name: /I'm safe — back to chat/ }),
+      );
+      // Toggle online off then on: replay must be the test line,
+      // never the crisis words through any route.
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Online voice: ON · tap to turn off (device voice only)',
+        }),
+      );
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Online voice: OFF · tap to turn on and listen',
+        }),
+      );
+      expect(storedPrefs()).toMatchObject({ onlineVoice: true });
+      expect(speak.mock.calls[speak.mock.calls.length - 1]?.[0].text).toBe(
+        'Online voice is on, I am here with you.',
+      );
+      expect(audio.some((a) => a.src.includes('translate'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('no-TTS notice action enables online and replays the exact English reply', async () => {
+    const { audio, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Bangla Voice', lang: 'bn-BD' }, // no English device voice
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: false,
+        onlineVoice: false,
+      }),
+    );
+    runCompanionTurn.mockResolvedValue({
+      reply: 'I am here with you.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    try {
+      renderPanel();
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'hello' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(
+        await screen.findByText(/No English voice on this device/),
+      ).toBeInTheDocument();
+      // Mute after the notice: the action must unmute too.
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Voice: ON · tap to mute (captions only)',
+        }),
+      );
+      expect(storedPrefs()).toMatchObject({ muted: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Close controls' }));
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Turn on online voice and listen',
+        }),
+      );
+      expect(storedPrefs()).toMatchObject({
+        muted: false,
+        onlineVoice: true,
+      });
+      const online = audio.find((a) => a.src.includes('tl=en'));
+      expect(online).toBeDefined();
+      expect(decodeURIComponent(online!.src)).toContain('I am here with you.');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('medical reply stays device-only even with online voice on, and is never replayed online', async () => {
+    const { speak, audio } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' },
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        needsVoiceReconsent: false,
+        muted: false,
+        onlineVoice: true,
+      }),
+    );
+    runCompanionTurn.mockResolvedValue({
+      reply: 'Please call 999 now for chest pain.',
+      mode: 'medical',
+      expression: 'concerned',
+      source: 'fixed',
+      citations: [],
+    });
+    try {
+      renderPanel();
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'chest pain' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+      // Spoken on the device voice only; nothing went online.
+      expect(
+        speak.mock.calls.some((c) => String(c[0].text).includes('chest pain')),
+      ).toBe(true);
+      expect(audio.some((a) => a.src.includes('translate'))).toBe(false);
+      fireEvent.click(
+        screen.getByRole('button', { name: /I'm safe — back to chat/ }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Online voice: ON · tap to turn off (device voice only)',
+        }),
+      );
+      speak.mockClear();
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Online voice: OFF · tap to turn on and listen',
+        }),
+      );
+      expect(speak.mock.calls[speak.mock.calls.length - 1]?.[0].text).toBe(
+        'Online voice is on, I am here with you.',
+      );
+      expect(audio.some((a) => a.src.includes('translate'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('reconsent Start with voice replays the exact last reply, not just the greeting', async () => {
+    const { audio, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' }, // no Bangla device voice
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true, onlineVoice: false }),
+    );
+    runCompanionTurn.mockResolvedValue({
+      reply: 'আমি আপনার পাশে আছি।',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    try {
+      renderPanel();
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'mon kharap' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(
+        (await screen.findAllByText('আমি আপনার পাশে আছি।')).length,
+      ).toBeGreaterThan(0);
+      // Still muted + banner present; nothing went online yet.
+      expect(audio.some((a) => a.src.includes('translate'))).toBe(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Start with voice' }));
+      expect(storedPrefs()).toMatchObject({
+        prefsVersion: 2,
+        muted: false,
+        onlineVoice: true,
+        needsVoiceReconsent: false,
+      });
+      const online = audio.find((a) => a.src.includes('tl=bn'));
+      expect(online).toBeDefined();
+      expect(decodeURIComponent(online!.src)).toContain('আমি আপনার পাশে আছি।');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('reconsent Start in low-data speaks the greeting words on device, no MP3 fetch', () => {
+    const { speak, audio, storedPrefs } = stubVoiceAndAudio([
+      { name: 'Zira', lang: 'en-US' },
+    ]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true, onlineVoice: false, lowData: true }),
+    );
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: 'Start with voice' }));
+      expect(storedPrefs()).toMatchObject({
+        muted: false,
+        onlineVoice: true,
+        lowData: true,
+      });
+      expect(speak).toHaveBeenCalled();
+      expect(
+        audio.some(
+          (a) => a.src.includes('greeting') && a.play.mock.calls.length > 0,
+        ),
+      ).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

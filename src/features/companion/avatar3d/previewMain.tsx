@@ -20,6 +20,8 @@ const companion = (q.get('companion') === 'joy' ? 'joy' : 'joya') as CompanionId
 const expression = (q.get('expression') ?? 'neutral') as AvatarExpression;
 const speaking = q.get('state') === 'speaking';
 const guide = q.get('guide') === '1';
+const listening = q.get('listening') === '1';
+const thinking = q.get('thinking') === '1';
 const compare = q.get('compare') === '1';
 const text = q.get('text') ?? 'আমি আছি, তুমি একা নও। ধীরে ধীরে শ্বাস নাও।';
 const amp = q.get('amp');
@@ -90,6 +92,8 @@ function Preview() {
     progressRef,
     spokenText: speaking ? text : undefined,
     guideMode: guide,
+    listening,
+    thinking,
     reducedMotion: false,
     lowData: false,
     fit: 'contain' as const,

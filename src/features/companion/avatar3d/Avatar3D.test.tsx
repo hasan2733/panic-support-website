@@ -4,7 +4,13 @@ import Avatar3D from './Avatar3D';
 import {
   amplitudeToAmount,
   blinkWeight,
+  composeFaceTargets,
   expressionMorphWeights,
+  faceModeOf,
+  gazeGoalFor,
+  materialKind,
+  morphCrossfadeRate,
+  mouthEnvelope,
   nextBlinkDelayMs,
   normalizeMorphName,
   visemeMorphWeights,
@@ -24,7 +30,9 @@ const baseProps = {
 describe('Avatar3D gating (2.5D stays default)', () => {
   it('renders the 2.5D portrait when no model is opted into', () => {
     const { container } = render(<Avatar3D {...baseProps} />);
-    expect(container.querySelector('[data-avatar3d="fallback-2d"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-avatar3d="fallback-2d"]'),
+    ).not.toBeNull();
     expect(container.querySelector('canvas')).toBeNull();
     expect(screen.getByRole('img', { name: /Joya/ })).toBeTruthy();
   });
@@ -54,24 +62,132 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     expect(visemeMorphWeights('ee', 1).viseme_E).toBeGreaterThan(0.7);
   });
 
-  it('amplitude expands the TTS range with a speaking floor', () => {
-    expect(amplitudeToAmount(0, false)).toBe(0);
-    expect(amplitudeToAmount(0, true)).toBe(0.45);
-    expect(amplitudeToAmount(0.25, true)).toBeGreaterThan(0.45);
-    expect(amplitudeToAmount(1, true)).toBe(1);
-    expect(amplitudeToAmount(5, true)).toBe(1);
+  it('mouth only moves while audio plays (pause/mute/silence closes)', () => {
+    expect(amplitudeToAmount(0.8, false)).toBe(0);
+    // Speaking state alone, no audio signal yet: shut, not flapping.
+    expect(amplitudeToAmount(0, true)).toBe(0);
+    // Amplitude path seen, now silent (paused/muted/gap): shut.
+    expect(amplitudeToAmount(0, true, { amplitudeSeen: true })).toBe(0);
+    expect(amplitudeToAmount(0.02, true, { amplitudeSeen: true })).toBe(0);
+    // No amplitude path but playback clock advancing: viseme floor.
+    expect(amplitudeToAmount(0, true, { audioActive: true })).toBeGreaterThan(
+      0.3,
+    );
+    // Real level expands the TTS range.
+    expect(
+      amplitudeToAmount(0.25, true, { amplitudeSeen: true }),
+    ).toBeGreaterThan(0.45);
+    expect(amplitudeToAmount(1, true, { amplitudeSeen: true })).toBe(1);
+    expect(amplitudeToAmount(5, true, { amplitudeSeen: true })).toBe(1);
+  });
+
+  it('envelope attacks fast, releases slower, closes firmest', () => {
+    const attack = mouthEnvelope(0, 1, 35);
+    expect(attack).toBeGreaterThan(0.55);
+    const release = mouthEnvelope(1, 0.4, 35);
+    expect(release).toBeGreaterThan(0.75); // slower than attack
+    const closure = mouthEnvelope(1, 0, 35);
+    expect(closure).toBeLessThan(release - 0.2);
+    expect(mouthEnvelope(0.001, 0, 100)).toBe(0);
+  });
+
+  it('closure overwrites smile; expression brow survives speech', () => {
+    const closed = composeFaceTargets({
+      expression: 'smile',
+      mode: 'speaking',
+      shape: 'closed',
+      amount: 0,
+      speaking: true,
+    });
+    expect(closed.viseme_PP).toBeGreaterThan(0.85);
+    expect(closed.jawOpen).toBe(0);
+    expect(closed.mouthSmileLeft).toBeLessThan(0.2); // attenuated
+    expect(closed.cheekSquintLeft).toBeGreaterThan(0.1); // survives
+    const open = composeFaceTargets({
+      expression: 'smile',
+      mode: 'speaking',
+      shape: 'open',
+      amount: 1,
+      speaking: true,
+    });
+    expect(open.viseme_PP).toBe(0);
+    expect(open.jawOpen).toBeGreaterThan(0.3);
+  });
+
+  it('face modes are distinct; concerned wins over speaking', () => {
+    expect(faceModeOf({ expression: 'concerned', speaking: true })).toBe(
+      'concerned',
+    );
+    expect(faceModeOf({ expression: 'neutral', guideMode: true })).toBe(
+      'concerned',
+    );
+    expect(faceModeOf({ expression: 'neutral', thinking: true })).toBe(
+      'thinking',
+    );
+    expect(faceModeOf({ expression: 'neutral', listening: true })).toBe(
+      'listening',
+    );
+    expect(faceModeOf({ expression: 'smile' })).toBe('calm');
+    const listening = expressionMorphWeights('neutral', false, 'listening');
+    const thinking = expressionMorphWeights('neutral', false, 'thinking');
+    const calm = expressionMorphWeights('smile', false, 'calm');
+    expect(listening.browInnerUp).toBeGreaterThan(thinking.browInnerUp ?? 0);
+    expect(thinking.browDownLeft).toBeGreaterThan(0.2);
+    expect(thinking.mouthSmileLeft ?? 0).toBe(0);
+    expect(calm.mouthSmileLeft).toBeGreaterThan(listening.mouthSmileLeft ?? 0);
+    expect(calm.mouthSmileLeft).toBeLessThan(0.75); // calm, not a grin
+  });
+
+  it('gaze goals: eye contact listening, away thinking', () => {
+    const mid = () => 0.5;
+    expect(Math.abs(gazeGoalFor('listening', mid).x)).toBeLessThan(0.1);
+    expect(gazeGoalFor('thinking', mid).y).toBeLessThan(-0.4);
+  });
+
+  it('blink snaps, closures attack hardest, expression drifts', () => {
+    expect(morphCrossfadeRate('eyeBlinkLeft', 1, 0)).toBeGreaterThan(50);
+    expect(morphCrossfadeRate('viseme_PP', 1, 0)).toBeGreaterThan(
+      morphCrossfadeRate('viseme_aa', 1, 0),
+    );
+    expect(morphCrossfadeRate('jawOpen', 0, 1)).toBeGreaterThan(
+      morphCrossfadeRate('browInnerUp', 0, 1),
+    );
+  });
+
+  it('material kinds classify the shipped GLB names', () => {
+    expect(materialKind('joy-head base joy-skin')).toBe('skin');
+    expect(materialKind('joy-eyes high-poly joy-eyes')).toBe('eye');
+    expect(materialKind('JoyBody.eyebrow003 eyebrow003 joy-brows-lashes')).toBe(
+      'hair',
+    );
+    expect(materialKind('JoyBody.teeth_base teeth_base joy-teeth')).toBe(
+      'teeth',
+    );
+    expect(
+      materialKind('JoyBody.namuhekam_male_polo_shirt Polo_t-shirt joy-polo'),
+    ).toBe('cloth');
+    expect(materialKind('joy-sleeve-L joy-sleeve-L joy-sleeve')).toBe('cloth');
+    expect(
+      materialKind('JoyaBody.toigo_shift_dress dress_shift joya-kurti'),
+    ).toBe('cloth');
+    expect(materialKind('JoyaBody.long01 long01 joya-hair')).toBe('hair');
+    expect(materialKind('joy-torso base.001 joy-skin')).toBe('skin');
   });
 
   it('concerned/guide is soft brow + press, never wide-eye startle', () => {
     const w = expressionMorphWeights('smile', true);
     expect(w.browInnerUp).toBeGreaterThan(0.4);
     expect(w.eyeWideLeft ?? 0).toBe(0);
-    expect(expressionMorphWeights('smile', false).mouthSmile).toBeGreaterThan(0.6);
+    expect(expressionMorphWeights('smile', false).mouthSmile).toBeGreaterThan(
+      0.45,
+    );
   });
 
-  it('blink envelope and irregular delays', () => {
+  it('blink envelope closes fast, reopens slow; irregular delays', () => {
     expect(blinkWeight(0)).toBe(0);
-    expect(blinkWeight(160)).toBeCloseTo(1, 1);
+    expect(blinkWeight(120)).toBeCloseTo(1, 5);
+    expect(blinkWeight(60)).toBeGreaterThan(blinkWeight(280)); // asymmetric
+    expect(blinkWeight(340)).toBe(0);
     expect(blinkWeight(400)).toBe(0);
     const rnd = vi.fn(() => 0.5);
     expect(nextBlinkDelayMs(rnd, false)).toBeGreaterThan(3000);

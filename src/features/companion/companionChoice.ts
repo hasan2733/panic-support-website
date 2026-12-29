@@ -22,7 +22,28 @@ export const COMPANION_CHOICE_STORAGE_KEY = 'psw_companion_choice';
 export const COMPANION_PREFS_STORAGE_KEY = 'psw_companion_prefs';
 export const COMPANION_CHOICE_CHANGED_EVENT = 'psw-companion-choice-changed';
 
+/**
+ * Current prefs schema version. Version 1 was the unversioned
+ * shape shipped before the voice reconsent migration: a stored
+ * object with no (or a lower) prefsVersion predates the explicit
+ * voice choice, so muted + online-voice-off there must NOT be
+ * silently flipped — it raises needsVoiceReconsent instead and
+ * the panel asks once. Every new write is stamped with this
+ * version; a versioned choice (including "keep captions only")
+ * is honoured as-is and never re-asked.
+ */
+export const COMPANION_PREFS_VERSION = 2;
+
 export interface CompanionPrefs {
+  /** Schema version of the stored prefs (see above). Legacy
+   *  stored prefs read back with their old version (0 when the
+   *  field was absent) until a new write stamps the current one. */
+  prefsVersion: number;
+  /** True only for pre-migration stored prefs that were muted
+   *  with online voice off: the panel shows a one-time voice
+   *  reconsent banner. Cleared by any explicit voice choice;
+   *  unrelated pref writes preserve it so the ask is not lost. */
+  needsVoiceReconsent: boolean;
   muted: boolean;
   captionsOn: boolean;
   reducedMotion: boolean;
@@ -41,6 +62,8 @@ export interface CompanionPrefs {
 }
 
 export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
+  prefsVersion: COMPANION_PREFS_VERSION,
+  needsVoiceReconsent: false,
   muted: false,
   captionsOn: true,
   reducedMotion: false,
@@ -97,13 +120,31 @@ export function readCompanionPrefs(
     const raw = localStorage.getItem(companionPrefsStorageKey(scope));
     if (!raw) return { ...DEFAULT_COMPANION_PREFS };
     const parsed = JSON.parse(raw) as Partial<CompanionPrefs>;
+    const storedVersion =
+      typeof parsed.prefsVersion === 'number' &&
+      Number.isFinite(parsed.prefsVersion)
+        ? parsed.prefsVersion
+        : 0;
+    const muted = parsed.muted === true;
+    const onlineVoice = parsed.onlineVoice === true;
     return {
-      muted: parsed.muted === true,
+      // Legacy prefs keep their old version on read: migration is
+      // only recorded by an explicit new write, never by reading.
+      prefsVersion: storedVersion,
+      // Pre-migration muted + online-off was never an informed
+      // voice choice under the auto-on policy, so ask once —
+      // without flipping either value. A stored explicit flag
+      // (preserved across unrelated versioned writes) also asks.
+      // Versioned prefs with the flag cleared are honoured.
+      needsVoiceReconsent:
+        parsed.needsVoiceReconsent === true ||
+        (storedVersion < COMPANION_PREFS_VERSION && muted && !onlineVoice),
+      muted,
       // Captions default on; only an explicit false turns them off.
       captionsOn: parsed.captionsOn !== false,
       reducedMotion: parsed.reducedMotion === true,
       lowData: parsed.lowData === true,
-      onlineVoice: parsed.onlineVoice === true,
+      onlineVoice,
       avatar3d: parsed.avatar3d === true,
       replyLanguage:
         parsed.replyLanguage === 'en' ||
@@ -123,9 +164,12 @@ export function writeCompanionPrefs(
   scope: DataScope = getActiveDataScope(),
 ): void {
   try {
+    // Every new write is versioned. needsVoiceReconsent is kept
+    // as passed: only an explicit voice choice clears it, so an
+    // unrelated toggle cannot silently drop the one-time ask.
     localStorage.setItem(
       companionPrefsStorageKey(scope),
-      JSON.stringify(prefs),
+      JSON.stringify({ ...prefs, prefsVersion: COMPANION_PREFS_VERSION }),
     );
   } catch {
     // Storage unavailable: prefs last this session only.
