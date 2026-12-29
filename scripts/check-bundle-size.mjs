@@ -40,6 +40,10 @@ export function checkBundle({ sizes, entry, precache }, budgets) {
   const measured = {
     entry: [entry],
     panicMode: lazy.filter((file) => file.startsWith('assets/PanicMode-')),
+    // AdaptivePanic (#435): precached lazy chunk, own budget + alert.
+    adaptivePanic: lazy.filter((file) =>
+      file.startsWith('assets/AdaptivePanic-'),
+    ),
     largestLazyChunk: bySize(lazy).slice(0, 1),
     precache: bySize(precache),
     // Data-saver crisis route (#388): the standalone text-first page
@@ -76,6 +80,13 @@ export function checkBundle({ sizes, entry, precache }, budgets) {
     report.push(
       `${kept ? 'ok  ' : 'FAIL'} ${name}: ${kB(total)} of ${kB(limitBytes)}, ${difference}`,
     );
+    // Budget alert (#435): warn at >=90% before it becomes a failure,
+    // so precache growth is visible in CI logs early. Warning only.
+    if (kept && total >= limitBytes * 0.9 && ['adaptivePanic', 'precache', 'panicMode'].includes(name)) {
+      report.push(
+        `WARN ${name}: ${kB(total)} is at least 90% of its ${kB(limitBytes)} budget — precache growth alert`,
+      );
+    }
     if (!kept) {
       ok = false;
       report.push(
@@ -85,6 +96,16 @@ export function checkBundle({ sizes, entry, precache }, budgets) {
     }
   }
 
+  // AdaptivePanic must stay precached for offline Calm space (#435).
+  if (
+    measured.adaptivePanic.length > 0 &&
+    !measured.adaptivePanic.every((file) => precache.includes(file))
+  ) {
+    ok = false;
+    report.push(
+      'FAIL adaptivePanic: chunk is not in the precache (offline Calm space needs it)',
+    );
+  }
   const unwanted = precache.filter((file) => NEVER_PRECACHED.test(file));
   if (unwanted.length > 0) {
     ok = false;

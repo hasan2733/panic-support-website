@@ -61,6 +61,17 @@ const doc: ReaderDocument = {
   mcqFixed: [],
 };
 
+function renderReaderWithSource() {
+  return render(
+    <LanguageProvider>
+      <ArticleReader
+        doc={{ ...doc, sourceUrl: 'https://example.org/panic-source' }}
+        onBack={() => undefined}
+      />
+    </LanguageProvider>,
+  );
+}
+
 function renderReader() {
   return render(
     <LanguageProvider>
@@ -273,5 +284,18 @@ describe('ArticleReader MCQ review + chapter time (#480, #476)', () => {
     expect(
       screen.getByRole('button', { name: 'Play another round' }),
     ).toBeTruthy();
+  });
+});
+
+describe('Learn citation/source links (#422)', () => {
+  it('official-source link opens safely: target _blank + rel noopener noreferrer', () => {
+    renderReaderWithSource();
+    const link = screen.getByRole('link', {
+      name: /Open the official source/,
+    });
+    expect(link).toHaveAttribute('href', 'https://example.org/panic-source');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(link.getAttribute('rel')).toContain('noreferrer');
   });
 });

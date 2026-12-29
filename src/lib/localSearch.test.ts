@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   buildLocalSearchIndex,
+  buildLocalSearchIndexAsync,
   buildSnippetParts,
   checkInsToSearchDocs,
   episodesToSearchDocs,
@@ -294,5 +295,48 @@ describe('textMatchesQuery (#484 Learn Roman Bangla search)', () => {
     expect(textMatchesQuery(sleepDoc, 'xyzqq')).toBe(false);
     expect(textMatchesQuery(sleepDoc, '')).toBe(true);
     expect(textMatchesQuery(sleepDoc, '   ')).toBe(true);
+  });
+});
+
+describe('chunked async index build with progress + cancel (#441)', () => {
+  it('matches the sync builder and reports progress per chunk', async () => {
+    const progress: { done: number; total: number }[] = [];
+    const asyncIndex = await buildLocalSearchIndexAsync(sampleDocs, {
+      chunkSize: 2,
+      onProgress: (p) => progress.push(p),
+    });
+    expect(asyncIndex).not.toBeNull();
+    expect(progress.length).toBeGreaterThan(1);
+    expect(progress[progress.length - 1]).toEqual({
+      done: sampleDocs.length,
+      total: sampleDocs.length,
+    });
+    const syncIndex = buildLocalSearchIndex(sampleDocs);
+    for (const q of ['panic', 'voy', 'ঘুম', 'breathing']) {
+      expect(
+        queryLocalSearch(asyncIndex!, q).map((r) => r.doc.id),
+      ).toEqual(queryLocalSearch(syncIndex, q).map((r) => r.doc.id));
+    }
+  });
+
+  it('cancel returns null and stops reporting progress', async () => {
+    const controller = new AbortController();
+    const progress: number[] = [];
+    const result = await buildLocalSearchIndexAsync(sampleDocs, {
+      chunkSize: 1,
+      signal: controller.signal,
+      onProgress: (p) => {
+        progress.push(p.done);
+        controller.abort();
+      },
+    });
+    expect(result).toBeNull();
+    expect(progress).toEqual([1]);
+  });
+
+  it('empty docs build an empty index', async () => {
+    const index = await buildLocalSearchIndexAsync([]);
+    expect(index?.docs.size).toBe(0);
+    expect(queryLocalSearch(index!, 'panic')).toEqual([]);
   });
 });

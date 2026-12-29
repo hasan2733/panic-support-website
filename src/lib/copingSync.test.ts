@@ -409,4 +409,39 @@ describe('coping feedback sync', () => {
     await flushCopingSync(UID);
     expect(cloudEntries()).toHaveLength(0);
   });
+
+  it('chaos: flapping offline/online with add+delete converges, no dupes (#442)', async () => {
+    const add = () =>
+      addCopingEntry(UID, {
+        techniqueId: 'box-breathing',
+        kind: 'technique',
+        distressBefore: 8,
+        distressAfter: 5,
+        helpful: 'yes',
+      });
+    // Offline: three adds queue up.
+    cloud.fail = 'offline';
+    const a = await add();
+    const b = await add();
+    const c = await add();
+    expect(a && b && c).toBeTruthy();
+    // Delete one while still offline (coalesces with its add).
+    await deleteCopingEntry(UID, b!.id);
+    // Flap: brief online window, then offline again mid-flush era,
+    // then stable online. Repeated flushes must be idempotent.
+    cloud.fail = false;
+    await flushCopingSync(UID);
+    cloud.fail = 'offline';
+    await flushCopingSync(UID);
+    cloud.fail = false;
+    await settle();
+    await flushCopingSync(UID);
+    await flushCopingSync(UID);
+    const ids = cloudEntries().map((k) => k.split('/').pop()).sort();
+    expect(ids).toEqual([a!.id, c!.id].sort());
+    expect((await readPendingSync(UID)).queue).toEqual([]);
+    // Local state matches cloud: exactly the two survivors.
+    const local = await readCopingFeedbackAsync(UID);
+    expect(local.map((e) => e.id).sort()).toEqual(ids);
+  });
 });

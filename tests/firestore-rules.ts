@@ -468,6 +468,105 @@ describe('users/{uid}/{collection}/{document}', () => {
     }
   });
 
+  it('coping sync across two devices: same account, two contexts (#429)', async () => {
+    // Two independent authenticated contexts for the same uid model
+    // two devices signed into one account.
+    const deviceA = verifiedDb(ALICE);
+    const deviceB = verifiedDb(ALICE);
+    const entry = (id: string, updatedAt: number) => ({
+      ...validDoc('copingFeedback'),
+      id,
+      updatedAt,
+    });
+    // Device A writes a rating; device B reads it back.
+    await assertSucceeds(
+      setDoc(userDoc(deviceA, ALICE, 'copingFeedback', 'entry-a'), entry('entry-a', 10)),
+    );
+    const seenByB = await assertSucceeds(
+      getDoc(userDoc(deviceB, ALICE, 'copingFeedback', 'entry-a')),
+    );
+    expect(seenByB.data()).toMatchObject({ id: 'entry-a', helpful: 'yes' });
+    // Device B writes its own; A lists both (merge surface).
+    await assertSucceeds(
+      setDoc(userDoc(deviceB, ALICE, 'copingFeedback', 'entry-b'), entry('entry-b', 11)),
+    );
+    const listedByA = await assertSucceeds(
+      getDocs(collection(deviceA, 'users', ALICE, 'copingFeedback')),
+    );
+    expect(listedByA.docs.map((d) => d.id).sort()).toEqual([
+      'entry-a',
+      'entry-b',
+    ]);
+    // Delete on B + tombstone doc in settings; A sees both effects.
+    await assertSucceeds(
+      deleteDoc(userDoc(deviceB, ALICE, 'copingFeedback', 'entry-a')),
+    );
+    await assertSucceeds(
+      setDoc(userDoc(deviceB, ALICE, 'settings', 'deletedCopingFeedback'), {
+        ids: { 'entry-a': 12 },
+        updatedAt: 12,
+      }),
+    );
+    const afterDelete = await assertSucceeds(
+      getDoc(userDoc(deviceA, ALICE, 'copingFeedback', 'entry-a')),
+    );
+    expect(afterDelete.exists()).toBe(false);
+    const tombstones = await assertSucceeds(
+      getDoc(userDoc(deviceA, ALICE, 'settings', 'deletedCopingFeedback')),
+    );
+    expect(tombstones.data()).toMatchObject({ ids: { 'entry-a': 12 } });
+    // A different account still cannot join the sync.
+    await assertFails(
+      getDocs(collection(verifiedDb(BOB), 'users', ALICE, 'copingFeedback')),
+    );
+  });
+
+  it('chaos: concurrent two-device writes and duplicate delivery converge (#442)', async () => {
+    const deviceA = verifiedDb(ALICE);
+    const deviceB = verifiedDb(ALICE);
+    const entry = (id: string, updatedAt: number) => ({
+      ...validDoc('copingFeedback'),
+      id,
+      updatedAt,
+    });
+    // Concurrent writes of distinct entries from both devices.
+    await Promise.all([
+      assertSucceeds(
+        setDoc(userDoc(deviceA, ALICE, 'copingFeedback', 'c1'), entry('c1', 20)),
+      ),
+      assertSucceeds(
+        setDoc(userDoc(deviceB, ALICE, 'copingFeedback', 'c2'), entry('c2', 21)),
+      ),
+      assertSucceeds(
+        setDoc(userDoc(deviceA, ALICE, 'copingFeedback', 'c3'), entry('c3', 22)),
+      ),
+    ]);
+    // Duplicate delivery of the same op is idempotent (replace).
+    await assertSucceeds(
+      setDoc(userDoc(deviceB, ALICE, 'copingFeedback', 'c1'), entry('c1', 20)),
+    );
+    await assertSucceeds(
+      setDoc(userDoc(deviceB, ALICE, 'copingFeedback', 'c1'), entry('c1', 20)),
+    );
+    // Concurrent delete + tombstone while the other device lists.
+    await Promise.all([
+      assertSucceeds(deleteDoc(userDoc(deviceA, ALICE, 'copingFeedback', 'c2'))),
+      assertSucceeds(
+        setDoc(userDoc(deviceA, ALICE, 'settings', 'deletedCopingFeedback'), {
+          ids: { c2: 23 },
+          updatedAt: 23,
+        }),
+      ),
+      assertSucceeds(getDocs(collection(deviceB, 'users', ALICE, 'copingFeedback'))),
+    ]);
+    const final = await assertSucceeds(
+      getDocs(collection(deviceB, 'users', ALICE, 'copingFeedback')),
+    );
+    expect(final.docs.map((d) => d.id).sort()).toEqual(['c1', 'c3']);
+    // Re-delivering the delete after convergence still succeeds.
+    await assertSucceeds(deleteDoc(userDoc(deviceB, ALICE, 'copingFeedback', 'c2')));
+  });
+
   it('invalid coping feedback shapes are denied, valid variants allowed', async () => {
     const db = verifiedDb(ALICE);
     const good = validDoc('copingFeedback');

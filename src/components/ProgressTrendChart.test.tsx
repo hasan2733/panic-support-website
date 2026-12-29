@@ -42,6 +42,20 @@ describe('ProgressTrendChart', () => {
     vi.useRealTimers();
   });
 
+  it('stays compact on desktop: 600x180 viewBox, not the mobile size (#416)', () => {
+    render(
+      <ProgressTrendChart
+        moods={[mood('calm', 1), mood('okay', 3)]}
+        episodes={[episode(2, 5)]}
+        loading={false}
+      />,
+    );
+    const chart = screen.getByRole('img', { name: '30-day trend chart' });
+    // jsdom width is desktop-like, so the compact desktop geometry applies:
+    // height capped at 180 units (was ~430px tall stretched on desktop).
+    expect(chart.getAttribute('viewBox')).toBe('0 0 600 180');
+  });
+
   it('shows a loading state without rendering an empty chart', () => {
     render(<ProgressTrendChart moods={[]} episodes={[]} loading />);
 

@@ -315,6 +315,28 @@ describe('PanicMode coping capture', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('Escape dismisses the capture prompt first, without closing Calm space (#427)', async () => {
+    const onClose = vi.fn();
+    render(<PanicMode guest onClose={onClose} />);
+    finishGrounding();
+    expect(
+      await screen.findByText('If you want, note how this felt'),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() =>
+      expect(
+        screen.queryByText('If you want, note how this felt'),
+      ).not.toBeInTheDocument(),
+    );
+    // Prompt gone, Calm space still open, nothing saved.
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: /Call 999/ })).toBeInTheDocument();
+    expect(await readCopingFeedbackAsync(null)).toEqual([]);
+    // Second Escape closes Calm space as before.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('guest: saving writes a panic-source grounding entry to the guest scope', async () => {
     render(<PanicMode guest onClose={() => {}} />);
     finishGrounding();

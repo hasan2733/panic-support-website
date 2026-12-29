@@ -269,7 +269,24 @@ export function EpisodePatternPanel({
           {line}
         </p>
       ))}
-      {p.total > 0 && (
+      {p.total < 3 && (
+        <p
+          data-testid="pattern-empty-state"
+          style={{
+            fontSize: 13.5,
+            lineHeight: 1.55,
+            margin: '8px 0',
+            padding: '10px 12px',
+            border: '1px dashed var(--chart-axis-line, #cbd5e1)',
+            borderRadius: 12,
+          }}
+        >
+          {bn
+            ? `এখনো ধাঁচ বলার মতো যথেষ্ট লগ নেই (${p.total}/3)। অন্তত ৩টি লগ হলে এখানে সংখ্যাসহ ধাঁচ দেখানো হবে — তার আগে কোনো ধাঁচ দাবি করা হয় না। লগ কম থাকা মানেই কিছু ঘটেনি, এমন নয়।`
+            : `Not enough logs yet to describe a pattern (${p.total}/3). With at least 3 logs, patterns appear here with their numbers — until then no pattern is claimed. Few logs does not mean nothing happened.`}
+        </p>
+      )}
+      {p.total >= 3 && (
         <>
           <FrequencyBars p={p} lang={lang} />
           <BarRows
