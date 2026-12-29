@@ -51,10 +51,11 @@ communityPosts/{postId}
   status: 'approved' | 'pending' | 'hidden' | 'removed'
   locked: boolean
   safetyFlags: string[]           // server-derived tags
-  voteScore: number               // server-maintained aggregate
-  upvotes: number
-  downvotes: number
-  commentCount: number
+  voteScore: number               // rules-validated client counter
+  upvotes: number                 // rules-validated client counter
+  downvotes: number               // rules-validated client counter
+  commentCount: number            // rules-validated client counter
+  lastCommentId?: string          // last comment counted, for delete checks
   createdAt: Timestamp
   updatedAt: Timestamp
 
@@ -146,8 +147,24 @@ Key invariants:
 - **Vote integrity:** vote documents use deterministic ids
   (`post_{id}_{uid}` / `comment_{id}_{uid}`), hold only `-1` or `1`, reject
   self-votes and votes on unapproved content, and can only be changed or
-  deleted by their owner. `voteScore`, `upvotes`, `downvotes`, and
-  `commentCount` are server-owned aggregates: clients cannot write them.
+  deleted by their owner. Counters use a free, rules-validated client model:
+  the vote/comment write and the counter update happen in one transaction,
+  and the rules recompute the exact delta from `getAfter` on the sibling
+  document. A vote without the matching counter update is rejected, direct
+  counter inflation is rejected, and `voteScore == upvotes - downvotes` is
+  enforced. No Cloud Function is required.
+- **Abuse and rate limits:** every post, comment, and user-initiated report
+  also writes `communityRateLimits/{uid}` atomically. The rules require the
+  relevant timestamp to be fresh (within 5 seconds of `request.time`) and
+  require the previous timestamp to be older than the cooldown: 60s for
+  posts, 15s for comments, 30s for reports. Timestamps are monotonic, so a
+  client cannot reset its own cooldown. Auto-hold reports created with a
+  held post/comment are exempt, because they are part of the safety path.
+- **App Check:** `src/lib/firebase.ts` initializes App Check with reCAPTCHA
+  Enterprise before Auth and Firestore, so signed-in and community requests
+  carry an App Check token once enforcement is enabled in Firebase Console.
+  The site key is public by design; `VITE_APPCHECK_DEBUG` is local-only and
+  must never be enabled in production or CI.
 - **Moderation queue:** status moves only through
   `pending → approved|hidden|removed`, `approved → hidden|removed`,
   `hidden → approved|removed`, and `removed → approved` (admin only).
@@ -158,8 +175,9 @@ Key invariants:
 
 Residual risks are documented in the rules comment block: rules validate
 shape and role, not prose, so a malicious client can omit `safetyFlags`;
-server-side content screening and the aggregate counters remain a Cloud
-Functions follow-up.
+server-side prose screening remains a Cloud Functions follow-up. Counters
+are no longer a function follow-up: they are client-written but the rules
+prove each delta against the sibling vote/comment document.
 
 ### Client wiring
 
@@ -174,13 +192,46 @@ Functions follow-up.
   `verifiedDoctor` claim must still be granted by a trusted backend before a
   badge confers posting rights.
 
+### Hardening rollout
+
+**App Check.** The client already initializes App Check with reCAPTCHA
+Enterprise before Auth and Firestore. To turn enforcement on safely:
+
+1. Deploy with the production site key (`VITE_FIREBASE_APPCHECK_SITE_KEY`
+   overrides the baked-in public key). For localhost only, set
+   `VITE_APPCHECK_DEBUG=true`, register the printed debug token in Firebase
+   Console > App Check > Apps > Manage debug tokens, and never enable it in
+   production or CI.
+2. In Firebase Console > App Check > APIs, enable App Check for Cloud
+   Firestore and Authentication. Leave enforcement in monitoring mode until
+   the verified-request percentage looks healthy.
+3. Confirm the hosting CSP still allows
+   `https://recaptchaenterprise.googleapis.com` and
+   `https://firebaseappcheck.googleapis.com` (covered by
+   `src/lib/firebase.test.ts`).
+4. Enforce, then watch the App Check metrics and the moderation queue for
+   rejected legitimate clients. App Check complements the rules; it does not
+   replace them.
+
+**Rate limits.** Cooldowns are intentionally short and per-account. They stop
+rapid accidental double-submits and simple scripted spam; they are not a
+substitute for App Check or moderation. If a legitimate user hits a cooldown,
+the UI shows a calm wait message with the remaining seconds. The
+`communityRateLimits` documents contain only timestamps and the uid, never
+private journal data.
+
+**Counters.** No Cloud Function is required. If a future migration or bulk
+import changes votes/comments, run a one-off backfill that recomputes
+`upvotes`, `downvotes`, `voteScore`, and `commentCount` from the vote/comment
+documents; do not hand-edit counters in production.
+
 ## 7. UI Status vs Backend Enforcement
 
 | Area | UI status (this PR) | Backend enforcement |
 |---|---|---|
 | Storage | Signed-in: live Firestore collections; guests: device-local `localStorage` prototype | Firestore rules live |
 | Auth & roles | Role resolved from Auth (`isAuthorizedAdmin`, moderator grant, verifiedDoctor claim + active badge); guests use the preview switcher | Rules enforce verified user + claim + active badge; the claim grant still needs a trusted backend |
-| Votes & counts | Live vote writes through deterministic docs; server aggregates shown when present | Deterministic vote docs, `±1`, no self-votes, no client-written aggregates; counters still need a Cloud Function |
+| Votes & counts | Live vote writes through deterministic docs; counters update atomically and stream back to the UI | Deterministic vote docs, `±1`, no self-votes; vote/comment + counter writes are paired, delta-checked, and cannot be inflated or skipped |
 | Safety checks | On-device pre-submit check + hold banner; crisis/medical items are held and reported | Rules force held items to `pending` + a matching report; server-side prose screening is still a function follow-up |
 | Doctor badge | Admin form verifies/revokes live badges; real badges show on posts/comments; guests see the fictional sample | Admin-written `doctorBadges` with schema, expiry, and claim/badge binding enforced |
 | Moderation | Live review queue (posts, pending comments, reports) with approve/hide/remove/lock + resolve | Status matrix, pinned fields, actor-bound logs |
@@ -194,3 +245,5 @@ Functions follow-up.
 3. Written Terms of Use, Community Guidelines, and privacy disclosure (EN + native-reviewed BN).
 4. Independent verification workflow for BMDC doctor badge requests + renewal calendar.
 5. Rollback flag test (`COMMUNITY_ENABLED = false` removes route & entry points cleanly).
+6. App Check enforcement enabled for Firestore + Auth after a clean monitoring window.
+7. Moderation queue monitoring for rate-limit or App Check false positives; adjust the client wait copy if real users hit cooldowns.

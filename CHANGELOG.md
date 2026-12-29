@@ -8,6 +8,19 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-29: Community production hardening without Cloud Functions. Vote
+  and comment counters are now maintained by the client in the same
+  transaction as the vote/comment, with `firestore.rules` recomputing the
+  exact delta from `getAfter` and enforcing `voteScore == upvotes - downvotes`;
+  direct counter inflation and writes that skip the sibling document are
+  denied. Added per-account `communityRateLimits/{uid}` cooldowns (60s posts,
+  15s comments, 30s reports, monotonic, fresh-timestamp checked, auto-hold
+  reports exempt), App Check initialization order + CSP regression coverage,
+  a calm rate-limit UI message, and expanded emulator coverage for counter
+  tampering, cooldowns, comment counts, and the full post/comment moderation
+  transition matrix (82 rules tests). Docs now include the App Check
+  enforcement checklist and the counter/rate-limit model.
+
 - 2026-12-29: Community production backend: `firestore.rules` now defines
   `communityPosts`, nested `comments`, `communityVotes`, `communityReports`,
   `doctorBadges`, and append-only `moderationLogs` with emulator coverage in

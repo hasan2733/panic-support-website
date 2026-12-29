@@ -15,6 +15,7 @@ import { useModalDialog } from '../../hooks/useModalDialog';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { DATA_SCOPE_CHANGED_EVENT, getActiveDataScope } from '../../lib/dataStores';
 import {
+  CommunityWriteError,
   normalizeHandle,
   type CommunityCommentAction,
   type CommunityModerationAction,
@@ -233,6 +234,13 @@ function actionErrorMessage(
   }
   if (message === 'not-found') {
     return tr('That item no longer exists.', 'এই আইটেমটি আর নেই।');
+  }
+  if (err instanceof CommunityWriteError && err.code === 'rate-limited') {
+    const seconds = Math.max(1, Math.ceil((err.retryAfterMs ?? 0) / 1000));
+    return tr(
+      `You're going a little fast. Please wait ${seconds}s and try again.`,
+      `আপনি একটু দ্রুত যাচ্ছেন। ${seconds} সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।`,
+    );
   }
   if (/permission[-_ ]denied|missing or insufficient permissions/i.test(message)) {
     return tr(

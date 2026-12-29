@@ -1,18 +1,24 @@
 import { Timestamp } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
 import {
+  CommunityWriteError,
+  assertRateLimit,
   buildModerationLog,
   mapCommentDoc,
   mapDoctorBadgeDoc,
   mapLogDoc,
   mapPostDoc,
+  mapRateLimitDoc,
   mapReportDoc,
   normalizeHandle,
   planCommentWrite,
   planModerationUpdate,
   planPostWrite,
+  planRateLimitUpdate,
   planReportWrite,
+  planVoteCounterUpdate,
   planVoteWrite,
+  rateLimitRemainingMs,
   type CommunityViewer,
 } from './communityFirestore';
 
@@ -270,5 +276,96 @@ describe('community write planners', () => {
     });
     expect(normalizeHandle('  Calm@Peer  ', 'u1')).toBe('CalmPeer');
     expect(normalizeHandle('a', 'abc123')).toBe('Peer-abc123');
+  });
+});
+
+describe('community counter planners', () => {
+  it('moves upvotes, downvotes and score by the exact vote delta', () => {
+    expect(
+      planVoteCounterUpdate({ upvotes: 0, downvotes: 0, voteScore: 0 }, 0, 1),
+    ).toEqual({ upvotes: 1, downvotes: 0, voteScore: 1 });
+    expect(
+      planVoteCounterUpdate({ upvotes: 1, downvotes: 0, voteScore: 1 }, 1, -1),
+    ).toEqual({ upvotes: 0, downvotes: 1, voteScore: -1 });
+    expect(
+      planVoteCounterUpdate({ upvotes: 0, downvotes: 1, voteScore: -1 }, -1, 0),
+    ).toEqual({ upvotes: 0, downvotes: 0, voteScore: 0 });
+    expect(
+      planVoteCounterUpdate({ upvotes: 2, downvotes: 1, voteScore: 1 }, 1, 1),
+    ).toEqual({ upvotes: 2, downvotes: 1, voteScore: 1 });
+  });
+});
+
+describe('community rate-limit planners', () => {
+  const now = 1_000_000;
+
+  it('records only the timestamp for the write being performed', () => {
+    expect(planRateLimitUpdate(null, 'post', now)).toEqual({
+      lastPostAt: now,
+      lastCommentAt: 0,
+      lastReportAt: 0,
+    });
+    expect(
+      planRateLimitUpdate(
+        { lastPostAt: 500, lastCommentAt: 600, lastReportAt: 700 },
+        'comment',
+        now,
+      ),
+    ).toEqual({ lastPostAt: 500, lastCommentAt: now, lastReportAt: 700 });
+    expect(
+      planRateLimitUpdate(
+        { lastPostAt: 500, lastCommentAt: 600, lastReportAt: 700 },
+        'post',
+        now,
+        true,
+      ),
+    ).toEqual({ lastPostAt: now, lastCommentAt: 600, lastReportAt: now });
+  });
+
+  it('reports the remaining cooldown for each write kind', () => {
+    const state = {
+      lastPostAt: now - 30_000,
+      lastCommentAt: now - 5_000,
+      lastReportAt: now - 10_000,
+    };
+    expect(rateLimitRemainingMs(null, 'post', now)).toBe(0);
+    expect(rateLimitRemainingMs(state, 'post', now)).toBe(30_000);
+    expect(rateLimitRemainingMs(state, 'comment', now)).toBe(10_000);
+    expect(rateLimitRemainingMs(state, 'report', now)).toBe(20_000);
+    expect(
+      rateLimitRemainingMs(
+        { lastPostAt: now - 60_000, lastCommentAt: 0, lastReportAt: 0 },
+        'post',
+        now,
+      ),
+    ).toBe(0);
+  });
+
+  it('throws a typed, friendly rate-limit error', () => {
+    const state = {
+      lastPostAt: now - 1_000,
+      lastCommentAt: 0,
+      lastReportAt: 0,
+    };
+    expect(() => assertRateLimit(state, 'post', now)).toThrow(CommunityWriteError);
+    try {
+      assertRateLimit(state, 'post', now);
+    } catch (err) {
+      expect(err).toMatchObject({
+        code: 'rate-limited',
+        retryAfterMs: 59_000,
+      });
+    }
+  });
+
+  it('maps persisted rate-limit documents safely', () => {
+    expect(
+      mapRateLimitDoc({ lastPostAt: 10, lastCommentAt: 20, lastReportAt: 30 }),
+    ).toEqual({ lastPostAt: 10, lastCommentAt: 20, lastReportAt: 30 });
+    expect(mapRateLimitDoc({ lastPostAt: 'bad' })).toEqual({
+      lastPostAt: 0,
+      lastCommentAt: 0,
+      lastReportAt: 0,
+    });
   });
 });

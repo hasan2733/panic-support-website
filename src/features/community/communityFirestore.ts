@@ -15,21 +15,23 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   query,
   runTransaction,
-  setDoc,
   where,
-  writeBatch,
   type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { assessCommunityText } from './communitySafety';
 import {
   COMMENT_BODY_MAX,
+  COMMENT_COOLDOWN_MS,
   POST_BODY_MAX,
+  POST_COOLDOWN_MS,
   POST_TITLE_MAX,
+  REPORT_COOLDOWN_MS,
 } from './communityLimits';
 import type {
   CommunityComment,
@@ -77,8 +79,86 @@ export function isModeratorRole(role: CommunityRole): boolean {
   return role === 'moderator' || role === 'admin';
 }
 
+export type CommunityWriteErrorCode =
+  | 'not-verified'
+  | 'not-moderator'
+  | 'not-admin'
+  | 'not-found'
+  | 'rate-limited';
+
+export class CommunityWriteError extends Error {
+  readonly code: CommunityWriteErrorCode;
+  readonly retryAfterMs?: number;
+  constructor(code: CommunityWriteErrorCode, retryAfterMs?: number) {
+    super(code);
+    this.name = 'CommunityWriteError';
+    this.code = code;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
 export function canVoteOn(authorId: string, viewer: CommunityViewer): boolean {
   return viewer.canWrite && Boolean(viewer.uid) && authorId !== viewer.uid;
+}
+
+export interface RateLimitState {
+  lastPostAt: number;
+  lastCommentAt: number;
+  lastReportAt: number;
+}
+
+export type RateLimitKind = 'post' | 'comment' | 'report';
+
+const RATE_LIMIT_FIELD: Record<RateLimitKind, keyof RateLimitState> = {
+  post: 'lastPostAt',
+  comment: 'lastCommentAt',
+  report: 'lastReportAt',
+};
+
+const RATE_LIMIT_COOLDOWN: Record<RateLimitKind, number> = {
+  post: POST_COOLDOWN_MS,
+  comment: COMMENT_COOLDOWN_MS,
+  report: REPORT_COOLDOWN_MS,
+};
+
+export function mapRateLimitDoc(raw: Record<string, unknown>): RateLimitState {
+  return {
+    lastPostAt: asNumber(raw.lastPostAt),
+    lastCommentAt: asNumber(raw.lastCommentAt),
+    lastReportAt: asNumber(raw.lastReportAt),
+  };
+}
+
+export function planRateLimitUpdate(
+  current: RateLimitState | null,
+  kind: RateLimitKind,
+  now: number,
+  alsoReport = false,
+): RateLimitState {
+  return {
+    lastPostAt: kind === 'post' ? now : current?.lastPostAt ?? 0,
+    lastCommentAt: kind === 'comment' ? now : current?.lastCommentAt ?? 0,
+    lastReportAt: kind === 'report' || alsoReport ? now : current?.lastReportAt ?? 0,
+  };
+}
+
+export function rateLimitRemainingMs(
+  current: RateLimitState | null,
+  kind: RateLimitKind,
+  now: number,
+): number {
+  if (!current) return 0;
+  const last = current[RATE_LIMIT_FIELD[kind]];
+  return last ? Math.max(0, RATE_LIMIT_COOLDOWN[kind] - (now - last)) : 0;
+}
+
+export function assertRateLimit(
+  current: RateLimitState | null,
+  kind: RateLimitKind,
+  now: number,
+): void {
+  const remaining = rateLimitRemainingMs(current, kind, now);
+  if (remaining > 0) throw new CommunityWriteError('rate-limited', remaining);
 }
 
 function asString(value: unknown, fallback = ''): string {
@@ -405,6 +485,35 @@ export function planCommentWrite(
 
 export type VotePlan = { remove: true } | { remove: false; data: Record<string, unknown> };
 
+export interface VoteCounterPlan {
+  upvotes: number;
+  downvotes: number;
+  voteScore: number;
+}
+
+/**
+ * Counter delta for moving a target from `before` to `next` for this
+ * viewer. The rules independently recompute the same delta from the
+ * sibling vote document, so a client cannot inflate the aggregates.
+ */
+export function planVoteCounterUpdate(
+  current: Record<string, unknown>,
+  before: number,
+  next: number,
+): VoteCounterPlan {
+  return {
+    upvotes:
+      asNumber(current.upvotes) +
+      (next === 1 ? 1 : 0) -
+      (before === 1 ? 1 : 0),
+    downvotes:
+      asNumber(current.downvotes) +
+      (next === -1 ? 1 : 0) -
+      (before === -1 ? 1 : 0),
+    voteScore: asNumber(current.voteScore) + next - before,
+  };
+}
+
 export function planVoteWrite(
   viewer: CommunityViewer,
   targetType: CommunityTargetType,
@@ -488,17 +597,17 @@ export function buildModerationLog(
 }
 
 function assertWritable(viewer: CommunityViewer): void {
-  if (!viewer.uid || !viewer.canWrite) throw new Error('not-verified');
+  if (!viewer.uid || !viewer.canWrite) throw new CommunityWriteError('not-verified');
 }
 
 function assertModerator(viewer: CommunityViewer): void {
   assertWritable(viewer);
-  if (!isModeratorRole(viewer.role)) throw new Error('not-moderator');
+  if (!isModeratorRole(viewer.role)) throw new CommunityWriteError('not-moderator');
 }
 
 function assertAdmin(viewer: CommunityViewer): void {
   assertWritable(viewer);
-  if (viewer.role !== 'admin') throw new Error('not-admin');
+  if (viewer.role !== 'admin') throw new CommunityWriteError('not-admin');
 }
 
 export async function createCommunityPost(
@@ -508,19 +617,24 @@ export async function createCommunityPost(
 ): Promise<{ id: string; held: boolean; flags: SafetyFlag[]; hasPii: boolean }> {
   assertWritable(viewer);
   const postRef = doc(collection(db, 'communityPosts'));
+  const rateRef = doc(db, 'communityRateLimits', viewer.uid);
   const now = Date.now();
   const plan = planPostWrite(viewer, input, postRef.id, now);
-  if (plan.report) {
-    const batch = writeBatch(db);
-    batch.set(postRef, plan.data);
-    batch.set(
-      doc(db, 'communityReports', `post_${postRef.id}_${viewer.uid}`),
-      plan.report,
-    );
-    await batch.commit();
-  } else {
-    await setDoc(postRef, plan.data);
-  }
+  const reportRef = plan.report
+    ? doc(db, 'communityReports', `post_${postRef.id}_${viewer.uid}`)
+    : null;
+  await runTransaction(db, async (tx) => {
+    const rateSnap = await tx.get(rateRef);
+    const current = rateSnap.exists() ? mapRateLimitDoc(rateSnap.data()) : null;
+    assertRateLimit(current, 'post', now);
+    if (plan.report && !plan.held) assertRateLimit(current, 'report', now);
+    tx.set(postRef, plan.data);
+    if (reportRef && plan.report) tx.set(reportRef, plan.report);
+    tx.set(rateRef, {
+      uid: viewer.uid,
+      ...planRateLimitUpdate(current, 'post', now, Boolean(plan.report)),
+    });
+  });
   return { id: postRef.id, held: plan.held, flags: plan.flags, hasPii: plan.hasPii };
 }
 
@@ -531,20 +645,35 @@ export async function createCommunityComment(
   input: CreateCommentInput,
 ): Promise<{ id: string; held: boolean; flags: SafetyFlag[]; hasPii: boolean }> {
   assertWritable(viewer);
+  const postRef = doc(db, 'communityPosts', postId);
   const commentRef = doc(collection(db, 'communityPosts', postId, 'comments'));
+  const rateRef = doc(db, 'communityRateLimits', viewer.uid);
   const now = Date.now();
   const plan = planCommentWrite(viewer, input, postId, commentRef.id, now);
-  if (plan.report) {
-    const batch = writeBatch(db);
-    batch.set(commentRef, plan.data);
-    batch.set(
-      doc(db, 'communityReports', `comment_${commentRef.id}_${viewer.uid}`),
-      plan.report,
-    );
-    await batch.commit();
-  } else {
-    await setDoc(commentRef, plan.data);
-  }
+  await runTransaction(db, async (tx) => {
+    const postSnap = await tx.get(postRef);
+    const rateSnap = await tx.get(rateRef);
+    if (!postSnap.exists()) throw new CommunityWriteError('not-found');
+    const current = rateSnap.exists() ? mapRateLimitDoc(rateSnap.data()) : null;
+    assertRateLimit(current, 'comment', now);
+    if (plan.report && !plan.held) assertRateLimit(current, 'report', now);
+    tx.set(commentRef, plan.data);
+    if (plan.report) {
+      tx.set(
+        doc(db, 'communityReports', `comment_${commentRef.id}_${viewer.uid}`),
+        plan.report,
+      );
+    }
+    tx.update(postRef, {
+      commentCount: asNumber(postSnap.data().commentCount) + 1,
+      lastCommentId: commentRef.id,
+      updatedAt: now,
+    });
+    tx.set(rateRef, {
+      uid: viewer.uid,
+      ...planRateLimitUpdate(current, 'comment', now, Boolean(plan.report)),
+    });
+  });
   return { id: commentRef.id, held: plan.held, flags: plan.flags, hasPii: plan.hasPii };
 }
 
@@ -559,12 +688,34 @@ export async function setCommunityVote(
 ): Promise<void> {
   assertWritable(viewer);
   const voteRef = doc(db, 'communityVotes', `${targetType}_${targetId}_${viewer.uid}`);
-  const plan = planVoteWrite(viewer, targetType, postId, targetId, value, current, Date.now());
-  if (plan.remove) {
-    await deleteDoc(voteRef);
-  } else {
-    await setDoc(voteRef, plan.data);
-  }
+  const targetRef =
+    targetType === 'post'
+      ? doc(db, 'communityPosts', postId)
+      : doc(db, 'communityPosts', postId, 'comments', targetId);
+  const now = Date.now();
+  const plan = planVoteWrite(viewer, targetType, postId, targetId, value, current, now);
+  await runTransaction(db, async (tx) => {
+    const targetSnap = await tx.get(targetRef);
+    if (!targetSnap.exists()) throw new CommunityWriteError('not-found');
+    const voteSnap = await tx.get(voteRef);
+    const before = voteSnap.exists() ? (voteSnap.data().value as VoteValue) : 0;
+    const next = plan.remove ? 0 : value;
+    if (before === next) return;
+    const counters = planVoteCounterUpdate(
+      targetSnap.data() as Record<string, unknown>,
+      before,
+      next,
+    );
+    if (next === 0) {
+      tx.delete(voteRef);
+    } else if (!plan.remove) {
+      tx.set(voteRef, plan.data);
+    }
+    tx.update(targetRef, {
+      ...counters,
+      ...(targetType === 'post' ? { updatedAt: now } : {}),
+    });
+  });
 }
 
 export async function createCommunityReport(
@@ -578,16 +729,41 @@ export async function createCommunityReport(
 ): Promise<{ duplicate: boolean }> {
   assertWritable(viewer);
   const reportRef = doc(db, 'communityReports', `${targetType}_${targetId}_${viewer.uid}`);
+  // A deterministic id makes repeat reports idempotent. Check first so a
+  // duplicate never consumes the reporter's cooldown. An absent report is
+  // not readable, so a permission denial here just means "try to create it".
   try {
-    await setDoc(
-      reportRef,
-      planReportWrite(viewer, targetType, targetId, postId, reason, note, Date.now()),
-    );
+    const existing = await getDoc(reportRef);
+    if (existing.exists()) return { duplicate: true };
+  } catch (err) {
+    if (!isPermissionDenied(err)) throw err;
+  }
+  const rateRef = doc(db, 'communityRateLimits', viewer.uid);
+  const now = Date.now();
+  try {
+    await runTransaction(db, async (tx) => {
+      const rateSnap = await tx.get(rateRef);
+      const current = rateSnap.exists() ? mapRateLimitDoc(rateSnap.data()) : null;
+      assertRateLimit(current, 'report', now);
+      tx.set(
+        reportRef,
+        planReportWrite(viewer, targetType, targetId, postId, reason, note, now),
+      );
+      tx.set(rateRef, {
+        uid: viewer.uid,
+        ...planRateLimitUpdate(current, 'report', now),
+      });
+    });
     return { duplicate: false };
   } catch (err) {
-    // A deterministic id means a second report is an update, which the
-    // rules deny. Treat that as "already reported" rather than an error.
-    if (isPermissionDenied(err)) return { duplicate: true };
+    if (isPermissionDenied(err)) {
+      try {
+        const check = await getDoc(reportRef);
+        if (check.exists()) return { duplicate: true };
+      } catch {
+        // Missing report is not readable; surface the original failure.
+      }
+    }
     throw err;
   }
 }
@@ -701,7 +877,22 @@ export async function deleteCommunityComment(
   commentId: string,
 ): Promise<void> {
   assertWritable(viewer);
-  await deleteDoc(doc(db, 'communityPosts', postId, 'comments', commentId));
+  const postRef = doc(db, 'communityPosts', postId);
+  const commentRef = doc(db, 'communityPosts', postId, 'comments', commentId);
+  const now = Date.now();
+  await runTransaction(db, async (tx) => {
+    const commentSnap = await tx.get(commentRef);
+    if (!commentSnap.exists()) return;
+    const postSnap = await tx.get(postRef);
+    tx.delete(commentRef);
+    if (postSnap.exists()) {
+      tx.update(postRef, {
+        commentCount: Math.max(0, asNumber(postSnap.data().commentCount) - 1),
+        lastCommentId: commentId,
+        updatedAt: now,
+      });
+    }
+  });
 }
 
 export interface DoctorBadgeInput {
