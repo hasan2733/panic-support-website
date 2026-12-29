@@ -26,6 +26,7 @@ import {
 const AdaptivePanic = lazy(() => import('./AdaptivePanic'));
 import { useCalmSetup } from '../hooks/useCalmSetup';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { gentleHaptic } from '../lib/comfortPrefs';
 import {
   IconClose,
   IconGround,
@@ -75,6 +76,24 @@ const BREATH_PATTERNS = [
     out: 8,
     rest: 0,
   },
+  // #174: coherent breathing (~5.5 breaths/min: 5.5s in, 5.5s out)
+  // and triangle breathing (equal in / hold / out).
+  {
+    id: 'coherent',
+    labelKey: 'panic.patternCoherent',
+    in: 5.5,
+    hold: 0,
+    out: 5.5,
+    rest: 0,
+  },
+  {
+    id: 'triangle',
+    labelKey: 'panic.patternTriangle',
+    in: 4,
+    hold: 4,
+    out: 4,
+    rest: 0,
+  },
 ] as const;
 
 type Phase = 'in' | 'hold' | 'out' | 'rest';
@@ -88,7 +107,7 @@ function BreathingGuide({
 } = {}) {
   const { t } = useLanguage();
   const [running, setRunning] = useState(false);
-  const [patternId, setPatternId] = useState<'calm' | 'box' | 'relax'>('calm');
+  const [patternId, setPatternId] = useState<(typeof BREATH_PATTERNS)[number]['id']>('calm');
   const [phase, setPhase] = useState<Phase>('in');
   const timer = useRef<number | null>(null);
   const startedAt = useRef<number | null>(null);
@@ -104,6 +123,12 @@ function BreathingGuide({
         : p === 'out'
           ? pattern.out
           : pattern.rest;
+
+  // #197: one soft pulse per breathing phase, only if the user
+  // enabled gentle vibration in Settings (default off).
+  useEffect(() => {
+    if (running) gentleHaptic('breathingPhase');
+  }, [running, phase]);
 
   useEffect(() => {
     if (!running) return;
@@ -256,6 +281,7 @@ function GroundingWalkthrough({
   };
 
   const goNext = () => {
+    gentleHaptic('stepComplete');
     setTapped([]);
     if (stepIdx === GROUNDING_STEPS.length - 1) {
       setDone(true);

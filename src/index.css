@@ -1666,3 +1666,126 @@ html.screen-transition::view-transition-new(screen) {
     border-color: CanvasText;
   }
 }
+
+/* --- Slice A UI polish (#157, #188, #190, #195) --- */
+/* #190: stop iOS Safari inflating text in landscape. Pinch zoom and
+   browser zoom are untouched (no viewport/user-scalable change). */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+/* #190: themed selection with readable text in day and night themes
+   (the earlier ::selection set background only). */
+::selection {
+  background-color: color-mix(in srgb, var(--color-glow-400) 45%, transparent);
+  color: var(--color-mist-50);
+}
+
+/* #157: 200% zoom / large text reflow. At 200% a desktop window is
+   ~640 CSS px wide, so layouts must wrap instead of clipping:
+   media never exceeds its box, long words wrap, flex/grid children
+   may shrink below their content size, and controls stay in bounds.
+   Text is never shrunk to force a fit. */
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+p,
+li,
+dd,
+dt,
+h1,
+h2,
+h3,
+h4 {
+  overflow-wrap: break-word;
+}
+main :where(.grid, .flex) > * {
+  min-width: 0;
+}
+button,
+input,
+select,
+textarea {
+  max-width: 100%;
+}
+table {
+  max-width: 100%;
+}
+
+/* #195: Dashboard ambient background breathes very slowly
+   (4s in / 6s out, scale amplitude 3%, opacity only besides).
+   Transform/opacity only; static under reduced motion, when the
+   Settings toggle is off, or while the tab is hidden. */
+@keyframes ambient-breathe {
+  0% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  40% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+}
+.ambient-breathing {
+  animation: ambient-breathe 10s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+html[data-ambient-breathing='off'] .ambient-breathing,
+html[data-page-hidden='true'] .ambient-breathing {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambient-breathing {
+    animation: none;
+  }
+}
+
+/* #188: calm print stylesheet. On-screen styles are unchanged;
+   printing a journal/episode page drops nav, floating buttons and
+   decorative gradients and prints dark text on white. The report
+   view keeps its own print rules (report.css), so the colour
+   overrides skip pages that contain a report. */
+@media print {
+  .ambient,
+  .mobile-tabbar,
+  .reminder-toast,
+  .no-print,
+  aside[aria-label],
+  nav[aria-label] {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+    overflow-x: visible;
+  }
+  main {
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body:not(:has(.report)) main,
+  body:not(:has(.report)) main * {
+    color: #111 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  .card-surface {
+    border: 1px solid #ccc !important;
+    break-inside: avoid;
+  }
+  a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+  }
+}

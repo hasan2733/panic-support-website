@@ -64,6 +64,12 @@ import {
   supportMessageText,
 } from '../lib/supportMessages';
 import { IconCheck } from './icons';
+import {
+  readAmbientBreathing,
+  readGentleVibration,
+  setAmbientBreathing,
+  setGentleVibration,
+} from '../lib/comfortPrefs';
 import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
 import { DataSaverSettings } from './DataSaver';
@@ -202,35 +208,29 @@ function CompanionSettingsCard({
       return null;
     }
   }, [choiceKey]);
-  const readPref = useCallback(
-    (field: 'enabled' | 'lowData'): boolean => {
-      try {
-        const raw = localStorage.getItem(prefsKey);
-        if (!raw) return field === 'enabled';
-        const parsed: unknown = JSON.parse(raw);
-        if (typeof parsed !== 'object' || parsed === null) {
-          return field === 'enabled';
-        }
-        const value = (parsed as Record<string, unknown>)[field];
-        // enabled defaults on; lowData defaults off (#209).
-        return field === 'enabled' ? value !== false : value === true;
-      } catch {
-        return field === 'enabled';
-      }
-    },
-    [prefsKey],
-  );
+  const readLowData = useCallback((): boolean => {
+    try {
+      const raw = localStorage.getItem(prefsKey);
+      if (!raw) return false;
+      const parsed: unknown = JSON.parse(raw);
+      return (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        (parsed as { lowData?: unknown }).lowData === true
+      );
+    } catch {
+      return false;
+    }
+  }, [prefsKey]);
   const [choice, setChoice] = useState<CompanionChoice | null>(readChoice);
-  const [enabled, setEnabled] = useState<boolean>(() => readPref('enabled'));
-  const [lowData, setLowData] = useState<boolean>(() => readPref('lowData'));
+  const [lowData, setLowData] = useState<boolean>(readLowData);
 
   // Stay in step if the choice changes on the companion screen, an
   // import/wipe clears it, or the account scope switches.
   useEffect(() => {
     const sync = () => {
       setChoice(readChoice());
-      setEnabled(readPref('enabled'));
-      setLowData(readPref('lowData'));
+      setLowData(readLowData());
     };
     sync();
     window.addEventListener('psw-companion-choice-changed', sync);
@@ -239,7 +239,7 @@ function CompanionSettingsCard({
       window.removeEventListener('psw-companion-choice-changed', sync);
       window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, sync);
     };
-  }, [readChoice, readPref]);
+  }, [readChoice, readLowData]);
 
   const writeChoice = (next: CompanionChoice | null) => {
     setChoice(next);
@@ -256,9 +256,8 @@ function CompanionSettingsCard({
     }
   };
 
-  const writePref = (field: 'enabled' | 'lowData', next: boolean) => {
-    if (field === 'enabled') setEnabled(next);
-    else setLowData(next);
+  const writeLowData = (next: boolean) => {
+    setLowData(next);
     try {
       const raw = localStorage.getItem(prefsKey);
       const parsed: unknown = raw ? JSON.parse(raw) : {};
@@ -266,16 +265,10 @@ function CompanionSettingsCard({
         typeof parsed === 'object' && parsed !== null
           ? { ...(parsed as Record<string, unknown>) }
           : {};
-      prefs[field] = next;
+      prefs.lowData = next;
       localStorage.setItem(prefsKey, JSON.stringify(prefs));
     } catch {
       /* storage unavailable: pref applies to this visit only */
-    }
-    try {
-      // App listens on this event to show/hide companion entry points.
-      window.dispatchEvent(new Event('psw-companion-choice-changed'));
-    } catch {
-      /* non-DOM environment */
     }
   };
 
@@ -335,22 +328,6 @@ function CompanionSettingsCard({
       </div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm text-mist-100">
-          {tr('Companion on/off', 'সঙ্গী চালু/বন্ধ')}
-          <span className="block text-xs leading-relaxed text-mist-400">
-            {tr(
-              'Off hides the companion everywhere. Chat and voice keep working as usual.',
-              'বন্ধ করলে সঙ্গী সব জায়গা থেকে লুকিয়ে যাবে। চ্যাট ও ভয়েস আগের মতোই চলবে।',
-            )}
-          </span>
-        </span>
-        <Switch
-          checked={enabled}
-          onChange={(next) => writePref('enabled', next)}
-          label={tr('Companion on/off', 'সঙ্গী চালু/বন্ধ')}
-        />
-      </div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm text-mist-100">
           {tr('Low-data mode', 'কম ডেটা মোড')}
           <span className="block text-xs leading-relaxed text-mist-400">
             {tr(
@@ -361,15 +338,13 @@ function CompanionSettingsCard({
         </span>
         <Switch
           checked={lowData}
-          onChange={(next) => writePref('lowData', next)}
+          onChange={writeLowData}
           label={tr('Low-data mode', 'কম ডেটা মোড')}
         />
       </div>
-      {enabled && (
-        <GhostButton onClick={onOpenCompanion}>
-          {tr('Meet Joya and Joy', 'জয়া ও জয়ের সঙ্গে পরিচিত হোন')}
-        </GhostButton>
-      )}
+      <GhostButton onClick={onOpenCompanion}>
+        {tr('Meet Joya and Joy', 'জয়া ও জয়ের সঙ্গে পরিচিত হোন')}
+      </GhostButton>
     </Card>
   );
 }
@@ -420,6 +395,10 @@ export default function Settings({
   };
   const modelInputRef = useRef<HTMLInputElement>(null);
   const modelDirtyRef = useRef(false);
+  const [ambientBreathing, setAmbientBreathingState] =
+    useState<boolean>(readAmbientBreathing);
+  const [gentleVibration, setGentleVibrationState] =
+    useState<boolean>(readGentleVibration);
   const [chatProvider, setChatProviderState] = useState<ChatProvider>(() =>
     getChatProvider(),
   );
@@ -1926,6 +1905,57 @@ export default function Settings({
                 {reminderMsg}
               </p>
             )}
+          </Card>
+
+          {/* Comfort toggles (#195 ambient breathing, #197 haptics):
+              device-local only. Ambient defaults on; vibration is
+              opt-in and defaults off. */}
+          <Card>
+            <h3 className="mb-1 font-display text-lg text-mist-50">
+              {tr('Calm motion & touch', 'শান্ত নড়াচড়া ও স্পর্শ')}
+            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-mist-100">
+                  {tr('Ambient breathing', 'পরিবেশের শ্বাস')}
+                </p>
+                <p className="text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'The dashboard background breathes very slowly. Off, or reduced-motion, keeps it still.',
+                    'ড্যাশবোর্ডের পটভূমি খুব ধীরে শ্বাস নেয়। বন্ধ থাকলে বা reduced-motion থাকলে স্থির থাকে।',
+                  )}
+                </p>
+              </div>
+              <Switch
+                checked={ambientBreathing}
+                onChange={(next) => {
+                  setAmbientBreathingState(next);
+                  setAmbientBreathing(next);
+                }}
+                label={tr('Ambient breathing', 'পরিবেশের শ্বাস')}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-mist-100">
+                  {tr('Gentle vibration', 'মৃদু কম্পন')}
+                </p>
+                <p className="text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'A soft pulse on breathing phases and grounding steps. Off by default; some phones do not support it.',
+                    'শ্বাসের ধাপ ও গ্রাউন্ডিং ধাপে নরম কম্পন। ডিফল্ট বন্ধ; কিছু ফোনে এটি কাজ করে না।',
+                  )}
+                </p>
+              </div>
+              <Switch
+                checked={gentleVibration}
+                onChange={(next) => {
+                  setGentleVibrationState(next);
+                  setGentleVibration(next);
+                }}
+                label={tr('Gentle vibration', 'মৃদু কম্পন')}
+              />
+            </div>
           </Card>
 
           <SettingsSectionHeading
