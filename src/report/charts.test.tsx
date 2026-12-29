@@ -39,7 +39,7 @@ describe('report chart text alternatives (not hover-only)', () => {
   it('TrendDots values are in a data table', () => {
     render(<TrendDots data={data} pick={(c) => c.anxietyAvg} color="#000" label="Anxiety" />);
     expect(screen.getByText('View chart data as numbers')).toBeTruthy();
-    expect(screen.getByText('2026-12-02')).toBeTruthy();
+    expect(screen.getByText('2 Dec 2026')).toBeTruthy(); // #291 en-GB
     expect(screen.getByText('2')).toBeTruthy();
   });
   it('StackedDays hours are in a data table', () => {
