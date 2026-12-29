@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { fromBengaliDigits } from '../i18n/format';
+import { fromBengaliDigits } from '../i18n/digits';
 import {
   PIN_STORAGE_KEY,
   clearPin,

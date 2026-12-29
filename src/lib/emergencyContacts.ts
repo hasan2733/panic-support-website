@@ -28,7 +28,7 @@
  * state lands so mounted screens re-render with the real contacts.
  */
 import { PREDEFINED_HELPLINES, type Helpline } from '../data/helplines';
-import { fromBengaliDigits } from '../i18n/format';
+import { fromBengaliDigits } from '../i18n/digits';
 import { registerEncryptionKeyReset } from './encryptionKeys';
 
 /** Companion helpline chunks expire after 90 days (see #565). */
