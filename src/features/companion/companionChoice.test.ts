@@ -28,7 +28,9 @@ describe('companion choice (device-local, nothing pre-selected)', () => {
 
   it('scopes signed-in choices per account, never adopting guest', () => {
     writeCompanionChoice('joy');
-    expect(companionChoiceStorageKey('uid-1')).toBe('psw_companion_choice_uid-1');
+    expect(companionChoiceStorageKey('uid-1')).toBe(
+      'psw_companion_choice_uid-1',
+    );
     expect(readCompanionChoice('uid-1')).toBeNull();
     writeCompanionChoice('joya', 'uid-1');
     expect(readCompanionChoice('uid-1')).toBe('joya');
@@ -47,10 +49,23 @@ describe('companion prefs', () => {
   it('defaults: captions on, voice on, motion normal, full data', () => {
     expect(readCompanionPrefs()).toEqual(DEFAULT_COMPANION_PREFS);
     expect(readCompanionPrefs().captionsOn).toBe(true);
+    // 3D + live mic are opt-in only; reply language mirrors by default.
+    expect(readCompanionPrefs().avatar3d).toBe(false);
+    expect(readCompanionPrefs().liveMic).toBe(false);
+    expect(readCompanionPrefs().replyLanguage).toBe('auto');
   });
 
   it('round-trips prefs under the scoped key', () => {
-    const prefs = { muted: true, captionsOn: false, reducedMotion: true, lowData: true, onlineVoice: true };
+    const prefs = {
+      muted: true,
+      captionsOn: false,
+      reducedMotion: true,
+      lowData: true,
+      onlineVoice: true,
+      avatar3d: true,
+      replyLanguage: 'rb' as const,
+      liveMic: true,
+    };
     writeCompanionPrefs(prefs, 'uid-2');
     expect(companionPrefsStorageKey('uid-2')).toBe('psw_companion_prefs_uid-2');
     expect(readCompanionPrefs('uid-2')).toEqual(prefs);

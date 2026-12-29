@@ -774,6 +774,42 @@ export function mayOfferDayJourney(ctx: {
   return !ctx.crisisActive && !ctx.medicalActive && !ctx.guideActive;
 }
 
+/**
+ * Privacy-safe subset the chat engine may see (reply/CBT audit §6):
+ * day/theme/exercise ids and done-flags ONLY. Check-in scores, dates
+ * and any free text never leave this module, so the companion can
+ * reference today's theme and review homework without duplicating
+ * the journey check-in or personalising from private ratings.
+ * Returns null until the journey is started; a paused journey is
+ * reported as paused so chat never pushes it. The caller (UI) passes
+ * this explicitly — progress is never auto-read by the turn engine.
+ */
+export interface DayJourneyChatContext {
+  day: number;
+  cycleDay: number;
+  themeId: string;
+  exerciseTitle: string;
+  checkInDone: boolean;
+  homeworkDone: boolean;
+  paused: boolean;
+}
+
+export function dayJourneyChatContext(
+  progress: DayJourneyProgress,
+): DayJourneyChatContext | null {
+  if (!progress.startedOn) return null;
+  const { day, cycleDay, content } = journeyDayFor(progress.currentDay);
+  return {
+    day,
+    cycleDay,
+    themeId: content.id,
+    exerciseTitle: content.exercise.title.en,
+    checkInDone: Boolean(progress.checkIns[String(day)]),
+    homeworkDone: progress.homeworkDone[String(day)] === true,
+    paused: progress.paused,
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Localised view model for the (future) minimal UI wiring             */
 /* ------------------------------------------------------------------ */

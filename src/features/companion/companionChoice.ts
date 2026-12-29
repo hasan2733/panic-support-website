@@ -11,7 +11,11 @@
  * Registered in lib/dataStores.ts as local-only, non-exportable
  * stores; delete-all/logout clear them and purge the offline pack.
  */
-import { getActiveDataScope, scopedKey, type DataScope } from '../../lib/dataStores';
+import {
+  getActiveDataScope,
+  scopedKey,
+  type DataScope,
+} from '../../lib/dataStores';
 import { isCompanionId, type CompanionId } from './companionTypes';
 
 export const COMPANION_CHOICE_STORAGE_KEY = 'psw_companion_choice';
@@ -23,8 +27,17 @@ export interface CompanionPrefs {
   captionsOn: boolean;
   reducedMotion: boolean;
   lowData: boolean;
-  /** Opt-in: reply text may go to Google Translate TTS. Default off. */
+  /** Opt-in: reply text may go to Google Translate TTS. Default off
+   *  until the chooser voice consent (auto-on) records a choice. */
   onlineVoice: boolean;
+  /** Opt-in 3D beta avatar. Default OFF: 2.5D stays default until
+   *  Abid approves the 3D gate; never auto-enabled. */
+  avatar3d: boolean;
+  /** Reply language: 'auto' mirrors the user's own language. */
+  replyLanguage: 'auto' | 'en' | 'bn' | 'rb';
+  /** Live-mic opt-in remembered on device; a session still only
+   *  starts on an explicit tap, never on load. Default off. */
+  liveMic: boolean;
 }
 
 export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
@@ -33,6 +46,9 @@ export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
   reducedMotion: false,
   lowData: false,
   onlineVoice: false,
+  avatar3d: false,
+  replyLanguage: 'auto',
+  liveMic: false,
 };
 
 export const companionChoiceStorageKey = (
@@ -88,6 +104,14 @@ export function readCompanionPrefs(
       reducedMotion: parsed.reducedMotion === true,
       lowData: parsed.lowData === true,
       onlineVoice: parsed.onlineVoice === true,
+      avatar3d: parsed.avatar3d === true,
+      replyLanguage:
+        parsed.replyLanguage === 'en' ||
+        parsed.replyLanguage === 'bn' ||
+        parsed.replyLanguage === 'rb'
+          ? parsed.replyLanguage
+          : 'auto',
+      liveMic: parsed.liveMic === true,
     };
   } catch {
     return { ...DEFAULT_COMPANION_PREFS };
@@ -99,15 +123,17 @@ export function writeCompanionPrefs(
   scope: DataScope = getActiveDataScope(),
 ): void {
   try {
-    localStorage.setItem(companionPrefsStorageKey(scope), JSON.stringify(prefs));
+    localStorage.setItem(
+      companionPrefsStorageKey(scope),
+      JSON.stringify(prefs),
+    );
   } catch {
     // Storage unavailable: prefs last this session only.
   }
 }
 
 /** Mic consent: per-scope like choice/prefs (never shared guest↔account). */
-export const COMPANION_MIC_CONSENT_STORAGE_KEY =
-  'psw_companion_mic_consent_v1';
+export const COMPANION_MIC_CONSENT_STORAGE_KEY = 'psw_companion_mic_consent_v1';
 
 export const companionMicConsentStorageKey = (
   scope: DataScope = getActiveDataScope(),
@@ -186,5 +212,42 @@ export async function purgeCompanionOfflineCache(): Promise<void> {
     }
   } catch {
     /* Cache Storage unavailable: nothing stored */
+  }
+}
+
+/** Dismissed no-voice notice languages: per-scope like prefs. */
+export const COMPANION_VOICE_NOTICE_STORAGE_KEY =
+  'psw_companion_voice_notice_dismissed_v1';
+
+export const companionVoiceNoticeStorageKey = (
+  scope: DataScope = getActiveDataScope(),
+): string => scopedKey(COMPANION_VOICE_NOTICE_STORAGE_KEY, scope);
+
+export function readCompanionVoiceNoticeDismissed(
+  scope: DataScope = getActiveDataScope(),
+): string[] {
+  try {
+    const parsed = JSON.parse(
+      localStorage.getItem(companionVoiceNoticeStorageKey(scope)) ?? '[]',
+    ) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeCompanionVoiceNoticeDismissed(
+  langs: string[],
+  scope: DataScope = getActiveDataScope(),
+): void {
+  try {
+    localStorage.setItem(
+      companionVoiceNoticeStorageKey(scope),
+      JSON.stringify(langs),
+    );
+  } catch {
+    // Storage unavailable: dismissal lasts this session only.
   }
 }

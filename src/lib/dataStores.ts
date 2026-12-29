@@ -339,6 +339,12 @@ export const LOCAL_STORES: readonly LocalStore[] = [
       // completion, homework ticks and optional check-in ratings only,
       // device-local per scope, never synced/exported.
       ['companionDayJourney', 'json', 'psw_companion_day_journey_v1'],
+      // Dismissed no-voice notice languages (CompanionPrototype).
+      [
+        'companionVoiceNotice',
+        'json',
+        'psw_companion_voice_notice_dismissed_v1',
+      ],
     ] as const
   ).map(([id, kind, key]) => ({
     id,
@@ -804,7 +810,9 @@ export async function purgeCompanionCaches(): Promise<void> {
     if (typeof caches === 'undefined') return;
     const keys = await caches.keys();
     await Promise.all(
-      keys.filter((k) => k.startsWith('psw-companion-')).map((k) => caches.delete(k)),
+      keys
+        .filter((k) => k.startsWith('psw-companion-'))
+        .map((k) => caches.delete(k)),
     );
   } catch {
     /* Cache Storage unavailable */
@@ -967,6 +975,7 @@ export const LOCAL_ONLY_STORE_IDS = [
   'companionMicConsent',
   'companionBetaAck',
   'companionDayJourney',
+  'companionVoiceNotice',
   'checkinReminder',
   'chatProvider',
   'keylessModel',

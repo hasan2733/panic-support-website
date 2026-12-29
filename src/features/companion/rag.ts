@@ -21,7 +21,7 @@
  * app UI / fixed crisis scripts. Citations (citationsFor) therefore
  * return [] for crisis/medical/helpline routes and for honest-unknown.
  *
- * Language choice: chunks in the requested language get a 1.25x score
+ * Language choice: chunks in the requested language get a 1.6x score
  * boost, but a much stronger cross-language hit can still win (the caller
  * replies in the user's language regardless of chunk language). Roman
  * Bangla queries bridge to both EN and BN chunks via synonyms.
@@ -51,10 +51,26 @@ export interface RagHit {
 }
 
 export interface RagOptions {
-  language: 'en' | 'bn';
+  /** Reply language; 'rb' (Roman Bangla) has no corpus of its own, so
+   *  Bangla-script chunks are preferred for meaning and bridged by
+   *  synonyms — the caller still replies in Roman. */
+  language: 'en' | 'bn' | 'rb';
   /** User's self-selected faith path, or null. Never inferred. */
   faithChoice?: string | null;
   limit?: number;
+  /**
+   * Session context (stage + labels + last topic) used only to rank:
+   * its tokens add BM25 weight but never count toward query coverage,
+   * so a follow-up like "eta kaj kore nai" can retrieve by topic
+   * without the context words diluting what the user asked.
+   */
+  context?: string;
+  /**
+   * CBT stage of the turn. Technique/guide boosts apply only when
+   * settling or answering an info question; thought-check and
+   * experiment turns must not be flooded with breathing chunks.
+   */
+  stage?: string;
 }
 
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
@@ -354,6 +370,18 @@ export const SYNONYMS: Record<string, string[]> = {
   shok: ['grief', 'শোক'],
   kishor: ['teen', 'কিশোর'],
   gorvoboti: ['pregnancy', 'গর্ভাবস্থা'],
+  // Roman CBT vocabulary: feared thoughts, avoidance, shame/blame.
+  lojja: ['shame', 'embarrass', 'লজ্জা'],
+  dosh: ['blame', 'guilt', 'দোষ'],
+  oggan: ['faint', 'অজ্ঞান'],
+  eriye: ['avoid', 'এড়িয়ে'],
+  paliye: ['avoid', 'escape'],
+  ghure: ['worry', 'ঘুরে'],
+  bolbe: ['judge', 'notice'],
+  harai: ['control', 'হারাই'],
+  osthirta: ['restless', 'অস্থিরতা'],
+  sahajjer: ['help', 'সাহায্য'],
+  joruri: ['emergency', 'জরুরি'],
   // Bangla script -> English
   আতঙ্ক: ['panic', 'প্যানিক'],
   ঘুম: ['sleep'],
@@ -494,7 +522,7 @@ function buildIndex(chunks: RagChunk[]) {
  * of grounding a reply in weak chunks.
  */
 export const MIN_SCORE = 0.18;
-const LANGUAGE_BOOST = 1.25;
+const LANGUAGE_BOOST = 1.6;
 /** Guide chunks (techniques/meditations) are what the companion walks the
  *  user through, so they edge out equally-matching explanatory text. */
 const GUIDE_BOOST = 1.35;
@@ -515,6 +543,9 @@ const HELPLINE_INTENT = new Set([
   'moner',
   'shastho',
   'batayon',
+  'sahajjer',
+  'joruri',
+  'sahajjo',
   '16263',
   '109',
   '1098',
@@ -527,7 +558,12 @@ export function searchChunks(
 ): RagHit[] {
   const limit = opts.limit ?? 4;
   const rawTokens = tokenize(query);
-  const qTokens = expandTokens(rawTokens);
+  // Roman replies have no corpus: prefer Bangla-script meaning.
+  const corpusLang = opts.language === 'rb' ? 'bn' : opts.language;
+  const contextTokens = opts.context
+    ? expandTokens(tokenize(opts.context))
+    : [];
+  const qTokens = [...new Set([...expandTokens(rawTokens), ...contextTokens])];
   if (!qTokens.length || !chunks.length) return [];
 
   // Deterministic helpline route: directory questions get exactly the
@@ -540,7 +576,7 @@ export function searchChunks(
   if (rawTokens.some((t) => HELPLINE_INTENT.has(t))) {
     const pick = (pairId: string) =>
       chunks.find(
-        (c) => c.pair_id === pairId && c.language === opts.language,
+        (c) => c.pair_id === pairId && c.language === corpusLang,
       ) ?? chunks.find((c) => c.pair_id === pairId);
     const help = [pick('help-bd-999'), pick('help-kaan-pete-roi')].filter(
       (c): c is RagChunk => Boolean(c),
@@ -599,12 +635,19 @@ export function searchChunks(
     if (!coverageOk || bm25 < 1.2) continue;
     // Saturating normalisation to 0..1 so the threshold is corpus-size stable.
     let score = bm25 / (bm25 + 8);
-    if (doc.chunk.language === opts.language) score *= LANGUAGE_BOOST;
-    if (doc.chunk.safety_level === 'guide') score *= GUIDE_BOOST;
+    if (doc.chunk.language === corpusLang) score *= LANGUAGE_BOOST;
+    // Technique/guide material leads only when settling or answering
+    // an info question; thought-check/experiment/review turns rank
+    // by relevance to the user's words, not by exercise-ness.
+    const techniqueStage =
+      !opts.stage || opts.stage === 'settle' || opts.stage === 'info';
+    if (techniqueStage && doc.chunk.safety_level === 'guide')
+      score *= GUIDE_BOOST;
     // A named technique is what the companion can walk the user through
     // step by step, so it edges out situational/explanatory text that
     // merely mentions the same breathing/exercise words.
-    if (doc.chunk.category.startsWith('technique-')) score *= 1.25;
+    if (techniqueStage && doc.chunk.category.startsWith('technique-'))
+      score *= 1.25;
     // Book-reading chunks match generic exercise/panic words but are
     // rarely the coping answer the companion should ground on.
     if (
@@ -614,7 +657,18 @@ export function searchChunks(
       score *= 0.7;
     if (score >= MIN_SCORE) hits.push({ chunk: doc.chunk, score });
   }
-  return hits.sort((a, b2) => b2.score - a.score).slice(0, limit);
+  // One hit per EN/BN pair: the same source in two languages is a
+  // duplicate source (and duplicate citation chip), never two facts.
+  const seenPairs = new Set<string>();
+  return hits
+    .sort((a, b2) => b2.score - a.score)
+    .filter((h) => {
+      const key = h.chunk.pair_id ?? h.chunk.id;
+      if (seenPairs.has(key)) return false;
+      seenPairs.add(key);
+      return true;
+    })
+    .slice(0, limit);
 }
 
 /* ------------------------------------------------------------------ */

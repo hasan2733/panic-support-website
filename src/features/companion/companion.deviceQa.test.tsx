@@ -92,7 +92,13 @@ describe('companion device QA (#558)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.style.bottom).toContain('--keyboard-height');
+    // Three-band crisis geometry lives in CSS (.cp-crisis): face band
+    // above, card, reserved composer band below — composer visible
+    // (not hidden) but inert while the card is open.
+    expect(dialog.className).toContain('cp-crisis');
+    expect(
+      document.querySelector('.cp-panel-footer')?.hasAttribute('hidden'),
+    ).toBe(false);
     expect(document.activeElement).not.toBe(box);
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
     // The composer stays mounted (quiet reassurance) but the popup

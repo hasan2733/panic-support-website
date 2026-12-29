@@ -125,7 +125,7 @@ describe('runCompanionTurn safety bypass', () => {
 });
 
 describe('runCompanionTurn panic guide', () => {
-  it('panic tier: deterministic guide script plus local coping chunk, no LLM', async () => {
+  it('panic tier: ONE deterministic guide sequence, no extract pasted under it, no LLM/RAG', async () => {
     const fetchMock = llmOk('should not be called');
     vi.stubGlobal('fetch', fetchMock);
 
@@ -136,15 +136,15 @@ describe('runCompanionTurn panic guide', () => {
     );
 
     expect(result.mode).toBe('panic-guide');
-    expect(result.source).toBe('rag-local');
+    expect(result.source).toBe('fixed');
     expect(result.reply).toContain('sit down somewhere safe');
     expect(result.reply).toContain('Breathe in slowly');
-    expect(result.reply).toContain(CHUNK.text);
+    expect(result.reply).not.toContain(CHUNK.text); // no leaflet under the guide
     expect(result.reply).toContain('999'); // medical caution stays
-    expect(result.citations).toEqual([
-      expect.objectContaining({ title: CHUNK.title, source: CHUNK.source }),
-    ]);
+    expect(result.citations).toEqual([]);
+    expect(result.emotion).toBe('calm-guide');
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(rag.retrieveChunks).not.toHaveBeenCalled();
   });
 
   it('panic tier without RAG hits still guides from fixed scripts', async () => {
@@ -302,8 +302,8 @@ describe('runCompanionTurn privacy and guards', () => {
     ) as {
       messages: unknown[];
     };
-    // system + capped history (8) + new user message
-    expect(body.messages.length).toBeLessThanOrEqual(10);
+    // system + capped history (12) + new user message
+    expect(body.messages.length).toBeLessThanOrEqual(14);
   });
 
   it('output guard removes false reassurance and invented numbers', async () => {
@@ -323,9 +323,9 @@ describe('runCompanionTurn privacy and guards', () => {
     expect(rag.guardNumbers).toHaveBeenCalled();
   });
 
-  it('Roman Bangla input is understood and answered in app language', async () => {
+  it('Roman Bangla input is mirrored in Roman (apni), whatever the UI language', async () => {
     const fetchMock = llmOk(
-      'বুঝতে পারছি, ঘুম না এলে চিন্তা আরও বেড়ে যায়। চাইলে একটু গল্প করি?',
+      'Ghum na ele chinta aro bere jay, eta bojha jay. Chaile ekhon ektu kotha boli, apni bolun ki niye chinta hocche?',
     );
     vi.stubGlobal('fetch', fetchMock);
 
@@ -338,15 +338,16 @@ describe('runCompanionTurn privacy and guards', () => {
 
     expect(result.mode).toBe('friend');
     expect(result.source).toBe('rag-llm');
-    expect(result.reply).toContain('বুঝতে পারছি');
+    expect(result.replyLanguage).toBe('rb');
+    expect(result.reply).toContain('Ghum na ele');
     const body = String(
       (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body,
     );
-    expect(body).toContain('Roman Bangla');
-    expect(body).toContain('Bengali script');
+    expect(body).toContain('REPLY LANGUAGE: Roman Bangla');
+    expect(body).toContain('apni register');
     expect(rag.retrieveChunks).toHaveBeenCalledWith(
       'amar khub bhoy lagche, ghum asche na, mathay onek chinta',
-      expect.objectContaining({ language: 'bn' }),
+      expect.objectContaining({ language: 'rb' }),
     );
   });
 });
@@ -1179,7 +1180,7 @@ describe('companion skill safety, guide expression, and honest unknown', () => {
     expect(res.expression).toBe('concerned');
   });
 
-  it('weak/no RAG hit on an unknown question gives honest I-dont-know + fixed step', async () => {
+  it('weak/no RAG hit on an unknown question gives honest I-dont-know + talk/step offer', async () => {
     rag.retrieveChunks.mockResolvedValue([]);
     const fetchSpy = llmOk('should not be called');
     vi.stubGlobal('fetch', fetchSpy);
@@ -1187,15 +1188,15 @@ describe('companion skill safety, guide expression, and honest unknown', () => {
     const en = await runCompanionTurn(
       input({ text: 'What causes migraine headaches?' }),
     );
-    expect(en.source).toBe('fixed');
+    expect(en.source).toBe('local');
     expect(en.citations).toEqual([]);
     expect(en.reply.toLowerCase()).toContain("don't know");
-    expect(en.reply.toLowerCase()).toContain('feet flat');
+    expect(en.reply.toLowerCase()).not.toContain('feet flat');
 
     const bn = await runCompanionTurn(
       input({ text: 'মাইগ্রেনের কারণ কী?', language: 'bn' }),
     );
-    expect(bn.source).toBe('fixed');
+    expect(bn.source).toBe('local');
     expect(bn.citations).toEqual([]);
     expect(bn.reply).toContain('জানি না');
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -1606,7 +1607,13 @@ describe('final audit regressions', () => {
     const en = await runCompanionTurn(input());
     expect(en.reply).not.toContain('তুমি');
     vi.stubGlobal('fetch', llmOk('You are calm now and I am here with you today.'));
-    const bn = await runCompanionTurn(input({ language: 'bn', companionName: 'জয়া' }));
+    const bn = await runCompanionTurn(
+      input({
+        text: 'আমার খুব ভয় লাগছে, ঘুম আসছে না',
+        language: 'bn',
+        companionName: 'জয়া',
+      }),
+    );
     expect(bn.reply).not.toContain('You are calm');
   });
 
@@ -1624,5 +1631,170 @@ describe('final audit regressions', () => {
     expect(r.mode).toBe('crisis');
     expect(r.reply).toContain('999');
     expect(r.spokenReply).toMatch(/[ঀ-৿]/);
+  });
+});
+
+describe('reply/CBT stream: mirror, shapes, dedupe, journey', () => {
+  it('language-guard failure falls back conversational Roman, not a leaflet', async () => {
+    vi.stubGlobal(
+      'fetch',
+      llmOk('Slow breathing can help you feel calm. Breathe in for four counts.'),
+    );
+    const r = await runCompanionTurn(
+      input({ text: 'amar khub bhoy lagche, ghum ashe na', language: 'en' }),
+    );
+    expect(r.source).toBe('local');
+    expect(r.replyLanguage).toBe('rb');
+    expect(r.reply).not.toContain(CHUNK.text);
+    expect(r.reply).toMatch(/apni|ekhon|kotha/i);
+    expect(r.spokenReply).toMatch(/[\u0980-\u09FF]/);
+    expect(r.emotion).toBeDefined();
+  });
+
+  it('anti-repeat: same opening as last assistant reply is rejected to local', async () => {
+    vi.stubGlobal(
+      'fetch',
+      llmOk('Grounding names five things you can see around you right now today.'),
+    );
+    const r = await runCompanionTurn(
+      input({
+        text: 'I feel anxious at work today and my hands shake',
+        history: [
+          {
+            role: 'assistant',
+            content:
+              'Grounding names five things you can see around you right now.',
+          },
+        ],
+      }),
+    );
+    expect(r.source).toBe('local');
+  });
+
+  it('did-not-help step re-suggested by the model is rejected and named/banned', async () => {
+    vi.stubGlobal(
+      'fetch',
+      llmOk('Try slow breathing again, it will calm you down this time.'),
+    );
+    const r = await runCompanionTurn(
+      input({
+        text: 'eta te kaj hoilo na, onno kichu dao',
+        history: [
+          { role: 'user', content: 'bus e uthlei buk dhorfor kore, slow breathing try korechilam' },
+        ],
+      }),
+    );
+    expect(r.source).toBe('local');
+    expect(r.reply).toContain('ar bolbo na');
+    expect(r.stage).toBe('review');
+    // Follow-up retrieval uses the previous topic, not the bare follow-up.
+    expect(String(rag.retrieveChunks.mock.calls[0][0])).toContain('bus');
+  });
+
+  it('Roman helpline ask is deterministic 999 first, Kaan 3pm-3am, no LLM', async () => {
+    const fetchMock = llmOk('should not be called');
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await runCompanionTurn(
+      input({ text: 'sahajjer number dao', language: 'en' }),
+    );
+    expect(r.source).toBe('fixed');
+    expect(r.replyLanguage).toBe('rb');
+    expect(r.reply.indexOf('999')).toBeLessThan(r.reply.indexOf('09612-119911'));
+    expect(r.reply).toContain('3ta');
+    expect(r.reply.toLowerCase()).not.toContain('24 ghonta khola noy'.replace('noy', 'free'));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rag.retrieveChunks).not.toHaveBeenCalled();
+  });
+
+  it('Roman panic guide mirrors Roman with BN spoken twin, no chips', async () => {
+    const r = await runCompanionTurn(
+      input({ text: 'panic hocche, khub bhoy lagche', language: 'en' }),
+    );
+    expect(r.mode).toBe('panic-guide');
+    expect(r.reply).toContain('bose porun');
+    expect(r.reply).toContain('999');
+    expect(r.spokenReply).toMatch(/[\u0980-\u09FF]/);
+    expect(r.citations).toEqual([]);
+    expect(r.emotion).toBe('calm-guide');
+  });
+
+  it('gate bridge: acknowledgement + fixed core verbatim + safe next step', async () => {
+    const r = await runCompanionTurn(
+      input({ text: 'doctor mg barai dise, dose koto khabo, bhoy lage' }),
+    );
+    expect(r.mode).toBe('refusal');
+    expect(r.reply).toContain('999');
+    expect(r.reply.length).toBeGreaterThan(80);
+    expect(r.citations).toEqual([]);
+  });
+
+  it('incidental faith hit is dropped, friend turn still generative', async () => {
+    rag.retrieveChunks.mockResolvedValue([
+      { chunk: CHUNK, score: 0.9 },
+      {
+        chunk: {
+          ...CHUNK,
+          title: 'Faith chunk',
+          text: 'UNIQUEFAITHTEXT remembering prayer can calm some people.',
+          category: 'faith',
+          faith_gated: 'islam',
+        },
+        score: 0.8,
+      },
+    ]);
+    const fetchMock = llmOk(
+      'Grounding names five things you can see. Would you like to try it?',
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await runCompanionTurn(input({ faithChoice: 'islam' }));
+    expect(r.source).toBe('rag-llm');
+    const body = String(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body,
+    );
+    expect(body).not.toContain('UNIQUEFAITHTEXT');
+  });
+
+  it('day journey context reaches prompt as ids/flags only, no scores', async () => {
+    const fetchMock = llmOk(
+      'Bus e uthlei buk dhorfor ar oggan hoye jabo chintata ashe. Age kokhono oggan hoyechen, naki bhoytai beshi ashe?',
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await runCompanionTurn(
+      input({
+        text: 'bus e uthlei buk dhorfor kore, mone hoy oggan hoye jabo, tai class miss kori',
+        dayJourney: {
+          day: 3,
+          cycleDay: 3,
+          themeId: 'thoughts-are-not-facts',
+          exerciseTitle: 'Catch, check, choose',
+          checkInDone: true,
+          homeworkDone: false,
+          paused: false,
+        },
+        flags: { greeted: true },
+      }),
+    );
+    expect(r.stage).toBe('thought-check');
+    const body = String(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body,
+    );
+    expect(body).toContain('Day 3');
+    expect(body).toContain('thoughts-are-not-facts');
+    expect(body).toContain('do not ask it again');
+    expect(body).toContain('already greeted');
+    expect(body).not.toMatch(/mood|tension score/i);
+  });
+
+  it('crisis stays fixed 999 first then Kaan hours in Roman, emotion concerned', async () => {
+    const fetchMock = llmOk('should not be called');
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await runCompanionTurn(
+      input({ text: 'ami ar bachte chai na, khub kosto hocche' }),
+    );
+    expect(r.mode).toBe('crisis');
+    expect(r.reply.indexOf('999')).toBeLessThan(r.reply.indexOf('09612-119911'));
+    expect(r.reply).toMatch(/3ta|3pm/);
+    expect(r.emotion).toBe('concerned');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

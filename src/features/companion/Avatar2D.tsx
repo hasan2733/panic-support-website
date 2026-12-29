@@ -113,7 +113,8 @@ export interface Avatar2DProps {
   speechDurationMs?: number;
   /** User is talking (mic live): attentive gaze + gentle nod cycle. */
   listening?: boolean;
-  /** Hero: contain shows the whole body, cover crops to fill. */
+  /** Stage plate: cover fills the full-bleed room plate (face-focal);
+   *  contain shows the whole body. */
   fit?: 'cover' | 'contain';
   /** Companion is thinking: gaze drifts down/side, then back. */
   thinking?: boolean;
@@ -727,7 +728,7 @@ export default function Avatar2D({
   const layerClass = `pointer-events-none absolute inset-0 h-full w-full select-none ${
     fit === 'contain'
       ? 'object-contain object-[50%_0%]'
-      : 'object-cover object-[50%_50%]'
+      : 'object-cover object-[50%_18%]'
   }`;
   // Expression crossfade 200ms (150-250ms smooth transition); blink uses
   // crisp 75ms so eyelids shut fully without half-blink or double image.
