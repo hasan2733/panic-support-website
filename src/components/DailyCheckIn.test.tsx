@@ -11,6 +11,7 @@ vi.mock('../hooks/useCollection', () => ({
   useCollection: () => ({ items: [], loading: false, error: '' }),
 }));
 vi.mock('../i18n/LanguageContext', () => ({
+  readStoredLanguage: () => 'en',
   useLanguage: () => ({
     language: 'en',
     setLanguage: () => {},

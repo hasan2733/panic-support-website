@@ -716,6 +716,56 @@ export function blankCheckIn(date: string, now = Date.now()): DailyCheckIn {
   };
 }
 
+/**
+ * Is this draft still just the blank defaults (#317)? Date,
+ * timestamps and timezone never count as content. Anything the user
+ * actually entered does — including explicit zeroes (mood/anxiety 0,
+ * an egogram answer of 0 or "didn't come up", panic belief/intensity/
+ * minutes of 0) and sleep the user touched even if it is back at the
+ * 7h display default. Whitespace-only text does not count.
+ */
+export function isBlankCheckInDraft(
+  draft: DailyCheckIn,
+  options: { sleepTouched?: boolean } = {},
+): boolean {
+  if (!draft) return true;
+  const blank = blankCheckIn(draft.date ?? '');
+  const text = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+  const num = (v: unknown) => typeof v === 'number' && !Number.isNaN(v);
+  if (text(draft.note)) return false;
+  if (options.sleepTouched) return false;
+  if (num(draft.sleepHours) && draft.sleepHours !== blank.sleepHours)
+    return false;
+  if (draft.sleepQuality) return false;
+  if (Object.values(draft.time ?? {}).some((v) => num(v) && v !== 0))
+    return false;
+  if (Object.values(draft.followUps ?? {}).some(text)) return false;
+  // Any egogram key is an explicit answer: 0 counts, and so does the
+  // explicit null from "Didn't come up today" (blank has no keys).
+  if (Object.keys(draft.egogram ?? {}).length > 0) return false;
+  if (
+    num(draft.mood) ||
+    num(draft.anxietyAvg) ||
+    num(draft.anxietyPeak) ||
+    num(draft.anxietyNow)
+  )
+    return false;
+  const panic = draft.panic ?? blank.panic;
+  if (panic.hadEpisode) return false;
+  if (
+    text(panic.caffeine) ||
+    text(panic.place) ||
+    text(panic.sensation) ||
+    text(panic.fearedThought) ||
+    text(panic.avoidance) ||
+    text(panic.whatHelped)
+  )
+    return false;
+  if (num(panic.beliefPeak) || num(panic.beliefAfter)) return false;
+  if (num(panic.intensity) || num(panic.minutesToNormal)) return false;
+  return true;
+}
+
 /* ------------------------------------------------------------------ */
 /* Idempotent migration planning                                       */
 /* ------------------------------------------------------------------ */

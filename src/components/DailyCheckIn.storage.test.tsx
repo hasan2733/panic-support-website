@@ -23,6 +23,7 @@ vi.mock('../lib/db', () => ({
   getUserDoc: vi.fn(async () => null),
 }));
 vi.mock('../i18n/LanguageContext', () => ({
+  readStoredLanguage: () => 'en',
   useLanguage: () => ({
     language: 'en',
     setLanguage: () => {},
@@ -217,6 +218,8 @@ describe('DailyCheckIn account-scoped storage', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: /Delete this day/ }),
     );
+    // #317: deleting a saved day asks first — confirm the dialog.
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(async () =>
       expect(await readLocalCheckIns('user-a')).toEqual([]),
     );
