@@ -19,7 +19,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
  * the Tab trap, scroll lock, and focus restore to the opener.
  */
 export default function KeyboardShortcutHelp() {
-  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
