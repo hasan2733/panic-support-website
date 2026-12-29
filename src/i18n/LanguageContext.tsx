@@ -110,7 +110,7 @@ const en = {
   'chat.quickPrompts': 'Quick prompts',
   'chat.supportPanel': 'Quick support and starter prompts',
   'chat.privacyNote':
-    'Privacy: cloud AI chat sends your messages to an external AI provider (Keyless AI or OpenRouter) to generate replies. The Offline CBT Guide stays fully on this device and sends nothing.',
+    'Privacy: cloud AI chat sends your messages to an external AI provider (Keyless AI or OpenRouter) to generate replies. Before sending, this device removes personal details it recognises, such as phone numbers, emails, exact addresses and codes — a best effort, not a guarantee, so please avoid sharing sensitive details. The Offline CBT Guide stays fully on this device and sends nothing.',
   'chat.autoRouteSwitching':
     '{from} is busy right now — trying {to} instead. No need to resend your message.',
   'chat.autoRouteSwitched':
@@ -602,7 +602,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'chat.quickPrompts': 'তৈরি বাক্য',
   'chat.supportPanel': 'সহায়তা ও শুরু করার তৈরি বাক্য',
   'chat.privacyNote':
-    'গোপনীয়তা: ক্লাউড AI চ্যাট উত্তর তৈরির জন্য আপনার বার্তা বাইরের AI প্রোভাইডারের কাছে পাঠায় (Keyless AI বা OpenRouter)। Offline CBT Guide সম্পূর্ণ এই ডিভাইসেই থাকে, কিছুই পাঠায় না।',
+    'গোপনীয়তা: ক্লাউড AI চ্যাট উত্তর তৈরির জন্য আপনার বার্তা বাইরের AI প্রোভাইডারের কাছে পাঠায় (Keyless AI বা OpenRouter)। পাঠানোর আগে এই ডিভাইস চেনা ব্যক্তিগত তথ্য সরিয়ে দেয়, যেমন ফোন নম্বর, ইমেইল, সঠিক ঠিকানা আর কোড — এটি সর্বোচ্চ চেষ্টা, নিশ্চয়তা নয়, তাই সংবেদনশীল তথ্য না দেওয়াই ভালো। Offline CBT Guide সম্পূর্ণ এই ডিভাইসেই থাকে, কিছুই পাঠায় না।',
   'chat.autoRouteSwitching':
     '{from} এখন ব্যস্ত আছে — তার বদলে {to} দিয়ে চেষ্টা করছি। আপনার বার্তা আবার পাঠাতে হবে না।',
   'chat.autoRouteSwitched':
