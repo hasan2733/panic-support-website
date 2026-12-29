@@ -202,29 +202,35 @@ function CompanionSettingsCard({
       return null;
     }
   }, [choiceKey]);
-  const readLowData = useCallback((): boolean => {
-    try {
-      const raw = localStorage.getItem(prefsKey);
-      if (!raw) return false;
-      const parsed: unknown = JSON.parse(raw);
-      return (
-        typeof parsed === 'object' &&
-        parsed !== null &&
-        (parsed as { lowData?: unknown }).lowData === true
-      );
-    } catch {
-      return false;
-    }
-  }, [prefsKey]);
+  const readPref = useCallback(
+    (field: 'enabled' | 'lowData'): boolean => {
+      try {
+        const raw = localStorage.getItem(prefsKey);
+        if (!raw) return field === 'enabled';
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed !== 'object' || parsed === null) {
+          return field === 'enabled';
+        }
+        const value = (parsed as Record<string, unknown>)[field];
+        // enabled defaults on; lowData defaults off (#209).
+        return field === 'enabled' ? value !== false : value === true;
+      } catch {
+        return field === 'enabled';
+      }
+    },
+    [prefsKey],
+  );
   const [choice, setChoice] = useState<CompanionChoice | null>(readChoice);
-  const [lowData, setLowData] = useState<boolean>(readLowData);
+  const [enabled, setEnabled] = useState<boolean>(() => readPref('enabled'));
+  const [lowData, setLowData] = useState<boolean>(() => readPref('lowData'));
 
   // Stay in step if the choice changes on the companion screen, an
   // import/wipe clears it, or the account scope switches.
   useEffect(() => {
     const sync = () => {
       setChoice(readChoice());
-      setLowData(readLowData());
+      setEnabled(readPref('enabled'));
+      setLowData(readPref('lowData'));
     };
     sync();
     window.addEventListener('psw-companion-choice-changed', sync);
@@ -233,7 +239,7 @@ function CompanionSettingsCard({
       window.removeEventListener('psw-companion-choice-changed', sync);
       window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, sync);
     };
-  }, [readChoice, readLowData]);
+  }, [readChoice, readPref]);
 
   const writeChoice = (next: CompanionChoice | null) => {
     setChoice(next);
@@ -250,8 +256,9 @@ function CompanionSettingsCard({
     }
   };
 
-  const writeLowData = (next: boolean) => {
-    setLowData(next);
+  const writePref = (field: 'enabled' | 'lowData', next: boolean) => {
+    if (field === 'enabled') setEnabled(next);
+    else setLowData(next);
     try {
       const raw = localStorage.getItem(prefsKey);
       const parsed: unknown = raw ? JSON.parse(raw) : {};
@@ -259,10 +266,16 @@ function CompanionSettingsCard({
         typeof parsed === 'object' && parsed !== null
           ? { ...(parsed as Record<string, unknown>) }
           : {};
-      prefs.lowData = next;
+      prefs[field] = next;
       localStorage.setItem(prefsKey, JSON.stringify(prefs));
     } catch {
       /* storage unavailable: pref applies to this visit only */
+    }
+    try {
+      // App listens on this event to show/hide companion entry points.
+      window.dispatchEvent(new Event('psw-companion-choice-changed'));
+    } catch {
+      /* non-DOM environment */
     }
   };
 
@@ -322,6 +335,22 @@ function CompanionSettingsCard({
       </div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm text-mist-100">
+          {tr('Companion on/off', 'সঙ্গী চালু/বন্ধ')}
+          <span className="block text-xs leading-relaxed text-mist-400">
+            {tr(
+              'Off hides the companion everywhere. Chat and voice keep working as usual.',
+              'বন্ধ করলে সঙ্গী সব জায়গা থেকে লুকিয়ে যাবে। চ্যাট ও ভয়েস আগের মতোই চলবে।',
+            )}
+          </span>
+        </span>
+        <Switch
+          checked={enabled}
+          onChange={(next) => writePref('enabled', next)}
+          label={tr('Companion on/off', 'সঙ্গী চালু/বন্ধ')}
+        />
+      </div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm text-mist-100">
           {tr('Low-data mode', 'কম ডেটা মোড')}
           <span className="block text-xs leading-relaxed text-mist-400">
             {tr(
@@ -332,13 +361,15 @@ function CompanionSettingsCard({
         </span>
         <Switch
           checked={lowData}
-          onChange={writeLowData}
+          onChange={(next) => writePref('lowData', next)}
           label={tr('Low-data mode', 'কম ডেটা মোড')}
         />
       </div>
-      <GhostButton onClick={onOpenCompanion}>
-        {tr('Meet Joya and Joy', 'জয়া ও জয়ের সঙ্গে পরিচিত হোন')}
-      </GhostButton>
+      {enabled && (
+        <GhostButton onClick={onOpenCompanion}>
+          {tr('Meet Joya and Joy', 'জয়া ও জয়ের সঙ্গে পরিচিত হোন')}
+        </GhostButton>
+      )}
     </Card>
   );
 }
