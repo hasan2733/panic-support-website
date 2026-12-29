@@ -23,7 +23,7 @@ import type {
   DirectorySnapshot,
   VerificationMethod,
 } from '../types';
-import { Card, EmptyState, Field, GhostButton, PrimaryButton, fmtDate } from './ui';
+import { Card, EmptyState, Field, GhostButton, PrimaryButton, fmtDate, NewTabHint } from './ui';
 import { IconCheck } from './icons';
 
 export function AdminDirectoryReviewTab({
@@ -474,7 +474,7 @@ export function AdminDirectoryReviewTab({
                       className="underline text-glow-300"
                     >
                       {tr('Source ↗', 'উৎস ↗')}
-                    </a>
+                     <NewTabHint /></a>
                   </p>
                 </div>
                 <button

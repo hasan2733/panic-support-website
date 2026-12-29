@@ -52,6 +52,7 @@ import {
   PrimaryButton,
   SafetyNote,
   SectionTitle,
+  NewTabHint,
 } from './ui';
 import { IconCheck, IconClose, IconSpark } from './icons';
 import LearningAudio, { type LearningAudioHandle } from './LearningAudio';
@@ -955,7 +956,7 @@ export default function ArticleReader({
             {doc.kind === 'article'
               ? tr('Read the original article ↗', 'মূল প্রবন্ধটি পড়ুন ↗')
               : tr('Open the official source ↗', 'মূল উৎসটি খুলুন ↗')}
-          </a>
+           <NewTabHint /></a>
         </p>
       )}
 

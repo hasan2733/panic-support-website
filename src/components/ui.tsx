@@ -49,6 +49,22 @@ export function CompanionEntryButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/**
+ * Screen-reader-only '(opens in a new tab)' suffix for external
+ * target="_blank" links (#485, WCAG 3.2.5). Visible layout unchanged.
+ * Links whose accessible name comes from aria-label must append the
+ * same wording to the label instead (aria-label overrides content).
+ */
+export function NewTabHint() {
+  const { tr } = useLanguage();
+  return (
+    <span className="sr-only">
+      {' '}
+      {tr('(opens in a new tab)', '(নতুন ট্যাবে খুলবে)')}
+    </span>
+  );
+}
+
 export function Screen({
   children,
   className = '',
