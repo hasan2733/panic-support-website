@@ -13,6 +13,7 @@ import {
   hidePredefinedHelpline,
   importEmergencyContacts,
   normalizePhoneForTel,
+  phoneDigits,
   parseEmergencyContactsImport,
   parseEmergencyContactsState,
   readEmergencyContactsState,
@@ -399,5 +400,15 @@ describe('emergency contacts store', () => {
     for (const raw of [null, undefined, 42, 'x', []]) {
       expect(parseEmergencyContactsState(raw).contacts).toEqual([]);
     }
+  });
+});
+
+describe('Bengali-digit phone numbers (#481)', () => {
+  it('validates, deduplicates and dials ০-৯ like ASCII', () => {
+    expect(phoneDigits('০১৭১২-৩৪৫৬৭৮')).toBe('01712345678');
+    expect(normalizePhoneForTel('+৮৮০ ১৭১২৩৪৫৬৭৮')).toBe('+8801712345678');
+    expect(telHref('০১৭১২৩৪৫৬৭৮')).toBe('tel:01712345678');
+    const v = validateEmergencyContactInput({ name: 'A', phone: '০১৭১২৩৪৫৬৭৮' });
+    expect(v).toEqual({ ok: true, value: { name: 'A', phone: '01712345678' } });
   });
 });
