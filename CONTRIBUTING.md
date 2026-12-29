@@ -206,6 +206,9 @@ falls back to English — never to a raw key — and user-generated content
   lives in a single component, the same hook offers an inline pair,
   `tr('Save', 'সংরক্ষণ করুন')` — prefer a dictionary key for anything
   reused, and keep the pair adjacent so both languages change together.
+- `src/i18n/icu.ts` — the `{var}` and ICU plural/select formatting behind
+  `t()`; `src/i18n/format.ts` — locale-aware date and number formatting.
+  You rarely need to touch either when adding a string.
 - `scripts/check-i18n.mjs` — the parity check described below, with its
   allowlist in `scripts/i18n-allowlist.json`.
 
