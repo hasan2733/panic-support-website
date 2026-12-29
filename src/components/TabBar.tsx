@@ -22,6 +22,7 @@ import {
   IconPanelLeft,
   IconPill,
   IconSliders,
+  IconUsers,
 } from './icons';
 
 type NavEntry =
@@ -81,6 +82,7 @@ export default function TabBar({
   onNavToggle,
   onPanic,
   onEmergency,
+  onCommunity,
   emergencyUid = null,
   emergencySenderName,
   emergencySenderEmail,
@@ -98,6 +100,8 @@ export default function TabBar({
   onNavToggle: () => void;
   onPanic?: () => void;
   onEmergency?: () => void;
+  /** Opens the Community screen (visible in sidebar + More menu). */
+  onCommunity?: () => void;
   emergencyUid?: string | null;
   emergencySenderName?: string;
   emergencySenderEmail?: string;
@@ -249,6 +253,18 @@ export default function TabBar({
                 </button>
               );
             })}
+            {onCommunity && (
+              <button
+                type="button"
+                onClick={() => { onMoreOpen(false); onCommunity(); }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-start text-mist-50 hover:bg-night-850"
+              >
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-glow-400/30 bg-glow-500/20 text-glow-300">
+                  <IconUsers className="h-[18px] w-[18px]" />
+                </span>
+                <span className="block font-medium">{t('nav.community')}</span>
+              </button>
+            )}
             {onEmergency && (
               <div className="mt-1">
                 <EmergencyQuickActions
@@ -289,6 +305,17 @@ export default function TabBar({
         </button>
         <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {DESKTOP_ENTRIES.map((entry) => desktopButton(entry))}
+          {onCommunity && (
+            <button
+              type="button"
+              onClick={onCommunity}
+              title={t('nav.community')}
+              className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold text-mist-300 transition-colors hover:bg-night-850 hover:text-mist-50 ${navExpanded ? '' : 'justify-center px-0'}`}
+            >
+              <IconUsers className="h-5 w-5 shrink-0" />
+              {navExpanded ? <span>{t('nav.community')}</span> : <span className="sr-only">{t('nav.community')}</span>}
+            </button>
+          )}
         </nav>
         {(onPanic || onEmergency) && (
           <div className="mt-2 space-y-1.5 border-t border-night-700 pt-2">
