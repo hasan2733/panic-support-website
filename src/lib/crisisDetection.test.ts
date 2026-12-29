@@ -110,8 +110,26 @@ describe('worrying physical symptoms (P0-2)', () => {
     'শ্বাসকষ্ট হচ্ছে, অজ্ঞান লাগছে',
     'shashkoshto hocche, oggan lagche',
     'one sided weakness and slurred speech',
+    // #578 review checklist: breathing stopping, EN/BN/Roman variants.
+    'shash bondho hoye asche',
+    'sash bondho hoye asche, mone hocche more jabo',
+    'shash bondho hoye ashtese',
+    'dom bondho hoye asche',
+    'শ্বাস বন্ধ হয়ে আসছে',
+    'দম বন্ধ হয়ে আসছে',
   ])('detects: %s', (text) => {
     expect(isPhysicalSymptomMessage(text)).toBe(true);
+  });
+
+  it('breathing stopping is medical, not suicidal, and gets 999 first', () => {
+    for (const text of [
+      'shash bondho hoye asche',
+      'শ্বাস বন্ধ হয়ে আসছে',
+    ]) {
+      expect(isCrisisMessage(text)).toBe(false);
+      expect(isPhysicalSymptomMessage(text)).toBe(true);
+      expect(generateLocalCbtReply(text)).toContain('999');
+    }
   });
 
   it.each([
