@@ -761,6 +761,24 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Comfort toggles (lib/comfortPrefs.ts, #195/#197): device-only
+    // preferences like appearance/language.
+    id: 'ambientBreathing',
+    kind: 'device-only',
+    key: () => 'psw_ambient_breathing',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    id: 'gentleVibration',
+    kind: 'device-only',
+    key: () => 'psw_gentle_vibration',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',
