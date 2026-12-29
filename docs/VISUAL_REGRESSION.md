@@ -13,7 +13,8 @@ Bangla, night theme and mobile widths before users do.
   desktop (1280x800) = 8 screens x 8 combinations = **64
   screenshots**, viewport-sized (not full-page).
 - Chromium only. Signed-in screens, the service worker and
-  below-the-fold layout are out of scope for this suite.
+  below-the-fold layout are out of scope for this suite
+  (the game-history capture scrolls its card into view).
 - Expected runtime in CI: a few minutes including build and
   Chromium install (browser binaries are cached).
 
