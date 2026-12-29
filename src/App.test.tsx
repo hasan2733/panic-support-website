@@ -507,3 +507,22 @@ describe("TG-02 PIN-lock companion gate", () => {
     expect(document.querySelectorAll('a[href="tel:999"]').length).toBeGreaterThan(0);
   });
 });
+
+describe("companion on/off gate (#209)", () => {
+  it("enabled:false blocks the ?companion=1 deep link, shell still works", async () => {
+    window.history.replaceState({}, "", "/?companion=1");
+    localStorage.setItem("psw_guest_mode", "1");
+    localStorage.setItem(
+      "psw_companion_prefs",
+      JSON.stringify({ enabled: false }),
+    );
+    setAuthState({ loading: false, user: null });
+    render(<App />);
+    // Guest shell renders (chat/nav reachable); companion never opens.
+    expect(
+      await screen.findByRole("button", { name: /Settings/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /AI companion/i })).toBeNull();
+    expect(screen.queryByText(/Meet Joya and Joy/i)).toBeNull();
+  });
+});

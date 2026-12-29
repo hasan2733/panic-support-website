@@ -579,6 +579,24 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Voice conversation preferences (#344): recognition-language
+    // override + auto-send opt-in, device-only like appearance.
+    id: 'voiceLanguage',
+    kind: 'device-only',
+    key: () => 'psw_voice_lang',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
+    id: 'voiceAutoSend',
+    kind: 'device-only',
+    key: () => 'psw_voice_autosend',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'summaryLanguage',
     kind: 'device-only',
     key: () => 'psw_summary_lang',
