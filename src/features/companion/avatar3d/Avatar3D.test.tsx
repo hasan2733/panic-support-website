@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import Avatar3D from './Avatar3D';
 import {
+  AVATAR3D_FRAGMENT_SHADER,
   amplitudeToAmount,
   blinkWeight,
   composeFaceTargets,
@@ -192,6 +193,17 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     const rnd = vi.fn(() => 0.5);
     expect(nextBlinkDelayMs(rnd, false)).toBeGreaterThan(3000);
     expect(nextBlinkDelayMs(rnd, true)).toBeLessThan(600);
+  });
+
+  it('shader has no dead material branches or harsh plastic highlights', () => {
+    const specular = AVATAR3D_FRAGMENT_SHADER.slice(
+      AVATAR3D_FRAGMENT_SHADER.indexOf('// Specular per family'),
+      AVATAR3D_FRAGMENT_SHADER.indexOf('// Skin subsurface-ish'),
+    );
+    expect(specular.match(/else if \(eye\)/g)).toHaveLength(1);
+    expect(specular.match(/else if \(teeth\)/g)).toHaveLength(1);
+    expect(AVATAR3D_FRAGMENT_SHADER).not.toContain('pow(ndh, 150.0) * 2.0');
+    expect(AVATAR3D_FRAGMENT_SHADER).toContain('skin || cloth ? 0.06');
   });
 
   it('normalises exporter morph names', () => {

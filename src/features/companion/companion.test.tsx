@@ -276,7 +276,8 @@ describe('CompanionPrototype help, citations, mic, keyboard', () => {
       target: { value: 'What is grounding?' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText('From the app library')).toBeInTheDocument();
+    expect(await screen.findByText('AI reply · app library')).toBeInTheDocument();
+    expect(screen.getByText('From the app library')).toBeInTheDocument();
     expect(screen.queryByText('Third source')).toBeNull();
     fireEvent.click(
       screen.getByRole('button', { name: /Grounding 5-4-3-2-1/ }),
@@ -1211,6 +1212,8 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
         needsVoiceReconsent: false,
         muted: false,
         onlineVoice: false,
+        // Explicit online-voice tap must clear this trap, not loop.
+        lowData: true,
       }),
     );
     runCompanionTurn.mockResolvedValue({
@@ -1229,6 +1232,14 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
       expect(
         await screen.findByText(/No Bangla voice on this device/),
       ).toBeInTheDocument();
+      expect(screen.getByText('On-device reply')).toBeInTheDocument();
+      // Regression: notice text gets the flexible grid column and
+      // the action a full row below (was one Bangla glyph per line).
+      const css = document.querySelector('style')?.textContent ?? '';
+      expect(css).toContain(
+        '.cp-notice{display:grid;grid-template-columns:auto minmax(0,1fr) auto',
+      );
+      expect(css).toContain('.cp-notice .cp-notice-action{grid-column:1/-1;grid-row:2');
       expect(audio.some((a) => a.src.includes('translate'))).toBe(false);
       expect(
         screen.getByRole('button', {
@@ -1254,6 +1265,7 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
       expect(storedPrefs()).toMatchObject({
         muted: false,
         onlineVoice: true,
+        lowData: false,
       });
       // The exact reply goes to the online BN route and is disclosed.
       expect(

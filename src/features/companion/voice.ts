@@ -993,7 +993,7 @@ export type SpeechPace =
 
 export const SPEECH_PACE_RATE: Record<SpeechPace, number> = {
   greeting: 0.98,
-  normal: 0.95,
+  normal: 0.9,
   'panic-guide': 0.82,
   crisis: 0.88,
   // Concerned/gentle-boundary emotion: slower, warmer; still allowed
@@ -1018,6 +1018,8 @@ export interface SpeechCallbacks {
   onEnd?: () => void;
   /** Playback/TTS failed; caption remains the source of truth. */
   onError?: () => void;
+  /** Async voice discovery found no usable voice (online-voice action). */
+  onNoVoice?: (outcome: 'no-tts' | 'no-bangla-voice') => void;
   /** A sentence chunk started; caption highlight can follow this. */
   onChunkStart?: (index: number, text: string) => void;
   /**
@@ -1134,7 +1136,7 @@ export interface PlayAudioOptions {
    */
   analyse?: boolean;
   playbackRate?: number;
-  /** False lowers pitch with rate (Joy over the single Google voice). */
+  /** Keep pitch natural when rate changes; pitch-lowering made Joy muffled. */
   preservePitch?: boolean;
   /** Preloaded element for this exact src (Google next-chunk). */
   audioElement?: HTMLAudioElement;
@@ -1589,9 +1591,10 @@ export function speakDynamic(
           },
           {
             analyse: false, // cross-origin, no CORS: analyser = silence
-            playbackRate:
-              SPEECH_PACE_RATE[pace] * (companion === 'joy' ? 0.9 : 1),
-            preservePitch: companion !== 'joy',
+            // Intelligibility first: pace only, never pitch-lower
+            // Joy over the single Google voice (muffled/unclear).
+            playbackRate: SPEECH_PACE_RATE[pace],
+            preservePitch: true,
             audioElement: reuse,
           },
         );
@@ -1719,7 +1722,8 @@ export function speakDynamic(
       config: routeConfig(),
     });
     if (plan[0] === 'none') {
-      finishAll(true);
+      callbacks.onNoVoice?.(lang === 'bn' ? 'no-bangla-voice' : 'no-tts');
+      finishAll(false);
       return;
     }
     runPlan(plan, voice);
@@ -2074,7 +2078,12 @@ export function playScriptLine(
         );
         active = fallback.handle;
         if (fallback.outcome !== 'speaking') {
-          callbacks.onError?.();
+          if (
+            fallback.outcome === 'no-bangla-voice' ||
+            fallback.outcome === 'no-tts'
+          )
+            callbacks.onNoVoice?.(fallback.outcome);
+          else callbacks.onError?.();
           callbacks.onEnd?.();
         }
       },

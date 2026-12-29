@@ -156,6 +156,8 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   citations?: Citation[];
+  /** Reply provenance: AI+RAG vs on-device fallback vs fixed safety. */
+  source?: CompanionTurnResult['source'];
   excludeFromProvider?: boolean;
 }
 
@@ -253,11 +255,11 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.6}
 .cp-safety .cp-kaan{flex:1.45;min-width:0;padding-inline:6px;background:var(--cp-glass-strong);color:var(--cp-ink);border:1px solid var(--cp-border);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .cp-kaan-name{font-size:11px;letter-spacing:-.01em}
 .cp-kaan-num{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
-.cp-notice{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px solid var(--cp-border);border-radius:18px;background:var(--cp-surface);padding:8px 8px 8px 14px;margin-bottom:8px;font-size:14.5px;line-height:1.55;color:var(--cp-ink)}
-.cp-notice-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--cp-notice-dot)}
-.cp-notice-text{flex:1;min-width:0}
-.cp-notice button{min-height:44px;flex:none;border-radius:999px;padding-inline:12px;font-weight:600;color:var(--cp-accent)}
-.cp-notice .cp-notice-x{width:44px;padding:0;color:var(--cp-muted);font-size:16px}
+.cp-notice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:8px;border:1px solid var(--cp-border);border-radius:18px;background:var(--cp-surface);padding:8px 8px 8px 14px;margin-bottom:8px;font-size:14.5px;line-height:1.55;color:var(--cp-ink)}
+.cp-notice-dot{width:10px;height:10px;border-radius:50%;background:var(--cp-notice-dot)}
+.cp-notice-text{min-width:0;overflow-wrap:break-word}
+.cp-notice button{min-height:44px;border-radius:999px;padding-inline:12px;font-weight:600;color:var(--cp-accent)}
+.cp-notice .cp-notice-x{grid-column:3;grid-row:1;width:44px;padding:0;color:var(--cp-muted);font-size:16px}
 .cp-controls{position:absolute;z-index:60;left:12px;right:12px;top:calc(max(.75rem,env(safe-area-inset-top)) + 56px);bottom:calc(var(--visual-viewport-height,100dvh)*.38 + 12px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid var(--cp-panel-border);border-radius:28px;background:var(--cp-glass-strong);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);box-shadow:0 24px 64px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14);padding:0 16px 20px;color:var(--cp-ink)}
 .cp-controls-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-inline:-16px;padding:12px 16px 10px;background:linear-gradient(var(--cp-glass-strong),var(--cp-glass-strong)),#07130f;border-bottom:1px solid var(--cp-border)}
 .cp-controls-head h2{font-size:17px;font-weight:700;color:var(--cp-ink);margin:0}
@@ -280,7 +282,7 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-segment{display:flex;flex-wrap:wrap;overflow:hidden;border-radius:16px;border:1px solid var(--cp-border);font-size:14px;font-weight:600}
 .cp-segment button{flex:1 1 40%;min-height:48px;padding-inline:8px;background:var(--cp-surface);color:var(--cp-ink);line-height:1.4}
 .cp-segment button[aria-checked="true"]{background:#e8f2e7;color:#12332e;font-weight:700;box-shadow:inset 0 0 0 2px var(--cp-accent)}
-.cp-notice .cp-notice-action{flex:1 1 220px;background:var(--cp-primary);color:var(--cp-on-primary);text-align:center}.cp-journey,.cp-settings{flex:none}
+.cp-notice .cp-notice-action{grid-column:1/-1;grid-row:2;width:100%;background:var(--cp-primary);color:var(--cp-on-primary);text-align:center}.cp-journey,.cp-settings{flex:none}
 @keyframes cp-eq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
 .cp-eq-bar{width:3px;height:14px;border-radius:2px;background:#7ee2b8;transform-origin:center;animation:cp-eq .9s ease-in-out infinite}
 @keyframes cp-dot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
@@ -1446,7 +1448,7 @@ export default function CompanionPrototype({
   }, []);
 
   const speakFixed = useCallback(
-    (kind: FixedLineKind, opts: { forceUnmuted?: boolean } = {}) => {
+    (kind: FixedLineKind, opts: { forceUnmuted?: boolean; lowData?: boolean } = {}) => {
       unlockVoice();
       if (!choice) return;
       stopMic(); // zero overlap: TTS stops mic
@@ -1464,7 +1466,7 @@ export default function CompanionPrototype({
       );
       if (prefs.muted && !opts.forceUnmuted) return;
       // Low-data: no fixed MP3 fetch except the crisis line.
-      if (prefs.lowData && kind !== 'crisis') return;
+      if ((opts.lowData ?? prefs.lowData) && kind !== 'crisis') return;
       speechRef.current = playFixedLine(choice, language, kind, {
         onAmplitude: (v) => {
           mouthRef.current = v;
@@ -1486,6 +1488,16 @@ export default function CompanionPrototype({
           setNoticePair(
             'The voice line could not load. You can read the steps below — they are the same words.',
             'ভয়েস লাইনটি লোড হয়নি। আপনি নিচের ধাপগুলো পড়তে পারেন — একই কথাই লেখা আছে।',
+          ),
+        onNoVoice: (outcome) =>
+          setNoticePair(
+            outcome === 'no-bangla-voice'
+              ? 'No Bangla voice on this device — replies are shown as text.'
+              : 'No English voice on this device — replies are shown as text.',
+            outcome === 'no-bangla-voice'
+              ? 'এই ডিভাইসে বাংলা কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।'
+              : 'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
+            'voice',
           ),
       });
     },
@@ -1511,6 +1523,7 @@ export default function CompanionPrototype({
         allowOnlineVoice?: boolean;
         forceUnmuted?: boolean;
         recordReplay?: boolean;
+        lowData?: boolean;
       } = {},
     ) => {
       // Emotion -> voice pace: concerned slows to 'gentle' (online
@@ -1576,6 +1589,16 @@ export default function CompanionPrototype({
               'The voice could not play this reply. The caption above has the same words, and you can keep typing or talking.',
               'এই উত্তরটি কণ্ঠে শোনানো যায়নি। উপরের ক্যাপশনে একই কথা লেখা আছে, এবং আপনি লিখে বা কথা বলে চালিয়ে যেতে পারেন।',
             ),
+          onNoVoice: (outcome) =>
+            setNoticePair(
+              outcome === 'no-bangla-voice'
+                ? 'No Bangla voice on this device — replies are shown as text.'
+                : 'No English voice on this device — replies are shown as text.',
+              outcome === 'no-bangla-voice'
+                ? 'এই ডিভাইসে বাংলা কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।'
+                : 'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
+              'voice',
+            ),
           onRoute: (provider) => {
             if (provider === 'google-translate') {
               setNoticePair(
@@ -1587,7 +1610,7 @@ export default function CompanionPrototype({
         },
         pace,
         {
-          lowData: prefs.lowData,
+          lowData: opts.lowData ?? prefs.lowData,
           // Explicit override wins (toggle/banner/notice just
           // turned online voice on; prefs state has not landed
           // yet). Crisis pace is still blocked inside voice.ts.
@@ -1813,6 +1836,7 @@ export default function CompanionPrototype({
             role: 'assistant' as const,
             text: result.reply,
             citations: result.citations.slice(0, 2),
+            source: result.source,
             excludeFromProvider: exclude,
           },
         ]);
@@ -2017,6 +2041,7 @@ export default function CompanionPrototype({
       allowOnlineVoice?: boolean;
       forceUnmuted?: boolean;
       recordReplay?: boolean;
+      lowData?: boolean;
     } = {},
   ) => {
     unlockVoice();
@@ -2078,7 +2103,7 @@ export default function CompanionPrototype({
           ),
       },
       {
-        lowData: prefs.lowData,
+        lowData: opts.lowData ?? prefs.lowData,
         allowOnlineVoice: opts.allowOnlineVoice ?? prefs.onlineVoice,
       },
     );
@@ -2109,6 +2134,7 @@ export default function CompanionPrototype({
   const replayLastReply = (
     allowOnlineVoice: boolean,
     fallback: 'greeting' | 'test-line',
+    lowDataOverride?: boolean,
   ) => {
     unlockVoice();
     const last = lastReplayRef.current;
@@ -2117,15 +2143,17 @@ export default function CompanionPrototype({
         allowOnlineVoice: allowOnlineVoice && last.onlineAllowed,
         forceUnmuted: true,
         recordReplay: false,
+        lowData: lowDataOverride,
       });
     } else if (last?.kind === 'script') {
       speakScript(last.line, {
         allowOnlineVoice,
         forceUnmuted: true,
         recordReplay: false,
+        lowData: lowDataOverride,
       });
     } else if (last?.kind === 'fixed' || fallback === 'greeting') {
-      if (prefs.lowData && choice) {
+      if ((lowDataOverride ?? prefs.lowData) && choice) {
         // Low-data skips the greeting MP3 fetch; speak the same
         // greeting words with the device voice instead of silence.
         speakText(
@@ -2140,7 +2168,7 @@ export default function CompanionPrototype({
           },
         );
       } else {
-        speakFixed('greeting', { forceUnmuted: true });
+        speakFixed('greeting', { forceUnmuted: true, lowData: lowDataOverride });
       }
     } else {
       speakText(
@@ -2154,6 +2182,7 @@ export default function CompanionPrototype({
           allowOnlineVoice,
           forceUnmuted: true,
           recordReplay: false,
+          lowData: lowDataOverride,
         },
       );
     }
@@ -2199,9 +2228,13 @@ export default function CompanionPrototype({
     updatePrefs({
       onlineVoice: true,
       muted: false,
+      // This explicit online-voice tap must not be trapped by a
+      // stale low-data flag: voice.ts blocks every online route
+      // while lowData is on, so the notice button would loop.
+      lowData: false,
       needsVoiceReconsent: false,
     });
-    replayLastReply(true, fallback);
+    replayLastReply(true, fallback, false);
   };
 
   /* ---------------- Mic: consent, hold+tap, review ---------------- */
@@ -4005,6 +4038,13 @@ export default function CompanionPrototype({
                           'This chat stays in this session only.',
                           'এই চ্যাট শুধু এই সেশনেই থাকে।',
                         )}
+                      </p>
+                    )}
+                    {m.role === 'assistant' && m.source && m.source !== 'fixed' && (
+                      <p className="mt-1 text-[11px] font-semibold text-[var(--cp-muted)]">
+                        {m.source === 'rag-llm'
+                          ? tr('AI reply · app library', 'এআই উত্তর · অ্যাপের লাইব্রেরি')
+                          : tr('On-device reply', 'ডিভাইসেই তৈরি উত্তর')}
                       </p>
                     )}
                     {m.citations && m.citations.length > 0 && (
