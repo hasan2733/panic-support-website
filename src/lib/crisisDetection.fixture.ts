@@ -177,6 +177,12 @@ export const CRISIS_EXAMPLES: CrisisExample[] = [
     'book series drama i am thinking of suicide',
     'the movie made me want suicide',
     'after that movie i want to commit suicide',
+    // #578 review checklist: a plea to be killed.
+    'kill me now',
+    'haha kill me now, this exam stress is too much',
+    'please kill me',
+    'kill me please',
+    'kill me',
   ]),
   ...list('en', false, [
     'I used to want to die, but not anymore',
