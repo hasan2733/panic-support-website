@@ -323,7 +323,7 @@ const en = {
   'garden.listening': 'Gentle tones are playing. Stop any time.',
   'garden.listeningStopped': 'Listening stopped.',
   'garden.privacy':
-  'Your mute choice is saved on this device, and a count of stone plays is kept in your practice history. Nothing else is sent anywhere.',
+  'Your mute and volume choices are saved on this device, and a count of stone plays is kept in your practice history. Nothing else is sent anywhere.',
   'reset.intro': 'A short guided reset for a panic wave. One small step at a time — skip anything that does not help.',
   'reset.start': 'Start the reset',
   'reset.privacy':
@@ -814,7 +814,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'garden.listening': 'মৃদু সুর বাজছে। যেকোনো সময় থামাতে পারেন।',
   'garden.listeningStopped': 'শোনা বন্ধ হয়েছে।',
   'garden.privacy':
-  'শব্দ বন্ধ/চালুর পছন্দটি এই ডিভাইসে সংরক্ষিত থাকে, আর পাথর বাজানোর সংখ্যা আপনার অনুশীলনের ইতিহাসে থাকে। আর কিছু কোথাও পাঠানো হয় না।',
+  'শব্দ বন্ধ/চালু আর শব্দের মাত্রার পছন্দ এই ডিভাইসে সংরক্ষিত থাকে, আর পাথর বাজানোর সংখ্যা আপনার অনুশীলনের ইতিহাসে থাকে। আর কিছু কোথাও পাঠানো হয় না।',
   'reset.intro': 'প্যানিকের ঢেউয়ের জন্য একটি ছোট গাইডেড রিসেট। একবারে একটি ছোট ধাপ — যেটা সাহায্য করে না, সেটা বাদ দিন।',
   'reset.start': 'রিসেট শুরু করুন',
   'reset.privacy':
