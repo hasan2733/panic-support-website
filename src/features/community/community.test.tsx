@@ -122,7 +122,7 @@ describe('communityStore pure state transitions', () => {
     expect(deletePost(initial, 'post-seed-1', DEMO_MEMBER_ID, 'member').posts).toHaveLength(
       initial.posts.length,
     );
-    expect(deleteComment(initial, 'post-seed-1', 'cmt-seed-1', DEMO_MEMBER_ID, 'member').posts[0].comments).toHaveLength(2);
+    expect(deleteComment(initial, 'post-seed-1', 'cmt-seed-1', DEMO_MEMBER_ID, 'member').posts[0].comments).toHaveLength(3);
     expect(
       moderateItem(initial, {
         actorId: DEMO_MEMBER_ID,
@@ -299,5 +299,72 @@ describe('CommunityHost UI prototype', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Revoke badge' }));
     expect(screen.getByText('revoked')).toBeInTheDocument();
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+
+  it('supports search, flair filtering, nested threading, collapse, and cascading reply delete', () => {
+    const initial = createInitialCommunityState();
+    // Search matches post body and nested comment text
+    expect(
+      filterAndSortPosts(initial, {
+        topic: 'all',
+        sort: 'recent',
+        viewerId: DEMO_MEMBER_ID,
+        viewerRole: 'member',
+        query: 'cool cloth',
+      }),
+    ).toHaveLength(1);
+    expect(
+      filterAndSortPosts(initial, {
+        topic: 'all',
+        sort: 'recent',
+        viewerId: DEMO_MEMBER_ID,
+        viewerRole: 'member',
+        query: 'nonexistent-xyz-token',
+      }),
+    ).toHaveLength(0);
+
+    // Add nested reply and verify cascading delete cleans up descendants
+    const replied = addComment(initial, {
+      postId: 'post-seed-1',
+      parentCommentId: 'cmt-seed-1',
+      authorId: DEMO_MEMBER_ID,
+      authorHandle: 'CalmPeer',
+      authorRole: 'member',
+      body: 'Adding a nested reply to check threading.',
+    });
+    expect(replied.comment?.parentCommentId).toBe('cmt-seed-1');
+    const afterDelete = deleteComment(
+      replied.state,
+      'post-seed-1',
+      'cmt-seed-1',
+      'admin-1',
+      'admin',
+    );
+    expect(
+      afterDelete.posts[0].comments.some(
+        (c) => c.id === 'cmt-seed-1' || c.parentCommentId === 'cmt-seed-1',
+      ),
+    ).toBe(false);
+
+    // UI search + thread collapse + inline reply
+    renderHost();
+    const searchInput = screen.getByRole('searchbox', { name: /Search posts/i });
+    fireEvent.change(searchInput, { target: { value: 'BMDC' } });
+    expect(
+      screen.getByText(/How the Verified Doctor Badge works/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Holding something cold helped/i),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(
+      screen.getByText(/Holding something cold helped/i),
+    ).toBeInTheDocument();
+    // Nested seed reply renders and collapses cleanly
+    expect(screen.getByText(/cool cloth near the bed/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse' }));
+    expect(screen.queryByText(/cool cloth near the bed/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Expand thread/i }));
+    expect(screen.getByText(/cool cloth near the bed/i)).toBeInTheDocument();
   });
 });

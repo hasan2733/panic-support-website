@@ -54,6 +54,8 @@ export interface CommunityComment {
   authorId: string;
   authorHandle: string;
   authorRole: 'member' | 'verified_doctor';
+  /** Optional parent comment id for nested replies (local prototype). */
+  parentCommentId?: string | null;
   body: string;
   status: ModerationStatus;
   safetyFlags: SafetyFlag[];
