@@ -85,3 +85,12 @@ describe('AppFooter (all pages)', () => {
     expect(screen.getByText(/Built with ❤️ by/i)).toBeInTheDocument();
   });
 });
+
+describe('offline Calm-space help text (#437)', () => {
+  it('EN explains offline Calm space honestly', () => {
+    render(<AboutPage onExit={vi.fn()} />);
+    expect(screen.getByText('Offline Calm space')).toBeInTheDocument();
+    expect(screen.getByText(/keeps working offline/)).toBeInTheDocument();
+    expect(screen.getByText(/Syncing waits until you are back online/)).toBeInTheDocument();
+  });
+});

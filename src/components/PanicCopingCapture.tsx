@@ -10,7 +10,7 @@
  * session set; this component just collects one entry
  * (source 'panic') or a skip.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { DataScope } from '../lib/dataStores';
 import type { HelpfulAnswer } from '../lib/copingEffectiveness';
@@ -76,6 +76,21 @@ export default function PanicCopingCapture({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const hasAny = before !== null || after !== null || helpful !== null;
+
+  // Escape dismisses this optional prompt first (#427), without
+  // closing Calm space: capture-phase + stopPropagation runs before
+  // the modal dialog's Escape-to-close handler. A second Escape
+  // (prompt gone) closes Calm space as before. Saves nothing.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onDone('skipped');
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [onDone]);
 
   const save = async () => {
     setSaving(true);

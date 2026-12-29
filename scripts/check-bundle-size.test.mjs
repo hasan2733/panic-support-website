@@ -11,19 +11,21 @@ const budget = (limitBytes) => ({ limitBytes, reason: 'Measured.' });
 const budgets = {
   entry: budget(1000),
   panicMode: budget(100),
+  adaptivePanic: budget(100),
   largestLazyChunk: budget(500),
-  precache: budget(1200),
+  precache: budget(1250),
   crisisRoute: budget(50000),
   companionChunk: budget(90000),
   companionJsCss: budget(95000),
 };
 const build = {
   entry: 'assets/index-a.js',
-  precache: ['index.html', 'assets/index-a.js', 'assets/PanicMode-b.js'],
+  precache: ['index.html', 'assets/index-a.js', 'assets/PanicMode-b.js', 'assets/AdaptivePanic-f.js'],
   sizes: {
     'index.html': 50,
     'assets/index-a.js': 1000,
     'assets/PanicMode-b.js': 100,
+    'assets/AdaptivePanic-f.js': 80,
     'assets/AIChat-c.js': 500,
     'assets/CompanionHost-e.js': 400,
     'assets/index-d.css': 900,
@@ -82,7 +84,7 @@ describe('bundle size check', () => {
   it('fails when the PanicMode chunk is gone', () => {
     const { ['assets/PanicMode-b.js']: _omit, ...sizes } = build.sizes;
     const result = checkBundle(
-      { ...build, precache: ['index.html'], sizes },
+      { ...build, precache: ['index.html', 'assets/AdaptivePanic-f.js'], sizes },
       budgets,
     );
     expect(failures(result)).toEqual([
@@ -104,6 +106,30 @@ describe('bundle size check', () => {
       budgets,
     );
     expect(failures(result)).toEqual([expect.stringContaining(file)]);
+  });
+
+  it('alerts (WARN, still ok) when AdaptivePanic nears its budget (#435)', () => {
+    const result = checkBundle(
+      { ...build, sizes: { ...build.sizes, 'assets/AdaptivePanic-f.js': 95 } },
+      budgets,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.report.join('\n')).toContain('WARN adaptivePanic');
+  });
+
+  it('fails when AdaptivePanic grows past budget or leaves the precache (#435)', () => {
+    const over = checkBundle(
+      { ...build, sizes: { ...build.sizes, 'assets/AdaptivePanic-f.js': 101 } },
+      budgets,
+    );
+    expect(over.ok).toBe(false);
+    expect(failures(over).join()).toContain('FAIL adaptivePanic:');
+    const notPrecached = checkBundle(
+      { ...build, precache: build.precache.filter((f) => !f.includes('AdaptivePanic')) },
+      budgets,
+    );
+    expect(notPrecached.ok).toBe(false);
+    expect(failures(notPrecached).join()).toContain('not in the precache');
   });
 
   it('does not accept a budget without a reason', () => {

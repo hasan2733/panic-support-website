@@ -53,7 +53,11 @@ describe('AdaptivePanic', () => {
       screen.getByRole('button', { name: 'Show suggestions for me' }),
     );
     expect(screen.getByText(/1\. 5-4-3-2-1 grounding/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Why:/).length).toBeGreaterThan(0);
+    // Why-this-tool panel (#438): expandable reasons + honest basis.
+    expect(screen.getAllByText(/Why this tool\?/).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/not a diagnosis or medical advice/).length,
+    ).toBeGreaterThan(0);
     expect(
       screen.getByText(/nothing here is a diagnosis or treatment/),
     ).toBeInTheDocument();
@@ -256,6 +260,6 @@ describe('AdaptivePanic', () => {
       screen.getByRole('button', { name: 'আমার জন্য পরামর্শ দেখান' }),
     );
     expect(screen.getByText(/এই মুহূর্তের জন্য পরামর্শ/)).toBeInTheDocument();
-    expect(screen.getAllByText(/কেন:/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/কেন এই টুলটি\?/).length).toBeGreaterThan(0);
   });
 });

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Chip, EmptyState, GhostButton, LogoMark, NewTabHint, PrimaryButton, Switch, confirmDialog } from './ui';
+import { Chip, EmptyState, GhostButton, LogoMark, NewTabHint, PrimaryButton, Switch, confirmDialog, fmtDateTime } from './ui';
 import {
   IconBook,
   IconCalendarCheck,
@@ -313,5 +313,24 @@ describe('NewTabHint (#485)', () => {
     } finally {
       localStorage.removeItem('psw_language');
     }
+  });
+});
+
+describe('fmtDateTime share-packet expiry formatting (#412)', () => {
+  const ts = new Date(2026, 11, 29, 15, 5).getTime();
+  it('EN: short month, day and 12-hour time', () => {
+    localStorage.setItem('psw_language', 'en');
+    const out = fmtDateTime(ts);
+    expect(out).toContain('Dec');
+    expect(out).toContain('29');
+    expect(out).toMatch(/3:05/);
+  });
+  it('BN: Bangla locale digits/month, same instant', () => {
+    localStorage.setItem('psw_language', 'bn');
+    const out = fmtDateTime(ts);
+    // bn-BD renders Bengali digits; never the English month name.
+    expect(out).toMatch(/[০-৯]/);
+    expect(out).not.toContain('Dec');
+    localStorage.setItem('psw_language', 'en');
   });
 });

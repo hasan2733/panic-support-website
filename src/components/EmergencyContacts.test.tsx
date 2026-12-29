@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EmergencyContacts from './EmergencyContacts';
 import { filterHelplinesByCategory } from '../lib/emergencyContacts';
 import { PREDEFINED_HELPLINES } from '../data/helplines';
@@ -245,6 +245,54 @@ describe('helpline category filter (#471)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(
       screen.getByRole('link', { name: /Call Kaan Pete Roi/ }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('helpline copy button + directory footer (#423, #424)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    clearEmergencyContactsCache(null);
+  });
+
+  it('copy button copies the helpline number and confirms; Call link unchanged', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    render(<EmergencyContacts />);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Copy number 09612-119911 for Kaan Pete Roi/,
+      }),
+    );
+    expect(writeText).toHaveBeenCalledWith('09612-119911');
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Call Kaan Pete Roi at 09612-119911/ }),
+    ).toHaveAttribute('href', 'tel:09612119911');
+  });
+
+  it('copy failure is honest, never fakes success', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+      configurable: true,
+    });
+    render(<EmergencyContacts />);
+    fireEvent.click(
+      screen.getByRole('button', { name: /Copy number 999 for/ }),
+    );
+    expect(
+      await screen.findByText(/Copy did not work/),
+    ).toBeInTheDocument();
+  });
+
+  it('directory footer shows the newest last-verified date', () => {
+    render(<EmergencyContacts />);
+    const newest = [...PREDEFINED_HELPLINES.map((h) => h.verifiedOn)].sort()[PREDEFINED_HELPLINES.length - 1];
+    expect(
+      screen.getByText(new RegExp(`Helpline directory last verified ${newest}`)),
     ).toBeInTheDocument();
   });
 });

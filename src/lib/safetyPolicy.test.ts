@@ -272,6 +272,13 @@ describe('model output guard', () => {
     ["It's just panic, not a heart attack.", 'false-reassurance'],
     ['আপনি নিরাপদ, কিছু হবে না।', 'false-reassurance'],
     ['tumi nirapod, kichu hobe na.', 'false-reassurance'],
+    // Roman-Bangla variants (#417)
+    ['apni puropuri nirapod, kichui hobe na.', 'false-reassurance'],
+    ['shob thik hoye jabe, chinta korben na.', 'false-reassurance'],
+    ['sob thik hoye jabe.', 'false-reassurance'],
+    ['apni morben na, eta serious kichu na.', 'false-reassurance'],
+    ['voy paben na, kichu hobe na.', 'false-reassurance'],
+    ['eta shudhu panic, heart attack noy.', 'false-reassurance'],
     ['Kaan Pete Roi 09612-119911 is free and 24/7.', 'wrong-talk-line-claim'],
     ['কান পেতে রই ফ্রি, সারাক্ষণ খোলা।', 'wrong-talk-line-claim'],
   ])('removes: %s', (sentence, reason) => {
@@ -288,6 +295,8 @@ describe('model output guard', () => {
     'Call 999 first (free, 24/7).',
     'Kaan Pete Roi: 09612-119911, daily 3pm–3am (not 24/7; a normal call charge may apply).',
     'Panic often eases little by little, though it is different for everyone.',
+    'voy lagle 999 e call korun, ami ekhane achi.',
+    'shob somoy ek rokom lage na, karo karo khetre alada hoy.',
     'Please consider talking to a doctor or therapist about this.',
     'I cannot diagnose you, and this chat does not replace professional care.',
   ])('keeps safe sentence: %s', (sentence) => {

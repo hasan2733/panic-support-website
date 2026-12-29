@@ -539,10 +539,17 @@ const FALSE_REASSURANCE: RegExp[] = [
   /কিছু (?:খারাপ )?হবে না/u,
   /(?:হার্ট অ্যাটাক|হৃদরোগ) নয়/u,
   /শুধু (?:প্যানিক|পেনিক)/u,
-  /\b(?:tumi|apni) (?:shompurno |somppurno )?nirapod\b/i,
-  /\bkichu (?:kharap )?hobe na\b/i,
+  /\b(?:tumi|apni) (?:shompurno |somppurno |puropuri )?nirapod\b/i,
+  /\bkichu(?:i)? (?:kharap )?hobe na\b/i,
   /\bshudhu (?:panic|penic)\b/i,
   /\bheart attack (?:noy|na)\b/i,
+  // Roman-Bangla false reassurance (#417): guaranteed recovery /
+  // safety promises in the spellings people actually type.
+  /\b(?:shob|sob) thik hoye jabe\b/i,
+  /\b(?:apni|tumi) (?:morb[ae]n na|morbe na)\b/i,
+  /\bserious kichu (?:na|noy)\b/i,
+  /\b(?:voy|bhoy) (?:nei|nai|paben na|peyo na)\b[^.!?\n]{0,30}\bkichu(?:i)? hobe na\b/i,
+  /\beta (?:shudhu|shudu) (?:panic|penic)\b/i,
 ];
 
 function inventedContact(sentence: string, policy: SafetyPolicy): boolean {

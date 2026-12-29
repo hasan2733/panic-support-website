@@ -65,6 +65,7 @@ const copy = {
     featuresTitle: 'What is inside',
     features: [
       ['Panic Mode', 'One tap to grounding, breathing, and reassurance, even as a guest, no account needed.'],
+      ['Offline Calm space', 'After your first visit, Calm space (breathing, grounding, games, helplines and contacts saved on this device) keeps working offline — no sign-in or AI needed. Syncing waits until you are back online, and reopening the app returns you to Calm space if you left it open.'], 
       ['Breathing & grounding', 'Guided rhythms and 5-4-3-2-1 exercises to ride out the wave.'],
       ['Thought records', 'CBT-style notes: what you thought, felt, and did, and what actually happened.'],
       ['Episode tracking', 'Log attacks and recovery time, and watch your own pattern change.'],
@@ -119,6 +120,7 @@ const copy = {
     featuresTitle: 'ভেতরে যা আছে',
     features: [
       ['Panic Mode', 'এক ট্যাপে গ্রাউন্ডিং, শ্বাস আর আশ্বাস, গেস্ট হিসেবেও, অ্যাকাউন্ট ছাড়াই।'],
+      ['অফলাইন শান্ত জায়গা', 'প্রথমবার দেখার পর শান্ত জায়গা (শ্বাস, গ্রাউন্ডিং, গেম, হেল্পলাইন আর এই ডিভাইসে সংরক্ষিত যোগাযোগ) অফলাইনেও কাজ করে — সাইন ইন বা AI লাগে না। সিঙ্ক অনলাইনে ফেরা পর্যন্ত অপেক্ষা করে, আর শান্ত জায়গা খোলা রেখে গেলে অ্যাপ আবার খুললে সেখানেই ফিরিয়ে নেয়।'],
       ['শ্বাস ও গ্রাউন্ডিং', 'ঢেউটা পার হওয়ার জন্য গাইডেড ছন্দ আর 5-4-3-2-1 অনুশীলন।'],
       ['চিন্তার রেকর্ড', 'CBT ধাঁচের নোট: কী ভেবেছিলেন, অনুভব করেছিলেন, করেছিলেন, আর আসলে কী ঘটেছিল।'],
       ['এপিসোড ট্র্যাকিং', 'অ্যাটাক আর সুস্থ হওয়ার সময় লিখুন, নিজের প্যাটার্ন বদলাতে দেখুন।'],

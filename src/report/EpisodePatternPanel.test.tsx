@@ -70,6 +70,34 @@ describe('EpisodePatternPanel', () => {
       0,
     );
     expect(screen.getByText(/n=2/)).toBeTruthy();
+    // Honest empty state under 3 logs (#443): no charts claimed.
+    expect(screen.getByTestId('pattern-empty-state')).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('chart text alternatives include denominators (#421)', () => {
+    render(
+      <EpisodePatternPanel
+        patterns={episodePatterns(eps, {
+          start: '2026-12-20',
+          end: '2026-12-26',
+          loggedDates: eps.map((e) => e.date),
+        })}
+        lang="en"
+        period="week"
+      />,
+    );
+    // Frequency chart aria-label carries the total (denominator).
+    expect(
+      screen.getByRole('img', { name: /Episodes per day, 6 in total/ }),
+    ).toBeTruthy();
+    // Every bar row shows count/denominator as text, and section
+    // titles state answered-of-total denominators.
+    expect(screen.getAllByText(/6\/6/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Intensity \(answered 6 of 6\)/)).toBeTruthy();
+    expect(
+      screen.getByText(/Time of day \(time recorded for 6 of 6\)/),
+    ).toBeTruthy();
   });
 
   it('uses CSS theme tokens and responsive pattern-bar-row layout (PR 10)', () => {

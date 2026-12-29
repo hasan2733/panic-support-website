@@ -500,12 +500,24 @@ export default function AdaptivePanic({
                     </span>
                   </p>
                   {reasons.length > 0 && (
-                    <p className="mt-1 text-sm leading-relaxed text-mist-500">
-                      {tr('Why: ', 'কেন: ')}
-                      {reasons
-                        .map((reason) => tr(...REASON_LABELS[reason]))
-                        .join(' · ')}
-                    </p>
+                    <details className="mt-1">
+                      <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-glow-300">
+                        {tr('Why this tool?', 'কেন এই টুলটি?')}
+                      </summary>
+                      <div className="rounded-2xl border border-night-700/60 bg-night-900/40 px-3 py-2">
+                        <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-mist-300">
+                          {reasons.map((reason) => (
+                            <li key={reason}>{tr(...REASON_LABELS[reason])}</li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 text-xs leading-relaxed text-mist-500">
+                          {tr(
+                            'Based only on your answers here and your own past ratings on this device — not a diagnosis or medical advice. You can always choose a different tool.',
+                            'শুধু এখানে আপনার উত্তর আর এই ডিভাইসে আপনার নিজের আগের রেটিংয়ের ভিত্তিতে — কোনো রোগ নির্ণয় বা চিকিৎসা পরামর্শ নয়। আপনি সবসময় অন্য টুল বেছে নিতে পারেন।',
+                          )}
+                        </p>
+                      </div>
+                    </details>
                   )}
                   {started && (
                     <p className="mt-3 leading-relaxed text-mist-100">
