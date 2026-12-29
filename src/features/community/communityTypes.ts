@@ -59,6 +59,10 @@ export interface CommunityComment {
   safetyFlags: SafetyFlag[];
   /** userId -> vote (-1 | 1); guarantees one vote per user. */
   votes: Record<string, VoteValue>;
+  /** Server-maintained aggregate counts (Firestore mode). */
+  upvotes?: number;
+  downvotes?: number;
+  score?: number;
   createdAt: number;
 }
 
@@ -75,6 +79,10 @@ export interface CommunityPost {
   safetyFlags: SafetyFlag[];
   /** userId -> vote (-1 | 1); guarantees one vote per user. */
   votes: Record<string, VoteValue>;
+  /** Server-maintained aggregate counts (Firestore mode). */
+  upvotes?: number;
+  downvotes?: number;
+  score?: number;
   comments: CommunityComment[];
   createdAt: number;
 }

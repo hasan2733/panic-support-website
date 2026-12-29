@@ -97,13 +97,14 @@ const DataSaverSuggestion = lazy(() =>
 const CompanionHost = lazy(
   () => import('./features/companion/CompanionHost'),
 );
-// Community local-only prototype (/?community=1): lazy-loaded and
+// Community (/?community=1): signed-in viewers use the live Firestore
+// backend; guests keep the device-local prototype. Lazy-loaded and
 // excluded from the SW precache (see src/pwa/precache.ts guard).
 const CommunityHost = lazy(
   () => import('./features/community/CommunityHost'),
 );
 
-/** Single rollback flag for the local Community prototype route. */
+/** Single rollback flag for the Community route. */
 export const COMMUNITY_ENABLED = true;
 
 /**
@@ -621,9 +622,10 @@ function Shell() {
     return <>{companionScreen(exitCompanion, false, exitKind)}</>;
   }
 
-  // Local-only Community prototype (/?community=1): guest-accessible,
-  // PIN-lock gated like CompanionHost. No OfflineNotice because
-  // CommunityHost keeps the single visible tel:999 pill in its header.
+  // Community (/?community=1): guest-accessible and PIN-lock gated like
+  // CompanionHost. Signed-in viewers use the live Firestore backend; guests
+  // keep the device-local prototype. No OfflineNotice because CommunityHost
+  // keeps the single visible tel:999 pill in its header.
   if (COMMUNITY_ENABLED && !(user && pinLocked) && communityRoute) {
     const exitCommunity = () => {
       const url = new URL(window.location.href);
