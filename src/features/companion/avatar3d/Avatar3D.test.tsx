@@ -199,4 +199,27 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     expect(normalizeMorphName('AA_VI_10_aa')).toBe('viseme_aa');
     expect(normalizeMorphName('jawOpen')).toBe('jawOpen');
   });
+
+  it('supports interrupted state with calm yield pose and centred gaze', () => {
+    expect(faceModeOf({ expression: 'neutral', interrupted: true })).toBe(
+      'interrupted',
+    );
+    // Crisis/concerned always outranks interrupted.
+    expect(
+      faceModeOf({ expression: 'concerned', interrupted: true }),
+    ).toBe('concerned');
+    const expr = expressionMorphWeights('neutral', false, 'interrupted');
+    expect(expr.browInnerUp).toBeGreaterThan(0.15);
+    expect(expr.viseme_PP).toBeGreaterThan(0.1);
+    expect(expr.eyeWideLeft ?? 0).toBe(0);
+    const gaze = gazeGoalFor('interrupted', () => 0.5);
+    expect(Math.abs(gaze.x)).toBeLessThan(0.1);
+    expect(Math.abs(gaze.y)).toBeLessThan(0.1);
+  });
+
+  it('adds subtle organic left/right asymmetry so expressions are not robotic mirrors', () => {
+    const calm = expressionMorphWeights('smile', false, 'calm');
+    expect(calm.mouthSmileLeft).not.toBe(calm.mouthSmileRight);
+    expect(calm.cheekSquintLeft).not.toBe(calm.cheekSquintRight);
+  });
 });

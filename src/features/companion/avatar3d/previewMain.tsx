@@ -23,7 +23,7 @@ const guide = q.get('guide') === '1';
 const listening = q.get('listening') === '1';
 const thinking = q.get('thinking') === '1';
 const compare = q.get('compare') === '1';
-const text = q.get('text') ?? 'আমি আছি, তুমি একা নও। ধীরে ধীরে শ্বাস নাও।';
+const text = q.get('text') ?? 'আমি আছি, আপনি একা নন। ধীরে ধীরে শ্বাস নিন।';
 const amp = q.get('amp');
 const progress = q.get('progress');
 

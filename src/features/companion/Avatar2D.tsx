@@ -312,7 +312,7 @@ export function visemeSequence(text: string): VisemeSegment[] {
     }
     if (/\s/.test(ch)) push('closed', 0.35);
     else if (',;:'.includes(ch)) push('closed', 0.8);
-    else if ('.!?…'.includes(ch)) push('closed', 1.6);
+    else if ('.!?…।॥'.includes(ch)) push('closed', 1.6);
   }
   return segments;
 }

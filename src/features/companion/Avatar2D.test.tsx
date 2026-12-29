@@ -83,6 +83,9 @@ describe('viseme-lite mapping', () => {
     expect(amplitudeViseme(0.9)).toBe('open');
     expect(mouthLayerForShape('open')).toBe('speaking');
     expect(mouthLayerForShape('oo')).toBe('oo');
+    // Bengali dari (।) closes the mouth for a sentence-end breath pause.
+    const bn = visemeSequence('হ্যাঁ। হ্যাঁ');
+    expect(bn.some((s) => s.shape === 'closed' && s.weight >= 1.6)).toBe(true);
   });
 });
 
