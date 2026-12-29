@@ -147,6 +147,7 @@ export type LocalStoreKind =
   | 'encrypted-coping-feedback'
   | 'encrypted-guest-safety-plan'
   | 'encrypted-calm-setup'
+  | 'encrypted-drama-reflections'
   | 'pending-sync'
   | 'json'
   | 'string'
@@ -221,9 +222,10 @@ export const LOCAL_STORES: readonly LocalStore[] = [
   },
   {
     id: 'dramaReflections',
-    kind: 'json',
-    // Drama guest copy keeps the historical base key; uid copies are
-    // `<base>:<uid>` (see dramaTriangle.scopedStorageKey).
+    kind: 'encrypted-drama-reflections',
+    // AES-GCM encrypted envelope (#377) under the historical key:
+    // guest base, uid copies `<base>:<uid>` (dramaTriangle.
+    // scopedStorageKey); legacy plaintext migrates on read.
     key: (scope) =>
       scope
         ? `psw_drama_triangle_reflections_v1:${encodeURIComponent(scope)}`
@@ -901,6 +903,9 @@ export async function clearMemoryCaches(
     ),
     import('./journalDraft').then((m) => m.clearJournalDraftCache(scope)),
     import('./calmSetup').then((m) => m.clearCalmSetupCache(scope)),
+    import('./dramaReflectionStore').then((m) =>
+      m.clearDramaReflectionCache(scope),
+    ),
     // Coping feedback is retained on logout (clearOnLogout: false);
     // clearing its cache then would bump the write generation and
     // could drop an in-flight encrypted write. Wipe only.
@@ -2050,6 +2055,13 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       }
       return;
     }
+    case 'encrypted-drama-reflections': {
+      if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
+      for (const row of value as unknown[]) {
+        if (!isPlainObject(row) || typeof row.id !== 'string') bad();
+      }
+      return;
+    }
     case 'json': {
       if (store.id === 'toolbox' || store.id === 'dramaRecent') {
         if (
@@ -2092,13 +2104,6 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
           ) {
             bad();
           }
-        }
-        return;
-      }
-      if (store.id === 'dramaReflections') {
-        if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
-        for (const row of value as unknown[]) {
-          if (!isPlainObject(row) || typeof row.id !== 'string') bad();
         }
         return;
       }
@@ -2464,6 +2469,22 @@ export async function exportLocalDataWithReport(
             failedStores.push(store.id);
           break;
         }
+        case 'encrypted-drama-reflections': {
+          const {
+            readDramaReflectionsAsync,
+            decryptDramaReflections,
+          } = await import('./dramaReflectionStore');
+          const entries = await readDramaReflectionsAsync(scope);
+          if (entries.length) out[store.id] = entries;
+          else if (
+            !(await isReadable(
+              readRaw(store.key(scope)),
+              decryptDramaReflections,
+            ))
+          )
+            failedStores.push(store.id);
+          break;
+        }
         case 'active-slot': {
           // Model lives in the active slot while this scope is active,
           // otherwise in its per-scope stash.
@@ -2811,6 +2832,25 @@ export async function importLocalData(
           await import('./calmSetup');
         saveCalmSetup(value as never, scope);
         await flushCalmSetupWrites(scope);
+        applied.push(id);
+        break;
+      }
+      case 'encrypted-drama-reflections': {
+        if (!Array.isArray(value))
+          fail('Drama reflections in the backup are malformed.');
+        // Merge by id through the encrypted store, never raw JSON,
+        // so imported reflections are never plaintext at rest and
+        // re-import creates no duplicates.
+        const drama = await import('./dramaReflectionStore');
+        const existing = await drama.readDramaReflectionsAsync(scope);
+        const merged = new Map(existing.map((e) => [e.id, e]));
+        for (const row of value as Record<string, unknown>[]) {
+          if (isRecord(row) && typeof row.id === 'string') {
+            merged.set(row.id, row as never);
+          }
+        }
+        drama.writeDramaReflections([...merged.values()], scope);
+        await drama.flushDramaReflectionWrites(scope);
         applied.push(id);
         break;
       }
