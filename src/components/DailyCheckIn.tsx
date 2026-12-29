@@ -7,7 +7,7 @@
  * lib/canonicalData), and tracker episodes show as a derived summary
  * without fabricating a check-in.
  */
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -66,7 +66,11 @@ import {
   type SleepLogWithId,
 } from '../lib/canonicalData';
 import { CheckInTable, EgogramChart, TimeStackedBars } from './CheckInCharts';
-import { ReportView } from '../report/ReportView';
+// Report + chart code loads only when the report tab is opened (#285):
+// check-in itself stays light for everyone who never opens a report.
+const ReportView = lazy(() =>
+  import('../report/ReportView').then((m) => ({ default: m.ReportView })),
+);
 import { toReportCheckins } from '../report/adapter';
 import { downloadAllCsv } from '../report/csv';
 import { buildAllData, hasAnyData } from '../report/allData';
@@ -1390,13 +1394,21 @@ function DailyCheckInScope() {
             </button>
           </div>
           {hasReportData || reportStatus !== 'ready' ? (
-            <ReportView
-              checkins={toReportCheckins(checkins)}
-              period={period}
-              lang={lang}
-              extra={extraData}
-              status={reportStatus}
-            />
+            <Suspense
+              fallback={
+                <p role="status" className="text-sm text-mist-500">
+                  {L(lang, 'Loading your report…', 'আপনার প্রতিবেদন লোড হচ্ছে…')}
+                </p>
+              }
+            >
+              <ReportView
+                checkins={toReportCheckins(checkins)}
+                period={period}
+                lang={lang}
+                extra={extraData}
+                status={reportStatus}
+              />
+            </Suspense>
           ) : (
             <Card>
               <p className="text-sm leading-relaxed text-mist-500">
