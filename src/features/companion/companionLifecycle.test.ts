@@ -100,7 +100,7 @@ describe('rollback flag wiring', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
     expect(app).toContain('export const COMPANION_ENABLED = true;');
     expect(app).toContain('if (!COMPANION_ENABLED) void purgeCompanionCaches();');
-    expect(app).toMatch(/COMPANION_ENABLED &&\s+companionOpen/);
+    expect(app).toMatch(/COMPANION_ENABLED &&\s+companionEnabled &&\s+companionOpen/);
     expect(app).not.toContain('who=');
   });
 });
