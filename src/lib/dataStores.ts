@@ -1979,6 +1979,40 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
         }
         return;
       }
+      if (store.id === 'guestGameSessions') {
+        // Array of count-only calm-game records (#345): game id, day,
+        // timestamp, optional action count. Any extra field (e.g.
+        // typed text) makes the backup malformed.
+        if (!Array.isArray(value) || value.length > 2000) bad();
+        const gameIds = [
+          'reset', 'ripples', 'breath', 'match', 'grid', 'garden',
+          'worry', 'dot', 'colour', 'countback', 'drama',
+        ];
+        for (const row of value as unknown[]) {
+          if (!isPlainObject(row)) bad();
+          const r = row as Record<string, unknown>;
+          if (
+            Object.keys(r).some(
+              (k) => !['gameId', 'practicedOn', 'createdAt', 'count'].includes(k),
+            ) ||
+            typeof r.gameId !== 'string' ||
+            !gameIds.includes(r.gameId) ||
+            typeof r.practicedOn !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(r.practicedOn) ||
+            typeof r.createdAt !== 'number' ||
+            !Number.isFinite(r.createdAt) ||
+            r.createdAt <= 0 ||
+            (r.count !== undefined &&
+              (typeof r.count !== 'number' ||
+                !Number.isFinite(r.count) ||
+                r.count < 0 ||
+                r.count > 100000))
+          ) {
+            bad();
+          }
+        }
+        return;
+      }
       if (store.id === 'dramaReflections') {
         if (!Array.isArray(value) || value.length > MAX_ROWS) bad();
         for (const row of value as unknown[]) {
