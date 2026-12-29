@@ -56,8 +56,12 @@ export async function packIsComplete(
 ): Promise<boolean> {
   const cache = await storage.open(OFFLINE_CACHE);
   for (const url of urls) {
-    const hit = await cache.match(url, { ignoreSearch: true });
-    if (!hit) return false;
+    // ignoreVary parity with the service-worker companion route, and
+    // a zero-byte entry is not "downloaded" (#559): the worker evicts
+    // it at fetch time and the clip would 503 offline while the UI
+    // claimed the pack was complete.
+    const hit = await cache.match(url, { ignoreSearch: true, ignoreVary: true });
+    if (!hit || !(await hit.clone().blob()).size) return false;
   }
   return urls.length > 0;
 }
