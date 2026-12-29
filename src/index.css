@@ -77,12 +77,9 @@
   --map-route-fallback: #6b7280;
   --map-overlay-bg: rgba(255, 255, 255, 0.95);
   --map-overlay-fg: #1d2b24;
-  /* Noto Sans Bengali sits in the stack so Bangla text renders even when
-     the UI is English (language toggle, AI badge, Bangla post titles):
-     Figtree has no Bengali glyphs and the system fallbacks can miss them. */
-  --font-sans: "Figtree", "Noto Sans Bengali", ui-sans-serif, system-ui,
-    -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Fraunces", "Noto Sans Bengali", ui-serif, Georgia, serif;
+  --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
   /* Design tokens (#192): values match the visuals already shipped, so
      migrating a component to a token must not change how it looks.
      --radius-sm/md/lg keep Tailwind's existing scale (rounded-sm/md/lg
@@ -155,6 +152,27 @@ html[data-font-size="large"] {
 
 html[data-font-size="larger"] {
   font-size: 125%;
+}
+
+/* Reading-spacing comfort (#489), opt-in from Settings. Scoped to
+   reading text inside <main> (paragraphs, list items, quotes) so the
+   TabBar, chat composer and crisis pills keep their exact geometry.
+   'default' adds no rules at all, so it is pixel-identical to the
+   pre-setting layout. Letter-spacing is Latin-only: Bangla conjuncts
+   break apart when letter-spaced (see the html[lang="bn"] rule
+   below), so Bangla gets the line/word spacing only. Eyebrow
+   labels (tracking-* utilities) keep their designed tracking. */
+html[data-reading-spacing="relaxed"]
+  main
+  :where(p, li, blockquote):not([class*="tracking-"]) {
+  line-height: 1.9;
+  word-spacing: 0.08em;
+}
+
+html[data-reading-spacing="relaxed"]:not([lang="bn"])
+  main
+  :where(p, li, blockquote):not([class*="tracking-"]) {
+  letter-spacing: 0.02em;
 }
 
 html[data-theme="day"] {
@@ -1785,12 +1803,8 @@ h3,
 h4 {
   overflow-wrap: break-word;
 }
-/* Must live in @layer base: unlayered rules beat every layered utility, so
-   as plain CSS this stripped the min-width from `min-w-11` tap targets. */
-@layer base {
-  main :where(.grid, .flex) > * {
-    min-width: 0;
-  }
+main :where(.grid, .flex) > * {
+  min-width: 0;
 }
 button,
 input,

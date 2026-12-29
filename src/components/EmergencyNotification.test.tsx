@@ -299,3 +299,64 @@ describe('EmergencyNotification auto email retry + all', () => {
     expect(screen.getByText('How Auto email works')).toBeInTheDocument();
   });
 });
+
+describe('EmergencyNotification clipboard auto-clear (#511)', () => {
+  beforeEach(() => {
+    mocks.contacts = [];
+    localStorage.clear();
+  });
+
+  it('copying the message tells the user the clipboard clears in 60 seconds', async () => {
+    let clipboardValue = '';
+    const writeText = vi.fn(async (text: string) => {
+      clipboardValue = text;
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText, readText: vi.fn(async () => clipboardValue) },
+    });
+    render(<EmergencyNotification onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    expect(
+      await screen.findByText(
+        /Message copied — paste it into any app\. For your safety, the clipboard clears in 60 seconds if it still holds this message\./,
+      ),
+    ).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(clipboardValue.length).toBeGreaterThan(0);
+  });
+
+  it('copy notice renders in Bangla', async () => {
+    localStorage.setItem('psw_language', 'bn');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(async () => {}),
+        readText: vi.fn(async () => ''),
+      },
+    });
+    render(<EmergencyNotification onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'বার্তা কপি করুন' }));
+    expect(
+      await screen.findByText(/ক্লিপবোর্ডে এই বার্তাটিই থাকলে ৬০ সেকেন্ডে তা মুছে যাবে/),
+    ).toBeInTheDocument();
+  });
+
+  it('denied clipboard keeps the manual-copy fallback', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(async () => {
+          throw new Error('denied');
+        }),
+      },
+    });
+    render(<EmergencyNotification onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    expect(
+      await screen.findByText(
+        /Could not copy automatically\. You can select and copy the text\./,
+      ),
+    ).toBeInTheDocument();
+  });
+});

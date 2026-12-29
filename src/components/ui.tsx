@@ -236,6 +236,7 @@ export function GhostButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
       className={`press-feedback min-h-11 rounded-pill border px-4 py-2.5 text-sm font-medium w-full disabled:cursor-not-allowed disabled:opacity-45 ${

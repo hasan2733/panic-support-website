@@ -7,11 +7,16 @@ import {
   dueState,
   escapeIcsText,
   historySummary,
+  isCurrentlyPaused,
+  isPausedOn,
   logOccurrence,
   nextOccurrence,
   occurrencesForDate,
+  pauseRoutineItem,
   readRoutineItems,
   readRoutineLog,
+  restoreOccurrenceLog,
+  resumeRoutineItem,
   routineDueCount,
   clearRoutineCache,
   flushRoutineWrites,
@@ -419,5 +424,186 @@ describe('buildIcs', () => {
       new Date(`${SUN}T10:00:00`),
     );
     expect(ics).toContain('SUMMARY:Tablet\\, morning\\; with water');
+  });
+});
+
+describe('undo mark (#496)', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    clearRoutineCache(null);
+    __resetActiveDataScopeForTests();
+  });
+
+  it('restores no-entry state when there was no previous mark', () => {
+    const saved = upsertRoutineItem({
+      name: 'Tablet',
+      type: 'medicine',
+      times: ['08:00'],
+    })!;
+    logOccurrence(saved.id, `${SUN}T08:00`, 'taken');
+    expect(readRoutineLog()).toHaveLength(1);
+    restoreOccurrenceLog(saved.id, `${SUN}T08:00`, null);
+    expect(readRoutineLog()).toHaveLength(0);
+  });
+
+  it('restores a prior snooze marker with a fresh sync timestamp', () => {
+    const saved = upsertRoutineItem({
+      name: 'Tablet',
+      type: 'medicine',
+      times: ['08:00'],
+    })!;
+    const snoozed = snoozeOccurrence(
+      saved.id,
+      `${SUN}T08:00`,
+      10,
+      null,
+      new Date(`${SUN}T08:01:00`),
+    );
+    logOccurrence(
+      saved.id,
+      `${SUN}T08:00`,
+      'skipped',
+      null,
+      new Date(`${SUN}T08:02:00`),
+    );
+    expect(readRoutineLog()[0].snoozedUntil).toBeUndefined();
+    restoreOccurrenceLog(
+      saved.id,
+      `${SUN}T08:00`,
+      snoozed,
+      null,
+      new Date(`${SUN}T08:03:00`),
+    );
+    const [entry] = readRoutineLog();
+    expect(entry.snoozedUntil).toBe(snoozed.snoozedUntil);
+    // Fresh `at` so cloud merge (newer wins) keeps the undo.
+    expect(entry.at).toBe(new Date(`${SUN}T08:03:00`).toISOString());
+  });
+});
+
+describe('pause until date (#499)', () => {
+  beforeAll(() => installFakeIndexedDb());
+  beforeEach(() => {
+    localStorage.clear();
+    clearRoutineCache(null);
+    __resetActiveDataScopeForTests();
+  });
+
+  const paused = (over: Partial<RoutineItem> = {}) =>
+    item({ pausedFrom: SUN, pausedUntil: MON, ...over });
+
+  it('sanitize keeps a valid window, drops malformed/reversed, old items unaffected', () => {
+    const base = { name: 'X', type: 'medicine', times: ['08:00'] };
+    expect(sanitizeRoutineItem(base)?.pausedUntil).toBeUndefined();
+    expect(
+      sanitizeRoutineItem({ ...base, pausedFrom: SUN, pausedUntil: MON }),
+    ).toMatchObject({ pausedFrom: SUN, pausedUntil: MON });
+    // Lone pausedUntil pauses only that day (no history erasure).
+    expect(sanitizeRoutineItem({ ...base, pausedUntil: MON })).toMatchObject({
+      pausedFrom: MON,
+      pausedUntil: MON,
+    });
+    expect(
+      sanitizeRoutineItem({ ...base, pausedFrom: MON, pausedUntil: SUN })
+        ?.pausedUntil,
+    ).toBeUndefined();
+    expect(
+      sanitizeRoutineItem({ ...base, pausedUntil: '2026-02-30' })?.pausedUntil,
+    ).toBeUndefined();
+  });
+
+  it('boundaries: paused through chosen date, resumes the next day', () => {
+    const it1 = paused();
+    expect(isPausedOn(it1, '2026-12-26')).toBe(false);
+    expect(isPausedOn(it1, SUN)).toBe(true);
+    expect(isPausedOn(it1, MON)).toBe(true);
+    expect(isPausedOn(it1, '2026-12-29')).toBe(false);
+    expect(isCurrentlyPaused(it1, new Date(`${MON}T23:59:00`))).toBe(true);
+    expect(isCurrentlyPaused(it1, new Date('2026-12-29T00:01:00'))).toBe(false);
+    // Past pause = already resumed.
+    expect(
+      isCurrentlyPaused(
+        paused({ pausedFrom: '2026-12-20', pausedUntil: '2026-12-21' }),
+        new Date(`${SUN}T10:00:00`),
+      ),
+    ).toBe(false);
+  });
+
+  it('paused occurrences do not fire, show due, or come next', () => {
+    const it1 = paused();
+    expect(occurrencesForDate([it1], SUN)).toHaveLength(0);
+    expect(occurrencesForDate([it1], '2026-12-29')).toHaveLength(1);
+    expect(dueOccurrences([it1], [], new Date(`${SUN}T08:30:00`))).toHaveLength(
+      0,
+    );
+    expect(nextOccurrence(it1, new Date(`${SUN}T07:00:00`))?.scheduledFor).toBe(
+      '2026-12-29T08:00',
+    );
+    // endDate inside the pause: nothing resumes after the end.
+    expect(
+      nextOccurrence(paused({ endDate: MON }), new Date(`${SUN}T07:00:00`)),
+    ).toBeNull();
+  });
+
+  it('history excludes paused misses but keeps marks recorded in the pause', () => {
+    const it1 = paused({
+      createdAt: new Date('2026-12-20T00:00:00').getTime(),
+    });
+    const now = new Date('2026-12-29T10:00:00');
+    const summary = historySummary([it1], [], now);
+    // 2026-12-23..26 + 29 missed (5); SUN+MON paused, not missed.
+    expect(summary.missed).toBe(5);
+    expect(summary.total).toBe(5);
+    const withMark = historySummary(
+      [it1],
+      [
+        {
+          id: 'log-1',
+          itemId: it1.id,
+          scheduledFor: `${SUN}T08:00`,
+          status: 'taken',
+          at: `${SUN}T08:05:00.000Z`,
+        },
+      ],
+      now,
+    );
+    expect(withMark.taken).toBe(1);
+    expect(withMark.missed).toBe(5);
+  });
+
+  it('ics export starts on the resume day', () => {
+    const ics = buildIcs([paused()], new Date(`${SUN}T10:00:00`));
+    expect(ics).toContain('DTSTART:20261229T080000');
+    expect(ics).not.toContain('DTSTART:20261227');
+    expect(ics).not.toContain('DTSTART:20261228');
+  });
+
+  it('pause/resume round-trip through the store; past date rejected', () => {
+    const saved = upsertRoutineItem({
+      name: 'Tablet',
+      type: 'medicine',
+      times: ['08:00'],
+    })!;
+    const now = new Date(`${SUN}T10:00:00`);
+    expect(pauseRoutineItem(saved.id, '2026-12-26', null, now)).toBeNull();
+    const p = pauseRoutineItem(saved.id, MON, null, now)!;
+    expect(p).toMatchObject({ pausedFrom: SUN, pausedUntil: MON });
+    expect(readRoutineItems()[0].pausedUntil).toBe(MON);
+    // Extending keeps the original start.
+    const extended = pauseRoutineItem(
+      saved.id,
+      '2026-12-30',
+      null,
+      new Date(`${MON}T10:00:00`),
+    )!;
+    expect(extended).toMatchObject({
+      pausedFrom: SUN,
+      pausedUntil: '2026-12-30',
+    });
+    const resumed = resumeRoutineItem(saved.id)!;
+    expect(resumed.pausedFrom).toBeUndefined();
+    expect(resumed.pausedUntil).toBeUndefined();
+    expect(readRoutineItems()[0].pausedUntil).toBeUndefined();
   });
 });

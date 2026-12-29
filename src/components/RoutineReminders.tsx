@@ -21,12 +21,16 @@ import {
   deleteRoutineItem,
   dueState,
   historySummary,
+  isCurrentlyPaused,
   isValidRoutineTime,
   localDateKey,
   logOccurrence,
   occurrencesForDate,
+  pauseRoutineItem,
   readRoutineItems,
   readRoutineLog,
+  restoreOccurrenceLog,
+  resumeRoutineItem,
   routineItemsStorageKey,
   routineLogStorageKey,
   setRoutineItemEnabled,
@@ -35,6 +39,7 @@ import {
   type DueState,
   type RoutineFood,
   type RoutineItem,
+  type RoutineLogEntry,
   type RoutineOccurrence,
   type RoutineType,
 } from '../lib/routine';
@@ -61,6 +66,10 @@ import {
 
 interface Draft {
   id?: string;
+  /** True when prefilled by Copy (#498): saves as a brand-new item. */
+  copied?: boolean;
+  scheduleMode?: RoutineItem['scheduleMode'];
+  timeZone?: string;
   name: string;
   type: RoutineType;
   times: string[];
@@ -86,6 +95,8 @@ const blankDraft = (): Draft => ({
 
 const draftOf = (item: RoutineItem): Draft => ({
   id: item.id,
+  scheduleMode: item.scheduleMode,
+  timeZone: item.timeZone,
   name: item.name,
   type: item.type,
   times: [...item.times],
@@ -95,6 +106,19 @@ const draftOf = (item: RoutineItem): Draft => ({
   endDate: item.endDate ?? '',
   note: item.note ?? '',
   enabled: item.enabled,
+});
+
+/**
+ * Copy prefill (#498): same schedule fields, no id (new item, no
+ * copied history/pause/sync identity), name suffixed within the
+ * length cap and left editable. Cancelling creates nothing.
+ */
+const copyDraftOf = (item: RoutineItem, suffix: string): Draft => ({
+  ...draftOf(item),
+  id: undefined,
+  copied: true,
+  name: `${item.name.slice(0, MAX_NAME_LENGTH - suffix.length)}${suffix}`,
+  enabled: true,
 });
 
 type PermissionState = NotificationPermission | 'unsupported';
@@ -143,6 +167,20 @@ export default function RoutineReminders() {
   const [permission, setPermission] =
     useState<PermissionState>(permissionState);
   const [statusMsg, setStatusMsg] = useState('');
+  // Undo for the last taken/skipped mark (#496): the exact previous
+  // log entry (a snooze marker, or null) to restore.
+  const [undo, setUndo] = useState<{
+    name: string;
+    itemId: string;
+    scheduledFor: string;
+    previous: RoutineLogEntry | null;
+    status: 'taken' | 'skipped';
+  } | null>(null);
+  // Inline pause-date editor, one item at a time (#499).
+  const [pauseEdit, setPauseEdit] = useState<{
+    id: string;
+    date: string;
+  } | null>(null);
 
   const reload = useCallback(() => {
     setItems(readRoutineItems());
@@ -242,7 +280,64 @@ export default function RoutineReminders() {
   );
 
   const mark = (occurrence: RoutineOccurrence, status: 'taken' | 'skipped') => {
+    const previous =
+      log.find(
+        (e) =>
+          e.itemId === occurrence.itemId &&
+          e.scheduledFor === occurrence.scheduledFor,
+      ) ?? null;
     logOccurrence(occurrence.itemId, occurrence.scheduledFor, status);
+    setUndo({
+      name: occurrence.item.name,
+      itemId: occurrence.itemId,
+      scheduledFor: occurrence.scheduledFor,
+      previous,
+      status,
+    });
+    reload();
+  };
+
+  const undoMark = () => {
+    if (!undo) return;
+    restoreOccurrenceLog(undo.itemId, undo.scheduledFor, undo.previous);
+    setStatusMsg(
+      tr(`Undone — ${undo.name} is back as it was.`, `ফিরিয়ে নেওয়া হয়েছে — ${undo.name} আগের মতোই আছে।`),
+    );
+    setUndo(null);
+    reload();
+  };
+
+  const formatDateKey = (key: string) =>
+    new Date(`${key}T00:00:00`).toLocaleDateString(
+      language === 'bn' ? 'bn-BD' : undefined,
+      { month: 'short', day: 'numeric', year: 'numeric' },
+    );
+
+  const resumeDateKey = (pausedUntil: string) => {
+    const date = new Date(`${pausedUntil}T00:00:00`);
+    date.setDate(date.getDate() + 1);
+    return localDateKey(date);
+  };
+
+  const confirmPause = (item: RoutineItem) => {
+    if (!pauseEdit) return;
+    const saved = pauseRoutineItem(item.id, pauseEdit.date);
+    if (!saved) {
+      setStatusMsg(
+        tr(
+          'Choose today or a later date to pause until.',
+          'আজ বা তার পরের কোনো তারিখ বাছুন।',
+        ),
+      );
+      return;
+    }
+    setPauseEdit(null);
+    setStatusMsg(
+      tr(
+        `${item.name} paused until ${formatDateKey(pauseEdit.date)}. It resumes automatically on ${formatDateKey(resumeDateKey(pauseEdit.date))}.`,
+        `${item.name} ${formatDateKey(pauseEdit.date)} পর্যন্ত বন্ধ থাকবে। ${formatDateKey(resumeDateKey(pauseEdit.date))} থেকে নিজে নিজেই আবার চালু হবে।`,
+      ),
+    );
     reload();
   };
 
@@ -293,6 +388,8 @@ export default function RoutineReminders() {
       startDate: draft.startDate || undefined,
       endDate: draft.endDate || undefined,
       note: draft.note || undefined,
+      scheduleMode: draft.scheduleMode,
+      timeZone: draft.timeZone,
       enabled: draft.enabled,
     });
     if (!saved) {
@@ -386,12 +483,36 @@ export default function RoutineReminders() {
         </p>
       )}
 
+      {undo && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-night-700/70 p-3 text-sm text-mist-300"
+        >
+          <span>
+            {undo.status === 'taken'
+              ? tr(`${undo.name} marked taken/done.`, `${undo.name} নেওয়া/করা হয়েছে বলে চিহ্নিত।`)
+              : tr(`${undo.name} marked skipped.`, `${undo.name} বাদ দেওয়া বলে চিহ্নিত।`)}
+          </span>
+          <GhostButton className="!w-auto" onClick={undoMark}>
+            {tr('Undo', 'ফিরিয়ে নিন')}
+          </GhostButton>
+          <GhostButton
+            className="!w-auto"
+            onClick={() => setUndo(null)}
+          >
+            {tr('Dismiss', 'বন্ধ করুন')}
+          </GhostButton>
+        </div>
+      )}
+
       {draft && (
         <Card className="mb-6">
           <SectionTitle>
             {draft.id
               ? tr('Edit reminder', 'রিমাইন্ডার বদলান')
-              : tr('New reminder', 'নতুন রিমাইন্ডার')}
+              : draft.copied
+                ? tr('Copy reminder', 'রিমাইন্ডারের কপি')
+                : tr('New reminder', 'নতুন রিমাইন্ডার')}
           </SectionTitle>
           <form
             noValidate
@@ -800,6 +921,15 @@ export default function RoutineReminders() {
                             {item.startDate ?? '…'} – {item.endDate ?? '…'}
                           </p>
                         )}
+                        {item.pausedUntil &&
+                          item.pausedUntil >= localDateKey(now) && (
+                            <p className="mt-1 inline-flex rounded-full border border-glow-400/50 px-2.5 py-1 text-xs font-semibold text-glow-300">
+                              {tr(
+                                `Paused until ${formatDateKey(item.pausedUntil)} · resumes ${formatDateKey(resumeDateKey(item.pausedUntil))}`,
+                                `${formatDateKey(item.pausedUntil)} পর্যন্ত বন্ধ · ${formatDateKey(resumeDateKey(item.pausedUntil))} থেকে আবার চালু`,
+                              )}
+                            </p>
+                          )}
                       </div>
                       <Switch
                         checked={item.enabled}
@@ -826,6 +956,60 @@ export default function RoutineReminders() {
                       </GhostButton>
                       <GhostButton
                         className="!w-auto"
+                        onClick={() => {
+                          setDraft(
+                            copyDraftOf(item, tr(' (copy)', ' (কপি)')),
+                          );
+                          setFormError('');
+                          setFieldErrors({});
+                          window.setTimeout(() => {
+                            nameInputRef.current?.focus();
+                            nameInputRef.current?.select();
+                          }, 0);
+                        }}
+                      >
+                        {tr('Copy', 'কপি করুন')}
+                      </GhostButton>
+                      {pauseEdit?.id !== item.id && (
+                        <GhostButton
+                          className="!w-auto"
+                          onClick={() =>
+                            setPauseEdit({
+                              id: item.id,
+                              date:
+                                item.pausedUntil &&
+                                item.pausedUntil >= localDateKey(now)
+                                  ? item.pausedUntil
+                                  : localDateKey(now),
+                            })
+                          }
+                        >
+                          {isCurrentlyPaused(item, now)
+                            ? tr('Change pause', 'বন্ধের তারিখ বদলান')
+                            : tr('Pause…', 'কিছুদিন বন্ধ রাখুন…')}
+                        </GhostButton>
+                      )}
+                      {item.pausedUntil &&
+                        item.pausedUntil >= localDateKey(now) && (
+                          <GhostButton
+                            className="!w-auto"
+                            onClick={() => {
+                              resumeRoutineItem(item.id);
+                              setPauseEdit(null);
+                              setStatusMsg(
+                                tr(
+                                  `${item.name} resumed.`,
+                                  `${item.name} আবার চালু হয়েছে।`,
+                                ),
+                              );
+                              reload();
+                            }}
+                          >
+                            {tr('Resume now', 'এখনই চালু করুন')}
+                          </GhostButton>
+                        )}
+                      <GhostButton
+                        className="!w-auto"
                         onClick={() =>
                           downloadIcs(
                             `${item.name.replace(/[^\p{L}\p{N}-]+/gu, '-').slice(0, 40) || 'reminder'}.ics`,
@@ -844,6 +1028,44 @@ export default function RoutineReminders() {
                         {tr('Delete', 'মুছে ফেলুন')}
                       </GhostButton>
                     </div>
+                    {pauseEdit?.id === item.id && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <label className="text-sm text-mist-300">
+                          {tr('Pause until', 'বন্ধ থাকবে')}{' '}
+                          <input
+                            type="date"
+                            value={pauseEdit.date}
+                            min={localDateKey(now)}
+                            aria-label={tr(
+                              `Pause ${item.name} until`,
+                              `${item.name} বন্ধ থাকবে`,
+                            )}
+                            className="!w-auto"
+                            onChange={(e) =>
+                              setPauseEdit({ id: item.id, date: e.target.value })
+                            }
+                          />
+                        </label>
+                        <PrimaryButton
+                          className="!w-auto"
+                          onClick={() => confirmPause(item)}
+                        >
+                          {tr('Pause', 'বন্ধ রাখুন')}
+                        </PrimaryButton>
+                        <GhostButton
+                          className="!w-auto"
+                          onClick={() => setPauseEdit(null)}
+                        >
+                          {tr('Cancel', 'বাতিল')}
+                        </GhostButton>
+                        <p className="w-full text-xs text-mist-500">
+                          {tr(
+                            'No reminders and no missed marks during the pause. It resumes automatically the next day.',
+                            'বন্ধ থাকার সময় রিমাইন্ডার আসবে না, মিস হিসেবেও গণনা হবে না। পরের দিন নিজে নিজেই আবার চালু হবে।',
+                          )}
+                        </p>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

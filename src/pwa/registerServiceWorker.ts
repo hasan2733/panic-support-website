@@ -66,6 +66,76 @@ export interface ServiceWorkerHandle {
   dispose: () => void;
 }
 
+/** Longest idle wait after load before registration runs anyway (#514). */
+export const SERVICE_WORKER_IDLE_TIMEOUT_MS = 2_000;
+
+export interface ScheduleServiceWorkerDeps {
+  /** Defaults to the global window; injectable for tests. */
+  window?: Window;
+  /** Defaults to the global document; injectable for tests. */
+  document?: Document;
+}
+
+/**
+ * Defers service-worker registration until after the page `load` event
+ * and then an idle callback (#514), so the first-visit precache download
+ * never competes with the entry chunk, fonts and first paint — the
+ * moment a distressed user on slow mobile data needs the Calm space /
+ * 999 path fastest. Registration is deferred, never skipped: it runs
+ * exactly once on every production load, including when
+ * `requestIdleCallback` is unsupported (a zero-delay timer after load)
+ * and when `load` already fired before this was called. Once
+ * registered, update-prompt behaviour is exactly
+ * {@link registerServiceWorker}'s — this only changes when it starts.
+ * Returns a cancel function (used by tests; the app never cancels).
+ */
+export function scheduleServiceWorkerRegistration(
+  register: () => void,
+  deps: ScheduleServiceWorkerDeps = {},
+): () => void {
+  const win = deps.window ?? window;
+  const doc = deps.document ?? document;
+  let cancelled = false;
+  let started = false;
+  let idleId: number | null = null;
+  let timerId: number | null = null;
+
+  const runOnce = () => {
+    if (cancelled || started) return;
+    started = true;
+    register();
+  };
+
+  const scheduleIdle = () => {
+    if (cancelled || started) return;
+    if (typeof win.requestIdleCallback === 'function') {
+      idleId = win.requestIdleCallback(runOnce, {
+        timeout: SERVICE_WORKER_IDLE_TIMEOUT_MS,
+      });
+    } else {
+      // No idle callback (older Safari): still after load, on the next
+      // timer tick, so precache never starts before the load event.
+      timerId = win.setTimeout(runOnce, 0);
+    }
+  };
+
+  const onLoad = () => scheduleIdle();
+
+  if (doc.readyState === 'complete') {
+    scheduleIdle();
+  } else {
+    win.addEventListener('load', onLoad, { once: true });
+  }
+
+  return () => {
+    cancelled = true;
+    win.removeEventListener('load', onLoad);
+    if (idleId !== null && typeof win.cancelIdleCallback === 'function')
+      win.cancelIdleCallback(idleId);
+    if (timerId !== null) win.clearTimeout(timerId);
+  };
+}
+
 export function storedPromptLanguage(
   storage?: Pick<Storage, 'getItem'> | null,
 ): PromptLanguage {

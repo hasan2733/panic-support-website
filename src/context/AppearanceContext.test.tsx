@@ -162,3 +162,117 @@ describe('AppearanceContext accents (#199)', () => {
     expect(screen.getByTestId('accent')).toHaveTextContent('sage');
   });
 });
+
+function ReadingSpacingProbe() {
+  const { readingSpacing, setReadingSpacing } = useAppearance();
+  return (
+    <div>
+      <span data-testid="reading-spacing">{readingSpacing}</span>
+      <button type="button" onClick={() => setReadingSpacing('relaxed')}>
+        relaxed
+      </button>
+      <button type="button" onClick={() => setReadingSpacing('default')}>
+        default
+      </button>
+    </div>
+  );
+}
+
+describe('AppearanceContext reading spacing (#489)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-reading-spacing');
+  });
+
+  it('defaults to default spacing and applies data-reading-spacing', () => {
+    render(
+      <AppearanceProvider>
+        <ReadingSpacingProbe />
+      </AppearanceProvider>,
+    );
+    expect(screen.getByTestId('reading-spacing')).toHaveTextContent('default');
+    expect(document.documentElement.dataset.readingSpacing).toBe('default');
+    // First visit must not persist the default as an explicit choice.
+    expect(localStorage.getItem('psw_appearance')).toBeNull();
+  });
+
+  it('persists a relaxed pick live, keeping theme/fontSize/accent', () => {
+    localStorage.setItem(
+      'psw_appearance',
+      JSON.stringify({ theme: 'night', fontSize: 'large', accent: 'clay' }),
+    );
+    render(
+      <AppearanceProvider>
+        <ReadingSpacingProbe />
+      </AppearanceProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'relaxed' }));
+    expect(screen.getByTestId('reading-spacing')).toHaveTextContent('relaxed');
+    expect(document.documentElement.dataset.readingSpacing).toBe('relaxed');
+    expect(
+      JSON.parse(localStorage.getItem('psw_appearance') ?? '{}'),
+    ).toMatchObject({
+      theme: 'night',
+      fontSize: 'large',
+      accent: 'clay',
+      readingSpacing: 'relaxed',
+    });
+  });
+
+  it('loads old saved values without the field, and unknown values, as default', () => {
+    localStorage.setItem(
+      'psw_appearance',
+      JSON.stringify({ theme: 'ocean', fontSize: 'normal' }),
+    );
+    const { unmount } = render(
+      <AppearanceProvider>
+        <ReadingSpacingProbe />
+      </AppearanceProvider>,
+    );
+    expect(screen.getByTestId('reading-spacing')).toHaveTextContent('default');
+    unmount();
+    localStorage.setItem(
+      'psw_appearance',
+      JSON.stringify({
+        theme: 'ocean',
+        fontSize: 'normal',
+        readingSpacing: 'extra-wide',
+      }),
+    );
+    render(
+      <AppearanceProvider>
+        <ReadingSpacingProbe />
+      </AppearanceProvider>,
+    );
+    expect(screen.getByTestId('reading-spacing')).toHaveTextContent('default');
+    expect(document.documentElement.dataset.readingSpacing).toBe('default');
+  });
+
+  it('restores a saved relaxed choice and follows other tabs', () => {
+    localStorage.setItem(
+      'psw_appearance',
+      JSON.stringify({
+        theme: 'day',
+        fontSize: 'normal',
+        readingSpacing: 'relaxed',
+      }),
+    );
+    render(
+      <AppearanceProvider>
+        <ReadingSpacingProbe />
+      </AppearanceProvider>,
+    );
+    expect(screen.getByTestId('reading-spacing')).toHaveTextContent('relaxed');
+    localStorage.setItem(
+      'psw_appearance',
+      JSON.stringify({
+        theme: 'day',
+        fontSize: 'normal',
+        readingSpacing: 'default',
+      }),
+    );
+    fireEvent(window, new StorageEvent('storage', { key: 'psw_appearance' }));
+    expect(screen.getByTestId('reading-spacing')).toHaveTextContent('default');
+    expect(document.documentElement.dataset.readingSpacing).toBe('default');
+  });
+});

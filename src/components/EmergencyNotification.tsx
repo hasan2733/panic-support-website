@@ -32,6 +32,7 @@ import {
   type AutoEmailResult,
 } from '../lib/reachOut';
 import { PANIC_SYMPTOMS, symptomBn } from '../data/symptoms';
+import { copySensitiveText } from '../lib/sensitiveClipboard';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import { IconClose, IconGround, IconHeart, IconSend } from './icons';
@@ -484,10 +485,12 @@ export function EmergencyNotification({
 
   const copyMessage = async () => {
     try {
-      await navigator.clipboard.writeText(preparedMessage);
+      // Personal message (may include location): auto-clear the
+      // clipboard in 60s if it still holds this text (#511).
+      await copySensitiveText(preparedMessage);
       setStatusMsg({
-        en: 'Message copied — paste it into any app.',
-        bn: 'বার্তা কপি হয়েছে — যেকোনো অ্যাপে বসিয়ে দিন।',
+        en: 'Message copied — paste it into any app. For your safety, the clipboard clears in 60 seconds if it still holds this message.',
+        bn: 'বার্তা কপি হয়েছে — যেকোনো অ্যাপে বসিয়ে দিন। আপনার নিরাপত্তার জন্য, ক্লিপবোর্ডে এই বার্তাটিই থাকলে ৬০ সেকেন্ডে তা মুছে যাবে।',
       });
     } catch {
       setStatusMsg({
