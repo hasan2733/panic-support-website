@@ -234,6 +234,7 @@ service cloud.firestore {
           data.keys().hasOnly([
             'id', 'name', 'type', 'times', 'food', 'days',
             'startDate', 'endDate', 'note', 'scheduleMode', 'timeZone',
+            'pausedFrom', 'pausedUntil',
             'enabled', 'createdAt', 'updatedAt'
           ])
           && data.name is string && data.name.size() >= 1
@@ -251,6 +252,8 @@ service cloud.firestore {
           && (!('scheduleMode' in data)
             || data.scheduleMode in ['wall-clock', 'elapsed'])
           && validStringField(data, 'timeZone', 80)
+          && validStringField(data, 'pausedFrom', 10)
+          && validStringField(data, 'pausedUntil', 10)
           && (!('enabled' in data) || data.enabled is bool)
           && data.updatedAt is number && data.updatedAt > 0
         ))
