@@ -248,7 +248,7 @@ describe('HospitalMap marker clustering (#431)', () => {
       '2. Beta Hospital',
     ]);
     const directions = [...(popup?.querySelectorAll('a') ?? [])].filter(
-      (a) => a.textContent === 'Directions',
+      (a) => a.textContent === 'Directions (opens in a new tab)',
     );
     expect(directions).toHaveLength(2);
     expect(directions[0].getAttribute('href')).toContain(
