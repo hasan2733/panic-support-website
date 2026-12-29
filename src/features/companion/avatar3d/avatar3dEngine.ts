@@ -213,53 +213,47 @@ export function expressionMorphWeights(
         mouthFrownRight: 0.06,
       };
     case 'listening':
-      // Attentive: brows softly raised, gentle asymmetric smile, eyes open.
+      // Subtle attentive presence — very soft warmth, never grinning.
       return {
-        browInnerUp: 0.3,
-        mouthSmile: 0.26,
-        mouthSmileLeft: 0.28,
-        mouthSmileRight: 0.23,
-        cheekSquintLeft: 0.15,
-        cheekSquintRight: 0.12,
+        browInnerUp: 0.22,
+        mouthSmile: 0.08,
+        mouthSmileLeft: 0.09,
+        mouthSmileRight: 0.07,
+        cheekSquintLeft: 0.06,
+        cheekSquintRight: 0.05,
       };
     case 'interrupted':
       // Calm yield pause when the user barges in or taps Stop: soft
-      // attentive brow, closed neutral mouth, never startled.
+      // attentive brow, closed neutral mouth, zero smile.
       return {
-        browInnerUp: 0.22,
-        mouthSmile: 0.14,
-        mouthSmileLeft: 0.15,
-        mouthSmileRight: 0.12,
-        viseme_PP: 0.25,
+        browInnerUp: 0.16,
+        viseme_PP: 0.24,
       };
     case 'speaking':
-      // Animated but not grinning through vowels; mouth morphs here
-      // are attenuated again in composeFaceTargets.
+      // Restrained speaking warmth so vowels never read as a grin.
       return {
-        browInnerUp: 0.18,
-        mouthSmile: 0.3,
-        mouthSmileLeft: 0.32,
-        mouthSmileRight: 0.27,
-        cheekSquintLeft: 0.19,
-        cheekSquintRight: 0.16,
+        browInnerUp: 0.14,
+        mouthSmile: 0.11,
+        mouthSmileLeft: 0.12,
+        mouthSmileRight: 0.1,
+        cheekSquintLeft: 0.08,
+        cheekSquintRight: 0.07,
       };
     case 'calm':
       return {
-        mouthSmile: 0.52,
-        mouthSmileLeft: 0.54,
-        mouthSmileRight: 0.49,
-        cheekSquintLeft: 0.36,
-        cheekSquintRight: 0.31,
-        eyeSquintLeft: 0.15,
-        eyeSquintRight: 0.13,
-        browInnerUp: 0.08,
+        mouthSmile: 0.26,
+        mouthSmileLeft: 0.28,
+        mouthSmileRight: 0.24,
+        cheekSquintLeft: 0.18,
+        cheekSquintRight: 0.15,
+        eyeSquintLeft: 0.08,
+        eyeSquintRight: 0.07,
+        browInnerUp: 0.06,
       };
     default:
+      // Neutral calm rest (also used for offline/error — never cheerful).
       return {
-        mouthSmile: 0.16,
-        mouthSmileLeft: 0.16,
-        mouthSmileRight: 0.16,
-        browInnerUp: 0.05,
+        browInnerUp: 0.04,
       };
   }
 }

@@ -128,6 +128,10 @@ export interface Avatar2DProps {
   thinking?: boolean;
   /** True briefly after user interrupts speech (barge-in / Stop). */
   interrupted?: boolean;
+  /** True while playback is paused: mouth closes cleanly immediately. */
+  paused?: boolean;
+  /** Optional rich expression state from shared speech timeline (debug/a11y). */
+  expressionState?: string;
 }
 
 /** Gaze poses: subtle head/eye-region shift (2.5D, not eye tracking). */
@@ -516,6 +520,8 @@ export default function Avatar2D({
   fit = 'cover',
   thinking = false,
   interrupted = false,
+  paused = false,
+  expressionState,
 }: Avatar2DProps) {
   const profile = COMPANIONS[companion];
   const connectionTick = useConnectionTick();
@@ -524,7 +530,7 @@ export default function Avatar2D({
   const still = lowData || offline || stillConnection();
   const width = still ? 480 : preferredPortraitWidth();
   const sizes = width === 480 ? AVATAR_SIZES_480 : AVATAR_SIZES;
-  const speaking = state === 'speaking';
+  const speaking = state === 'speaking' && !paused;
   const concerned = expression === 'concerned' || guideMode;
   // Idle smile = existing closed plate (gentle closed-lip smile) on
   // the mouth layer. Guide/crisis always concerned, so a mis-tagged
@@ -882,7 +888,8 @@ export default function Avatar2D({
       role="img"
       aria-label={ariaLabel}
       data-expression={effectiveExpression}
-      data-avatar-state={state}
+      data-expression-state={expressionState ?? effectiveExpression}
+      data-avatar-state={paused ? 'paused' : state}
       data-listening={listening ? '1' : undefined}
       data-mouth-shape="closed"
       data-interrupted={interrupted ? '1' : undefined}

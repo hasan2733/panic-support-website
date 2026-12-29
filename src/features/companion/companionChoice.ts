@@ -50,6 +50,10 @@ export interface CompanionPrefs {
   enabled: boolean;
   muted: boolean;
   captionsOn: boolean;
+  /** Subtitle text size (normal / large; both clamped to 2 lines on phone). */
+  captionSize: 'normal' | 'large';
+  /** Phrase-level highlight synchronized to the shared speech clock. */
+  captionHighlight: boolean;
   reducedMotion: boolean;
   lowData: boolean;
   /** Opt-in: reply text may go to Google Translate TTS. Default off
@@ -77,6 +81,8 @@ export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
   enabled: true,
   muted: false,
   captionsOn: true,
+  captionSize: 'normal',
+  captionHighlight: true,
   reducedMotion: false,
   lowData: false,
   onlineVoice: false,
@@ -159,6 +165,8 @@ export function readCompanionPrefs(
       muted,
       // Captions default on; only an explicit false turns them off.
       captionsOn: parsed.captionsOn !== false,
+      captionSize: parsed.captionSize === 'large' ? 'large' : 'normal',
+      captionHighlight: parsed.captionHighlight !== false,
       reducedMotion: parsed.reducedMotion === true,
       lowData: parsed.lowData === true,
       onlineVoice,

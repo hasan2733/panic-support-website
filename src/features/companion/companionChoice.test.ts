@@ -64,6 +64,8 @@ describe('companion prefs', () => {
       enabled: false,
       muted: true,
       captionsOn: false,
+      captionSize: 'large' as const,
+      captionHighlight: false,
       reducedMotion: true,
       lowData: true,
       onlineVoice: true,

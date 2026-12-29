@@ -43,6 +43,14 @@ import {
 import { deterministicSafetyReply } from '../../lib/safetyPolicy';
 import Avatar2D from './Avatar2D';
 import {
+  buildSpeechTimeline,
+  createSpeechTimelineClock,
+  resolveIdleExpression,
+  toAvatarExpression,
+  type CompanionExpressionState,
+  type SpeechTimelineClock,
+} from './speechTimeline';
+import {
   COMPANION_PREFS_VERSION,
   companionPrefsStorageKey,
   purgeCompanionOfflineCache,
@@ -132,6 +140,7 @@ import {
 // its WebGL engine load only when the user turns it on, so neither
 // enters the companion chunk, entry bundle or PWA precache.
 const Avatar3D = lazy(() => import('./avatar3d/Avatar3D'));
+const CompanionDebugOverlay = lazy(() => import('./CompanionDebugOverlay'));
 
 type Tr = (en: string, bn: string) => string;
 
@@ -337,7 +346,7 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-caption-wrap{gap:4px;bottom:calc(var(--cp-sheet-h) + 4px);padding-inline:10px}
 .cp-caption-wrap .cp-live-state{padding:5px 12px;font-size:12px}
 .cp-caption-wrap .cp-caption-card{padding:6px 14px}
-.cp-caption-text{font-size:14px;line-height:1.45}
+.cp-caption-text{font-size:14px;line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
 html[lang="bn"] .cp-caption-text{line-height:1.5}
 .cp-kb .cp-caption-text{-webkit-line-clamp:1;font-size:14px;line-height:1.45}
 html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
@@ -350,11 +359,17 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel{height:auto;background:transparent;border-top:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-wrap{bottom:calc(172px + env(safe-area-inset-bottom));gap:6px;padding-inline:12px}
-.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.74);padding:10px 16px}
-.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{font-size:16.5px;line-height:1.5;-webkit-line-clamp:3}
-html[lang="bn"] .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{line-height:1.6}
+.cp-live.cp-listening-on:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-wrap{bottom:calc(236px + env(safe-area-inset-bottom))}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.78);padding:8px 14px}
+.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{font-size:15px;line-height:1.42;-webkit-line-clamp:2}
+html[lang="bn"] .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{line-height:1.48}
+.cp-caption-card.cp-caption-large .cp-caption-text,.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card.cp-caption-large .cp-caption-text{font-size:17.5px;line-height:1.34;-webkit-line-clamp:2}
+html[lang="bn"] .cp-caption-card.cp-caption-large .cp-caption-text,html[lang="bn"] .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card.cp-caption-large .cp-caption-text{line-height:1.4}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-barge-in button{min-height:44px;min-width:88px;padding-inline:18px}
 }
+.cp-phrase{opacity:.74;transition:opacity 120ms ease}
+.cp-phrase-active{opacity:1;background:rgba(167,219,185,.28);color:#fff;border-radius:6px;padding:0 3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.cp-calm .cp-phrase,.cp-calm .cp-phrase-active{transition:none}
 /* Short phones: plate/sheet trade height. */
 @media (max-width:767px) and (max-height:700px){
 .companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.38)}
@@ -556,12 +571,6 @@ function SafetyCluster({ tr }: { tr: Tr }) {
   );
 }
 
-/** Split a spoken line into sentences (EN + Bengali danda). */
-function captionSentences(text: string): string[] {
-  const parts = text.match(/[^.!?…।]+[.!?…।]+["'”’)]?\s*|[^.!?…।]+$/g);
-  return (parts ?? [text]).map((x) => x.trim()).filter(Boolean);
-}
-
 /** Compare streamed vs final sentences without punctuation/space noise. */
 function speechKey(text: string): string {
   return text
@@ -570,105 +579,88 @@ function speechKey(text: string): string {
     .trim();
 }
 
-/**
- * Caption paging: the glass shows ONE page (<=2 lines whole) at a
- * time, advancing with playback progress while speaking and by
- * reading time when muted/caption-only. Full text lives in the
- * transcript. Pages split at sentence, then clause/word boundaries;
- * never inside a word. Char budget is the pre-measure fallback from
- * viewport width/language (BN glyphs are wider per char).
- */
-function captionPages(text: string, budget: number): string[] {
-  const pages: string[] = [];
-  for (const sentence of captionSentences(text)) {
-    if (sentence.length <= budget) {
-      pages.push(sentence);
-      continue;
-    }
-    let rest = sentence;
-    while (rest.length > budget) {
-      const window = rest.slice(0, budget + 1);
-      const cut = Math.max(
-        window.lastIndexOf(', '),
-        window.lastIndexOf('; '),
-        window.lastIndexOf(' — '),
-        window.lastIndexOf(' '),
-      );
-      const at = cut > budget * 0.4 ? cut + 1 : budget;
-      pages.push(rest.slice(0, at).trim());
-      rest = rest.slice(at).trim();
-    }
-    if (rest) pages.push(rest);
-  }
-  return pages.length ? pages : [text];
-}
 function StreamingCaption({
-  text,
-  speaking,
-  progressRef,
+  fallbackText,
+  clockRef,
+  highlightOn,
   reducedMotion,
 }: {
-  text: string;
-  speaking: boolean;
-  progressRef: React.RefObject<number | null>;
+  fallbackText: string;
+  clockRef: React.RefObject<SpeechTimelineClock>;
+  highlightOn: boolean;
   reducedMotion: boolean;
 }) {
-  const budget = useMemo(() => {
-    const bn = /[\u0980-\u09FF]/.test(text);
-    const wide = typeof window !== 'undefined' && window.innerWidth >= 1024;
-    return wide ? (bn ? 88 : 110) : bn ? 56 : 72;
-  }, [text]);
-  const pages = useMemo(() => captionPages(text, budget), [text, budget]);
-  const [current, setCurrent] = useState(0);
+  const containerRef = useRef<HTMLSpanElement | null>(null);
+  const phraseElsRef = useRef<(HTMLSpanElement | null)[]>([]);
+  const [segKey, setSegKey] = useState<{
+    index: number;
+    text: string;
+    phrases: string[];
+  }>(() => ({ index: -1, text: fallbackText, phrases: [fallbackText] }));
+
   useEffect(() => {
-    setCurrent(0);
-  }, [text]);
-  useEffect(() => {
-    if (pages.length < 2) return;
-    if (speaking && !reducedMotion) {
-      let raf = 0;
-      const weights = pages.map((x) => Math.max(1, x.length));
-      const total = weights.reduce((a, b) => a + b, 0);
-      const tick = () => {
-        const pr = progressRef.current;
-        if (typeof pr === 'number' && Number.isFinite(pr)) {
-          let acc = 0;
-          let idx = pages.length - 1;
-          for (let i = 0; i < weights.length; i++) {
-            acc += weights[i] / total;
-            if (pr < acc) {
-              idx = i;
-              break;
-            }
-          }
-          setCurrent((prev) => (prev === idx ? prev : idx));
+    let raf = 0;
+    let lastSegIdx = -2;
+    let lastSegText = '';
+    let lastPhraseIdx = -2;
+    let lastSampleAt = 0;
+
+    const tick = (now: number) => {
+      // Throttle DOM writes calmly (~20 Hz) — zero per-frame React state updates.
+      if (now - lastSampleAt >= 48) {
+        lastSampleAt = now;
+        const snap = clockRef.current.snapshot();
+        const seg = snap.segment;
+        const segIdx = seg ? seg.index : -1;
+        const text = seg ? seg.displayText : fallbackText;
+        if (segIdx !== lastSegIdx || text !== lastSegText) {
+          lastSegIdx = segIdx;
+          lastSegText = text;
+          lastPhraseIdx = -2;
+          setSegKey({
+            index: segIdx,
+            text,
+            phrases: seg && seg.phrases.length > 0 ? seg.phrases.map((p) => p.text) : [text],
+          });
         }
-        raf = requestAnimationFrame(tick);
-      };
+        const phraseIdx = highlightOn && snap.phraseIndex >= 0 ? snap.phraseIndex : -1;
+        if (phraseIdx !== lastPhraseIdx) {
+          lastPhraseIdx = phraseIdx;
+          containerRef.current?.setAttribute('data-active-phrase', String(phraseIdx));
+          containerRef.current?.setAttribute('data-segment-index', String(segIdx));
+          phraseElsRef.current.forEach((el, i) => {
+            if (!el) return;
+            if (i === phraseIdx) el.classList.add('cp-phrase-active');
+            else el.classList.remove('cp-phrase-active');
+          });
+        }
+      }
       raf = requestAnimationFrame(tick);
-      return () => cancelAnimationFrame(raf);
-    }
-    // Muted / caption-only / reduced motion: reading-time advance,
-    // last page holds. Reduced motion = instant swap (no fade class).
-    let timer = 0;
-    let idx = 0;
-    const advance = () => {
-      if (idx >= pages.length - 1) return;
-      timer = window.setTimeout(
-        () => {
-          idx += 1;
-          setCurrent(idx);
-          advance();
-        },
-        Math.min(5000, Math.max(1400, 700 + 55 * pages[idx].length)),
-      );
     };
-    advance();
-    return () => window.clearTimeout(timer);
-  }, [speaking, reducedMotion, pages, progressRef]);
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [clockRef, fallbackText, highlightOn]);
+
   return (
-    <span key={current} className={reducedMotion ? undefined : 'cp-enter'}>
-      {pages[Math.min(current, pages.length - 1)]}
+    <span
+      ref={containerRef}
+      data-segment-index={segKey.index}
+      data-active-phrase="-1"
+      className={reducedMotion ? undefined : 'cp-enter'}
+    >
+      {segKey.phrases.map((phrase, i) => (
+        <span key={`${segKey.index}-${i}`}>
+          {i > 0 ? ' ' : ''}
+          <span
+            ref={(el) => {
+              phraseElsRef.current[i] = el;
+            }}
+            className={highlightOn ? 'cp-phrase' : undefined}
+          >
+            {phrase}
+          </span>
+        </span>
+      ))}
     </span>
   );
 }
@@ -1133,6 +1125,24 @@ export default function CompanionPrototype({
 
   const mouthRef = useRef(0);
   const progressRef = useRef<number | null>(null);
+  const segmentProgressRef = useRef<number | null>(null);
+  const audioProgressRef = useRef<number | null>(null);
+  const driftMsRef = useRef(0);
+  const timelineClockRef = useRef<SpeechTimelineClock>(
+    createSpeechTimelineClock(),
+  );
+  const [speechPaused, setSpeechPaused] = useState(false);
+  const [activeSpokenText, setActiveSpokenText] = useState<string | undefined>(
+    undefined,
+  );
+  const [activeExpressionState, setActiveExpressionState] =
+    useState<CompanionExpressionState>('idle');
+  const debugMode = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('companionDebug') === '1',
+    [],
+  );
   const speechRef = useRef<SpeechHandle | null>(null);
   const sentenceQueueRef = useRef<SentenceQueue | null>(null);
   const latencyRef = useRef<LatencyTrace | null>(null);
@@ -1193,11 +1203,98 @@ export default function CompanionPrototype({
     speechRef.current?.stop();
     speechRef.current = null;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    timelineClockRef.current.stop();
     mouthRef.current = 0;
     progressRef.current = null;
+    segmentProgressRef.current = null;
+    audioProgressRef.current = null;
+    driftMsRef.current = 0;
+    setSpeechPaused(false);
     setSpeaking(false);
+    setActiveSpokenText(undefined);
     setSpeechStartedAt(undefined);
   }, []);
+
+  const togglePauseSpeech = useCallback(() => {
+    const snap = timelineClockRef.current.snapshot();
+    if (snap.status === 'playing') {
+      timelineClockRef.current.pause();
+      speechRef.current?.pause?.();
+      mouthRef.current = 0;
+      setSpeechPaused(true);
+    } else if (snap.status === 'paused') {
+      timelineClockRef.current.resume();
+      speechRef.current?.resume?.();
+      setSpeechPaused(false);
+    }
+  }, []);
+
+  // Keep shared timeline flags locked to live companion state.
+  useEffect(() => {
+    timelineClockRef.current.setFlags({
+      muted: prefs.muted,
+      captionOnly: prefs.muted || !prefs.captionsOn,
+      loading: thinking,
+      crisisPopup: crisisActive,
+      offline: !online,
+      error: Boolean(notice?.kind === 'voice'),
+      listening,
+      thinking,
+    });
+    if (prefs.muted || crisisActive) {
+      mouthRef.current = 0;
+    }
+    if (!speaking && !speechPaused) {
+      const nextIdle = resolveIdleExpression({
+        crisisPopup: crisisActive,
+        offline: !online,
+        error: Boolean(notice?.kind === 'voice'),
+        listening,
+        thinking,
+      });
+      setActiveExpressionState((prev) => (prev === nextIdle ? prev : nextIdle));
+    }
+  }, [
+    prefs.muted,
+    prefs.captionsOn,
+    thinking,
+    crisisActive,
+    online,
+    notice,
+    listening,
+    speaking,
+    speechPaused,
+  ]);
+
+  // Single clock driver: updates segmentProgressRef + gates mouth on pauses,
+  // and updates React only on discrete segment/expression boundary changes.
+  useEffect(() => {
+    if (!speaking) return;
+    let raf = 0;
+    let lastSpoken = '';
+    let lastExpr: CompanionExpressionState | '' = '';
+    const tick = () => {
+      const snap = timelineClockRef.current.snapshot();
+      segmentProgressRef.current = snap.mouthAllowed
+        ? snap.segmentProgress
+        : snap.status === 'paused'
+          ? snap.segmentProgress
+          : null;
+      if (!snap.mouthAllowed) mouthRef.current = 0;
+      const segSpoken = snap.segment?.spokenText ?? '';
+      if (segSpoken && segSpoken !== lastSpoken) {
+        lastSpoken = segSpoken;
+        setActiveSpokenText(segSpoken);
+      }
+      if (snap.expressionState !== lastExpr) {
+        lastExpr = snap.expressionState;
+        setActiveExpressionState(snap.expressionState);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [speaking]);
 
   const recGenRef = useRef(0);
   const interimRef = useRef('');
@@ -1543,10 +1640,26 @@ export default function CompanionPrototype({
       if (!choice) return;
       stopMic(); // zero overlap: TTS stops mic
       stopSpeech();
+      const line = fixedLineText(kind, language, choice);
       captionSourceRef.current = { kind: 'fixed', line: kind };
-      setCaption(fixedLineText(kind, language, choice));
+      setCaption(line);
       setExpression(kind === 'greeting' ? 'smile' : 'concerned');
       setNoticeState(null);
+      timelineClockRef.current.start(
+        buildSpeechTimeline({
+          displayText: line,
+          spokenText: line,
+          lang: language,
+          pace:
+            kind === 'greeting'
+              ? 'greeting'
+              : kind === 'panic-guide'
+                ? 'panic-guide'
+                : 'crisis',
+          mode: kind,
+          crisisActive: kind === 'crisis',
+        }),
+      );
       // Only the greeting is replayable; crisis/guide lines clear
       // any earlier reply so they can never be replayed online.
       setLastReplay(
@@ -1559,19 +1672,37 @@ export default function CompanionPrototype({
       if ((opts.lowData ?? prefs.lowData) && kind !== 'crisis') return;
       speechRef.current = playFixedLine(choice, language, kind, {
         onAmplitude: (v) => {
-          mouthRef.current = v;
+          mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+            ? v
+            : 0;
         },
-        onProgress: (p) => {
+        onProgress: (p, durMs) => {
           progressRef.current = p;
+          audioProgressRef.current = p;
+          const before = timelineClockRef.current.snapshot();
+          timelineClockRef.current.syncAudioProgress(p, durMs);
+          if (before.totalDurationMs > 0) {
+            driftMsRef.current = Math.round(
+              before.elapsedMs - p * before.totalDurationMs,
+            );
+          }
         },
         onStart: () => {
           progressRef.current = 0;
+          audioProgressRef.current = 0;
+          setSpeechPaused(false);
           setSpeechStartedAt(performance.now());
           setSpeaking(true);
         },
         onEnd: () => {
+          timelineClockRef.current.end();
           progressRef.current = null;
+          segmentProgressRef.current = null;
+          audioProgressRef.current = null;
+          mouthRef.current = 0;
+          setSpeechPaused(false);
           setSpeaking(false);
+          setActiveSpokenText(undefined);
           setSpeechStartedAt(undefined);
         },
         onError: () =>
@@ -1639,6 +1770,17 @@ export default function CompanionPrototype({
       // twin spoken (never Roman to TTS, never BN caption for Roman).
       setCaption(displayText ?? text);
       setNoticeState(null);
+      timelineClockRef.current.start(
+        buildSpeechTimeline({
+          displayText: displayText ?? text,
+          spokenText: text,
+          lang: speakLang,
+          pace,
+          emotion: turnEmotion,
+          mode: turnEmotion === 'calm-guide' ? 'panic-guide' : undefined,
+          crisisActive: pace === 'crisis',
+        }),
+      );
       // Record the exact words before the mute check so turning
       // voice on later replays this reply. Crisis pace (incl.
       // gentle-boundary) is never online-allowed on replay.
@@ -1659,19 +1801,37 @@ export default function CompanionPrototype({
         speakLang,
         {
           onAmplitude: (v) => {
-            mouthRef.current = v;
+            mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+              ? v
+              : 0;
           },
-          onProgress: (p) => {
+          onProgress: (p, durMs) => {
             progressRef.current = p;
+            audioProgressRef.current = p;
+            const before = timelineClockRef.current.snapshot();
+            timelineClockRef.current.syncAudioProgress(p, durMs);
+            if (before.totalDurationMs > 0) {
+              driftMsRef.current = Math.round(
+                before.elapsedMs - p * before.totalDurationMs,
+              );
+            }
           },
           onStart: () => {
             progressRef.current = 0;
+            audioProgressRef.current = 0;
+            setSpeechPaused(false);
             setSpeechStartedAt(performance.now());
             setSpeaking(true);
           },
           onEnd: () => {
+            timelineClockRef.current.end();
             progressRef.current = null;
+            segmentProgressRef.current = null;
+            audioProgressRef.current = null;
+            mouthRef.current = 0;
+            setSpeechPaused(false);
             setSpeaking(false);
+            setActiveSpokenText(undefined);
             setSpeechStartedAt(undefined);
           },
           onError: () =>
@@ -1753,12 +1913,43 @@ export default function CompanionPrototype({
               ? 'gentle'
               : 'normal'
         : 'normal';
+      let activeHandle: SpeechHandle | null = null;
+      let streamStarted = false;
+      let streamSpeakIdx = -1;
+      const seenSentences: string[] = [];
       const queue = createSentenceQueue({
         speak: (sentence, done) => {
+          streamSpeakIdx += 1;
+          const segIdx = streamSpeakIdx;
           captionSourceRef.current = { kind: 'text' };
           setCaption(sentence);
           setThinking(false);
+          const speakLang = /[\u0980-\u09FF]/.test(sentence) ? 'bn' : language;
+          if (!streamStarted) {
+            streamStarted = true;
+            timelineClockRef.current.start(
+              buildSpeechTimeline({
+                displayText: sentence,
+                spokenText: sentence,
+                lang: speakLang,
+                pace,
+                emotion: meta?.emotion,
+                mode: meta?.mode,
+              }),
+            );
+          } else {
+            const tl = timelineClockRef.current.getTimeline();
+            if (!tl || segIdx >= tl.segments.length) {
+              timelineClockRef.current.append(sentence, {
+                spokenText: sentence,
+                emotion: meta?.emotion,
+                mode: meta?.mode,
+              });
+            }
+            timelineClockRef.current.seekToSegment(segIdx);
+          }
           if (prefs.muted) {
+            activeHandle = null;
             // Caption-only: hold each sentence long enough to read.
             const timer = window.setTimeout(
               done,
@@ -1766,26 +1957,49 @@ export default function CompanionPrototype({
             );
             return () => window.clearTimeout(timer);
           }
-          const speakLang = /[\u0980-\u09FF]/.test(sentence) ? 'bn' : language;
           const { handle } = speakDynamic(
             sentence,
             choice,
             speakLang,
             {
               onAmplitude: (v) => {
-                mouthRef.current = v;
+                mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+                  ? v
+                  : 0;
               },
-              onProgress: (p) => {
+              onProgress: (p, durMs) => {
                 progressRef.current = p;
+                const before = timelineClockRef.current.snapshot();
+                timelineClockRef.current.syncSegmentProgress(segIdx, p, durMs);
+                const after = timelineClockRef.current.snapshot();
+                audioProgressRef.current =
+                  after.totalDurationMs > 0
+                    ? after.elapsedMs / after.totalDurationMs
+                    : p;
+                if (before.segment && after.segment) {
+                  const segDur = Math.max(1, after.segment.endMs - after.segment.startMs);
+                  driftMsRef.current = Math.round(
+                    before.elapsedMs - (after.segment.startMs + p * segDur),
+                  );
+                }
               },
               onStart: () => {
                 progressRef.current = 0;
+                const after = timelineClockRef.current.snapshot();
+                audioProgressRef.current =
+                  after.totalDurationMs > 0
+                    ? after.elapsedMs / after.totalDurationMs
+                    : 0;
+                setSpeechPaused(false);
                 setSpeechStartedAt(performance.now());
                 setSpeaking(true);
                 latencyRef.current?.mark('voice-start');
                 latencyRef.current?.mark('lips');
               },
-              onEnd: done,
+              onEnd: () => {
+                activeHandle = null;
+                done();
+              },
               onError: () =>
                 setNoticePair(
                   'The voice could not play this reply. The caption above has the same words, and you can keep typing or talking.',
@@ -1816,15 +2030,38 @@ export default function CompanionPrototype({
               allowOnlineVoice: prefs.onlineVoice,
             },
           );
-          return handle.stop;
+          activeHandle = handle;
+          return () => {
+            activeHandle = null;
+            handle.stop();
+          };
         },
-        onSentence: () => {
+        onSentence: (sentence) => {
           setThinking(false);
           latencyRef.current?.mark('first-sentence');
+          // Append streaming sentences to the active timeline immediately
+          // so segment timing stays visible without resetting segment 0.
+          if (streamStarted && !seenSentences.includes(sentence)) {
+            seenSentences.push(sentence);
+            timelineClockRef.current.append(sentence, {
+              spokenText: sentence,
+              emotion: meta?.emotion,
+              mode: meta?.mode,
+            });
+          } else if (!seenSentences.includes(sentence)) {
+            seenSentences.push(sentence);
+          }
         },
         onIdle: () => {
+          activeHandle = null;
+          timelineClockRef.current.end();
           progressRef.current = null;
+          segmentProgressRef.current = null;
+          audioProgressRef.current = null;
+          mouthRef.current = 0;
+          setSpeechPaused(false);
           setSpeaking(false);
+          setActiveSpokenText(undefined);
           setSpeechStartedAt(undefined);
           if (sentenceQueueRef.current === queue) {
             sentenceQueueRef.current = null;
@@ -1835,7 +2072,11 @@ export default function CompanionPrototype({
         },
       });
       sentenceQueueRef.current = queue;
-      speechRef.current = { stop: () => queue.stop() };
+      speechRef.current = {
+        stop: () => queue.stop(),
+        pause: () => activeHandle?.pause?.(),
+        resume: () => activeHandle?.resume?.(),
+      };
       return queue;
     },
     [
@@ -1882,6 +2123,16 @@ export default function CompanionPrototype({
       if (kind === 'medical' && medicalReply) {
         captionSourceRef.current = { kind: 'text' };
         setCaption(displayReply ?? medicalReply);
+        timelineClockRef.current.start(
+          buildSpeechTimeline({
+            displayText: displayReply ?? medicalReply,
+            spokenText: medicalReply,
+            lang: /[\u0980-\u09FF]/.test(medicalReply) ? 'bn' : language,
+            pace: 'crisis',
+            mode: 'medical',
+            crisisActive: true,
+          }),
+        );
         if (!prefs.muted) {
           const { outcome, handle } = speakDynamic(
             medicalReply,
@@ -1889,19 +2140,31 @@ export default function CompanionPrototype({
             /[\u0980-\u09FF]/.test(medicalReply) ? 'bn' : language,
             {
               onAmplitude: (v) => {
-                mouthRef.current = v;
+                mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+                  ? v
+                  : 0;
               },
-              onProgress: (p) => {
+              onProgress: (p, durMs) => {
                 progressRef.current = p;
+                audioProgressRef.current = p;
+                timelineClockRef.current.syncAudioProgress(p, durMs);
               },
               onStart: () => {
                 progressRef.current = 0;
+                audioProgressRef.current = 0;
+                setSpeechPaused(false);
                 setSpeechStartedAt(performance.now());
                 setSpeaking(true);
               },
               onEnd: () => {
+                timelineClockRef.current.end();
                 progressRef.current = null;
+                segmentProgressRef.current = null;
+                audioProgressRef.current = null;
+                mouthRef.current = 0;
+                setSpeechPaused(false);
                 setSpeaking(false);
+                setActiveSpokenText(undefined);
                 setSpeechStartedAt(undefined);
               },
               onError: () =>
@@ -1923,8 +2186,19 @@ export default function CompanionPrototype({
         }
         return;
       }
+      const crisisText = displayReply ?? fixedLineText('crisis', language, choice);
       captionSourceRef.current = { kind: 'fixed', line: 'crisis' };
-      setCaption(displayReply ?? fixedLineText('crisis', language, choice));
+      setCaption(crisisText);
+      timelineClockRef.current.start(
+        buildSpeechTimeline({
+          displayText: crisisText,
+          spokenText: crisisText,
+          lang: displayReply ? 'bn' : language,
+          pace: 'crisis',
+          mode: 'crisis',
+          crisisActive: true,
+        }),
+      );
       if (!prefs.muted) {
         speechRef.current = playFixedLine(
           choice,
@@ -1932,19 +2206,31 @@ export default function CompanionPrototype({
           'crisis',
           {
             onAmplitude: (v) => {
-              mouthRef.current = v;
+              mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+                ? v
+                : 0;
             },
-            onProgress: (p) => {
+            onProgress: (p, durMs) => {
               progressRef.current = p;
+              audioProgressRef.current = p;
+              timelineClockRef.current.syncAudioProgress(p, durMs);
             },
             onStart: () => {
               progressRef.current = 0;
+              audioProgressRef.current = 0;
+              setSpeechPaused(false);
               setSpeechStartedAt(performance.now());
               setSpeaking(true);
             },
             onEnd: () => {
+              timelineClockRef.current.end();
               progressRef.current = null;
+              segmentProgressRef.current = null;
+              audioProgressRef.current = null;
+              mouthRef.current = 0;
+              setSpeechPaused(false);
               setSpeaking(false);
+              setActiveSpokenText(undefined);
               setSpeechStartedAt(undefined);
             },
             onError: () =>
@@ -3231,7 +3517,7 @@ export default function CompanionPrototype({
 
   return (
     <main
-      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${chatScrolled && !kbOpen && !showControls && !crisisActive ? 'cp-scrolled' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
+      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${chatScrolled && !kbOpen && !showControls && !crisisActive ? 'cp-scrolled' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${listening ? 'cp-listening-on' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
     >
       <style>{THEME_CSS}</style>
       {/* Ambient room: blurred/darkened portrait extension fills every
@@ -3284,9 +3570,17 @@ export default function CompanionPrototype({
                       emotion === 'concerned' ||
                       emotion === 'gentle-boundary'
                         ? 'concerned'
-                        : expression
+                        : activeExpressionState !== 'idle'
+                          ? toAvatarExpression(activeExpressionState)
+                          : expression
                     }
-                    state={speaking ? 'speaking' : 'idle'}
+                    state={
+                      speaking && !speechPaused && !crisisActive
+                        ? 'speaking'
+                        : 'idle'
+                    }
+                    paused={speechPaused}
+                    expressionState={activeExpressionState}
                     mouthRef={mouthRef}
                     reducedMotion={prefs.reducedMotion}
                     lowData={prefs.lowData}
@@ -3297,9 +3591,13 @@ export default function CompanionPrototype({
                     fit="cover"
                     thinking={thinking}
                     interrupted={interrupted}
-                    spokenText={speaking ? caption : undefined}
-                    speechStartedAt={speechStartedAt}
-                    progressRef={progressRef}
+                    spokenText={
+                      speaking && !speechPaused && !crisisActive
+                        ? activeSpokenText ?? caption
+                        : undefined
+                    }
+                    speechStartedAt={crisisActive ? undefined : speechStartedAt}
+                    progressRef={crisisActive ? undefined : segmentProgressRef}
                     ariaLabel={tr(
                       `${name}, AI companion portrait`,
                       `${name}, এআই সঙ্গীর ছবি`,
@@ -3316,9 +3614,15 @@ export default function CompanionPrototype({
                     emotion === 'concerned' ||
                     emotion === 'gentle-boundary'
                       ? 'concerned'
-                      : expression
+                      : activeExpressionState !== 'idle'
+                        ? toAvatarExpression(activeExpressionState)
+                        : expression
                   }
-                  state={speaking ? 'speaking' : 'idle'}
+                  state={
+                    speaking && !speechPaused && !crisisActive
+                      ? 'speaking'
+                      : 'idle'
+                  }
                   mouthRef={mouthRef}
                   reducedMotion={prefs.reducedMotion}
                   lowData={prefs.lowData}
@@ -3331,9 +3635,13 @@ export default function CompanionPrototype({
                   interrupted={interrupted}
                   onReady3D={() => setAvatar3dStatus('ready')}
                   onError3D={() => setAvatar3dStatus('error')}
-                  spokenText={speaking ? caption : undefined}
-                  speechStartedAt={speechStartedAt}
-                  progressRef={progressRef}
+                  spokenText={
+                    speaking && !speechPaused && !crisisActive
+                      ? activeSpokenText ?? caption
+                      : undefined
+                  }
+                  speechStartedAt={crisisActive ? undefined : speechStartedAt}
+                  progressRef={crisisActive ? undefined : segmentProgressRef}
                   ariaLabel={tr(
                     `${name}, AI companion portrait`,
                     `${name}, এআই সঙ্গীর ছবি`,
@@ -3349,9 +3657,17 @@ export default function CompanionPrototype({
                   emotion === 'concerned' ||
                   emotion === 'gentle-boundary'
                     ? 'concerned'
-                    : expression
+                    : activeExpressionState !== 'idle'
+                      ? toAvatarExpression(activeExpressionState)
+                      : expression
                 }
-                state={speaking ? 'speaking' : 'idle'}
+                state={
+                  speaking && !speechPaused && !crisisActive
+                    ? 'speaking'
+                    : 'idle'
+                }
+                paused={speechPaused}
+                expressionState={activeExpressionState}
                 mouthRef={mouthRef}
                 reducedMotion={prefs.reducedMotion}
                 lowData={prefs.lowData}
@@ -3362,9 +3678,13 @@ export default function CompanionPrototype({
                 fit="cover"
                 thinking={thinking}
                 interrupted={interrupted}
-                spokenText={speaking ? caption : undefined}
-                speechStartedAt={speechStartedAt}
-                progressRef={progressRef}
+                spokenText={
+                  speaking && !speechPaused && !crisisActive
+                    ? activeSpokenText ?? caption
+                    : undefined
+                }
+                speechStartedAt={crisisActive ? undefined : speechStartedAt}
+                progressRef={crisisActive ? undefined : segmentProgressRef}
                 ariaLabel={tr(
                   `${name}, AI companion portrait`,
                   `${name}, এআই সঙ্গীর ছবি`,
@@ -3372,6 +3692,17 @@ export default function CompanionPrototype({
               />
             )}
           </div>
+          {debugMode && (
+            <Suspense fallback={null}>
+              <CompanionDebugOverlay
+                clockRef={timelineClockRef}
+                mouthRef={mouthRef}
+                audioProgressRef={audioProgressRef}
+                driftMsRef={driftMsRef}
+                avatarRootRef={stageRef}
+              />
+            </Suspense>
+          )}
 
           {/* Quiet top bar: back · name + AI pill · language · controls.
             The single 999 + Kaan cluster lives bottom-left (desktop)
@@ -3512,13 +3843,47 @@ export default function CompanionPrototype({
                   <button
                     type="button"
                     className="cp-toggle"
-                    aria-pressed={true}
-                    disabled
+                    aria-pressed={prefs.captionsOn}
+                    onClick={() => updatePrefs({ captionsOn: !prefs.captionsOn })}
                   >
                     <span>
-                      {tr('Captions · always on', 'ক্যাপশন · সবসময় চালু')}
+                      {tr('Subtitles (captions)', 'সাবটাইটেল (ক্যাপশন)')}
                     </span>
-                    {statePill(true)}
+                    {statePill(prefs.captionsOn)}
+                  </button>
+                  <button
+                    type="button"
+                    className="cp-toggle"
+                    aria-pressed={prefs.captionSize === 'large'}
+                    onClick={() =>
+                      updatePrefs({
+                        captionSize:
+                          prefs.captionSize === 'large' ? 'normal' : 'large',
+                      })
+                    }
+                  >
+                    <span>
+                      {prefs.captionSize === 'large'
+                        ? tr('Subtitle size: Large', 'সাবটাইটেলের আকার: বড়')
+                        : tr('Subtitle size: Normal', 'সাবটাইটেলের আকার: সাধারণ')}
+                    </span>
+                    {statePill(prefs.captionSize === 'large')}
+                  </button>
+                  <button
+                    type="button"
+                    className="cp-toggle"
+                    aria-pressed={prefs.captionHighlight}
+                    onClick={() =>
+                      updatePrefs({ captionHighlight: !prefs.captionHighlight })
+                    }
+                  >
+                    <span>
+                      {tr(
+                        'Highlight spoken phrase',
+                        'বলা অংশ হাইলাইট করুন',
+                      )}
+                    </span>
+                    {statePill(prefs.captionHighlight)}
                   </button>
                   <button
                     type="button"
@@ -4283,22 +4648,26 @@ export default function CompanionPrototype({
                 <p
                   role="status"
                   lang={isRomanBangla(interim) ? 'bn-Latn' : language}
-                  className="cp-caption-glass max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm italic leading-relaxed text-white/90"
+                  className="cp-caption-glass hidden max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm italic leading-relaxed text-white/90 lg:block"
                 >
                   {tr('You: ', 'আপনি: ')}
                   {interim}
                 </p>
               )}
-              {caption && !listening && speaking && (
-                <div className="cp-caption-card cp-caption-glass w-[min(560px,100%)] rounded-full px-5 py-2.5 text-center lg:rounded-[28px] lg:px-7 lg:py-4">
+              {prefs.captionsOn && caption && !listening && speaking && (
+                <div
+                  className={`cp-caption-card cp-caption-glass w-[min(560px,100%)] rounded-full px-5 py-2.5 text-center lg:rounded-[28px] lg:px-7 lg:py-4 ${
+                    prefs.captionSize === 'large' ? 'cp-caption-large' : ''
+                  }`}
+                >
                   <p
                     lang={isRomanBangla(caption) ? 'bn-Latn' : language}
                     className="cp-caption-text text-white"
                   >
                     <StreamingCaption
-                      text={caption}
-                      speaking={speaking}
-                      progressRef={progressRef}
+                      fallbackText={caption}
+                      clockRef={timelineClockRef}
+                      highlightOn={prefs.captionHighlight}
                       reducedMotion={prefs.reducedMotion}
                     />
                   </p>
@@ -4306,10 +4675,22 @@ export default function CompanionPrototype({
               )}
               {(speaking || thinking) && (
                 <div className="cp-barge-in pointer-events-auto flex items-center justify-center gap-2">
+                  {speaking && (
+                    <button
+                      type="button"
+                      onClick={togglePauseSpeech}
+                      aria-pressed={speechPaused}
+                      className="min-h-[48px] min-w-[88px] rounded-full border border-white/45 bg-black/60 px-4 text-sm font-semibold text-white backdrop-blur"
+                    >
+                      {speechPaused
+                        ? tr('Resume', 'চালিয়ে যান')
+                        : tr('Pause', 'বিরতি')}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={interruptTurn}
-                    className="min-h-[48px] min-w-[112px] rounded-full bg-[#e8f2e7] px-6 text-sm font-extrabold text-[#12332e] shadow-lg"
+                    className="min-h-[48px] min-w-[96px] rounded-full bg-[#e8f2e7] px-5 text-sm font-extrabold text-[#12332e] shadow-lg"
                   >
                     {tr('Stop', 'থামান')}
                   </button>

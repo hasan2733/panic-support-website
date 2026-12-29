@@ -1062,6 +1062,10 @@ export function fixedLineText(
 
 export interface SpeechHandle {
   stop: () => void;
+  /** Pause active playback and freeze mouth/progress (optional; no-op if ended). */
+  pause?: () => void;
+  /** Resume a paused utterance from the same point. */
+  resume?: () => void;
   /**
    * Duck/restore volume for barge-in candidate speech. Audio-
    * element routes (MP3/Google/proxy) honour it; device TTS
@@ -1306,6 +1310,7 @@ export function playAudioUrl(
       options.preservePitch;
   }
   let stopped = false;
+  let paused = false;
   let raf = 0;
   let ctx: AudioContext | null = null;
   let rhythmTimer: number | null = null;
@@ -1347,6 +1352,7 @@ export function playAudioUrl(
   const rhythm = () => {
     const t0 = Date.now();
     rhythmTimer = window.setInterval(() => {
+      if (paused || stopped) return;
       const t = (Date.now() - t0) / 1000;
       const env =
         0.12 +
@@ -1404,15 +1410,17 @@ export function playAudioUrl(
       const data = new Uint8Array(analyser.fftSize);
       const tick = () => {
         if (stopped) return;
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (const v of data) {
-          const d = (v - 128) / 128;
-          sum += d * d;
+        if (!paused) {
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (const v of data) {
+            const d = (v - 128) / 128;
+            sum += d * d;
+          }
+          const rms = Math.sqrt(sum / data.length);
+          callbacks.onAmplitude?.(Math.min(1, Math.max(0, (rms - 0.015) * 9)));
+          reportAudioProgress();
         }
-        const rms = Math.sqrt(sum / data.length);
-        callbacks.onAmplitude?.(Math.min(1, Math.max(0, (rms - 0.015) * 9)));
-        reportAudioProgress();
         raf = requestAnimationFrame(tick);
       };
       tick();
@@ -1429,9 +1437,21 @@ export function playAudioUrl(
     stop: () => {
       if (stopped) return;
       stopped = true;
+      paused = false;
       audio.pause();
       audio.removeAttribute('src');
       cleanup();
+    },
+    pause: () => {
+      if (stopped || paused) return;
+      paused = true;
+      audio.pause();
+      callbacks.onAmplitude?.(0);
+    },
+    resume: () => {
+      if (stopped || !paused) return;
+      paused = false;
+      void audio.play()?.catch(fail);
     },
     setVolume: (volume) => {
       audio.volume = Math.min(1, Math.max(0, volume));
@@ -1473,7 +1493,9 @@ export function speakDynamic(
   );
   const totalChars = Math.max(1, chunks.join(' ').length);
   let stopped = false;
+  let paused = false;
   let started = false;
+  let pendingPauseNext: (() => void) | null = null;
   let activeStop: (() => void) | null = null;
   let mouthTimer: number | null = null;
   let resumeTimer: number | null = null;
@@ -1523,6 +1545,8 @@ export function speakDynamic(
     stop: () => {
       if (stopped) return;
       stopped = true;
+      paused = false;
+      pendingPauseNext = null;
       clearTimers();
       abort?.abort();
       if (preloaded) {
@@ -1533,6 +1557,28 @@ export function speakDynamic(
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
       callbacks.onAmplitude?.(0);
       callbacks.onProgress?.(1);
+    },
+    pause: () => {
+      if (stopped || paused) return;
+      paused = true;
+      if (pauseTimer !== null) {
+        window.clearTimeout(pauseTimer);
+        pauseTimer = null;
+      }
+      if (activeInner?.pause) activeInner.pause();
+      else if ('speechSynthesis' in window) window.speechSynthesis.pause?.();
+      callbacks.onAmplitude?.(0);
+    },
+    resume: () => {
+      if (stopped || !paused) return;
+      paused = false;
+      if (activeInner?.resume) activeInner.resume();
+      else if ('speechSynthesis' in window) window.speechSynthesis.resume?.();
+      if (pendingPauseNext) {
+        const next = pendingPauseNext;
+        pendingPauseNext = null;
+        next();
+      }
     },
     // Duck audio-element routes; device TTS is a no-op (volume
     // is fixed at speak()) and confirmed barge-in cancels it.
@@ -1587,9 +1633,20 @@ export function speakDynamic(
       }
       // Natural breath pause between sentences; mouth closes gently.
       callbacks.onAmplitude?.(0);
+      const next = () => {
+        if (!stopped && !paused) speakChunk();
+      };
+      if (paused) {
+        pendingPauseNext = next;
+        return;
+      }
       pauseTimer = window.setTimeout(() => {
         pauseTimer = null;
-        if (!stopped) speakChunk();
+        if (paused) {
+          pendingPauseNext = next;
+          return;
+        }
+        next();
       }, SPEECH_CHUNK_PAUSE_MS[pace]);
     };
 
@@ -1686,7 +1743,7 @@ export function speakDynamic(
           const t0 = now;
           clearTimers();
           mouthTimer = window.setInterval(() => {
-            if (settled || stopped) return;
+            if (settled || stopped || paused) return;
             const now = Date.now();
             const t = (now - t0) / 1000;
             const rhythm =
