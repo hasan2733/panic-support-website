@@ -406,6 +406,11 @@ export function HospitalMap({
       directions.target = '_blank';
       directions.rel = 'noopener noreferrer';
       directions.textContent = labelRef.current.tr('Directions', 'দিকনির্দেশ');
+      // Same sr-only new-tab announcement as the React links (#485).
+      const newTabHint = document.createElement('span');
+      newTabHint.className = 'sr-only';
+      newTabHint.textContent = ` ${labelRef.current.tr('(opens in a new tab)', '(নতুন ট্যাবে খুলবে)')}`;
+      directions.append(newTabHint);
       actions.append(directions);
       if (hospital.phone) {
         const call = document.createElement('a');
