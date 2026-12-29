@@ -104,14 +104,14 @@ export function AdminAuditTab({
             <Card key={entry.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-glow-300">
+                  <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-xs font-semibold text-glow-300">
                     {entry.action}
                   </span>
-                  <span className="rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-400">
+                  <span className="rounded-full border border-night-700 px-2 py-0.5 text-xs text-mist-400">
                     {entry.actorRole}
                   </span>
                   {entry.version ? (
-                    <span className="rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-400">
+                    <span className="rounded-full border border-night-700 px-2 py-0.5 text-xs text-mist-400">
                       v{entry.version}
                     </span>
                   ) : null}

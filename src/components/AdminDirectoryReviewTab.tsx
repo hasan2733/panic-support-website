@@ -319,10 +319,10 @@ export function AdminDirectoryReviewTab({
             <Card key={rev.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-glow-300">
+                  <span className="rounded-full border border-glow-400/35 bg-glow-500/15 px-2.5 py-0.5 text-xs font-semibold uppercase text-glow-300">
                     {rev.entryKind} · {rev.reason}
                   </span>
-                  <span className="rounded-full border border-night-700 px-2 py-0.5 text-[11px] text-mist-300">
+                  <span className="rounded-full border border-night-700 px-2 py-0.5 text-xs text-mist-300">
                     {rev.status}
                   </span>
                 </div>
@@ -441,11 +441,11 @@ export function AdminDirectoryReviewTab({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-full border border-night-700 px-2 py-0.5 text-[10px] uppercase text-mist-400">
+                    <span className="rounded-full border border-night-700 px-2 py-0.5 text-xs uppercase text-mist-400">
                       {record.entryKind}
                     </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                         record.stale
                           ? 'border border-rosesoft-300/40 bg-rosesoft-300/15 text-rosesoft-300'
                           : 'border border-glow-400/30 bg-glow-500/10 text-glow-300'

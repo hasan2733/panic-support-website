@@ -1000,7 +1000,7 @@ export default function ArticleReader({
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <h3 className="font-semibold text-mist-50">{aiResult.title}</h3>
               <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                   aiResult.isAi
                     ? 'bg-glow-500/25 text-glow-300 ring-1 ring-glow-400/50'
                     : 'bg-night-700/60 text-mist-300 ring-1 ring-night-600/60'

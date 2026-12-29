@@ -1818,7 +1818,7 @@ export default function Settings({
                     type="button"
                     onClick={() => setFontSize(f)}
                     aria-pressed={fontSize === f}
-                    className={`flex items-center gap-3 rounded-xl p-3 text-left transition-all ${
+                    className={`flex items-center gap-3 rounded-xl p-3 text-left transition-colors ${
                       fontSize === f
                         ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
                         : 'border border-night-600/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'

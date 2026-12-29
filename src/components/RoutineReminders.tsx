@@ -412,7 +412,6 @@ export default function RoutineReminders() {
                     'e.g. Morning tablet',
                     'যেমন: সকালের ট্যাবলেট',
                   )}
-                  autoFocus
                 />
               </Field>
               <Field label={tr('Type', 'ধরন')}>

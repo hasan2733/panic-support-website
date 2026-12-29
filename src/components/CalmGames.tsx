@@ -979,7 +979,7 @@ export default function CalmGames({
                         : tr(`Hidden card ${idx + 1}`, `লুকানো কার্ড ${idx + 1}`)
                   }
                   aria-pressed={isOpen}
-                  className={`flex min-h-20 flex-col items-center justify-center rounded-2xl border-2 p-2 transition-all active:scale-95 ${
+                  className={`flex min-h-20 flex-col items-center justify-center rounded-2xl border-2 p-2 transition-[color,background-color,border-color,transform] active:scale-95 ${
                     isDone
                       ? 'border-glow-400 bg-glow-500/25 text-glow-300'
                       : isOpen
@@ -990,7 +990,7 @@ export default function CalmGames({
                   {isOpen ? (
                     <>
                       <IconComp className="h-6 w-6" aria-hidden="true" />
-                      <span className="mt-1 text-[11px] font-semibold">{tr(card.label, card.labelBn)}</span>
+                      <span className="mt-1 text-xs font-semibold">{tr(card.label, card.labelBn)}</span>
                     </>
                   ) : (
                     <span aria-hidden="true" className="text-lg font-medium text-mist-600">•</span>
@@ -1041,7 +1041,7 @@ export default function CalmGames({
                   onClick={() => tapZenTile(idx)}
                   aria-pressed={on}
                   aria-label={tr(`Zen tile ${idx + 1}${on ? ' lit' : ''}`, `জেন টাইল ${idx + 1}${on ? ' জ্বলছে' : ''}`)}
-                  className={`aspect-square min-h-14 rounded-2xl border-2 transition-all duration-200 active:scale-90 ${
+                  className={`aspect-square min-h-14 rounded-2xl border-2 transition-[color,background-color,border-color,transform] duration-200 active:scale-90 ${
                     on
                       ? 'border-glow-400 bg-glow-500/35 shadow-[0_6px_18px_rgba(36,56,43,0.14)]'
                       : echoing
