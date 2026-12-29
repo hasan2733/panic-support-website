@@ -19,6 +19,15 @@ export function toBengaliDigits(value: string | number): string {
   return String(value).replace(/\d/g, (digit) => BN_DIGITS[Number(digit)]);
 }
 
+/**
+ * Bengali digits (০-৯) typed/pasted with a Bangla keyboard become the
+ * same ASCII digits, never silently stripped (#481). Other characters
+ * are left untouched so callers keep their own sanitizing rules.
+ */
+export function fromBengaliDigits(value: string): string {
+  return value.replace(/[০-৯]/g, (digit) => String(BN_DIGITS.indexOf(digit)));
+}
+
 export function formatNumber(
   value: number,
   language: Language,

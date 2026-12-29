@@ -107,6 +107,8 @@ import {
   checkRateLimit,
 } from '../lib/rateLimit';
 import { useLanguage } from '../i18n/LanguageContext';
+import { formatDateTime as formatAppDateTime } from '../i18n/format';
+import type { Language } from '../i18n/LanguageContext';
 import type { ChatMessage, TrustedContact } from '../types';
 import {
   Card,
@@ -135,10 +137,8 @@ import {
 } from './icons';
 import { Call999Pill, KaanPeteRoiPill } from './CrisisPills';
 
-function formatDateTime(ts: number): string {
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString([], {
+function formatDateTime(ts: number, language: Language): string {
+  return formatAppDateTime(ts, language, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -619,7 +619,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
   onCopy: (id: string, text: string) => void;
   onRegenerate?: (text: string) => void;
 }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
   const m = message;
   return (
     <div
@@ -683,7 +683,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
               m.role === 'user' ? 'text-glow-300/70' : 'text-mist-600'
             }`}
           >
-            <span>{formatDateTime(m.timestamp ?? m.createdAt)}</span>
+            <span>{formatDateTime(m.timestamp ?? m.createdAt, language)}</span>
             {m.role === 'user' ? (
               <IconSent className="h-3.5 w-3.5 opacity-70" />
             ) : null}
