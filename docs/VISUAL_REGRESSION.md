@@ -15,8 +15,11 @@ Bangla, night theme and mobile widths before users do.
 - Chromium only. Signed-in screens, the service worker and
   below-the-fold layout are out of scope for this suite
   (the game-history capture scrolls its card into view).
-- Expected runtime in CI: a few minutes including build and
-  Chromium install (browser binaries are cached).
+- Expected runtime in CI: about 5-6 minutes for the visual job
+  (measured 2026-12-29 on PRs #672/#673, including build and
+  cached Chromium install). The same job also runs the
+  companion proof, accessibility and guest panic-smoke suites
+  (`tests/visual/*.suite.ts`), so it is not screenshots alone.
 
 Suite: `tests/visual/visual.suite.ts`, config:
 `playwright.visual.config.ts`, typecheck project:
@@ -98,7 +101,10 @@ data, so the suite seeds everything before the app loads:
 - Each screenshot waits for `document.fonts.ready`, image
   decoding and two animation frames; Playwright additionally
   retries until two consecutive captures are identical.
-  Tolerance is `maxDiffPixelRatio: 0.001` — tighten only with
+  Tolerance is `maxDiffPixelRatio: 0.01` with CI retries,
+  because CI rendering jitters at roughly 0.2% of pixels; a
+  change affecting under 1% of pixels can therefore pass, so
+  review small UI changes by eye as well. Tighten only with
   evidence, and treat tolerance as the last lever, not the first.
 
 ## CI behaviour
