@@ -20,6 +20,17 @@ export const LEARNING_PROGRESS_EVENT = 'psw-learning-progress-changed';
 export const FONT_SCALES = [0.9, 1, 1.15, 1.3] as const;
 export type FontScale = (typeof FONT_SCALES)[number];
 
+/** One missed MCQ question waiting for a gentle review (#483). */
+export interface ReviewDeckItem {
+  /** `fixed:<index>` or the source line — never a round index. */
+  sourceKey: string;
+  lang: 'en' | 'bn';
+  missedAt: number;
+  /** Resurfaces at/after this time (missed + 1 day). */
+  dueAt: number;
+  misses: number;
+}
+
 export interface DocProgress {
   readSectionIds: string[];
   lastSectionId?: string;
@@ -33,8 +44,15 @@ export interface DocProgress {
     correctTotal: number;
     questionsTotal: number;
     lastPlayedAt?: number;
+    /** Missed-question review deck (#483), capped, oldest dropped. */
+    reviewDeck: ReviewDeckItem[];
   };
 }
+
+/** Deck cap per document; beyond it the oldest misses drop off. */
+export const REVIEW_DECK_CAP = 20;
+/** A missed question resurfaces after a day, not immediately. */
+export const REVIEW_DUE_MS = 24 * 60 * 60 * 1000;
 
 export interface LearningProgress {
   version: 1;
@@ -58,6 +76,7 @@ function emptyDoc(now: number): DocProgress {
       bestTotal: 0,
       correctTotal: 0,
       questionsTotal: 0,
+      reviewDeck: [],
     },
   };
 }
@@ -73,7 +92,40 @@ const cleanId = (value: unknown): string | null =>
     ? value
     : null;
 
-/** Validates unknown data (storage, import) into a safe progress object. */
+const cleanDeck = (raw: unknown): ReviewDeckItem[] => {
+  if (!Array.isArray(raw)) return [];
+  const byKey = new Map<string, ReviewDeckItem>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    const sourceKey =
+      typeof e.sourceKey === 'string' && e.sourceKey.length > 0 && e.sourceKey.length <= 1000
+        ? e.sourceKey
+        : null;
+    if (!sourceKey) continue;
+    const lang = e.lang === 'bn' ? 'bn' : 'en';
+    const missedAt = clampInt(e.missedAt, 0, Number.MAX_SAFE_INTEGER);
+    const dueAt = clampInt(e.dueAt, 0, Number.MAX_SAFE_INTEGER);
+    byKey.set(`${lang}:${sourceKey}`, {
+      sourceKey,
+      lang,
+      missedAt,
+      dueAt: dueAt || missedAt + REVIEW_DUE_MS,
+      misses: Math.max(1, clampInt(e.misses, 0, 1000)),
+    });
+  }
+  return [...byKey.values()]
+    .sort((a, b) => a.dueAt - b.dueAt)
+    .slice(-REVIEW_DECK_CAP);
+};
+
+/**
+ * Validates unknown data (storage, import) into a safe progress object.
+ * Migration: progress written before #483 has no `reviewDeck`; it parses
+ * to an empty deck with every other field preserved. The deck rides the
+ * same learningProgress store, so export/import/delete-all/wipe/logout
+ * and signed-in sync cover it exactly like the rest of the store.
+ */
 export function parseLearningProgress(raw: unknown): LearningProgress {
   const out = emptyLearningProgress();
   if (!raw || typeof raw !== 'object') return out;
@@ -117,6 +169,7 @@ export function parseLearningProgress(raw: unknown): LearningProgress {
           Number.isFinite(mcqRaw.lastPlayedAt)
             ? mcqRaw.lastPlayedAt
             : undefined,
+        reviewDeck: cleanDeck(mcqRaw.reviewDeck),
       },
     };
   }
@@ -259,6 +312,7 @@ export function recordMcqResult(
         ...doc,
         updatedAt: now,
         mcq: {
+          ...doc.mcq,
           rounds: doc.mcq.rounds + 1,
           lastScore: safeScore,
           lastTotal: safeTotal,
@@ -271,6 +325,84 @@ export function recordMcqResult(
       },
     },
   };
+}
+
+export interface McqOutcome {
+  sourceKey: string;
+  lang: 'en' | 'bn';
+  correct: boolean;
+}
+
+/**
+ * Fold one finished round's outcomes into the review deck (#483):
+ * a correct answer retires the question; a miss adds/reschedules it
+ * for tomorrow. No streaks, no score pressure — the deck is capped
+ * and the oldest misses drop off first.
+ */
+export function updateReviewDeck(
+  progress: LearningProgress,
+  docId: string,
+  outcomes: readonly McqOutcome[],
+  now = Date.now(),
+): LearningProgress {
+  if (outcomes.length === 0) return progress;
+  const doc = progress.docs[docId] ?? emptyDoc(now);
+  const byKey = new Map(
+    doc.mcq.reviewDeck.map((item) => [`${item.lang}:${item.sourceKey}`, item]),
+  );
+  for (const outcome of outcomes) {
+    if (!outcome.sourceKey) continue;
+    const key = `${outcome.lang}:${outcome.sourceKey}`;
+    if (outcome.correct) {
+      byKey.delete(key);
+    } else {
+      const existing = byKey.get(key);
+      byKey.set(key, {
+        sourceKey: outcome.sourceKey,
+        lang: outcome.lang,
+        missedAt: now,
+        dueAt: now + REVIEW_DUE_MS,
+        misses: (existing?.misses ?? 0) + 1,
+      });
+    }
+  }
+  const reviewDeck = [...byKey.values()]
+    .sort((a, b) => a.dueAt - b.dueAt || a.missedAt - b.missedAt)
+    .slice(-REVIEW_DECK_CAP);
+  return {
+    ...progress,
+    docs: {
+      ...progress.docs,
+      [docId]: {
+        ...doc,
+        updatedAt: now,
+        mcq: { ...doc.mcq, reviewDeck },
+      },
+    },
+  };
+}
+
+/** Deck items due for review now (oldest due first). */
+export function dueReviewItems(
+  progress: LearningProgress,
+  docId: string,
+  now = Date.now(),
+): ReviewDeckItem[] {
+  return (progress.docs[docId]?.mcq.reviewDeck ?? []).filter(
+    (item) => item.dueAt <= now,
+  );
+}
+
+/** Total due review questions across every document (Learn entry). */
+export function dueReviewCount(
+  progress: LearningProgress,
+  now = Date.now(),
+): number {
+  return Object.values(progress.docs).reduce(
+    (sum, doc) =>
+      sum + doc.mcq.reviewDeck.filter((item) => item.dueAt <= now).length,
+    0,
+  );
 }
 
 /** Percent of a document's sections marked read (0–100, rounded). */

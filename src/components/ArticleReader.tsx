@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   estimateSectionTime,
   generateMcqRound,
+  generateReviewQuestion,
   highlightSegments,
   readerHasBangla,
   readerPlainText,
@@ -31,9 +32,11 @@ import {
 } from '../data/learning';
 import {
   docProgressPercent,
+  dueReviewItems,
   loadLearningProgress,
   markSectionRead,
   recordMcqResult,
+  updateReviewDeck,
   saveLearningProgress,
   setLastSection,
   stepFontScale,
@@ -112,6 +115,8 @@ export default function ArticleReader({
   const [answers, setAnswers] = useState<number[]>([]);
   const [score, setScore] = useState(0);
   const [finished, setFinished] = useState(false);
+  /** 'review' = gentle missed-question deck round (#483), not scored into rounds/best. */
+  const [mcqMode, setMcqMode] = useState<'quiz' | 'review'>('quiz');
   const recordedRef = useRef(false);
 
   useEffect(
@@ -386,8 +391,26 @@ export default function ArticleReader({
 
   const startMcq = (round: number) => {
     const roundQuestions = generateMcqRound(doc, { lang: readerLang, round });
+    setMcqMode('quiz');
     setMcqRound(round);
     setQuestions(roundQuestions);
+    setQIndex(0);
+    setSelected(null);
+    setAnswers([]);
+    setScore(0);
+    setFinished(false);
+    recordedRef.current = false;
+  };
+
+  const startReview = () => {
+    const due = dueReviewItems(loadLearningProgress(), doc.id);
+    const reviewQuestions = due
+      .map((item) => generateReviewQuestion(doc, item.sourceKey, item.lang))
+      .filter((q): q is McqQuestion => q !== null)
+      .slice(0, 5);
+    if (reviewQuestions.length === 0) return;
+    setMcqMode('review');
+    setQuestions(reviewQuestions);
     setQIndex(0);
     setSelected(null);
     setAnswers([]);
@@ -412,9 +435,19 @@ export default function ArticleReader({
     }
     if (!recordedRef.current) {
       recordedRef.current = true;
-      updateProgress((p) =>
-        recordMcqResult(p, doc.id, score, questions.length),
-      );
+      const outcomes = questions.map((q, i) => ({
+        sourceKey: q.sourceKey,
+        lang: q.lang,
+        correct: answers[i] === q.correctIndex,
+      }));
+      updateProgress((p) => {
+        const withDeck = updateReviewDeck(p, doc.id, outcomes);
+        // Review rounds retire/reschedule deck items only; they never
+        // inflate rounds/best-score stats.
+        return mcqMode === 'review'
+          ? withDeck
+          : recordMcqResult(withDeck, doc.id, score, questions.length);
+      });
     }
     setFinished(true);
   };
@@ -1071,6 +1104,22 @@ export default function ArticleReader({
                 )}
               </p>
             )}
+            {dueReviewItems(progress, doc.id).length > 0 && (
+              <div className="mb-3">
+                <p className="mb-2 text-sm leading-relaxed text-mist-300">
+                  {tr(
+                    'Some questions from before are ready for a gentle second look — no score, no hurry.',
+                    'আগের কিছু প্রশ্ন আবার শান্তভাবে দেখার জন্য তৈরি — কোনো স্কোর নেই, তাড়া নেই।',
+                  )}
+                </p>
+                <GhostButton onClick={startReview}>
+                  {tr(
+                    `Review ${dueReviewItems(progress, doc.id).length} question(s) you missed`,
+                    `ভুল হওয়া ${dueReviewItems(progress, doc.id).length}টি প্রশ্ন আবার দেখুন`,
+                  )}
+                </GhostButton>
+              </div>
+            )}
             <PrimaryButton onClick={() => startMcq(mcqRound)}>
               {tr('Start quiz', 'কুইজ শুরু করুন')}
             </PrimaryButton>
@@ -1217,11 +1266,24 @@ export default function ArticleReader({
         {questions && finished && (
           <div aria-live="polite">
             <p className="mb-1 font-display text-xl text-mist-50">
-              {tr(
-                `You scored ${score} of ${questions.length}`,
-                `আপনার স্কোর ${score} / ${questions.length}`,
-              )}
+              {mcqMode === 'review'
+                ? tr(
+                    'Review done — nicely revisited.',
+                    'আবার দেখা শেষ — সুন্দর করে ফিরে দেখলেন।',
+                  )
+                : tr(
+                    `You scored ${score} of ${questions.length}`,
+                    `আপনার স্কোর ${score} / ${questions.length}`,
+                  )}
             </p>
+            {mcqMode === 'quiz' && score < questions.length && (
+              <p className="mb-2 text-sm leading-relaxed text-mist-300">
+                {tr(
+                  'Questions that were not yet right will quietly come back tomorrow for a gentle review. Nothing to chase today.',
+                  'যে প্রশ্নগুলো এখনও ঠিক হয়নি, সেগুলো আগামীকাল শান্তভাবে আবার দেখার জন্য ফিরে আসবে। আজ তাড়া করার কিছু নেই।',
+                )}
+              </p>
+            )}
             <p className="mb-4 text-[15px] leading-relaxed text-mist-300">
               {score === questions.length
                 ? tr(
@@ -1276,9 +1338,11 @@ export default function ArticleReader({
               })}
             </ol>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <PrimaryButton onClick={() => startMcq(mcqRound + 1)}>
-                {tr('Play another round', 'আরেক রাউন্ড খেলুন')}
-              </PrimaryButton>
+              {mcqMode === 'quiz' && (
+                <PrimaryButton onClick={() => startMcq(mcqRound + 1)}>
+                  {tr('Play another round', 'আরেক রাউন্ড খেলুন')}
+                </PrimaryButton>
+              )}
               <GhostButton
                 onClick={() => {
                   setQuestions(null);
