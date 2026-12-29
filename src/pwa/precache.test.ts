@@ -805,4 +805,93 @@ describe('companion SW route (SW spec)', () => {
     const activate = sw.slice(sw.indexOf("'activate'"), sw.indexOf("'fetch'"));
     expect(activate).toContain("k.startsWith('psw-companion-') && k !== COMPANION_CACHE");
   });
+
+  // #559: offline fixed MP3s must answer media Range requests with a
+  // real 206 slice. A full 200 reply is tolerated by Chrome but iOS
+  // Safari playback/seeking is stricter; these run the generated
+  // worker against a cached clip with the network down.
+  it('serves 206 range slices of a cached companion MP3 offline', async () => {
+    const handlers = new Map<string, (e: never) => void>();
+    const clipUrl = 'https://example.test/companion/audio/joya-en-crisis.mp3';
+    const store = new Map<string, Response>([[
+      clipUrl,
+      new Response('0123456789', { headers: { 'Content-Type': 'audio/mpeg' } }),
+    ]]);
+    const cache = {
+      match: async (req: { url: string }) => store.get(req.url)?.clone(),
+      put: async () => {},
+      delete: async (req: { url: string }) => store.delete(req.url),
+      keys: async () => [...store.keys()].map((url) => ({ url })),
+      addAll: async () => {},
+    };
+    const fetchStub = vi.fn(async () => { throw new Error('offline'); });
+    const selfStub = {
+      addEventListener: (t: string, h: (e: never) => void) => handlers.set(t, h),
+      skipWaiting: async () => {}, clients: { claim: async () => {} },
+      location: { origin: 'https://example.test' },
+    };
+    new Function('self', 'caches', 'fetch', buildServiceWorkerSource(selectPrecacheAssets(bundle)))(
+      selfStub,
+      { open: async () => cache, keys: async () => [], delete: async () => true },
+      fetchStub,
+    );
+    const dispatch = (url: string, range?: string) => {
+      let responded: Promise<Response> | undefined;
+      handlers.get('fetch')!({
+        request: {
+          method: 'GET', url, mode: 'cors',
+          headers: {
+            has: (n: string) => n === 'range' && range !== undefined,
+            get: (n: string) => (n === 'range' ? range ?? null : null),
+          },
+        },
+        respondWith: (p: Promise<Response>) => { responded = p; },
+        waitUntil: () => {},
+      } as never);
+      return responded!;
+    };
+
+    // Bounded, open-ended (iOS probe bytes=0-1 shape) and suffix ranges.
+    const bounded = await dispatch(clipUrl, 'bytes=2-5');
+    expect(bounded.status).toBe(206);
+    expect(bounded.headers.get('Content-Range')).toBe('bytes 2-5/10');
+    expect(bounded.headers.get('Accept-Ranges')).toBe('bytes');
+    expect(bounded.headers.get('Content-Length')).toBe('4');
+    expect(bounded.headers.get('Content-Type')).toBe('audio/mpeg');
+    expect(await bounded.text()).toBe('2345');
+
+    const probe = await dispatch(clipUrl, 'bytes=0-1');
+    expect(probe.status).toBe(206);
+    expect(await probe.text()).toBe('01');
+
+    const open = await dispatch(clipUrl, 'bytes=8-');
+    expect(open.headers.get('Content-Range')).toBe('bytes 8-9/10');
+    expect(await open.text()).toBe('89');
+
+    const suffix = await dispatch(clipUrl, 'bytes=-3');
+    expect(suffix.headers.get('Content-Range')).toBe('bytes 7-9/10');
+    expect(await suffix.text()).toBe('789');
+
+    // End past the body clamps instead of failing playback.
+    const clamped = await dispatch(clipUrl, 'bytes=9-999');
+    expect(clamped.status).toBe(206);
+    expect(await clamped.text()).toBe('9');
+
+    // Unsatisfiable range: honest 416, never a wrong slice.
+    const unsatisfiable = await dispatch(clipUrl, 'bytes=99-');
+    expect(unsatisfiable.status).toBe(416);
+    expect(unsatisfiable.headers.get('Content-Range')).toBe('bytes */10');
+
+    // No range, invalid and multi-range headers: full cached body.
+    expect(await (await dispatch(clipUrl)).text()).toBe('0123456789');
+    const multi = await dispatch(clipUrl, 'bytes=0-1,3-4');
+    expect(multi.status).toBe(200);
+    expect(await multi.text()).toBe('0123456789');
+
+    // Nothing above touched the network; an uncached clip offline is
+    // the honest 503, so captions/999 remain the fallback.
+    expect(fetchStub).not.toHaveBeenCalled();
+    const missing = await dispatch('https://example.test/companion/audio/joy-bn-greeting.mp3', 'bytes=0-1');
+    expect(missing.status).toBe(503);
+  });
 });
