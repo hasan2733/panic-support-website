@@ -249,6 +249,52 @@ describe('CalmGames', () => {
     }
   });
 
+  it('reports ripples, breath, and zen grid once per threshold (#345)', () => {
+    const onSessionComplete = vi.fn();
+    render(<CalmGames onSessionComplete={onSessionComplete} />);
+    for (let tap = 1; tap <= 9; tap += 1) {
+      fireEvent.click(screen.getAllByRole('button', { name: /Tap calm orb / })[0]);
+    }
+    expect(onSessionComplete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: /Tap calm orb / })[0]);
+    expect(onSessionComplete).toHaveBeenCalledTimes(1);
+    expect(onSessionComplete).toHaveBeenLastCalledWith({
+      game: 'ripples',
+      roundsCompleted: 1,
+      actions: 10,
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Breath orb' }));
+    for (let cycle = 1; cycle <= 4; cycle += 1) {
+      const holdBtn = screen.getByRole('button', {
+        name: 'Press and hold to breathe in',
+      });
+      fireEvent.pointerDown(holdBtn);
+      fireEvent.pointerUp(
+        screen.getByRole('button', { name: 'Inhaling, release to breathe out' }),
+      );
+    }
+    expect(onSessionComplete).toHaveBeenCalledTimes(2);
+    expect(onSessionComplete).toHaveBeenLastCalledWith({
+      game: 'breath',
+      roundsCompleted: 1,
+      actions: 4,
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Zen grid' }));
+    for (let tap = 1; tap <= 16; tap += 1) {
+      fireEvent.click(
+        screen.getByRole('button', { name: new RegExp(`^Zen tile ${tap}( lit)?$`) }),
+      );
+    }
+    expect(onSessionComplete).toHaveBeenCalledTimes(3);
+    expect(onSessionComplete).toHaveBeenLastCalledWith({
+      game: 'grid',
+      roundsCompleted: 1,
+      actions: 16,
+    });
+  });
+
   it('short pill controls are at least 44px wide (#148)', () => {
     render(<CalmGames initialTab="match" />);
     for (const name of ['4 pairs', '6 pairs', 'Shuffle']) {
