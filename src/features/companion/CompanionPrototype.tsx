@@ -230,6 +230,11 @@ html[data-theme="night"] .cp-ambient img,html[data-theme="midnight"] .cp-ambient
 .cp-calm .cp-stage-avatar>div{transition:none}
 .cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
 .cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.3)}
+/* #210: scrolling messages shrinks the stage header and grows the
+   sheet to the same geometry as transcript-open, so the avatar
+   never eats reading space. Mobile only — desktop side panel
+   already preserves it. Composer/footer are untouched. */
+@media (max-width:1023px){.cp-scrolled .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.3)}.cp-scrolled .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.78)}.cp-scrolled .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.78 + 10px)}}
 .cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.56)}
 .cp-crisis-mode .cp-stage-avatar>div{transform:translateX(-50%) translateY(-5%) scale(.95)}
 .cp-panel{position:absolute;z-index:30;left:0;right:0;bottom:0;display:flex;flex-direction:column;height:var(--cp-sheet-h);max-height:calc(var(--visual-viewport-height,100dvh)*.8);transition:height 240ms cubic-bezier(.22,1,.36,1);background:var(--cp-panel);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);border-top:1px solid var(--cp-panel-border);border-radius:28px 28px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
@@ -967,6 +972,8 @@ export default function CompanionPrototype({
   const [showHelp, setShowHelp] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  // #210 scroll-linked header shrink (hysteresis in onChatScroll).
+  const [chatScrolled, setChatScrolled] = useState(false);
   const [activeChip, setActiveChip] = useState<string | null>(null);
   const [online, setOnline] = useState(
     () => typeof navigator === 'undefined' || navigator.onLine !== false,
@@ -1423,9 +1430,18 @@ export default function CompanionPrototype({
   // Near-bottom tracks the panel scroll container (not window):
   // the transcript scrolls inside .cp-panel-scroll.
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
+  // #210: shrink the stage header once the reader scrolls into the
+  // messages; expand again near the top. Hysteresis (enter >48px,
+  // exit <8px) stops flicker, and state only changes on a crossing,
+  // so scroll events never re-render per pixel. Both nested
+  // scrollers feed this: whichever one actually scrolls wins.
+  const onChatScroll = (scrollTop: number) => {
+    setChatScrolled((prev) => (prev ? scrollTop >= 8 : scrollTop > 48));
+  };
   const onPanelScroll = () => {
     const el = panelScrollRef.current;
     if (!el) return;
+    onChatScroll(el.scrollTop);
     const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
     nearBottomRef.current = remaining < 180;
     if (nearBottomRef.current) setNewBelow(false);
@@ -3173,7 +3189,7 @@ export default function CompanionPrototype({
 
   return (
     <main
-      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
+      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${chatScrolled && !kbOpen && !showControls && !crisisActive ? 'cp-scrolled' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
     >
       <style>{THEME_CSS}</style>
       {/* Ambient room: blurred/darkened portrait extension fills every
@@ -4341,6 +4357,7 @@ export default function CompanionPrototype({
               )}
               <div
                 ref={logRef}
+                onScroll={(e) => onChatScroll(e.currentTarget.scrollTop)}
                 role="log"
                 aria-live="polite"
                 aria-label={tr('Conversation', 'কথোপকথন')}

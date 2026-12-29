@@ -700,6 +700,50 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     ).toBe('true');
   });
 
+  it('#210 scroll shrink: hysteresis, composer + 999 stay reachable', async () => {
+    localStorage.setItem('psw_companion_choice', 'joya');
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: true }),
+    );
+    renderPanel();
+    const root = document.querySelector('.companion-root') as HTMLElement;
+    const log = document.querySelector('.cp-transcript') as HTMLElement;
+    const setTop = (v: number) =>
+      Object.defineProperty(log, 'scrollTop', {
+        value: v,
+        configurable: true,
+        writable: true,
+      });
+    expect(root.className).not.toContain('cp-scrolled');
+    // Below the enter threshold: no shrink.
+    setTop(48);
+    fireEvent.scroll(log);
+    expect(root.className).not.toContain('cp-scrolled');
+    // Past it: stage header shrinks (cp-scrolled geometry).
+    setTop(120);
+    fireEvent.scroll(log);
+    expect(root.className).toContain('cp-scrolled');
+    // Hysteresis band: state holds, no flicker.
+    setTop(20);
+    fireEvent.scroll(log);
+    expect(root.className).toContain('cp-scrolled');
+    // Back near the top: expands again.
+    setTop(0);
+    fireEvent.scroll(log);
+    expect(root.className).not.toContain('cp-scrolled');
+    // Composer, send, mic and exactly one 999 survive the shrink.
+    setTop(200);
+    fireEvent.scroll(log);
+    expect(root.className).toContain('cp-scrolled');
+    expect(screen.getByLabelText(/Message Joya/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    expect(
+      document.querySelectorAll('a[href="tel:+8809612119911"]'),
+    ).toHaveLength(1);
+  });
+
   it('captions stay locked on, synthetic voice labelled while speaking, medical mic shows medical popup', async () => {
     const { speak } = stubTts([
       { name: 'Microsoft Aria Online (Natural)', lang: 'en-US' },

@@ -271,3 +271,60 @@ for (const lang of ['en', 'bn'] as Lang[]) {
     });
   });
 }
+
+/*
+ * #210 scroll-shrink proof: scrolling the transcript shrinks the
+ * stage header and grows the sheet on mobile (desktop side panel is
+ * a no-op), composer/send/999 stay reachable, and a 200%-zoom
+ * emulation (half-size viewport) keeps everything on screen.
+ * Synthetic spacer only — no real chat content in screenshots.
+ */
+test.describe('companion scroll shrink #210', () => {
+  test('scroll shrinks stage, composer reachable, zoom emulation', async ({
+    page,
+  }, testInfo) => {
+    await openCompanion(page, 'en');
+    await chooseCompanion(page, 'en');
+    const avatarBox = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('.cp-stage-avatar > div');
+        return el ? el.getBoundingClientRect().height : 0;
+      });
+    const before = await avatarBox();
+    await page.evaluate(() => {
+      const log = document.querySelector('.cp-transcript') as HTMLElement;
+      const spacer = document.createElement('div');
+      spacer.style.height = '1600px';
+      spacer.textContent = 'Synthetic scroll spacer';
+      log.appendChild(spacer);
+      log.scrollTop = 320;
+      log.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    await expect(page.locator('.companion-root')).toHaveClass(/cp-scrolled/);
+    await page.waitForTimeout(350);
+    const after = await avatarBox();
+    if (testInfo.project.name === 'mobile') {
+      expect(after).toBeLessThan(before);
+    }
+    expect(await visible999(page)).toBe(1);
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+    const composer = page.locator('textarea:visible').first();
+    await expect(composer).toBeVisible();
+    const box = await composer.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box).not.toBeNull();
+    expect(viewport).not.toBeNull();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 1);
+    await capture(page, testInfo, 'companion-scroll-shrunk-en');
+    // 200% zoom emulation: half the CSS viewport.
+    await page.setViewportSize({
+      width: Math.round(viewport!.width / 2),
+      height: Math.round(viewport!.height / 2),
+    });
+    await page.waitForTimeout(300);
+    expect(await visible999(page)).toBe(1);
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+    await expect(composer).toBeVisible();
+    await capture(page, testInfo, 'companion-scroll-shrunk-zoom200-en');
+  });
+});
