@@ -1,5 +1,5 @@
 {
-  "name": "Panic Support \u2014 My Recovery Space",
+  "name": "Panic Support — My Recovery Space",
   "short_name": "Panic Support",
   "id": "/",
   "lang": "en",
@@ -42,6 +42,27 @@
           "type": "image/png"
         }
       ]
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "file_handlers": [
+    {
+      "action": "/?import=1",
+      "accept": {
+        "application/json": [
+          ".json"
+        ]
+      },
+      "launch_type": "single-client"
     }
   ]
 }

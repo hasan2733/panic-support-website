@@ -1,0 +1,266 @@
+/**
+ * Share-target / file-handler staging (#391): shared text and opened
+ * backup files land here first — nothing is saved or imported
+ * without an explicit confirm. Shared text can go to the encrypted
+ * journal draft (guest or signed-in scope); a validated backup
+ * imports through the existing idempotent importUserDataV2 merge.
+ * EN/BN, day/night via theme tokens, phone-first single column.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../i18n/LanguageContext';
+import { importUserDataV2 } from '../lib/db';
+import {
+  readJournalDraftAsync,
+  writeJournalDraft,
+} from '../lib/journalDraft';
+import {
+  parseShareParams,
+  readBackupFile,
+  shareToJournalText,
+  type StagedShare,
+} from '../lib/shareImport';
+
+interface StagedBackup {
+  data: unknown;
+  counts: Record<string, number>;
+  localStores: string[];
+}
+
+function clearShareParams(): void {
+  try {
+    const url = new URL(window.location.href);
+    for (const key of ['title', 'text', 'url', 'share', 'import']) {
+      url.searchParams.delete(key);
+    }
+    window.history.replaceState(null, '', url.toString());
+  } catch {
+    /* non-DOM */
+  }
+}
+
+export default function ShareImportStaging() {
+  const { tr } = useLanguage();
+  const { user } = useAuth();
+  const [share, setShare] = useState<StagedShare | null>(null);
+  const [backup, setBackup] = useState<StagedBackup | null>(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const handledRef = useRef(false);
+
+  useEffect(() => {
+    if (handledRef.current) return;
+    handledRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const staged = parseShareParams(params);
+    if (staged) setShare(staged);
+    // File handler (Chromium): files opened with the installed app.
+    const launchQueue = (
+      window as unknown as {
+        launchQueue?: {
+          setConsumer: (
+            cb: (params: {
+              files?: Array<{ getFile: () => Promise<File> }>;
+            }) => void,
+          ) => void;
+        };
+      }
+    ).launchQueue;
+    launchQueue?.setConsumer(async (launchParams) => {
+      const handle = launchParams.files?.[0];
+      if (!handle) return;
+      try {
+        const file = await handle.getFile();
+        const { data, validated } = await readBackupFile(file);
+        setBackup({
+          data,
+          counts: Object.fromEntries(
+            Object.entries(validated.firestore).map(([k, v]) => [k, v.length]),
+          ),
+          localStores: Object.keys(validated.local),
+        });
+      } catch (e) {
+        setMessage(
+          e instanceof Error
+            ? e.message
+            : 'That file could not be read as a JSON backup. Nothing was imported.',
+        );
+      }
+    });
+  }, []);
+
+  if (!share && !backup && !message) return null;
+
+  const close = () => {
+    setShare(null);
+    setBackup(null);
+    setMessage('');
+    clearShareParams();
+  };
+
+  const saveShareToJournal = async () => {
+    if (!share || busy) return;
+    setBusy(true);
+    try {
+      const scope = user?.uid ?? null;
+      const draft = await readJournalDraftAsync(scope);
+      const addition = shareToJournalText(share);
+      writeJournalDraft(
+        {
+          ...draft,
+          situation: draft.situation
+            ? `${draft.situation}\n\n${addition}`.slice(0, 10000)
+            : addition,
+        },
+        scope,
+      );
+      setMessage(
+        tr(
+          'Saved to your journal draft on this device.',
+          'এই ডিভাইসে আপনার জার্নাল খসড়ায় সংরক্ষণ করা হয়েছে।',
+        ),
+      );
+      setShare(null);
+      clearShareParams();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmImport = async () => {
+    if (!backup || busy) return;
+    setBusy(true);
+    try {
+      await importUserDataV2(user?.uid ?? null, backup.data, {
+        allowResurrectDeleted: false,
+      });
+      setMessage(
+        tr(
+          'Backup restored. Re-importing the same file creates no duplicates.',
+          'ব্যাকআপ ফিরিয়ে আনা হয়েছে। একই ফাইল আবার আমদানি করলে কোনো ডুপ্লিকেট তৈরি হবে না।',
+        ),
+      );
+      setBackup(null);
+      clearShareParams();
+    } catch (e) {
+      setMessage(
+        e instanceof Error
+          ? e.message
+          : tr(
+              'That backup could not be imported. Nothing was changed.',
+              'ওই ব্যাকআপ আমদানি করা যায়নি। কিছুই বদলানো হয়নি।',
+            ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] grid place-items-center bg-night-950/80 px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tr('Shared content', 'শেয়ার করা বিষয়বস্তু')}
+    >
+      <div className="w-full max-w-md space-y-3 rounded-3xl border border-night-700 bg-night-900 p-5 text-mist-100">
+        <h2 className="font-display text-lg text-mist-50">
+          {tr('Before anything is saved', 'কিছু সংরক্ষণের আগে')}
+        </h2>
+        <p className="text-xs text-mist-400">
+          {tr(
+            'In immediate danger, call 999 first.',
+            'তাৎক্ষণিক বিপদে প্রথমে 999-এ কল করুন।',
+          )}
+        </p>
+        {share && (
+          <>
+            <p className="text-sm text-mist-300">
+              {tr(
+                'This text was shared with the app. It is not saved yet.',
+                'এই লেখাটি অ্যাপের সঙ্গে শেয়ার করা হয়েছে। এখনো সংরক্ষণ করা হয়নি।',
+              )}
+            </p>
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-night-950/60 p-3 text-sm">
+              {shareToJournalText(share)}
+            </pre>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void saveShareToJournal()}
+                className="min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent"
+              >
+                {tr('Save to journal draft', 'জার্নাল খসড়ায় সংরক্ষণ করুন')}
+              </button>
+              <button
+                type="button"
+                onClick={close}
+                className="min-h-11 rounded-full border border-night-700 px-4 text-sm"
+              >
+                {tr('Discard', 'বাদ দিন')}
+              </button>
+            </div>
+          </>
+        )}
+        {backup && (
+          <>
+            <p className="text-sm text-mist-300">
+              {tr(
+                'This backup file was opened with the app. Nothing is imported yet.',
+                'এই ব্যাকআপ ফাইলটি অ্যাপ দিয়ে খোলা হয়েছে। এখনো কিছু আমদানি করা হয়নি।',
+              )}
+            </p>
+            <p className="text-sm">
+              {Object.entries(backup.counts)
+                .map(([k, v]) => `${k}: ${v}`)
+                .join(', ')}
+              {backup.localStores.length
+                ? ` · ${backup.localStores.join(', ')}`
+                : ''}
+            </p>
+            {!user && (
+              <p className="text-xs text-mist-400">
+                {tr(
+                  'As a guest, only on-device data is restored; account records need sign-in.',
+                  'অতিথি হিসেবে শুধু ডিভাইসের ডেটা ফিরিয়ে আনা হয়; অ্যাকাউন্ট রেকর্ডের জন্য সাইন ইন লাগবে।',
+                )}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void confirmImport()}
+                className="min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent"
+              >
+                {tr('Import this backup', 'এই ব্যাকআপ আমদানি করুন')}
+              </button>
+              <button
+                type="button"
+                onClick={close}
+                className="min-h-11 rounded-full border border-night-700 px-4 text-sm"
+              >
+                {tr('Cancel', 'বাতিল করুন')}
+              </button>
+            </div>
+          </>
+        )}
+        {message && (
+          <>
+            <p role="status" className="text-sm">
+              {message}
+            </p>
+            <button
+              type="button"
+              onClick={close}
+              className="min-h-11 rounded-full border border-night-700 px-4 text-sm"
+            >
+              {tr('Close', 'বন্ধ করুন')}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

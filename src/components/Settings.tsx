@@ -29,8 +29,8 @@ import {
   DATA_SCOPE_CHANGED_EVENT,
   clearLocalData,
   scopedKey,
-  validateBackup,
 } from '../lib/dataStores';
+import { readBackupFile } from '../lib/shareImport';
 import type { PlanDoc, SupportMessageTemplate, TrustedContact } from '../types';
 import {
   SETTINGS_CHANGED_EVENT,
@@ -1408,11 +1408,12 @@ export default function Settings({
     setPendingResurrect(null);
     if (!file) return;
     try {
-      const parsed: unknown = JSON.parse(await file.text());
+      // Malicious-file guards first (#391): size/type/encoding/magic
+      // checks before parse, then full-shape validation (Firestore
+      // collections + local section); keep the raw parsed file so
+      // importUserDataV2 can restore both.
+      const { data: parsed, validated } = await readBackupFile(file);
       if (uidRef.current !== forUid) return;
-      // Full-shape validation (Firestore collections + local section);
-      // keep the raw file so importUserDataV2 can restore both.
-      const validated = validateBackup(parsed);
       setImportPreview({
         data: parsed,
         // Preview only what import will actually attempt: the

@@ -94,6 +94,9 @@ const EmergencyMap = lazy(() =>
 const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
 const SharePacketViewer = lazy(() => import('./components/SharePacketViewer'));
+const ShareImportStaging = lazy(
+  () => import('./components/ShareImportStaging'),
+);
 const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
 // First-run onboarding (#202): lazy so returning users never
 // download it; shown once per device, replayable from Settings.
@@ -1241,6 +1244,12 @@ function Shell() {
         companionEnabled &&
         companionOpen &&
         companionScreen(() => setCompanionOpen(false))}
+      {/* Share-target / file-handler staging (#391): renders only
+          when shared text or an opened backup file is staged;
+          nothing saves without explicit confirm. */}
+      <Suspense fallback={null}>
+        <ShareImportStaging />
+      </Suspense>
     </div>
   );
 }
