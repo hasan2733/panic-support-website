@@ -1158,6 +1158,7 @@ const COLLECTION_SCHEMAS: Record<
       timezone: { type: 'string' },
       linkedCheckinDate: { type: 'string' },
       checkinPanic: { type: 'any' },
+      reflection: { type: 'any' },
       updatedAt: { type: 'number', min: 0 },
     },
   },
@@ -1467,6 +1468,25 @@ function validateRow(collection: string, row: unknown): ImportRow {
   if (collection === 'episodes' && row.checkinPanic !== undefined) {
     if (!isPlainObject(row.checkinPanic)) {
       fail('An episode row has invalid check-in panic fields.');
+    }
+  }
+  if (collection === 'episodes' && row.reflection !== undefined) {
+    // Reflective-check summary: plain object with bounded chip lists;
+    // sanitizeReflection re-derives the result on read, so a poison
+    // row must still not carry unbounded or wrong-typed payloads.
+    const r = row.reflection;
+    if (
+      !isPlainObject(r) ||
+      ['thoughts', 'triggers', 'actions', 'redFlags', 'reasons'].some(
+        (field) =>
+          r[field] !== undefined &&
+          (!Array.isArray(r[field]) ||
+            (r[field] as unknown[]).length > 50 ||
+            (r[field] as unknown[]).some((v) => typeof v !== 'string')),
+      ) ||
+      (r.thoughtText !== undefined && typeof r.thoughtText !== 'string')
+    ) {
+      fail('An episode row has invalid reflection fields.');
     }
   }
   if (collection === 'exposureSteps' && row.attempts !== undefined) {
