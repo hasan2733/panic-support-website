@@ -41,9 +41,11 @@ const appearanceState = vi.hoisted(() => ({
   theme: 'day',
   fontSize: 'normal',
   accent: 'sage',
+  readingSpacing: 'default',
   setTheme: vi.fn(),
   setFontSize: vi.fn(),
   setAccent: vi.fn(),
+  setReadingSpacing: vi.fn(),
 }));
 
 // Settings gets a controllable appearance; the real provider is
@@ -113,6 +115,8 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     appearanceState.setFontSize.mockReset();
     appearanceState.accent = 'sage';
     appearanceState.setAccent.mockReset();
+    appearanceState.readingSpacing = 'default';
+    appearanceState.setReadingSpacing.mockReset();
     vi.mocked(pushSyncedSettings).mockReset();
     vi.mocked(pushSyncedSettings).mockResolvedValue(undefined as never);
     vi.mocked(setSyncPref).mockClear();
@@ -651,6 +655,27 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     expect(appearanceState.setAccent).toHaveBeenCalledWith('ocean');
     fireEvent.click(screen.getByRole('button', { name: /Clay — warm earth/ }));
     expect(appearanceState.setAccent).toHaveBeenCalledWith('clay');
+    // Reading spacing (#489) sits beside text size, Default pressed.
+    expect(screen.getByText('Reading spacing')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Default' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Relaxed' }));
+    expect(appearanceState.setReadingSpacing).toHaveBeenCalledWith('relaxed');
+  });
+
+  it('reading spacing control renders in Bangla (#489)', () => {
+    localStorage.setItem('psw_language', 'bn');
+    appearanceState.readingSpacing = 'relaxed';
+    render(<Settings />);
+    expect(screen.getByText('পড়ার ফাঁক')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'আরামদায়ক' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'সাধারণ' }));
+    expect(appearanceState.setReadingSpacing).toHaveBeenCalledWith('default');
   });
 
   it('enabling key sync pushes first and only then flips the pref', async () => {
@@ -963,6 +988,7 @@ describe('appearance + language single source of truth', () => {
       theme: 'ocean',
       fontSize: 'larger',
       accent: 'sage',
+      readingSpacing: 'default',
     });
 
     localStorage.setItem(

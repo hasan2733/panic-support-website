@@ -25,6 +25,7 @@ import {
   type ShareSectionId,
 } from '../lib/sharePacket';
 import { encodeQrMatrix, qrSvgPath } from '../lib/qrSvg';
+import { copySensitiveText } from '../lib/sensitiveClipboard';
 import type { Episode } from '../types';
 import { Card, GhostButton, PrimaryButton, fmtDateTime } from './ui';
 
@@ -203,7 +204,9 @@ export default function ClinicianSharePanel() {
     if (!created) return;
     setCopied(false);
     try {
-      await navigator.clipboard.writeText(created.shareUrl);
+      // Bearer link: auto-clear the clipboard in 60s if it still
+      // holds this URL (#511). Copy failure handling is unchanged.
+      await copySensitiveText(created.shareUrl);
       setCopied(true);
       setError('');
     } catch {
@@ -417,6 +420,14 @@ export default function ClinicianSharePanel() {
               {tr('Revoke on this device', 'এই ডিভাইসে বাতিল করুন')}
             </GhostButton>
           </div>
+          {copied && (
+            <p role="status" className="text-xs leading-relaxed text-mist-400">
+              {tr(
+                'Link copied — for your safety, the clipboard clears in 60 seconds if it still holds this link. Paste it before then.',
+                'লিংক কপি হয়েছে — আপনার নিরাপত্তার জন্য, ক্লিপবোর্ডে এই লিংকটিই থাকলে ৬০ সেকেন্ডে তা মুছে যাবে। তার আগেই বসিয়ে দিন।',
+              )}
+            </p>
+          )}
           <p className="break-all font-mono text-xs text-mist-500">
             {tr('Key (kept in URL # fragment only): ', 'কী (শুধু URL # অংশে থাকে): ')}
             {created.keyBase64Url}

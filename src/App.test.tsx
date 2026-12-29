@@ -27,9 +27,11 @@ vi.mock("./context/AppearanceContext", () => ({
     theme: "day",
     fontSize: "normal",
     accent: "sage",
+    readingSpacing: "default",
     setTheme: vi.fn(),
     setFontSize: vi.fn(),
     setAccent: vi.fn(),
+    setReadingSpacing: vi.fn(),
   }),
 }));
 

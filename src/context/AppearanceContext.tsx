@@ -17,6 +17,11 @@ export type Theme =
   | 'rose'
   | 'midnight';
 export type FontSize = 'normal' | 'large' | 'larger';
+/** Reading-spacing comfort (#489): 'relaxed' loosens line/word (and,
+    outside Bangla, letter) spacing for body/reading text via
+    html[data-reading-spacing] in index.css. 'default' is pixel-
+    identical to the pre-setting layout. */
+export type ReadingSpacing = 'default' | 'relaxed';
 /** Accent colour family (#199): swaps primary-role CSS variables
     under html[data-accent], independent of the theme. */
 export type Accent = 'sage' | 'ocean' | 'clay';
@@ -50,12 +55,17 @@ interface Appearance {
   theme: Theme;
   fontSize: FontSize;
   accent: Accent;
+  readingSpacing: ReadingSpacing;
   setTheme: (theme: Theme) => void;
   setFontSize: (fontSize: FontSize) => void;
   setAccent: (accent: Accent) => void;
+  setReadingSpacing: (readingSpacing: ReadingSpacing) => void;
 }
 
-type AppearanceState = Pick<Appearance, 'theme' | 'fontSize' | 'accent'>;
+type AppearanceState = Pick<
+  Appearance,
+  'theme' | 'fontSize' | 'accent' | 'readingSpacing'
+>;
 
 export const APPEARANCE_STORAGE_KEY = 'psw_appearance';
 /** Same-tab sync (e.g. a second provider instance); cross-tab uses `storage`. */
@@ -77,6 +87,7 @@ function parseAppearance(raw: string | null): AppearanceState | null {
       theme?: string;
       fontSize?: string;
       accent?: string;
+      readingSpacing?: string;
     };
     if (!value || typeof value !== 'object') return null;
     return {
@@ -86,6 +97,10 @@ function parseAppearance(raw: string | null): AppearanceState | null {
           ? value.fontSize
           : 'normal',
       accent: isAccent(value.accent) ? value.accent : 'sage',
+      // Older saved values have no readingSpacing: they load as
+      // 'default', as does any unknown value.
+      readingSpacing:
+        value.readingSpacing === 'relaxed' ? 'relaxed' : 'default',
     };
   } catch {
     return null;
@@ -105,7 +120,12 @@ function readAppearance(): AppearanceState {
   } catch {
     // No media-query support: the light default is the accessible one.
   }
-  return { theme: prefersDark ? 'night' : 'day', fontSize: 'normal', accent: 'sage' };
+  return {
+    theme: prefersDark ? 'night' : 'day',
+    fontSize: 'normal',
+    accent: 'sage',
+    readingSpacing: 'default',
+  };
 }
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
@@ -119,6 +139,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = appearance.theme;
     document.documentElement.dataset.fontSize = appearance.fontSize;
     document.documentElement.dataset.accent = appearance.accent;
+    document.documentElement.dataset.readingSpacing =
+      appearance.readingSpacing;
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', THEME_META_COLOR[appearance.theme]);
@@ -140,7 +162,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setAppearance((current) =>
         current.theme === next.theme &&
           current.fontSize === next.fontSize &&
-          current.accent === next.accent
+          current.accent === next.accent &&
+          current.readingSpacing === next.readingSpacing
           ? current
           : next,
       );
@@ -165,7 +188,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
         if (
           next.theme === current.theme &&
           next.fontSize === current.fontSize &&
-          next.accent === current.accent
+          next.accent === current.accent &&
+          next.readingSpacing === current.readingSpacing
         ) {
           return current;
         }
@@ -191,6 +215,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     setTheme: (theme) => update({ theme }),
     setFontSize: (fontSize) => update({ fontSize }),
     setAccent: (accent) => update({ accent }),
+    setReadingSpacing: (readingSpacing) => update({ readingSpacing }),
   };
 
   return (

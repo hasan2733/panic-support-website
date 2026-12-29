@@ -107,6 +107,7 @@ import {
   checkRateLimit,
 } from '../lib/rateLimit';
 import { useLanguage } from '../i18n/LanguageContext';
+import { copySensitiveText } from '../lib/sensitiveClipboard';
 import { formatDateTime as formatAppDateTime } from '../i18n/format';
 import type { Language } from '../i18n/LanguageContext';
 import type { ChatMessage, TrustedContact } from '../types';
@@ -1477,10 +1478,18 @@ export default function AIChat({
   const copyMessage = useCallback(async (id: string, text: string) => {
     setCopyNotice('');
     try {
-      await navigator.clipboard.writeText(text);
+      // A reply can quote the user's own words back, so it gets the
+      // same 60s clipboard auto-clear as the share/emergency copies
+      // (#511); the notice says so instead of a bare "Copied".
+      await copySensitiveText(text);
       setCopiedId(id);
       setError('');
-      setCopyNotice(tr('Copied', 'কপি হয়েছে'));
+      setCopyNotice(
+        tr(
+          'Copied — clipboard clears in 60 seconds if it still holds this text.',
+          'কপি হয়েছে — ক্লিপবোর্ডে এই লেখাটিই থাকলে ৬০ সেকেন্ডে তা মুছে যাবে।',
+        ),
+      );
       window.setTimeout(
         () => setCopiedId((cur) => (cur === id ? null : cur)),
         1800,
