@@ -6,6 +6,8 @@ import {
   amplitudeToAmount,
   blinkWeight,
   composeFaceTargets,
+  dprCapFor,
+  frameHeightForAspect,
   expressionMorphWeights,
   faceModeOf,
   gazeGoalFor,
@@ -45,6 +47,17 @@ describe('Avatar3D gating (2.5D stays default)', () => {
     expect(container.querySelector('canvas')).toBeNull();
     rerender(<Avatar3D {...baseProps} enable3D offline />);
     expect(container.querySelector('canvas')).toBeNull();
+  });
+
+  it('wrapper sizing is class-based so stage geometry is not overridden', () => {
+    // Regression: inline width/height 100% beat .cp-stage-avatar > div
+    // sizing, making the 3D canvas full-viewport tall on phones.
+    const { container } = render(<Avatar3D {...baseProps} />);
+    const root = container.querySelector('[data-avatar3d]');
+    expect(root?.className).toContain('h-full');
+    expect(root?.className).toContain('w-full');
+    expect((root as HTMLElement).style.width).toBe('');
+    expect((root as HTMLElement).style.height).toBe('');
   });
 
   it('model URL is per-companion and lazy (chosen character only)', () => {
@@ -204,6 +217,24 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     expect(specular.match(/else if \(teeth\)/g)).toHaveLength(1);
     expect(AVATAR3D_FRAGMENT_SHADER).not.toContain('pow(ndh, 150.0) * 2.0');
     expect(AVATAR3D_FRAGMENT_SHADER).toContain('skin || cloth ? 0.06');
+  });
+
+  it('framing zooms out on narrow canvases, unchanged on the phone plate', () => {
+    const base = 0.492;
+    // Phone companion plate aspect ~1.28: authored frame stands.
+    expect(frameHeightForAspect(base, 1.28)).toBe(base);
+    // Preview/desktop slot 0.8: zoom out so shoulders fit.
+    const narrow = frameHeightForAspect(base, 0.8);
+    expect(narrow).toBeGreaterThan(base * 1.25);
+    expect((narrow * 0.8) / 2).toBeGreaterThanOrEqual(0.25);
+    // Very tall slot: capped, face never vanishes.
+    expect(frameHeightForAspect(base, 0.46)).toBeCloseTo(base * 1.45, 5);
+    expect(frameHeightForAspect(base, 0)).toBe(base);
+  });
+
+  it('DPR cap: retina on phone-size canvas, lower on large', () => {
+    expect(dprCapFor(390, 397)).toBe(2);
+    expect(dprCapFor(1280, 900)).toBe(1.5);
   });
 
   it('normalises exporter morph names', () => {

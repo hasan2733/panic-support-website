@@ -140,7 +140,13 @@ export default function Avatar3D(props: Avatar3DProps) {
       data-avatar3d={use3D ? (ready ? 'ready' : 'loading') : 'fallback-2d'}
       data-avatar-state={props.state}
       data-mouth-shape="closed"
-      style={{ position: 'relative', width: '100%', height: '100%' }}
+      // Class-based sizing (like Avatar2D), NOT inline width/height:
+      // inline 100%×100% overrode the companion stage geometry
+      // (.cp-stage-avatar > div height/width), so the 3D canvas ran
+      // full-viewport tall, the face filled the phone screen and the
+      // chin hid behind the chips. h-full/w-full loses to the stage
+      // rule in-app and still fills the preview harness box.
+      className="relative h-full w-full"
     >
       <div
         aria-hidden={ready}

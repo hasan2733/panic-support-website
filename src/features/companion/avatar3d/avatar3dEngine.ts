@@ -414,6 +414,32 @@ export function materialKind(name: string): MaterialKind {
   return 'other';
 }
 
+/**
+ * Width-aware framing: the authored frame height assumes a wide
+ * stage (phone companion plate aspect ≈1.28). On narrower canvases
+ * (desktop slot / preview ≈0.8, any tall slot) the same frame height
+ * crops shoulders and hair at the sides, so zoom out until the
+ * visible half-width reaches ~0.26 m (dress/polo shoulders fit, arms
+ * may still fade under the stage mask), capped so the face never
+ * shrinks below ~30% of frame height.
+ */
+export function frameHeightForAspect(
+  baseFrameHeight: number,
+  aspect: number,
+): number {
+  if (!Number.isFinite(aspect) || aspect <= 0) return baseFrameHeight;
+  const needed = 0.52 / aspect;
+  return Math.min(Math.max(baseFrameHeight, needed), baseFrameHeight * 1.45);
+}
+
+/**
+ * DPR cap tradeoff: phone-size canvases get full retina sharpness
+ * (cap 2), large canvases cap lower so fill-rate stays phone-safe.
+ */
+export function dprCapFor(cssWidth: number, cssHeight: number): number {
+  return Math.min(cssWidth, cssHeight) <= 560 ? 2 : 1.5;
+}
+
 export function nextBlinkDelayMs(
   random: () => number,
   doubleBlink: boolean,
@@ -756,6 +782,13 @@ void main() {
   if (base.a < uAlphaCutoff) discard;
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
+  // Morph targets ship position deltas only (no normal deltas), so
+  // expression/lip movement shaded flat. Blend a derivative face
+  // normal in: mouth/brow/cheek morphs gain visible form shading
+  // without turning the low-poly bust fully faceted.
+  vec3 faceN = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
+  if (dot(faceN, N) < 0.0) faceN = -faceN;
+  N = normalize(mix(N, faceN, uKind == 1 ? 0.2 : 0.32));
   vec3 V = normalize(uCamPos - vWorldPos);
   bool skin = uKind == 1, eye = uKind == 2, hair = uKind == 3;
   bool cloth = uKind == 4, teeth = uKind == 5;
@@ -768,7 +801,9 @@ void main() {
     float mottle = vnoise(vWorldPos.xy * 160.0) * 0.6
                  + vnoise(vWorldPos.xz * 90.0) * 0.4;
     base.rgb *= 0.98 + mottle * 0.04;
-    base.rgb = mix(base.rgb, vec3(dot(base.rgb, vec3(0.299, 0.587, 0.114))), 0.14);
+    // Painted skin textures run orange under the warm key; pull
+    // saturation down so skin reads skin, not spray-tan.
+    base.rgb = mix(base.rgb, vec3(dot(base.rgb, vec3(0.299, 0.587, 0.114))), 0.22);
     rough = clamp(rough + (mottle - 0.5) * 0.22, 0.3, 0.9);
   } else if (cloth) {
     vec2 weaveUv = vUv * vec2(300.0, 300.0);
@@ -779,7 +814,9 @@ void main() {
     vec3 tangent = normalize(cross(N, vec3(0.0, 1.0, 0.0)) + vec3(0.001));
     N = normalize(N + tangent * weave * 0.025);
   } else if (teeth) {
-    base.rgb *= 0.8; // teeth/tongue must not glow inside the mouth
+    // Teeth/tongue sit inside a dark mouth; at 0.8 they glowed as a
+    // white grid whenever the jaw opened. Keep them dim and warm.
+    base.rgb *= vec3(0.5, 0.44, 0.4);
   } else if (eye) {
     base.rgb *= 1.05; // iris/sclera read without glowing white
   } else if (hair) {
@@ -801,7 +838,16 @@ void main() {
   float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
   float rim = pow(clamp(dot(N, rimDir) * 0.5 + 0.5, 0.0, 1.0), 3.0)
             * (0.3 + 0.7 * fresnel);
-  vec3 hemi = mix(vec3(0.13, 0.12, 0.11), vec3(0.3, 0.33, 0.31), N.y * 0.5 + 0.5);
+  // Night is a colour rebalance, not just dimming: key goes warmer
+  // and softer (lamp light), fill/hemi go cool blue, rim lifts so
+  // hair/shoulders still separate from the dark stage.
+  vec3 hemiDay = mix(vec3(0.13, 0.12, 0.11), vec3(0.3, 0.33, 0.31), N.y * 0.5 + 0.5);
+  vec3 hemiNight = mix(vec3(0.05, 0.06, 0.09), vec3(0.14, 0.17, 0.22), N.y * 0.5 + 0.5);
+  vec3 hemi = mix(hemiDay, hemiNight, uNight);
+  vec3 keyCol = mix(vec3(1.0, 0.95, 0.88), vec3(0.92, 0.76, 0.58), uNight);
+  vec3 fillCol = mix(vec3(0.15, 0.19, 0.23), vec3(0.1, 0.15, 0.24), uNight);
+  vec3 rimCol = mix(vec3(0.34, 0.42, 0.44), vec3(0.3, 0.42, 0.55), uNight)
+              * mix(1.0, 1.35, uNight);
 
   // Specular per family: skin gets a broad sheen + small tight lobe
   // (never one plastic streak), cloth almost none plus fresnel sheen,
@@ -821,7 +867,7 @@ void main() {
   } else if (cloth) {
     spec = vec3(0.9, 0.95, 0.92) * (pow(ndh, 16.0) * 0.02 + fresnel * 0.04);
   } else if (teeth) {
-    spec = vec3(1.0) * pow(ndh, 90.0) * 0.08;
+    spec = vec3(1.0) * pow(ndh, 90.0) * 0.03;
   } else {
     spec = vec3(1.0, 0.97, 0.92)
          * pow(ndh, mix(90.0, 14.0, rough)) * mix(0.3, 0.05, rough);
@@ -847,10 +893,12 @@ void main() {
   ao *= 0.86 + 0.14 * (N.y * 0.5 + 0.5);
 
   vec3 col = base.rgb * ao
-    * (hemi + key * vec3(1.02, 0.94, 0.84) + fill * fill * vec3(0.15, 0.19, 0.23));
-  col += base.rgb * rim * vec3(0.34, 0.42, 0.44) * (hair ? 0.85 : 1.0);
-  col += spec + sss;
-  col *= mix(1.0, 0.78, uNight);
+    * (hemi + key * keyCol + fill * fill * fillCol);
+  col += base.rgb * rim * rimCol * (hair ? 0.9 : 1.0);
+  col += (spec + sss) * mix(1.0, 0.8, uNight);
+  // Exposure before ACES: day slightly lifted so skin does not sit
+  // muddy against the bright stage, night calmer but not grey.
+  col *= mix(1.07, 0.88, uNight);
   col = aces(col);
   col = pow(col, vec3(1.0 / 2.2));
   outColor = vec4(col, base.a);
@@ -1063,6 +1111,16 @@ export async function createAvatar3DEngine(
         bitmap,
       );
       gl.generateMipmap(gl.TEXTURE_2D);
+      // Anisotropic filtering keeps cloth weave / hair texture from
+      // smearing at grazing angles on the shoulders and hair fall.
+      const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (aniso) {
+        gl.texParameterf(
+          gl.TEXTURE_2D,
+          aniso.TEXTURE_MAX_ANISOTROPY_EXT,
+          Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)),
+        );
+      }
       gl.texParameteri(
         gl.TEXTURE_2D,
         gl.TEXTURE_MIN_FILTER,
@@ -1403,9 +1461,11 @@ export async function createAvatar3DEngine(
   };
 
   const render = (now: number) => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-    const w = Math.max(2, Math.round((canvas.clientWidth || 360) * dpr));
-    const h = Math.max(2, Math.round((canvas.clientHeight || 450) * dpr));
+    const cssW = canvas.clientWidth || 360;
+    const cssH = canvas.clientHeight || 450;
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCapFor(cssW, cssH));
+    const w = Math.max(2, Math.round(cssW * dpr));
+    const h = Math.max(2, Math.round(cssH * dpr));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -1488,10 +1548,14 @@ export async function createAvatar3DEngine(
     );
     const aspect = w / h;
     const fov = 0.5; // ~28.6°
-    const dist = frameHeight / 2 / Math.tan(fov / 2);
+    // Width-aware: narrow canvases zoom out so shoulders/hair are
+    // not side-cropped; the focus drops a little with the zoom so
+    // the face stays in the upper third instead of centring low.
+    const effFrameHeight = frameHeightForAspect(frameHeight, aspect);
+    const dist = effFrameHeight / 2 / Math.tan(fov / 2);
     const camPos: [number, number, number] = [
       centerX,
-      focusY + frameHeight * 0.03,
+      focusY + frameHeight * 0.03 - (effFrameHeight - frameHeight) * 0.22,
       centerZ + dist,
     ];
     const view = matTranslate(-camPos[0], -camPos[1], -camPos[2]);
