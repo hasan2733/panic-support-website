@@ -200,7 +200,7 @@ describe('EmergencyMap hospital ranking', () => {
     );
 
     // Google Maps driving directions from the user's location.
-    const directions = screen.getAllByRole('link', { name: 'Directions' })[0];
+    const directions = screen.getAllByRole('link', { name: 'Directions (opens in a new tab)' })[0];
     expect(directions.getAttribute('href')).toContain(
       'google.com/maps/dir/?api=1',
     );
@@ -291,7 +291,7 @@ describe('EmergencyMap hospital ranking', () => {
     // Transit directions links render with the mode switch; wait for
     // them instead of asserting synchronously (same race as ranking).
     await waitFor(() => {
-      const directions = screen.getAllByRole('link', { name: 'Directions' });
+      const directions = screen.getAllByRole('link', { name: 'Directions (opens in a new tab)' });
       expect(
         directions.some((a) => {
           const href = a.getAttribute('href');
