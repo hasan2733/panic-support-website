@@ -49,6 +49,7 @@ describe('companion prefs', () => {
 
   it('defaults: captions on, voice on, motion normal, full data', () => {
     expect(readCompanionPrefs()).toEqual(DEFAULT_COMPANION_PREFS);
+    expect(readCompanionPrefs().enabled).toBe(true);
     expect(readCompanionPrefs().captionsOn).toBe(true);
     // 3D + live mic are opt-in only; reply language mirrors by default.
     expect(readCompanionPrefs().avatar3d).toBe(false);
@@ -60,6 +61,7 @@ describe('companion prefs', () => {
     const prefs = {
       prefsVersion: COMPANION_PREFS_VERSION,
       needsVoiceReconsent: false,
+      enabled: false,
       muted: true,
       captionsOn: false,
       reducedMotion: true,
