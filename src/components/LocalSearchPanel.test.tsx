@@ -204,4 +204,13 @@ describe('LocalSearchPanel (#386)', () => {
     );
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
+  it('announces only the result count, not the whole list (#153)', async () => {
+    renderPanel(sampleThoughts);
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'bhoy' } });
+    expect(await screen.findByText('Night worry')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 matching entry.');
+    const region = screen.getByRole('region', { name: 'Search results' });
+    expect(region).not.toHaveAttribute('aria-live');
+  });
 });

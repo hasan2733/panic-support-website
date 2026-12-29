@@ -793,6 +793,8 @@ export default function AIChat({
   const infoButtonRef = useRef<HTMLButtonElement>(null);
   const [showRail, setShowRail] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyNotice, setCopyNotice] = useState('');
+  const [memoryNotice, setMemoryNotice] = useState('');
   // Virtualized transcript (#335): at most MAX_RENDERED_MESSAGES bubbles
   // are in the DOM however long the history is; spacers sized from
   // measured/estimated heights stand in for the rest. Full history
@@ -1355,17 +1357,25 @@ export default function AIChat({
   );
 
   const copyMessage = useCallback(async (id: string, text: string) => {
+    setCopyNotice('');
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
+      setError('');
+      setCopyNotice(tr('Copied', 'কপি হয়েছে'));
       window.setTimeout(
         () => setCopiedId((cur) => (cur === id ? null : cur)),
         1800,
       );
     } catch {
-      /* clipboard may be blocked */
+      setError(
+        tr(
+          'Could not copy automatically. You can select the text and copy it manually.',
+          'স্বয়ংক্রিয়ভাবে কপি করা যায়নি। লেখাটি বেছে নিজে কপি করতে পারেন।',
+        ),
+      );
     }
-  }, []);
+  }, [tr]);
 
   const toggleListening = () => {
     if (listening) {
@@ -2129,8 +2139,15 @@ export default function AIChat({
           : {}),
       });
       setUnsavedReply(null);
+      setError('');
+      setCopyNotice(tr('Reply saved.', 'উত্তর সংরক্ষিত হয়েছে।'));
     } catch {
-      // Still unsaved: the bubble and notice stay for another retry.
+      setError(
+        tr(
+          'Still could not save this reply. Please try again.',
+          'এই উত্তরটি এখনো সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
+        ),
+      );
     } finally {
       setSavingUnsaved(false);
     }
@@ -2385,6 +2402,12 @@ export default function AIChat({
                         onClick={() => {
                           writeChatMemoryOverride(memoryScope, memoryDraft);
                           setMemoryOverride(memoryDraft);
+                          setMemoryNotice('');
+                          window.requestAnimationFrame(() =>
+                            setMemoryNotice(
+                              tr('Memory updated on this device.', 'এই ডিভাইসে স্মৃতি হালনাগাদ হয়েছে।'),
+                            ),
+                          );
                         }}
                         className="min-h-11 rounded-full border border-night-700 px-4 font-medium text-mist-100"
                       >
@@ -2396,6 +2419,12 @@ export default function AIChat({
                           writeChatMemoryOverride(memoryScope, '');
                           setMemoryOverride('');
                           setMemoryDraft('');
+                          setMemoryNotice('');
+                          window.requestAnimationFrame(() =>
+                            setMemoryNotice(
+                              tr('Memory cleared on this device.', 'এই ডিভাইসে স্মৃতি মুছে ফেলা হয়েছে।'),
+                            ),
+                          );
                         }}
                         className="min-h-11 rounded-full border border-night-700 px-4 font-medium text-mist-300"
                       >
@@ -2404,6 +2433,18 @@ export default function AIChat({
                     </div>
                   </div>
                 )}
+                <p
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  className={
+                    memoryNotice
+                      ? 'mt-2 text-[13px] text-glow-300'
+                      : 'sr-only'
+                  }
+                >
+                  {memoryNotice}
+                </p>
                 {visibleMessages.length > 0 && (
                   <button
                     type="button"
@@ -2424,7 +2465,7 @@ export default function AIChat({
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-glow-500/20 text-glow-300">
                 <IconKey className="h-4 w-4" />
               </span>
-              <div className="min-w-0 flex-1">
+              <div role="status" className="min-w-0 flex-1">
                 <p className="text-[13px] font-semibold text-mist-50">
                   {tr(
                     'Add an OpenRouter key in Settings to use your own key',
@@ -2449,7 +2490,7 @@ export default function AIChat({
           )}
 
           {(messagesError || settingsError) && (
-            <p className="mx-2 mt-2 w-[calc(100%-1rem)] max-w-[56rem] self-center rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 px-3.5 py-2 text-[13px] text-rosesoft-300 sm:mx-3">
+            <p role="alert" className="mx-2 mt-2 w-[calc(100%-1rem)] max-w-[56rem] self-center rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 px-3.5 py-2 text-[13px] text-rosesoft-300 sm:mx-3">
               {messagesError
                 ? tr(
                     `Could not load your chat history: ${messagesError}`,
@@ -2733,6 +2774,9 @@ export default function AIChat({
             <div aria-live="polite" aria-atomic="true" className="sr-only">
               {liveReply}
             </div>
+            <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+              {copyNotice}
+            </span>
             {showNewMessagePill && (
               <button
                 type="button"
