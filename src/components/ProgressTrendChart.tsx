@@ -21,7 +21,7 @@ const TREND_HEIGHT = 180;
 const MOBILE_TREND_WIDTH = 360;
 const MOBILE_TREND_HEIGHT = 200;
 const TREND_LEFT = 36;
-const TREND_RIGHT = 12;
+const TREND_RIGHT = 30;
 const TREND_TOP = 10;
 const TREND_BOTTOM = 28;
 const MIN_PERIOD_RECORDS = 3;
@@ -67,7 +67,8 @@ export default function ProgressTrendChart({
   checkins?: DailyCheckIn[];
   loading: boolean;
 }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
+  const dateLocale = language === 'bn' ? 'bn-BD' : undefined;
   const [hoveredDay, setHoveredDay] = useState<{
     index: number;
     left: number;
@@ -226,32 +227,72 @@ export default function ProgressTrendChart({
   const plotWidth = chartWidth - TREND_LEFT - TREND_RIGHT;
   const plotHeight = chartHeight - TREND_TOP - TREND_BOTTOM;
   const chartBottom = chartHeight - TREND_BOTTOM;
-  const maxValue = Math.max(
-    1,
-    ...buckets.map((bucket) =>
-      Math.max(
-        showMoods ? bucket.moods : 0,
-        showEpisodes ? bucket.episodes : 0,
-      ),
-    ),
-  );
-  const yTickStep = Math.max(1, Math.ceil(maxValue / 4));
-  const yTicks = Array.from(
-    { length: Math.floor(maxValue / yTickStep) + 1 },
+  // Mood line plots the actual self-reported score (1 low … 5 calm),
+  // not the 0/1 check-in count — a missing day is a gap, never a drop
+  // to zero. Episode bars keep their own count scale (right axis in
+  // the combined view, left axis when episodes are shown alone).
+  const maxEpisodes = Math.max(1, ...buckets.map((b) => b.episodes));
+  const yTickStep = Math.max(1, Math.ceil(maxEpisodes / 4));
+  const episodeTicks = Array.from(
+    { length: Math.floor(maxEpisodes / yTickStep) + 1 },
     (_, index) => index * yTickStep,
   );
-  if (yTicks[yTicks.length - 1] !== maxValue) yTicks.push(maxValue);
-  yTicks.sort((a, b) => b - a);
+  if (episodeTicks[episodeTicks.length - 1] !== maxEpisodes) episodeTicks.push(maxEpisodes);
+  episodeTicks.sort((a, b) => b - a);
+  const moodTicks = [5, 4, 3, 2, 1];
+  const yTicks = showMoods ? moodTicks : episodeTicks;
   const x = (index: number) =>
     TREND_LEFT + (index / (TREND_DAYS - 1)) * plotWidth;
-  const y = (value: number) =>
-    TREND_TOP + plotHeight - (value / maxValue) * plotHeight;
-  const moodPath = buckets
-    .map((bucket, index) =>
-      `${index === 0 ? 'M' : 'L'} ${x(index).toFixed(1)} ${y(bucket.moods).toFixed(1)}`,
-    )
-    .join(' ');
-  const barWidth = Math.max(3, (plotWidth / TREND_DAYS) * 0.42);
+  const yMood = (score: number) =>
+    TREND_TOP + ((5 - Math.min(5, Math.max(1, score))) / 4) * plotHeight;
+  const yEpisode = (value: number) =>
+    TREND_TOP + plotHeight - (value / maxEpisodes) * plotHeight;
+  const y = (value: number) => (showMoods ? yMood(value) : yEpisode(value));
+  const moodScore = (bucket: (typeof buckets)[number]) =>
+    bucket.moods > 0 ? bucket.moodScoreTotal / bucket.moods : null;
+  type Point = { index: number; px: number; py: number };
+  const smoothPath = (points: Point[]) => {
+    if (points.length === 1) return `M ${points[0].px} ${points[0].py}`;
+    let d = `M ${points[0].px.toFixed(1)} ${points[0].py.toFixed(1)}`;
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const p0 = points[Math.max(0, i - 1)];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(points.length - 1, i + 2)];
+      const c1x = p1.px + (p2.px - p0.px) / 6;
+      const c1y = p1.py + (p2.py - p0.py) / 6;
+      const c2x = p2.px - (p3.px - p1.px) / 6;
+      const c2y = p2.py - (p3.py - p1.py) / 6;
+      d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2.px.toFixed(1)} ${p2.py.toFixed(1)}`;
+    }
+    return d;
+  };
+  // Split into segments at missing days so gaps stay honest.
+  const moodSegments: Point[][] = [];
+  buckets.forEach((bucket, index) => {
+    const score = moodScore(bucket);
+    if (score === null) return;
+    const point = { index, px: x(index), py: yMood(score) };
+    const last = moodSegments[moodSegments.length - 1];
+    if (last && last[last.length - 1].index === index - 1) last.push(point);
+    else moodSegments.push([point]);
+  });
+  // 7-day trailing average of recorded scores (needs 3+ in window).
+  const rollingPoints: Point[] = [];
+  buckets.forEach((bucket, index) => {
+    const windowScores = buckets
+      .slice(Math.max(0, index - 6), index + 1)
+      .map(moodScore)
+      .filter((v): v is number => v !== null);
+    if (windowScores.length >= 3) {
+      const avg = windowScores.reduce((a, b) => a + b, 0) / windowScores.length;
+      rollingPoints.push({ index, px: x(index), py: yMood(avg) });
+    }
+    void bucket;
+  });
+  const recordedDays = buckets.filter((b) => b.moods > 0 || b.episodes > 0).length;
+  const latestMood = [...buckets].reverse().find((b) => b.moods > 0);
+  const barWidth = Math.max(4, (plotWidth / TREND_DAYS) * 0.52);
   const episodeTrendMessage =
     !episodeComparisonReady
       ? previousFifteenEpisodeCount === 0 && latestFifteenEpisodeCount === 0
@@ -303,10 +344,24 @@ export default function ProgressTrendChart({
       <div className="mb-3 flex items-end justify-between gap-3">
         <div>
           <h3 className="font-display text-lg text-mist-50">{tr('30-day trend', '30 দিনের ধারা')}</h3>
-          <p className="mt-1 text-xs text-mist-500">{tr('Daily mood check-ins and episodes', 'প্রতিদিনের মেজাজ চেক-ইন ও এপিসোড')}</p>
+          <p className="mt-1 text-xs text-mist-500">{tr('Mood score (1 low – 5 calm) and episode count', 'মেজাজের স্কোর (1 মন খারাপ – 5 শান্ত) ও এপিসোডের সংখ্যা')}</p>
         </div>
       </div>
 
+      {recordedTotal > 0 && (
+        <dl className="mb-3 grid grid-cols-3 gap-2 text-center">
+          {[
+            [tr('Mood avg · 15d', 'মেজাজ গড় · 15 দিন'), recentMoodAverage !== null ? `${recentMoodAverage.toFixed(1)} / 5` : '—'],
+            [tr('Episodes · 15d', 'এপিসোড · 15 দিন'), String(latestFifteenEpisodeCount)],
+            [tr('Recorded days', 'লেখা দিন'), `${recordedDays} / 30`],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl border border-night-700/70 bg-night-900/40 px-2 py-2">
+              <dd className="font-display text-base text-mist-50">{value}</dd>
+              <dt className="mt-0.5 text-[11px] leading-tight text-mist-500">{label}</dt>
+            </div>
+          ))}
+        </dl>
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div
           role="group"
@@ -452,6 +507,23 @@ export default function ProgressTrendChart({
           role="img"
           aria-label={tr('30-day trend chart', '30 দিনের ধারার চার্ট')}
           aria-describedby="trend-summary"
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            const current = hoveredDay?.index ?? TREND_DAYS - 1;
+            const next = Math.max(0, Math.min(TREND_DAYS - 1, current + (event.key === 'ArrowRight' ? 1 : -1)));
+            const bounds = event.currentTarget.getBoundingClientRect();
+            setHoveredDay({
+              index: next,
+              left: Math.max(110, Math.min(bounds.width - 110, (x(next) / chartWidth) * bounds.width)),
+              top: 8,
+              placement: 'below',
+            });
+          }}
+          onFocus={() => {
+            if (!hoveredDay) setHoveredDay({ index: TREND_DAYS - 1, left: 220, top: 8, placement: 'below' });
+          }}
           onPointerMove={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
             const chartX = ((event.clientX - bounds.left) / bounds.width) * chartWidth;
@@ -498,40 +570,69 @@ export default function ProgressTrendChart({
             );
           })}
 
+          {showMoods && showEpisodes && episodeTicks.map((tickValue) => (
+            <text key={`ep-${tickValue}`} x={chartWidth - TREND_RIGHT + 6} y={yEpisode(tickValue) + 3} className="fill-softblue-300/80 [font-size:11px]">
+              {tickValue}
+            </text>
+          ))}
+          <line x1={x(TREND_DAYS - 1)} x2={x(TREND_DAYS - 1)} y1={TREND_TOP} y2={chartBottom} className="stroke-mist-500/40" strokeDasharray="2 4" />
+          {hoveredDay && (
+            <line x1={x(hoveredDay.index)} x2={x(hoveredDay.index)} y1={TREND_TOP} y2={chartBottom} className="stroke-glow-400/50" strokeWidth="1.5" />
+          )}
           {showEpisodes && buckets.map((bucket, index) =>
             bucket.episodes > 0 ? (
               <rect
                 key={bucket.key}
                 x={x(index) - barWidth / 2}
-                y={y(bucket.episodes)}
+                y={yEpisode(bucket.episodes)}
                 width={barWidth}
-                height={chartBottom - y(bucket.episodes)}
-                rx="2"
+                height={Math.max(3, chartBottom - yEpisode(bucket.episodes))}
+                rx="3"
                 className="fill-softblue-300"
-                opacity="0.72"
+                opacity={hoveredDay?.index === index ? 1 : 0.45 + Math.min(0.4, (bucket.episodeIntensityTotal / bucket.episodes / 10) * 0.4)}
               />
             ) : null,
           )}
 
-          {showMoods && (
+          {showMoods && moodSegments.flatMap((segment) =>
+            segment.length === 1
+              ? [<path key={`link-${segment[0].index}`} d={smoothPath(segment)} fill="none" className="stroke-glow-400" strokeWidth="3" strokeLinecap="round" />]
+              : segment.slice(0, -1).map((point, i) => (
+                <path key={`link-${point.index}`} d={smoothPath([point, segment[i + 1]])} fill="none" className="stroke-glow-400" strokeWidth="3" strokeLinecap="round" />
+              )),
+          )}
+          {showMoods && moodSegments.slice(0, -1).map((segment, i) => {
+            const from = segment[segment.length - 1];
+            const to = moodSegments[i + 1][0];
+            return (
+              <line key={`gap-${from.index}`} x1={from.px} y1={from.py} x2={to.px} y2={to.py} className="stroke-glow-400/45" strokeWidth="2" strokeDasharray="2 5" strokeLinecap="round" />
+            );
+          })}
+          {showMoods && rollingPoints.length > 1 && (
             <path
-              d={moodPath}
+              d={smoothPath(rollingPoints)}
               fill="none"
-              className="stroke-glow-400"
-              strokeWidth="3"
+              className="stroke-mist-300/60"
+              strokeWidth="1.5"
+              strokeDasharray="5 4"
               strokeLinecap="round"
-              strokeLinejoin="round"
             />
           )}
-          {showMoods && buckets.map((bucket, index) => (
-            <circle
-              key={`mood-${bucket.key}`}
-              cx={x(index)}
-              cy={y(bucket.moods)}
-              r={bucket.moods > 0 ? 3 : 1.5}
-              className={bucket.moods > 0 ? 'fill-glow-400' : 'fill-mist-500/40'}
-            />
-          ))}
+          {showMoods && buckets.map((bucket, index) => {
+            const score = moodScore(bucket);
+            if (score === null) return null;
+            const isLatest = latestMood?.key === bucket.key;
+            return (
+              <circle
+                key={`mood-${bucket.key}`}
+                cx={x(index)}
+                cy={yMood(score)}
+                r={hoveredDay?.index === index ? 5 : isLatest ? 4.5 : 3}
+                className="fill-glow-400 stroke-night-950"
+                strokeWidth={isLatest || hoveredDay?.index === index ? 2 : 1}
+              />
+            );
+          })}
 
           {(isNarrow ? [0, 14, 29] : [0, 7, 14, 21, 29]).map((index) => (
             <text
@@ -541,7 +642,7 @@ export default function ProgressTrendChart({
               textAnchor={index === 29 ? 'end' : index === 0 ? 'start' : 'middle'}
               className="fill-mist-500 text-xs"
             >
-              {buckets[index].date.toLocaleDateString(undefined, {
+              {buckets[index].date.toLocaleDateString(dateLocale, {
                 month: 'short',
                 day: 'numeric',
               })}
@@ -557,21 +658,35 @@ export default function ProgressTrendChart({
             style={{ left: hoveredDay.left, top: hoveredDay.top }}
           >
             <p className="mb-1 font-medium text-mist-50">
-              {activeBucket.date.toLocaleDateString(undefined, {
+              {activeBucket.date.toLocaleDateString(dateLocale, {
                 month: 'short',
                 day: 'numeric',
                 year: 'numeric',
               })}
             </p>
-            {showMoods && <p>{tr(`${activeBucket.moods} mood check-ins`, `${activeBucket.moods}টি মেজাজ চেক-ইন`)}</p>}
-            {showEpisodes && <p>{tr(`${activeBucket.episodes} episodes`, `${activeBucket.episodes}টি এপিসোড`)}</p>}
+            {showMoods && (
+              <p>{activeBucket.moods > 0
+                ? tr(`Mood ${(activeBucket.moodScoreTotal / activeBucket.moods).toFixed(1)} / 5`, `মেজাজ ${(activeBucket.moodScoreTotal / activeBucket.moods).toFixed(1)} / 5`)
+                : tr('No mood check-in', 'মেজাজ চেক-ইন নেই')}</p>
+            )}
+            {showEpisodes && (
+              <p>{activeBucket.episodes > 0
+                ? tr(`${activeBucket.episodes} episode${activeBucket.episodes === 1 ? '' : 's'} · avg intensity ${(activeBucket.episodeIntensityTotal / activeBucket.episodes).toFixed(1)} / 10`, `${activeBucket.episodes}টি এপিসোড · গড় তীব্রতা ${(activeBucket.episodeIntensityTotal / activeBucket.episodes).toFixed(1)} / 10`)
+                : tr('No episodes', 'এপিসোড নেই')}</p>
+            )}
           </div>
         )}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-mist-500" aria-hidden="true">
+        {showMoods && <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 rounded bg-glow-400" />{tr('Mood score', 'মেজাজের স্কোর')}</span>}
+        {showMoods && rollingPoints.length > 1 && <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0 w-4 border-t border-dashed border-glow-300" />{tr('7-day average', '7 দিনের গড়')}</span>}
+        {showEpisodes && <span className="inline-flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-softblue-300" />{tr('Episodes (darker = stronger)', 'এপিসোড (গাঢ় = বেশি তীব্র)')}</span>}
+        <span>{tr('Tap, hover, or use ← → keys', 'ট্যাপ, হোভার, বা ← → কী ব্যবহার করুন')}</span>
       </div>
       <p id="trend-summary" className="sr-only">
         {summary}
       </p>
-      {view !== 'both' && (
+      {(
         <details className="mt-3 border-t border-night-700/70 pt-3">
           <summary className="w-fit cursor-pointer rounded text-xs font-medium text-mist-300 underline decoration-mist-500/50 underline-offset-4 hover:text-mist-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400">
             {tr('View daily data for the last 30 days', 'গত 30 দিনের প্রতিদিনের তথ্য দেখুন')}
@@ -586,7 +701,7 @@ export default function ProgressTrendChart({
                   <th scope="col" className="px-3 py-2 font-medium">{tr('Date', 'তারিখ')}</th>
                   {showMoods && (
                     <th scope="col" className="px-3 py-2 text-right font-medium">
-                      {tr('Mood check-ins', 'মেজাজ চেক-ইন')}
+                      {tr('Mood score', 'মেজাজের স্কোর')}
                     </th>
                   )}
                   {showEpisodes && (
@@ -600,14 +715,14 @@ export default function ProgressTrendChart({
                 {buckets.map((bucket) => (
                   <tr key={`daily-${bucket.key}`}>
                     <th scope="row" className="whitespace-nowrap px-3 py-2 font-normal">
-                      {bucket.date.toLocaleDateString(undefined, {
+                      {bucket.date.toLocaleDateString(dateLocale, {
                         month: 'short',
                         day: 'numeric',
                         year: 'numeric',
                       })}
                     </th>
                     {showMoods && (
-                      <td data-label={tr('Mood check-ins', 'মেজাজ চেক-ইন')} className="px-3 py-2 text-right">{bucket.moods}</td>
+                      <td data-label={tr('Mood score', 'মেজাজের স্কোর')} className="px-3 py-2 text-right">{bucket.moods > 0 ? (bucket.moodScoreTotal / bucket.moods).toFixed(1) : '—'}</td>
                     )}
                     {showEpisodes && (
                       <td data-label={tr('Episodes', 'এপিসোড')} className="px-3 py-2 text-right">{bucket.episodes}</td>
