@@ -29,6 +29,7 @@ function removeWakeLock() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   removeWakeLock();
   localStorage.removeItem('psw_language');
   vi.restoreAllMocks();
@@ -94,6 +95,23 @@ describe('WakeLockToggle (#507)', () => {
     expect(screen.getByText(/ব্যাটারি বেশি খরচ হয়/)).toBeInTheDocument();
     expect(
       screen.getByText(/এই ব্রাউজার পর্দা চালু রাখতে পারে না/),
+    ).toBeInTheDocument();
+  });
+
+  it('turns itself off with a calm note at the 30-minute cap', async () => {
+    vi.useFakeTimers();
+    const { sentinel } = installWakeLock();
+    render(<WakeLockToggle sessionActive />);
+    const toggle = screen.getByRole('switch', { name: 'Keep screen on' });
+    fireEvent.click(toggle);
+    await act(async () => undefined);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    act(() => vi.advanceTimersByTime(30 * 60 * 1000));
+    expect(sentinel.release).toHaveBeenCalled();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(
+      screen.getByText(/turned itself off after 30 minutes/),
     ).toBeInTheDocument();
   });
 });
