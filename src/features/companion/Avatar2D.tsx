@@ -118,6 +118,8 @@ export interface Avatar2DProps {
   fit?: 'cover' | 'contain';
   /** Companion is thinking: gaze drifts down/side, then back. */
   thinking?: boolean;
+  /** True briefly after user interrupts speech (barge-in / Stop). */
+  interrupted?: boolean;
 }
 
 /** Gaze poses: subtle head/eye-region shift (2.5D, not eye tracking). */
@@ -312,7 +314,7 @@ export function visemeSequence(text: string): VisemeSegment[] {
     }
     if (/\s/.test(ch)) push('closed', 0.35);
     else if (',;:'.includes(ch)) push('closed', 0.8);
-    else if ('.!?…'.includes(ch)) push('closed', 1.6);
+    else if ('.!?…।॥'.includes(ch)) push('closed', 1.6);
   }
   return segments;
 }
@@ -347,6 +349,50 @@ export function amplitudeViseme(amplitude: number): MouthShape {
   if (amplitude < 0.12) return 'closed';
   if (amplitude < 0.45) return 'ee';
   return 'open';
+}
+
+/**
+ * Pure 2.5D lip-sync target selector (parity with Avatar3D):
+ * - Closes cleanly (opacity 0) before audio starts, during pauses,
+ *   or when muted/silent — including guideSpeaking (no 0.55 ghost).
+ * - If a shape (e.g. `closed`) failed to load, closed hides the
+ *   open mouth layer (opacity 0) instead of keeping `speaking` open.
+ */
+export function mouthTarget2D(input: {
+  amplitude: number;
+  amplitudeSeen: boolean;
+  audioActive: boolean;
+  guideSpeaking: boolean;
+  visemeAllowed: boolean;
+  shape: MouthShape;
+  closedFailed: boolean;
+}): { layer: AvatarLayer; opacity: number } {
+  const amp = Math.max(0, Math.min(1, input.amplitude));
+  const silent = (input.amplitudeSeen && amp < 0.035) || !input.audioActive;
+  if (input.guideSpeaking) {
+    return {
+      layer: 'concerned-speaking',
+      opacity: silent ? 0 : Math.min(1, 0.72 + 0.35 * amp),
+    };
+  }
+  if (silent) {
+    return { layer: 'speaking', opacity: 0 };
+  }
+  if (!input.visemeAllowed) {
+    return {
+      layer: 'speaking',
+      opacity: amp < 0.05 ? 0 : Math.min(1, 0.32 + 0.75 * amp),
+    };
+  }
+  if (input.shape === 'closed') {
+    return input.closedFailed
+      ? { layer: 'speaking', opacity: 0 }
+      : { layer: 'closed', opacity: 1 };
+  }
+  return {
+    layer: mouthLayerForShape(input.shape),
+    opacity: Math.min(1, 0.72 + 0.32 * amp),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -461,6 +507,7 @@ export default function Avatar2D({
   listening = false,
   fit = 'cover',
   thinking = false,
+  interrupted = false,
 }: Avatar2DProps) {
   const profile = COMPANIONS[companion];
   const connectionTick = useConnectionTick();
@@ -489,6 +536,7 @@ export default function Avatar2D({
   const [mouthFailed, setMouthFailed] = useState(false);
   const [extrasReady, setExtrasReady] = useState(false);
   const mouthEl = useRef<HTMLImageElement | null>(null);
+  const nodEl = useRef<HTMLDivElement | null>(null);
   const mouthShape = useRef<AvatarLayer>('speaking');
   const failedShapes = useRef(new Set<AvatarLayer>());
 
@@ -561,16 +609,23 @@ export default function Avatar2D({
     let alive = true;
     let timer = 0;
     let openTimer = 0;
+    let pendingDouble = false;
     const loop = () => {
-      timer = window.setTimeout(
-        () => {
+      const delay = pendingDouble
+        ? 300 + Math.random() * 140
+        : listening
+          ? 2000 + Math.random() * 1800
+          : 2800 + Math.random() * 3000;
+      timer = window.setTimeout(() => {
+        if (!alive) return;
+        setBlinking(true);
+        openTimer = window.setTimeout(() => {
           if (!alive) return;
-          setBlinking(true);
-          openTimer = window.setTimeout(() => alive && setBlinking(false), 180);
+          setBlinking(false);
+          pendingDouble = !pendingDouble && Math.random() < 0.18;
           loop();
-        },
-        listening ? 2000 + Math.random() * 1800 : 2800 + Math.random() * 3000,
-      );
+        }, 155);
+      }, delay);
     };
     loop();
     return () => {
@@ -581,11 +636,10 @@ export default function Avatar2D({
   }, [animate, listening]);
 
   // Gaze: eye-contact first, brief glances away, nod while listening.
-  // Speaking holds centre (talking to the user); concerned/guide holds
-  // centre too — no wandering eyes in crisis. Reduced motion / still /
-  // hidden: centre, no cycle.
+  // Speaking holds centre (talking to the user); concerned/guide and
+  // interrupted hold centre too — calm presence, never startled.
   useEffect(() => {
-    if (!animate || speaking || concerned) {
+    if (!animate || speaking || concerned || interrupted) {
       setGaze('center');
       return;
     }
@@ -606,16 +660,17 @@ export default function Avatar2D({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [animate, speaking, concerned, listening, thinking]);
+  }, [animate, speaking, concerned, interrupted, listening, thinking]);
 
-  // Mouth: one src-swapped layer. rAF picks the shape, swaps src on
-  // change (old frame stays until the new one loads), and smooths
-  // opacity with a ~100 ms crossfade dip. DOM writes only.
+  // Mouth: one src-swapped layer with audio-gated lip-sync (matches
+  // Avatar3D) + subtle voice-linked head emphasis nod. DOM writes only.
   useEffect(() => {
     const el = mouthEl.current;
+    const nod = nodEl.current;
     if (!el) return;
     if (!speaking || still) {
       el.style.opacity = '0';
+      if (nod) nod.style.transform = '';
       return;
     }
     // Reduced motion: render style holds one steady frame; no rAF.
@@ -629,57 +684,83 @@ export default function Avatar2D({
     let last = performance.now();
     let opacity = Number.parseFloat(el.style.opacity || '0') || 0;
     let fadeStart = 0;
+    let amplitudeSeen = false;
+    let lastProgressValue: number | null = null;
+    let lastProgressChangeAt = 0;
     const tick = (now: number) => {
       const dt = Math.min(50, Math.max(1, now - last));
       last = now;
       const amplitude = Math.min(1, Math.max(0, mouthRef.current ?? 0));
-      let layer: AvatarLayer;
-      let target: number;
-      if (guideSpeaking) {
-        layer = 'concerned-speaking';
-        target = amplitude < 0.05 ? 0.55 : Math.max(0.85, amplitude);
-      } else if (!visemeAllowed) {
-        layer = 'speaking'; // slow connection: single amplitude frame
-        target = Math.min(1, 0.25 + amplitude);
-      } else {
-        const clockProgress = progressRef?.current;
-        const progress =
-          typeof clockProgress === 'number' && Number.isFinite(clockProgress)
-            ? clockProgress
-            : duration > 0
-              ? (now - startedAt) / duration
-              : 0;
-        const shape: MouthShape =
-          amplitude < 0.05
-            ? 'closed'
-            : sequence.length > 0 &&
-                (typeof clockProgress === 'number' || duration > 0)
-              ? visemeAtProgress(sequence, progress)
-              : amplitudeViseme(amplitude);
-        layer = mouthLayerForShape(shape);
-        target = shape === 'closed' ? 1 : Math.min(1, 0.7 + 0.45 * amplitude);
+      if (amplitude >= 0.06) amplitudeSeen = true;
+      const clockProgress = progressRef?.current;
+      const progress =
+        typeof clockProgress === 'number' && Number.isFinite(clockProgress)
+          ? clockProgress
+          : duration > 0
+            ? (now - startedAt) / duration
+            : null;
+      if (progress !== null && progress !== lastProgressValue) {
+        lastProgressValue = progress;
+        lastProgressChangeAt = now;
       }
-      if (failedShapes.current.has(layer)) layer = 'speaking';
-      if (layer !== mouthShape.current) {
+      const clockAdvancing =
+        progress !== null &&
+        progress > 0 &&
+        progress < 1 &&
+        now - lastProgressChangeAt < 600;
+      const audioActive = amplitude >= 0.035 || clockAdvancing;
+      const shape: MouthShape =
+        sequence.length > 0 && progress !== null
+          ? visemeAtProgress(sequence, Math.min(1, progress))
+          : amplitudeViseme(amplitude);
+      const picked = mouthTarget2D({
+        amplitude,
+        amplitudeSeen,
+        audioActive,
+        guideSpeaking,
+        visemeAllowed,
+        shape,
+        closedFailed: failedShapes.current.has('closed'),
+      });
+      let layer = picked.layer;
+      let target = picked.opacity;
+      if (failedShapes.current.has(layer)) {
+        layer = 'speaking';
+        if (picked.layer === 'closed') target = 0;
+      }
+      if (layer !== mouthShape.current && target > 0) {
         mouthShape.current = layer;
         el.src = companionLayerSrc(companion, layer, width);
         fadeStart = now;
       }
       const fade =
         fadeStart > 0 ? 0.7 + 0.3 * Math.min(1, (now - fadeStart) / 60) : 1;
-      const alpha = 1 - Math.exp(-dt / 40); // ≈90% crossfade in ~90 ms
+      const tau = target === 0 ? 32 : 40; // slightly firmer close on silence
+      const alpha = 1 - Math.exp(-dt / tau);
       opacity += (target * fade - opacity) * alpha;
-      el.style.opacity = String(opacity);
+      el.style.opacity = String(opacity < 0.008 ? 0 : opacity);
+      if (nod && !concerned) {
+        const energy = audioActive ? Math.max(amplitude, 0.25) : 0;
+        const dy = energy * 0.32 * (0.5 + 0.5 * Math.sin(now * 0.0065));
+        const rot = energy * 0.2 * Math.sin(now * 0.0031);
+        nod.style.transform = `translateY(${dy.toFixed(3)}%) rotate(${rot.toFixed(3)}deg)`;
+      } else if (nod) {
+        nod.style.transform = '';
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (nod) nod.style.transform = '';
+    };
   }, [
     speaking,
     still,
     reducedMotion,
     animationActive,
     guideSpeaking,
+    concerned,
     visemeAllowed,
     sequence,
     spokenText,
@@ -759,6 +840,7 @@ export default function Avatar2D({
       role="img"
       aria-label={ariaLabel}
       data-expression={effectiveExpression}
+      data-interrupted={interrupted ? '1' : undefined}
       className="relative h-full w-full overflow-hidden"
       style={{ contain: 'paint' }}
     >
@@ -774,6 +856,11 @@ export default function Avatar2D({
           willChange: animate ? 'transform' : undefined,
         }}
       >
+        <div
+          ref={nodEl}
+          aria-hidden
+          className="absolute inset-0 origin-[50%_58%]"
+        >
         <div
           aria-hidden
           className="absolute inset-0 origin-[50%_78%]"
@@ -908,6 +995,7 @@ export default function Avatar2D({
             </>
           )}
           </div>
+        </div>
         </div>
       </div>
       <style>{`@keyframes companion-breathe{0%,100%{transform:scale(1) rotate(0deg)}50%{transform:scale(1.016) rotate(.35deg)}}`}</style>

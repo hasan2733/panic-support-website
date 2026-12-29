@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { SCRIPT_LINES } from './scriptLibrary';
 import {
   SCRIPT_AUDIO_GROUPS,
+  SPEECH_CHUNK_PAUSE_MS,
   lineAudioUrl,
   scriptAudioGroup,
   scriptAudioUrl,
@@ -1215,5 +1216,17 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
     await vi.waitFor(() => expect(FakeAudio2.instances.length).toBe(1));
     expect(FakeAudio2.instances[0].src).toContain('tl=bn');
     optIn.stop();
+  });
+
+  it('orders inter-sentence breath pauses calmly (panic-guide slowest)', () => {
+    expect(SPEECH_CHUNK_PAUSE_MS['panic-guide']).toBeGreaterThan(
+      SPEECH_CHUNK_PAUSE_MS.crisis,
+    );
+    expect(SPEECH_CHUNK_PAUSE_MS.crisis).toBeGreaterThanOrEqual(
+      SPEECH_CHUNK_PAUSE_MS.gentle,
+    );
+    expect(SPEECH_CHUNK_PAUSE_MS.gentle).toBeGreaterThan(
+      SPEECH_CHUNK_PAUSE_MS.normal,
+    );
   });
 });

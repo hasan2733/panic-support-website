@@ -40,6 +40,8 @@ export interface Avatar3DProps extends Avatar2DProps {
   disableWatchdog?: boolean;
   /** Screenshot/proof hook: freeze blink/gaze. */
   freezePose?: { blink?: number; gazeX?: number; gazeY?: number };
+  /** True briefly after user interrupts speech (barge-in / Stop). */
+  interrupted?: boolean;
 }
 
 const companion3dModelUrl = (companion: Avatar2DProps['companion']): string =>
@@ -56,7 +58,9 @@ const frameStateOf = (props: Avatar3DProps): Avatar3DFrameState => ({
   speechDurationMs: props.speechDurationMs,
   listening: props.listening,
   thinking: props.thinking,
+  interrupted: props.interrupted,
   guideMode: props.guideMode,
+  darkTheme: props.darkTheme,
   reducedMotion: props.reducedMotion,
 });
 
@@ -95,6 +99,12 @@ export default function Avatar3D(props: Avatar3DProps) {
           onShapeChange: (shape) => propsRef.current.onShapeChange?.(shape),
           onSlowPerformance: () => {
             if (!cancelled) setFailed(true);
+          },
+          onContextLost: () => {
+            if (!cancelled) {
+              setFailed(true);
+              propsRef.current.onError3D?.(new Error('WebGL context lost'));
+            }
           },
         });
         if (cancelled) {

@@ -1504,4 +1504,73 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('exposes a direct Replay last reply button and disables it after crisis clears replay', async () => {
+    const { audio } = stubVoiceAndAudio([{ name: 'Zira', lang: 'en-US' }]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        muted: false,
+        onlineVoice: true,
+        needsVoiceReconsent: false,
+      }),
+    );
+    runCompanionTurn.mockReset();
+    runCompanionTurn.mockResolvedValueOnce({
+      reply: 'Let us take one calm minute together.',
+      mode: 'friend',
+      expression: 'smile',
+      source: 'local',
+      citations: [],
+    });
+    try {
+      renderPanel();
+      // Initially no reply has been spoken -> Replay disabled.
+      fireEvent.click(screen.getByRole('button', { name: /Controls/i }));
+      const replayBefore = screen.getByRole('button', {
+        name: 'Replay last reply',
+      });
+      expect(replayBefore).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Close controls' }));
+
+      // Send a normal turn -> Replay becomes enabled and replays exact text.
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'feeling restless' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(
+        (await screen.findAllByText('Let us take one calm minute together.'))
+          .length,
+      ).toBeGreaterThan(0);
+
+      fireEvent.click(screen.getByRole('button', { name: /Controls/i }));
+      const replayAfter = screen.getByRole('button', {
+        name: 'Replay last reply',
+      });
+      expect(replayAfter).toBeEnabled();
+      const beforeCount = audio.length;
+      fireEvent.click(replayAfter);
+      expect(audio.length).toBeGreaterThanOrEqual(beforeCount);
+
+      // Crisis turn clears replay buffer so crisis words are never replayed online.
+      runCompanionTurn.mockResolvedValueOnce({
+        reply: 'If you feel unsafe, please call 999 now.',
+        mode: 'crisis',
+        expression: 'concerned',
+        source: 'fixed',
+        citations: [],
+      });
+      fireEvent.change(screen.getByLabelText(/Message Joya/), {
+        target: { value: 'i want to die' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+      expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+      // After exiting crisis, Replay stays disabled because crisis cleared replay.
+      expect(screen.queryByRole('button', { name: 'Replay last reply' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -5,6 +5,7 @@ import Avatar2D, {
   estimateSpeechMs,
   gazeSequence,
   mouthLayerForShape,
+  mouthTarget2D,
   preferredPortraitWidth,
   visemeAtProgress,
   visemeSequence,
@@ -83,6 +84,9 @@ describe('viseme-lite mapping', () => {
     expect(amplitudeViseme(0.9)).toBe('open');
     expect(mouthLayerForShape('open')).toBe('speaking');
     expect(mouthLayerForShape('oo')).toBe('oo');
+    // Bengali dari (।) closes the mouth for a sentence-end breath pause.
+    const bn = visemeSequence('হ্যাঁ। হ্যাঁ');
+    expect(bn.some((s) => s.shape === 'closed' && s.weight >= 1.6)).toBe(true);
   });
 });
 
@@ -264,5 +268,62 @@ describe('gaze / listening presence', () => {
       (i.getAttribute('src') ?? '').includes('speaking'),
     );
     if (mouthAfter) expect(mouthAfter.style.opacity).toBe('0');
+  });
+
+  it('mouthTarget2D closes cleanly on silence/guide pauses/failed closed layer and supports interrupted', () => {
+    // Silence before audio starts -> closed (opacity 0), not a ghosted open mouth.
+    expect(
+      mouthTarget2D({
+        amplitude: 0,
+        amplitudeSeen: false,
+        audioActive: false,
+        guideSpeaking: false,
+        visemeAllowed: true,
+        shape: 'open',
+        closedFailed: false,
+      }).opacity,
+    ).toBe(0);
+    // Panic-guide pause -> opacity 0 (no 0.55 frozen mouth).
+    expect(
+      mouthTarget2D({
+        amplitude: 0,
+        amplitudeSeen: true,
+        audioActive: false,
+        guideSpeaking: true,
+        visemeAllowed: true,
+        shape: 'open',
+        closedFailed: false,
+      }).opacity,
+    ).toBe(0);
+    // Failed closed.webp -> opacity 0 instead of wide-open speaking fallback.
+    expect(
+      mouthTarget2D({
+        amplitude: 0.4,
+        amplitudeSeen: true,
+        audioActive: true,
+        guideSpeaking: false,
+        visemeAllowed: true,
+        shape: 'closed',
+        closedFailed: true,
+      }).opacity,
+    ).toBe(0);
+    // Active vowel -> matching viseme layer with amplitude-scaled opacity.
+    const active = mouthTarget2D({
+      amplitude: 0.8,
+      amplitudeSeen: true,
+      audioActive: true,
+      guideSpeaking: false,
+      visemeAllowed: true,
+      shape: 'oo',
+      closedFailed: false,
+    });
+    expect(active.layer).toBe('oo');
+    expect(active.opacity).toBeGreaterThan(0.9);
+    // Interrupted state centres gaze and sets marker attribute.
+    const { container } = render(
+      <Avatar2D {...baseProps} listening interrupted />,
+    );
+    expect(container.querySelector('[data-interrupted="1"]')).not.toBeNull();
+    expect(container.querySelector('[data-gaze="center"]')).not.toBeNull();
   });
 });

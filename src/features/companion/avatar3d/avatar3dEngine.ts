@@ -66,7 +66,9 @@ export interface Avatar3DFrameState {
   speechDurationMs?: number;
   listening?: boolean;
   thinking?: boolean;
+  interrupted?: boolean;
   guideMode?: boolean;
+  darkTheme?: boolean;
   reducedMotion: boolean;
 }
 
@@ -85,6 +87,8 @@ export interface Avatar3DEngineOptions {
   onShapeChange?: (shape: MouthShape) => void;
   /** Sustained <20 fps after warmup → caller falls back to 2.5D. */
   onSlowPerformance?: (avgFrameMs: number) => void;
+  /** WebGL2 context lost (background tab / GPU pressure) → fallback to 2.5D. */
+  onContextLost?: () => void;
   /** Headless/screenshot only: swiftshader FPS is not a device signal. */
   disableWatchdog?: boolean;
   /** Screenshot/proof hook: freeze blink/gaze at a fixed pose. */
@@ -153,7 +157,7 @@ export function visemeMorphWeights(
 
 /** Distinct face modes; concerned/guide always wins over the rest. */
 export type FaceMode =
-  'idle' | 'listening' | 'thinking' | 'speaking' | 'concerned' | 'calm';
+  'idle' | 'listening' | 'thinking' | 'speaking' | 'interrupted' | 'concerned' | 'calm';
 
 export function faceModeOf(state: {
   expression: AvatarExpression;
@@ -161,11 +165,13 @@ export function faceModeOf(state: {
   speaking?: boolean;
   listening?: boolean;
   thinking?: boolean;
+  interrupted?: boolean;
 }): FaceMode {
   if (state.guideMode || state.expression === 'concerned') return 'concerned';
   if (state.speaking) return 'speaking';
   if (state.thinking) return 'thinking';
   if (state.listening) return 'listening';
+  if (state.interrupted) return 'interrupted';
   if (state.expression === 'smile') return 'calm';
   return 'idle';
 }
@@ -184,37 +190,47 @@ export function expressionMorphWeights(
     case 'concerned':
       return {
         browInnerUp: 0.52,
-        browDownLeft: 0.1,
-        browDownRight: 0.1,
-        eyeSquintLeft: 0.08,
-        eyeSquintRight: 0.08,
+        browDownLeft: 0.11,
+        browDownRight: 0.08,
+        eyeSquintLeft: 0.09,
+        eyeSquintRight: 0.07,
         mouthFrown: 0.18,
-        mouthFrownLeft: 0.18,
-        mouthFrownRight: 0.18,
+        mouthFrownLeft: 0.19,
+        mouthFrownRight: 0.16,
         mouthPucker: 0.1,
       };
     case 'thinking':
       // Brows drawn slightly together, lips pressed in thought; the
       // gaze-away + head tilt in the render loop complete the read.
       return {
-        browDownLeft: 0.3,
-        browDownRight: 0.3,
+        browDownLeft: 0.32,
+        browDownRight: 0.27,
         browInnerUp: 0.14,
-        eyeSquintLeft: 0.16,
-        eyeSquintRight: 0.16,
+        eyeSquintLeft: 0.18,
+        eyeSquintRight: 0.14,
         mouthPucker: 0.22,
-        mouthFrownLeft: 0.08,
-        mouthFrownRight: 0.08,
+        mouthFrownLeft: 0.09,
+        mouthFrownRight: 0.06,
       };
     case 'listening':
-      // Attentive: brows softly raised, gentle smile, eyes open.
+      // Attentive: brows softly raised, gentle asymmetric smile, eyes open.
       return {
         browInnerUp: 0.3,
         mouthSmile: 0.26,
-        mouthSmileLeft: 0.26,
-        mouthSmileRight: 0.26,
-        cheekSquintLeft: 0.14,
-        cheekSquintRight: 0.14,
+        mouthSmileLeft: 0.28,
+        mouthSmileRight: 0.23,
+        cheekSquintLeft: 0.15,
+        cheekSquintRight: 0.12,
+      };
+    case 'interrupted':
+      // Calm yield pause when the user barges in or taps Stop: soft
+      // attentive brow, closed neutral mouth, never startled.
+      return {
+        browInnerUp: 0.22,
+        mouthSmile: 0.14,
+        mouthSmileLeft: 0.15,
+        mouthSmileRight: 0.12,
+        viseme_PP: 0.25,
       };
     case 'speaking':
       // Animated but not grinning through vowels; mouth morphs here
@@ -222,20 +238,20 @@ export function expressionMorphWeights(
       return {
         browInnerUp: 0.18,
         mouthSmile: 0.3,
-        mouthSmileLeft: 0.3,
-        mouthSmileRight: 0.3,
-        cheekSquintLeft: 0.18,
-        cheekSquintRight: 0.18,
+        mouthSmileLeft: 0.32,
+        mouthSmileRight: 0.27,
+        cheekSquintLeft: 0.19,
+        cheekSquintRight: 0.16,
       };
     case 'calm':
       return {
         mouthSmile: 0.52,
-        mouthSmileLeft: 0.52,
-        mouthSmileRight: 0.52,
-        cheekSquintLeft: 0.34,
-        cheekSquintRight: 0.34,
-        eyeSquintLeft: 0.14,
-        eyeSquintRight: 0.14,
+        mouthSmileLeft: 0.54,
+        mouthSmileRight: 0.49,
+        cheekSquintLeft: 0.36,
+        cheekSquintRight: 0.31,
+        eyeSquintLeft: 0.15,
+        eyeSquintRight: 0.13,
         browInnerUp: 0.08,
       };
     default:
@@ -373,6 +389,8 @@ export function gazeGoalFor(
       return { x: (random() - 0.5) * 1.0, y: -0.5 - random() * 0.3 };
     case 'listening':
       return { x: (random() - 0.5) * 0.18, y: (random() - 0.5) * 0.12 };
+    case 'interrupted':
+      return { x: (random() - 0.5) * 0.14, y: (random() - 0.5) * 0.08 };
     case 'concerned':
       return { x: (random() - 0.5) * 0.24, y: 0.04 + (random() - 0.5) * 0.12 };
     case 'speaking':
@@ -899,6 +917,32 @@ export async function createAvatar3DEngine(
     powerPreference: 'low-power',
   });
   if (!gl) throw new Error('WebGL2 unavailable');
+  const glBuffers: WebGLBuffer[] = [];
+  const glVaos: WebGLVertexArrayObject[] = [];
+  const glTextures: WebGLTexture[] = [];
+  const glShaders: WebGLShader[] = [];
+  const glPrograms: WebGLProgram[] = [];
+  let contextLost = false;
+  const onWebglContextLost = (e: Event) => {
+    e.preventDefault();
+    if (disposed || contextLost) return;
+    contextLost = true;
+    if (options.onContextLost) options.onContextLost();
+    else options.onSlowPerformance?.(999);
+  };
+  canvas.addEventListener('webglcontextlost', onWebglContextLost);
+  const cleanupGpu = () => {
+    for (const tex of glTextures) gl.deleteTexture(tex);
+    for (const buf of glBuffers) gl.deleteBuffer(buf);
+    for (const vao of glVaos) gl.deleteVertexArray(vao);
+    for (const prog of glPrograms) gl.deleteProgram(prog);
+    for (const sh of glShaders) gl.deleteShader(sh);
+    glTextures.length = 0;
+    glBuffers.length = 0;
+    glVaos.length = 0;
+    glPrograms.length = 0;
+    glShaders.length = 0;
+  };
   if (!gl.getExtension('EXT_color_buffer_float')) {
     // RGBA32F texelFetch sampling works without render-to-float in
     // WebGL2 core; extension absence is fine, kept as a probe only.
@@ -906,6 +950,7 @@ export async function createAvatar3DEngine(
 
   const compile = (type: number, src: string): WebGLShader => {
     const sh = gl.createShader(type)!;
+    glShaders.push(sh);
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
     if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
@@ -914,6 +959,7 @@ export async function createAvatar3DEngine(
     return sh;
   };
   const program = gl.createProgram()!;
+  glPrograms.push(program);
   gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
   gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG));
   gl.linkProgram(program);
@@ -942,13 +988,16 @@ export async function createAvatar3DEngine(
     uEyeCenterR = uni('uEyeCenterR');
   const uEyeMidX = uni('uEyeMidX');
   const shadowProgram = gl.createProgram()!;
+  glPrograms.push(shadowProgram);
   gl.attachShader(shadowProgram, compile(gl.VERTEX_SHADER, SHADOW_VERT));
   gl.attachShader(shadowProgram, compile(gl.FRAGMENT_SHADER, SHADOW_FRAG));
   gl.linkProgram(shadowProgram);
   const uShadowAspect = gl.getUniformLocation(shadowProgram, 'uAspect');
   const shadowVao = gl.createVertexArray()!;
+  glVaos.push(shadowVao);
   gl.bindVertexArray(shadowVao);
   const shadowBuf = gl.createBuffer();
+  if (shadowBuf) glBuffers.push(shadowBuf);
   gl.bindBuffer(gl.ARRAY_BUFFER, shadowBuf);
   gl.bufferData(
     gl.ARRAY_BUFFER,
@@ -1005,6 +1054,7 @@ export async function createAvatar3DEngine(
       });
       const bitmap = await createImageBitmap(blob);
       result = gl.createTexture();
+      if (result) glTextures.push(result);
       gl.bindTexture(gl.TEXTURE_2D, result);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(
@@ -1037,6 +1087,7 @@ export async function createAvatar3DEngine(
     max: [-Infinity, -Infinity, -Infinity],
   };
   const dummyTex = gl.createTexture();
+  if (dummyTex) glTextures.push(dummyTex);
   gl.bindTexture(gl.TEXTURE_2D, dummyTex);
   gl.texImage2D(
     gl.TEXTURE_2D,
@@ -1115,9 +1166,11 @@ export async function createAvatar3DEngine(
         center[2] /= vertexCount;
 
         const vao = gl.createVertexArray()!;
+        glVaos.push(vao);
         gl.bindVertexArray(vao);
         const bindAttr = (loc: number, data: Float32Array, comps: number) => {
           const buf = gl.createBuffer();
+          if (buf) glBuffers.push(buf);
           gl.bindBuffer(gl.ARRAY_BUFFER, buf);
           gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
           gl.enableVertexAttribArray(loc);
@@ -1127,6 +1180,7 @@ export async function createAvatar3DEngine(
         bindAttr(1, normal, 3);
         bindAttr(2, uv, 2);
         const ibo = gl.createBuffer();
+        if (ibo) glBuffers.push(ibo);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
         gl.bindVertexArray(null);
@@ -1154,6 +1208,7 @@ export async function createAvatar3DEngine(
             }
           });
           morphTex = gl.createTexture();
+          if (morphTex) glTextures.push(morphTex);
           gl.bindTexture(gl.TEXTURE_2D, morphTex);
           gl.texImage2D(
             gl.TEXTURE_2D,
@@ -1282,6 +1337,7 @@ export async function createAvatar3DEngine(
   let lastProgressValue: number | null = null;
   let lastProgressChangeAt = 0;
   let smoothedAmount = 0;
+  let nightLevel = frame.darkTheme ? 1 : 0;
   const KIND_ID: Record<MaterialKind, number> = {
     other: 0,
     skin: 1,
@@ -1383,8 +1439,13 @@ export async function createAvatar3DEngine(
       speaking: frame.state === 'speaking',
       listening: frame.listening,
       thinking: frame.thinking,
+      interrupted: frame.interrupted,
     });
     const breathe = still ? 0 : Math.sin(t * ((2 * Math.PI) / 5.2));
+    // Chest rises slightly ahead of the head (natural wave, not a rigid block).
+    const chestBreathe = still
+      ? 0
+      : Math.sin((t + 0.35) * ((2 * Math.PI) / 5.2));
     const listenNod =
       !still && mode === 'listening'
         ? Math.max(0, Math.sin(t * 1.7)) * 0.014
@@ -1442,7 +1503,7 @@ export async function createAvatar3DEngine(
 
     gl.useProgram(program);
     gl.uniform3f(uCamPos, camPos[0], camPos[1], camPos[2]);
-    gl.uniform1f(uNight, 0);
+    gl.uniform1f(uNight, nightLevel);
     gl.uniform1f(uFocusY, focusY);
     gl.uniform1f(uFrameH, frameHeight);
 
@@ -1458,9 +1519,9 @@ export async function createAvatar3DEngine(
         !still &&
         (item.kind === 'cloth' || item.nodeName.includes('torso'))
       ) {
-        // Shoulders/chest rise with the breath a little more than the
-        // head, instead of the whole bust bobbing as one rigid block.
-        model = matMul(matTranslate(0, breathe * 0.0026, 0), model);
+        // Shoulders/chest rise ahead of the head with the breath,
+        // instead of the whole bust bobbing as one rigid block.
+        model = matMul(matTranslate(0, chestBreathe * 0.0028, 0), model);
       }
       // Gaze rotates each eyeball in the vertex shader (see uIsEye).
       gl.uniform1f(uIsEye, item.isEye && !still ? 1 : 0);
@@ -1502,7 +1563,7 @@ export async function createAvatar3DEngine(
   };
 
   const tick = () => {
-    if (disposed) return;
+    if (disposed || contextLost) return;
     raf = requestAnimationFrame(tick);
     const now = performance.now();
     const dtMs = Math.min(now - lastT, 100);
@@ -1523,6 +1584,8 @@ export async function createAvatar3DEngine(
     }
     const dt = dtMs / 1000;
     const still = frame.reducedMotion;
+    const targetNight = frame.darkTheme ? 1 : 0;
+    nightLevel += (targetNight - nightLevel) * (1 - Math.exp(-dt * 4));
 
     /* Mouth: shape from viseme timeline, amount from live amplitude,
        gated on audio actually playing; envelope attack/release. */
@@ -1551,6 +1614,7 @@ export async function createAvatar3DEngine(
       speaking,
       listening: frame.listening,
       thinking: frame.thinking,
+      interrupted: frame.interrupted,
     });
     const targets = new Map<string, number>(
       Object.entries(
@@ -1598,11 +1662,15 @@ export async function createAvatar3DEngine(
         now + (mode === 'listening' ? 1600 : 900) + Math.random() * 2200;
     }
     if (!still && options.freezePose?.gazeX == null) {
-      // Saccades are fast jumps, then dwell: a slow glide read as dead.
+      // Saccades are fast jumps, then gentle micro-drift while dwelling
+      // so eyes never read as dead pixels between jumps.
       const k = 1 - Math.exp(-dt * 26);
+      const tSec = now / 1000;
+      const microX = Math.sin(tSec * 1.13) * 0.014;
+      const microY = Math.cos(tSec * 0.87) * 0.01;
       gaze = {
-        x: gaze.x + (gazeGoal.x - gaze.x) * k,
-        y: gaze.y + (gazeGoal.y - gaze.y) * k,
+        x: gaze.x + (gazeGoal.x + microX - gaze.x) * k,
+        y: gaze.y + (gazeGoal.y + microY - gaze.y) * k,
       };
     }
 
@@ -1639,6 +1707,8 @@ export async function createAvatar3DEngine(
       disposed = true;
       cancelAnimationFrame(raf);
       intersection.disconnect();
+      canvas.removeEventListener('webglcontextlost', onWebglContextLost);
+      if (!contextLost) cleanupGpu();
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     },
   };
