@@ -211,3 +211,47 @@ describe('LearningAudio', () => {
     play.mockRestore(); pause.mockRestore();
   });
 });
+
+describe('LearningAudio slow-network fallback (#452)', () => {
+  it('shows buffering on stall, retry after slow start, clears on playing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, text: async () => btoa('fake-mp3') })),
+    );
+    URL.createObjectURL = vi.fn(() => 'blob:bn-audio');
+    const play = vi
+      .spyOn(window.HTMLMediaElement.prototype, 'play')
+      .mockResolvedValue(undefined);
+    const pause = vi
+      .spyOn(window.HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => {});
+    render(
+      <LanguageProvider>
+        <LearningAudio doc={doc} readerLang="bn" onCurrentChange={vi.fn()} />
+      </LanguageProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Play|চালান/ }));
+    const audio = document.querySelector('audio')!;
+    await waitFor(() => expect(audio.getAttribute('src')).toMatch(/^blob:/));
+    // Buffering is announced while the MP3 loads; transcript remains.
+    expect(screen.getByText(/Loading audio|অডিও লোড হচ্ছে/)).toBeTruthy();
+    fireEvent.waiting(audio);
+    expect(screen.getByText(/Loading audio|অডিও লোড হচ্ছে/)).toBeTruthy();
+    // Slow start past the threshold offers an honest retry.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 6100));
+    });
+    expect(
+      screen.getByRole('button', { name: /Try audio again|অডিও আবার/ }),
+    ).toBeTruthy();
+    expect(screen.getByText(/taking a long time|অনেক সময়/)).toBeTruthy();
+    // Playback starting clears buffering + retry.
+    fireEvent.playing(audio);
+    expect(screen.queryByText(/Loading audio|অডিও লোড হচ্ছে/)).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /Try audio again|অডিও আবার/ }),
+    ).toBeNull();
+    play.mockRestore();
+    pause.mockRestore();
+  }, 15000);
+});
