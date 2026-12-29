@@ -8,6 +8,18 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-29: Clean-licence fixed-voice regeneration pipeline (#563).
+  Added a dry-run-first Azure Speech path for the 252 line-level
+  companion fixed-line MP3s: a 65-line manifest with exact EN/BN
+  captions, approved voices (Joya Aria/Nabanita, Joy Andrew/Pradeep)
+  and SHA-256 caption hashes; a manifest builder; a validator covering
+  manifest parity, caption/audio source matching, MP3 frame/duration,
+  size budgets and the no-precache guard; and a regeneration script that
+  defaults to no key, no network and no writes. The 12 legacy top-level
+  fixed-line MP3s are allowlisted and not regenerated. No account was
+  created, no key was used, no MP3 was replaced, and the existing
+  licence/voice-route decision is unchanged. Docs: `docs/AUDIO-LICENSING.md`.
+
 - 2026-12-29: One-hand Panic Mode inside Calm space. A big-button,
   one-thumb layout (left/right hand toggle persisted on-device) puts
   breathing, 5-4-3-2-1 grounding, Call 999, Kaan Pete Roi, reach

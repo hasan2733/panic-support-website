@@ -60,3 +60,95 @@ See `ASSETS-LICENCE.md` (DRAFT, pending maintainer approval) for
 the voice-route decision. The live online-voice option uses the
 unofficial Google Translate TTS bridge (translate_tts), not
 Google Cloud, only behind explicit user opt-in.
+
+### What the 264 files are
+
+Latest main has **252 line-level fixed-line MP3s** (65 script lines
+with an `audioId`, mapped to the applicable persona/language
+combinations: 63 files per persona/language) plus **12 legacy
+top-level `public/companion/audio/{persona}-{lang}-{kind}.mp3`
+files** still referenced by the older `fixedAudio` fallback. The
+252 files are the scope of the regeneration pipeline below; the
+12 legacy files are allowlisted in the manifest and are **not**
+regenerated.
+
+The issue text says 252. That matches the line-level pack. The
+maintainer note about "24 MP3s on old copy" is not reproducible
+from latest main: there is no 24-file old-copy set; the only files
+outside the 252-line manifest are the 12 legacy top-level files
+listed above.
+
+### Fixed-line regeneration pipeline (dry-run by default)
+
+The pipeline is for the maintainer **after** the Azure
+account/plan and cost decision. Azure Speech S0 (Standard) is the
+clean-licence route under consideration; F0 is the free-tier
+alternative if the maintainer chooses it. The script supports either
+but does not create an account, choose a pricing tier, request a key,
+or embed a key. Dry-run and CI work with no key and no Azure network
+calls. The existing licence status and voice-route decision above are
+unchanged.
+
+Files:
+
+- `scripts/companion-audio.manifest.json` — 65 lines, 252
+  outputs, approved voice, exact caption + SHA-256 per output,
+  12 legacy exclusions, and size/duration budgets.
+- `scripts/build-companion-audio-manifest.mjs` — regenerate the
+  manifest from `scriptLibrary.ts` after script changes
+  (`npm run build:companion-audio-manifest -- --write`).
+- `scripts/validate-companion-audio.mjs` — parity, caption/hash,
+  MP3 frame/duration, size, and precache checks.
+- `scripts/regenerate-companion-audio.mjs` — dry-run default;
+  `--apply` only.
+
+Dry run (no key, no network, no files written):
+
+```bash
+npm run check:companion-audio
+npm run regen:companion-audio
+```
+
+After the maintainer has chosen the Azure plan/account and accepted
+the cost:
+
+```bash
+export AZURE_SPEECH_KEY="..."        # from a secret store; never commit
+export AZURE_SPEECH_REGION="..."     # e.g. southeastasia
+npm run regen:companion-audio -- --apply --confirm-cost \
+  --out voice-samples/companion-audio-regenerated
+```
+
+The script writes 252 MP3s to the staging directory (63 per
+persona/language), one Azure request per output. It prints the
+request count. The maintainer owns the subscription and charges.
+Review/listen to the staging files, then copy the reviewed files
+into `public/companion/audio/<persona>/<lang>/` and run
+`npm run check:companion-audio` plus `npm test`.
+
+Azure settings in the manifest:
+
+- Voices: Joya `en-US-AriaNeural`/`bn-BD-NabanitaNeural`; Joy
+  `en-US-AndrewNeural`/`bn-BD-PradeepNeural`.
+- Rate/pitch: `0%`/`0Hz`; change the manifest only if the approved
+  settings differ.
+- Output: 24 kHz, 48 kbps mono MP3
+  (`audio-24khz-48kbitrate-mono-mp3`), matching the shipped pack.
+- Key/region: `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` are read
+  from the environment at run time; `AZURE_SPEECH_ENDPOINT` is an
+  optional full endpoint override. `.env*` is gitignored; nothing
+  is embedded in the repo.
+
+Validation covers:
+
+- 65 manifest lines ↔ 252 files; no missing, extra, duplicate or
+  orphan within the manifest; 12 legacy files allowlisted.
+- Each output caption equals `lineText` (EN/BN, Bangla আপনি) and
+  its SHA-256 matches the manifest. The caption is the generation
+  source; exact audio-to-transcript matching still needs a human
+  listen or ASR, and native Bangla review remains required.
+- Every MP3 is parsed frame-by-frame (no truncation/junk), with
+  duration 0.2–120s and sane bitrate/sample rate.
+- Total ≤16 MiB, per-file ≤160 KiB; companion audio is never
+  precached (`selectPrecacheAssets` guard).
+- `npm test` includes the manifest/audio test; CI runs it.

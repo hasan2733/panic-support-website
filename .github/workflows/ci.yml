@@ -40,6 +40,9 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Check companion audio manifest
+        run: npm run check:companion-audio
+
       - name: Build
         run: npx vite build
 
