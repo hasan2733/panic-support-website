@@ -40,6 +40,26 @@ describe('AboutPage (guest accessible)', () => {
     );
   });
 
+  it('gives every rendered image explicit width/height (#286)', () => {
+    const { container } = render(<AboutPage onExit={vi.fn()} />);
+    const imgs = Array.from(container.querySelectorAll('img'));
+    expect(imgs.length).toBeGreaterThan(0);
+    for (const img of imgs) {
+      expect(img.getAttribute('width')).toBeTruthy();
+      expect(img.getAttribute('height')).toBeTruthy();
+    }
+    // Hero logo is LogoMark xl (80px); contributor avatars are 24px.
+    const logo = imgs.find((img) => img.getAttribute('src') === '/icon-192.png');
+    expect(logo).toHaveAttribute('width', '80');
+    expect(logo).toHaveAttribute('height', '80');
+    const avatars = imgs.filter((img) => img !== logo);
+    expect(avatars.length).toBeGreaterThan(0);
+    for (const avatar of avatars) {
+      expect(avatar).toHaveAttribute('width', '24');
+      expect(avatar).toHaveAttribute('height', '24');
+    }
+  });
+
   it('matches /about and #/about routes only', () => {
     expect(isAboutLocation({ pathname: '/about', hash: '' })).toBe(true);
     expect(isAboutLocation({ pathname: '/', hash: '#/about' })).toBe(true);
