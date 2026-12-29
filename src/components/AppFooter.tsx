@@ -6,6 +6,9 @@ import { useLanguage } from '../i18n/LanguageContext';
 
 export default function AppFooter({ className = '' }: { className?: string }) {
   const { t, tr } = useLanguage();
+  // Inline sr-only hint (#485): AppFooter ships in the entry chunk,
+  // so it must not pull the ui module in just for NewTabHint.
+  const newTabHint = tr('(opens in a new tab)', '(নতুন ট্যাবে খুলবে)');
   const linkClass =
     'inline-flex min-h-11 items-center px-2 text-mist-500 hover:text-glow-300 text-center text-[13px] font-medium leading-snug underline-offset-4 transition hover:underline sm:text-sm';
   return (
@@ -23,7 +26,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           className={linkClass}
         >
           GitHub
-        </a>
+         <span className="sr-only"> {newTabHint}</span></a>
         <a
           href="https://abidhasan27.me"
           target="_blank"
@@ -31,7 +34,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           className={linkClass}
         >
           {tr('Portfolio', 'পোর্টফোলিও')}
-        </a>
+         <span className="sr-only"> {newTabHint}</span></a>
       </nav>
       <p className="text-mist-500 mt-1 px-1 text-sm leading-relaxed">
         {t('footer.builtWith')}{' '}
@@ -42,7 +45,7 @@ export default function AppFooter({ className = '' }: { className?: string }) {
           className="inline-flex min-h-11 items-center px-1 text-glow-300 font-medium underline-offset-4 hover:underline"
         >
           Abid Hasan
-        </a>
+         <span className="sr-only"> {newTabHint}</span></a>
       </p>
     </footer>
   );
