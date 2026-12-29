@@ -23,7 +23,7 @@ and the manual screen-reader journey (#339); it replaces neither.
   Kaan Pete Roi link (`tel:09612119911`, daily 3pm–3am, not 24/7)
   always comes after 999. No horizontal overflow at 390px/360px.
 
-Suite: `tests/a11y/a11y.suite.ts`, config:
+Suite: `tests/visual/a11y.suite.ts`, config:
 `playwright.a11y.config.ts`, baseline: `tests/a11y/baseline.json`,
 comparison logic + unit tests: `tests/a11y/baseline.ts` /
 `baseline.test.ts`. Run locally with `npm run test:a11y`
@@ -64,9 +64,13 @@ be fixed in the same change.
 
 ## CI
 
-`.github/workflows/accessibility.yml` runs on every pull request
-(and manually), reusing the cached Playwright Chromium. The
-readable report (`a11y-report/axe-report.md`), the raw violations
-JSON, the Playwright HTML report and 360px screenshots are
-uploaded as the `axe-report-<run_id>` artifact on every run,
-pass or fail.
+The suite lives in `tests/visual/` so the existing
+visual-regression workflow (`.github/workflows/visual-regression.yml`,
+every pull request, cached Playwright Chromium) runs it as part of
+`npm run test:visual` — the GitHub App used for snapshot pushes
+cannot create or edit workflow files, so a dedicated
+`accessibility.yml` workflow is a maintainer follow-up, not a
+blocker: the gate already runs in CI. The readable report
+(`a11y-report/axe-report.md`) and raw violations JSON are written
+on every run and attached to the Playwright report; 360px
+screenshots are attached to the test as well.

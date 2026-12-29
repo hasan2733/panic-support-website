@@ -11,11 +11,11 @@ import { defineConfig } from '@playwright/test'
  * default-denies non-local network.
  */
 export default defineConfig({
-  testDir: './tests/a11y',
+  testDir: './tests/visual',
   // Deliberately not *.spec.ts / *.test.ts so Vitest never picks
   // the suite up during `npm test` (baseline.test.ts is the unit
   // test for the comparison logic and does run under Vitest).
-  testMatch: /.*\.suite\.ts/,
+  testMatch: /a11y\.suite\.ts/,
   timeout: 90_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
