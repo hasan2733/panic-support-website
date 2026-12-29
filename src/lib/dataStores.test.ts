@@ -740,7 +740,7 @@ describe('guestGameSessions registry + backup validation (#345)', () => {
     // Guest-only: never adopted into a signed-in account.
     await importLocalData('user-a', { guestGameSessions: [] });
     expect(JSON.parse(localStorage.getItem('psw_game_sessions_v1')!)).toEqual(rows);
-    await clearLocalData(null);
+    await clearLocalData(null, { reason: 'wipe' });
     expect(localStorage.getItem('psw_game_sessions_v1')).toBeNull();
   });
 });
