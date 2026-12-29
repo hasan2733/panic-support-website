@@ -205,6 +205,47 @@ describe('CalmGames', () => {
     expect(screen.getByText('30')).toBeInTheDocument();
   });
 
+  it('Count Back step choice restarts gently: by 2 from 20, by 5 from 50 (#506)', () => {
+    render(<CalmGames initialTab="countback" />);
+    // Default stays by 3 from 30.
+    expect(
+      screen.getByRole('button', { name: 'By 3 · from 30' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('30')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'By 2 · from 20' }));
+    expect(
+      screen.getByRole('button', { name: 'By 2 · from 20' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('20')).toBeInTheDocument();
+    expect(
+      screen.getByText('Count back by 2. Which number comes next?'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next number 18' }));
+    expect(screen.getByText('18')).toBeInTheDocument();
+
+    // Switching mid-round restarts at the new start, no penalty copy.
+    fireEvent.click(screen.getByRole('button', { name: 'By 5 · from 50' }));
+    expect(screen.getByText('50')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Start again from 50' }),
+    ).toBeInTheDocument();
+  });
+
+  it('Count Back uses Bangla digits and labels in Bangla (#506)', () => {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, 'bn');
+    render(<CalmGames initialTab="countback" />);
+    expect(
+      screen.getByRole('button', { name: '২ করে · ২০ থেকে' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('৩০')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '২ করে · ২০ থেকে' }));
+    expect(screen.getByText('২০')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'পরের সংখ্যা ১৮' }),
+    ).toBeInTheDocument();
+  });
+
   it('exposes the three new games as tabs alongside the existing ones', () => {
     render(<CalmGames />);
     for (const name of ['Calm dot', 'Color match', 'Count back']) {

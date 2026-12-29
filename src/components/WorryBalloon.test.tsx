@@ -48,9 +48,44 @@ describe('WorryBalloon', () => {
     expect(screen.getByRole('button', { name: 'Let it float' })).toBeDisabled();
   });
 
+  it('hide-my-words floats a cloud, masks typing and keeps the worry out of the DOM (#505)', () => {
+    const { container } = render(<WorryBalloon />);
+    const toggle = screen.getByRole('switch', { name: 'Hide my words' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    const input = screen.getByLabelText('Your worry');
+    expect(input).toHaveAttribute('type', 'password');
+    fireEvent.change(input, { target: { value: 'my private worry' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Let it float' }));
+
+    expect(screen.queryByText('my private worry')).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain('my private worry');
+    expect(container.innerHTML).not.toContain('my private worry');
+    expect(screen.getByText('☁')).toBeInTheDocument();
+    expect(input).toHaveValue('');
+  });
+
+  it('turning hide-my-words on while a balloon floats hides its text too (#505)', () => {
+    render(<WorryBalloon />);
+    fireEvent.change(screen.getByLabelText('Your worry'), {
+      target: { value: 'visible at first' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Let it float' }));
+    expect(screen.getByText('visible at first')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Hide my words' }));
+    expect(screen.queryByText('visible at first')).not.toBeInTheDocument();
+    expect(screen.getByText('☁')).toBeInTheDocument();
+  });
+
   it('uses Bangla strings when the language is Bangla', () => {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, 'bn');
     render(<WorryBalloon />);
     expect(screen.getByRole('button', { name: 'ভেসে যেতে দিন' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('switch', { name: 'আমার লেখা লুকান' }),
+    ).toBeInTheDocument();
   });
 });
