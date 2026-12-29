@@ -60,7 +60,8 @@ describe('slice A UI polish', () => {
   });
 
   it('#174 breathing presets include coherent and triangle timings', () => {
-    const panic = readFileSync(resolve('src/components/PanicMode.tsx'), 'utf8');
+    // Presets moved to lib/breathingPatterns.ts in #310.
+    const panic = readFileSync(resolve('src/lib/breathingPatterns.ts'), 'utf8');
     expect(panic).toMatch(/id: 'coherent',[\s\S]*?in: 5\.5,[\s\S]*?out: 5\.5,/);
     expect(panic).toMatch(
       /id: 'triangle',[\s\S]*?in: 4,\s*hold: 4,\s*out: 4,/,
