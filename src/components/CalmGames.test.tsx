@@ -18,8 +18,9 @@ describe('CalmGames', () => {
       screen.getByText('শ্বাস নিতে গোলকটি চেপে ধরে রাখুন, শ্বাস ছাড়তে ছেড়ে দিন'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'স্মৃতি মেলানো' }));
+    // The feedback line also carries the pair counter, so match a substring.
     expect(
-      screen.getByText('শুরু করতে যেকোনো কার্ডে ট্যাপ করুন।'),
+      screen.getByText(/শুরু করতে যেকোনো কার্ডে ট্যাপ করুন।/),
     ).toBeInTheDocument();
   });
 
