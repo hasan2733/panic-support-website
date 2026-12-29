@@ -39,7 +39,8 @@ export function buildExtractiveChatSummary(
   const lines: string[] = [];
   let used = 0;
   const add = (m: ChatApiMessage) => {
-    const label = m.role === 'user' ? 'Earlier you said' : 'Companion suggested';
+    const label =
+      m.role === 'user' ? 'Earlier you said' : 'Companion suggested';
     const line = `- ${label}: ${snippet(m.content)}`;
     if (used + line.length + 1 > maxChars) return false;
     lines.push(line);

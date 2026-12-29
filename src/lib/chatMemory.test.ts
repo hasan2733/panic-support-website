@@ -30,7 +30,10 @@ describe('buildExtractiveChatSummary', () => {
 
   it('keeps Bangla and mixed-language meaning without mangling', () => {
     const stored = [
-      turn(0, 'আমি ভিড়ের বাসে উঠতে ভয় পাই, breathing exercise একটু কাজ করেছে'),
+      turn(
+        0,
+        'আমি ভিড়ের বাসে উঠতে ভয় পাই, breathing exercise একটু কাজ করেছে',
+      ),
       turn(1, 'আপনি ধীরে শ্বাস নেওয়ার চেষ্টা করেছিলেন'),
       ...Array.from({ length: 16 }, (_, i) => turn(i + 2, `পরে ${i}`)),
     ];

@@ -954,7 +954,10 @@ export default function AIChat({
     () =>
       buildExtractiveChatSummary(
         sortedMessages.map((m) => ({
-          role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+          role:
+            m.role === 'assistant'
+              ? ('assistant' as const)
+              : ('user' as const),
           content: m.content,
         })),
       ),
