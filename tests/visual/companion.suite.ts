@@ -176,17 +176,17 @@ async function expectLayoutGeometry(page: Page) {
   expect(g.composer!.bottom).toBeLessThanOrEqual(g.vh + 1);
   expect(g.composer!.top).toBeGreaterThanOrEqual(0);
   if (g.vw <= 767) {
-    // Phone: short sheet (38dvh), not 52/65dvh.
-    expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.46);
-    expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.36);
+    // Phone: short sheet (36dvh), not 52/65dvh.
+    expect(g.panel!.height).toBeLessThanOrEqual(g.vh * 0.44);
+    expect(g.panel!.height).toBeGreaterThanOrEqual(g.vh * 0.34);
     expect(g.avatar).not.toBeNull();
     // Face first: wide plate below the topbar, face larger than
     // the #626 plate (78vw / 34dvh).
-    expect(g.avatar!.top).toBeGreaterThanOrEqual(48);
-    expect(g.avatar!.height).toBeGreaterThanOrEqual(g.vh * 0.40);
-    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * 0.46);
-    expect(g.avatar!.width).toBeGreaterThanOrEqual(g.vw * 1.08);
-    expect(g.avatar!.width).toBeLessThanOrEqual(g.vw * 1.20);
+    expect(g.avatar!.top).toBeGreaterThanOrEqual(44);
+    expect(g.avatar!.height).toBeGreaterThanOrEqual(g.vh * 0.43);
+    expect(g.avatar!.height).toBeLessThanOrEqual(g.vh * 0.49);
+    expect(g.avatar!.width).toBeGreaterThanOrEqual(g.vw * 1.20);
+    expect(g.avatar!.width).toBeLessThanOrEqual(g.vw * 1.34);
     if (g.caption && g.caption.height > 0) {
       // Caption stack may touch the chin/neck only: its top stays in
       // the lower part of the portrait, never over the eyes/mouth
