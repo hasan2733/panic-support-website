@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { DailyCheckin, Lang, TimeMode } from './types';
 import { TIME_MODES } from './types';
 import { hasRealTime, mean } from './aggregate';
+import { formatReportDate } from './labels';
 
 const MODE_COLORS: Record<TimeMode, string> = {
   withdrawal: '#94a3b8', rituals: '#a7c4a0', pastimes: '#7fb3c8', activities: '#2f7f76', games: '#d97757', intimacy: '#8b7bb8',
@@ -116,22 +117,22 @@ export function TrendDots({ data, pick, color, label, window, unit, lang = 'en' 
   const lastVal = Math.round(lastPoint.value * 10) / 10;
   const u = unit ?? '';
   const summary = bn
-    ? `${label}: ${start} থেকে ${end} পর্যন্ত ${points.length}টি ${monthly ? 'মাসিক গড়' : 'তথ্যবিন্দু'}; সর্বনিম্ন ${minVal}${u}, সর্বোচ্চ ${maxVal}${u}, সর্বশেষ (${lastPoint.label}) ${lastVal}${u}।`
-    : `${label}: ${points.length} ${monthly ? 'monthly average' : 'data'} point${points.length === 1 ? '' : 's'} from ${start} to ${end}; range ${minVal}${u} to ${maxVal}${u}, latest (${lastPoint.label}) ${lastVal}${u}.`;
+    ? `${label}: ${formatReportDate(start, lang)} থেকে ${formatReportDate(end, lang)} পর্যন্ত ${points.length}টি ${monthly ? 'মাসিক গড়' : 'তথ্যবিন্দু'}; সর্বনিম্ন ${minVal}${u}, সর্বোচ্চ ${maxVal}${u}, সর্বশেষ (${formatReportDate(lastPoint.label, lang)}) ${lastVal}${u}।`
+    : `${label}: ${points.length} ${monthly ? 'monthly average' : 'data'} point${points.length === 1 ? '' : 's'} from ${formatReportDate(start, lang)} to ${formatReportDate(end, lang)}; range ${minVal}${u} to ${maxVal}${u}, latest (${formatReportDate(lastPoint.label, lang)}) ${lastVal}${u}.`;
   return (<figure className="report-figure">
     <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-labelledby={`${titleId} ${descId}`} style={{ width: '100%' }}>
       <title id={titleId}>{label}</title>
       <desc id={descId}>{summary}</desc>
       {grid.map((g) => <g key={g}><line x1={pad} x2={w - pad} y1={y(g)} y2={y(g)} stroke="#e2e8f0" /><text x={2} y={y(g) + 4} fontSize="10" fill="#64748b">{Number.isInteger(g) ? g : g.toFixed(1)}</text></g>)}
       {points.length > 1 && <polyline fill="none" stroke={color} strokeWidth="2" points={points.map((p) => `${x(p.date)},${y(p.value)}`).join(' ')} />}
-      {points.map((p) => <circle key={p.label} cx={x(p.date)} cy={y(p.value)} r="3.5" fill={color}><title>{p.label}: {Math.round(p.value * 10) / 10}{unit ?? ''}{monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}</title></circle>)}
-      <text x={pad} y={h - 6} fontSize="10" fill="#64748b">{start}</text>
-      <text x={w - pad} y={h - 6} fontSize="10" fill="#64748b" textAnchor="end">{end}</text>
+      {points.map((p) => <circle key={p.label} cx={x(p.date)} cy={y(p.value)} r="3.5" fill={color}><title>{formatReportDate(p.label, lang)}: {Math.round(p.value * 10) / 10}{unit ?? ''}{monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}</title></circle>)}
+      <text x={pad} y={h - 6} fontSize="10" fill="#64748b">{formatReportDate(start, lang)}</text>
+      <text x={w - pad} y={h - 6} fontSize="10" fill="#64748b" textAnchor="end">{formatReportDate(end, lang)}</text>
       <text x={w / 2} y={12} fontSize="11" fontWeight="600" fill="#334155" textAnchor="middle">{label}{monthly ? (bn ? ' · মাসিক' : ' · monthly') : ''}</text>
     </svg>
     <ChartDataTable lang={lang}
       head={[bn ? 'তারিখ' : 'Date', label]}
-      rows={points.map((pt) => [pt.label, `${Math.round(pt.value * 10) / 10}${unit ?? ''}${monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}`])} />
+      rows={points.map((pt) => [formatReportDate(pt.label, lang), `${Math.round(pt.value * 10) / 10}${unit ?? ''}${monthly ? (bn ? ' (মাসিক গড়)' : ' (monthly average)') : ''}`])} />
     <figcaption className="report-chart-summary">{summary}</figcaption>
   </figure>);
 }

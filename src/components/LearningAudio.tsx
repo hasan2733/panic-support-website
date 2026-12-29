@@ -20,6 +20,7 @@ import {
 import type { ReaderDocument, ReaderLang } from '../data/learning';
 import {
   AUDIO_RATES,
+  AUDIO_STALL_MS,
   buildAudioQueue,
   findChunkIndex,
   voiceForChunk,
@@ -39,6 +40,7 @@ export interface LearningAudioHandle {
 }
 
 type Status = 'idle' | 'playing' | 'paused';
+
 
 const LearningAudio = forwardRef<
   LearningAudioHandle,
@@ -60,6 +62,9 @@ const LearningAudio = forwardRef<
   const [index, setIndex] = useState(0);
   const [rate, setRate] = useState(0.95);
   const [notice, setNotice] = useState('');
+  /** MP3 loading/stalling on a slow connection (#452). */
+  const [buffering, setBuffering] = useState(false);
+  const [stalled, setStalled] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   // Bumped on stop/restart so callbacks from a cancelled utterance
   // cannot advance a newer playback.
@@ -94,6 +99,8 @@ const LearningAudio = forwardRef<
     if (supported && 'speechSynthesis' in window)
       window.speechSynthesis.cancel();
     setStatus('idle');
+    setBuffering(false);
+    setStalled(false);
     notifyCurrent(null);
   }, [supported, notifyCurrent]);
 
@@ -107,6 +114,8 @@ const LearningAudio = forwardRef<
       audioRef.current?.pause();
       if (supported) window.speechSynthesis.cancel();
       setNotice('');
+      setBuffering(false);
+      setStalled(false);
       const speakChunk = (i: number) => {
         if (generation !== generationRef.current) return;
         if (i >= queue.length) {
@@ -139,13 +148,41 @@ const LearningAudio = forwardRef<
           let awaitingRealSrc = true;
           primeAudioElement(audio);
           audio.playbackRate = stateRef.current.rate;
+          // Slow-network fallback (#452): honest buffering state from
+          // the first tap, retry offer if playback has not started
+          // within AUDIO_STALL_MS or stalls mid-paragraph. The
+          // transcript below stays readable throughout; chapter
+          // order/matching unchanged.
+          setBuffering(true);
+          setStalled(false);
+          const stallTimer = window.setTimeout(() => {
+            if (generation === generationRef.current) setStalled(true);
+          }, AUDIO_STALL_MS);
+          audio.onplaying = () => {
+            if (generation !== generationRef.current) return;
+            window.clearTimeout(stallTimer);
+            setBuffering(false);
+            setStalled(false);
+          };
+          audio.onwaiting = () => {
+            if (generation === generationRef.current) setBuffering(true);
+          };
+          audio.onstalled = () => {
+            if (generation === generationRef.current) setBuffering(true);
+          };
           audio.onended = () => {
             if (awaitingRealSrc) return;
+            window.clearTimeout(stallTimer);
+            setBuffering(false);
+            setStalled(false);
             if (generation === generationRef.current) speakChunk(next);
           };
           audio.onerror = () => {
             if (generation !== generationRef.current) return;
             if (awaitingRealSrc) return;
+            window.clearTimeout(stallTimer);
+            setBuffering(false);
+            setStalled(false);
             // Fall through to device-voice reading for this paragraph.
             modeRef.current = 'tts';
             speakTtsChunk(i);
@@ -346,6 +383,31 @@ const LearningAudio = forwardRef<
               ))}
             </div>
           </div>
+
+          {buffering && status === 'playing' && (
+            <div className="mt-3" role="status">
+              <p className="text-sm leading-relaxed text-mist-300">
+                {stalled
+                  ? tr(
+                      'Audio is taking a long time to load — your connection may be slow. You can keep reading the transcript below, wait, or try again.',
+                      'অডিও লোড হতে অনেক সময় লাগছে — আপনার সংযোগ ধীর হতে পারে। নিচের লেখাটি পড়তে পারেন, অপেক্ষা করতে পারেন, অথবা আবার চেষ্টা করতে পারেন।',
+                    )
+                  : tr(
+                      'Loading audio… on a slow connection this can take a moment. The transcript below stays readable.',
+                      'অডিও লোড হচ্ছে… ধীর সংযোগে একটু সময় লাগতে পারে। নিচের লেখাটি পড়া যাবে।',
+                    )}
+              </p>
+              {stalled && (
+                <button
+                  type="button"
+                  onClick={() => speakFrom(index)}
+                  className="mt-2 min-h-11 rounded-full border border-glow-400/50 px-5 font-medium text-glow-300 hover:bg-glow-500/15"
+                >
+                  {tr('Try audio again', 'অডিও আবার চেষ্টা করুন')}
+                </button>
+              )}
+            </div>
+          )}
 
           {(status !== 'idle' || index > 0) && current && (
             <div className="mt-3" aria-live="polite">

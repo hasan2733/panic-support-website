@@ -65,7 +65,7 @@ describe('report window in UTC+6 (Asia/Dhaka) (#253)', () => {
         extra={extra}
       />,
     );
-    expect(screen.getByText(/2026-12-18 → 2026-12-24/)).toBeInTheDocument();
+    expect(screen.getByText(/18 Dec 2026 → 24 Dec 2026/)).toBeInTheDocument(); // #291 en-GB
     expect(screen.getByText('checkin first day')).toBeInTheDocument();
     expect(screen.getByText('checkin last day')).toBeInTheDocument();
     expect(screen.getByText('note first day')).toBeInTheDocument();
@@ -82,7 +82,7 @@ describe('report window in UTC+6 (Asia/Dhaka) (#253)', () => {
     render(<ReportView checkins={[]} period="week" lang="en" />);
     // Period-empty: honest empty state naming the window, no zero report.
     expect(screen.getByText(/No data was logged in this period/)).toBeInTheDocument();
-    expect(screen.getByText('2026-12-18 → 2026-12-24')).toBeInTheDocument();
+    expect(screen.getByText('18 Dec 2026 → 24 Dec 2026')).toBeInTheDocument(); // #291 en-GB
   });
 });
 
@@ -108,7 +108,7 @@ describe('report window across the US DST change, America/New_York (#253)', () =
         endDate="2026-11-10"
       />,
     );
-    expect(screen.getByText(/2026-10-12 → 2026-11-10/)).toBeInTheDocument();
+    expect(screen.getByText(/12 Oct 2026 → 10 Nov 2026/)).toBeInTheDocument(); // #291 en-GB
     expect(screen.getByText('checkin first day')).toBeInTheDocument();
     expect(screen.getByText('checkin last day')).toBeInTheDocument();
     expect(screen.queryByText('checkin before window')).toBeNull();

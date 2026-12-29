@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   directionForLanguage,
+  fromBengaliDigits,
   formatDate,
   formatDateTime,
   formatNumber,
@@ -23,6 +24,14 @@ describe('central locale formatters (#385)', () => {
     expect(formatNumber(1234.5, 'bn')).toBe('১,২৩৪.৫');
     expect(formatNumber(Number.NaN, 'en')).toBe('–');
     expect(toBengaliDigits('2026-12-27')).toBe('২০২৬-১২-২৭');
+  });
+
+  it('normalizes Bengali digits to ASCII, mixed input included (#481)', () => {
+    expect(fromBengaliDigits('০১২৩৪৫৬৭৮৯')).toBe('0123456789');
+    expect(fromBengaliDigits('০১7-১২3')).toBe('017-123');
+    expect(fromBengaliDigits('01712345678')).toBe('01712345678');
+    expect(fromBengaliDigits('')).toBe('');
+    expect(fromBengaliDigits(toBengaliDigits('999'))).toBe('999');
   });
 
   it('formats dates, times, and datetimes consistently in en-GB and bn-BD', () => {
