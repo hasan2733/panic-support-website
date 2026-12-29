@@ -11,6 +11,7 @@ import {
   thoughtRecordsToSearchDocs,
   tokenize,
   type SearchDoc,
+  textMatchesQuery,
 } from './localSearch';
 import { exportLocalData } from './dataStores';
 import { installFakeIndexedDb } from '../test/fakeIndexedDb';
@@ -258,5 +259,40 @@ describe('localSearch privacy-first on-device search (#386)', () => {
     );
     expect(buildMs).toBeLessThan(2000);
     expect(queryMs).toBeLessThan(500);
+  });
+});
+
+describe('textMatchesQuery (#484 Learn Roman Bangla search)', () => {
+  const sleepDoc = 'Sleep and ঘুম: a workbook about rest';
+  const fearDoc = 'ভয় and fear: understanding panic';
+  const breathDoc = 'শ্বাস breathing practice for calm';
+  it('Roman Bangla queries match Bengali/English content', () => {
+    expect(textMatchesQuery(sleepDoc, 'ghum')).toBe(true);
+    expect(textMatchesQuery(sleepDoc, 'ghoom')).toBe(true);
+    expect(textMatchesQuery(fearDoc, 'bhoy')).toBe(true);
+    expect(textMatchesQuery(fearDoc, 'voy')).toBe(true);
+    expect(textMatchesQuery(breathDoc, 'shash')).toBe(true);
+    expect(textMatchesQuery(breathDoc, 'nishshash')).toBe(true);
+    expect(textMatchesQuery('Worry and চিন্তা', 'tension')).toBe(true);
+    expect(textMatchesQuery('Worry and চিন্তা', 'chinta')).toBe(true);
+    expect(textMatchesQuery(fearDoc, 'panic')).toBe(true);
+  });
+  it('English and Bengali-script queries keep working', () => {
+    expect(textMatchesQuery(sleepDoc, 'sleep')).toBe(true);
+    expect(textMatchesQuery(sleepDoc, 'ঘুম')).toBe(true);
+    expect(textMatchesQuery(breathDoc, 'breathing')).toBe(true);
+  });
+  it('multi-word queries match token-by-token across fields', () => {
+    expect(textMatchesQuery(sleepDoc, 'ghum problem')).toBe(false);
+    expect(
+      textMatchesQuery('ঘুমের সমস্যা sleep problem help', 'ghum problem'),
+    ).toBe(true);
+    expect(textMatchesQuery('panic attack ভয়', 'panic attack')).toBe(true);
+    expect(textMatchesQuery(sleepDoc, 'panic attack')).toBe(false);
+  });
+  it('no-result and empty queries behave honestly', () => {
+    expect(textMatchesQuery(sleepDoc, 'xyzqq')).toBe(false);
+    expect(textMatchesQuery(sleepDoc, '')).toBe(true);
+    expect(textMatchesQuery(sleepDoc, '   ')).toBe(true);
   });
 });

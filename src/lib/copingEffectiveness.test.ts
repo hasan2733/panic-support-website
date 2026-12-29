@@ -10,6 +10,7 @@ import {
   sanitizeLegacyCounts,
   summarizeCopingFeedback,
   type CopingEntry,
+  filterCopingEntriesByWindow,
 } from './copingEffectiveness';
 
 let seq = 0;
@@ -400,5 +401,42 @@ describe('source + v2 state + sync merge helpers', () => {
       ),
     ).toEqual(['old-in-cloud', 'new']);
     expect(dropPreWipeCopingEntries(entries, new Set(), 0)).toHaveLength(3);
+  });
+});
+
+describe('coping window filter (#479)', () => {
+  const now = 1_800_000_000_000;
+  const day = 86_400_000;
+  it('boundary dates are inclusive; future-dated excluded from windows', () => {
+    const entries = [
+      entry({ createdAt: now - 30 * day }),
+      entry({ createdAt: now - 30 * day - 1 }),
+      entry({ createdAt: now - 90 * day }),
+      entry({ createdAt: now + day }),
+      entry({ createdAt: now }),
+    ];
+    expect(filterCopingEntriesByWindow(entries, '30d', now)).toHaveLength(2);
+    expect(filterCopingEntriesByWindow(entries, '90d', now)).toHaveLength(4);
+    expect(filterCopingEntriesByWindow(entries, 'all', now)).toHaveLength(5);
+  });
+
+  it('n>=3 gate applies per window: ranked overall, insufficient in 30d', () => {
+    const old = [0, 1, 2].map((i) =>
+      entry({ createdAt: now - (40 + i) * day }),
+    );
+    const recent = [entry({ createdAt: now - day })];
+    const all = [...old, ...recent];
+    expect(rankTechniquesByFeedback(all).ranked).toHaveLength(1);
+    const windowed = rankTechniquesByFeedback(all, {
+      window: '30d',
+      now,
+    });
+    expect(windowed.ranked).toHaveLength(0);
+    expect(windowed.insufficient).toHaveLength(1);
+    expect(windowed.insufficient[0].nRatedAnswered).toBe(1);
+    expect(windowed.insufficient[0].sufficient).toBe(false);
+    const ninety = rankTechniquesByFeedback(all, { window: '90d', now });
+    expect(ninety.ranked).toHaveLength(1);
+    expect(ninety.ranked[0].nRatedAnswered).toBe(4);
   });
 });

@@ -296,12 +296,42 @@ export interface TechniqueFeedbackSummary {
 const mean = (xs: number[]): number | null =>
   xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
 
+export type CopingWindow = '30d' | '90d' | 'all';
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Entries inside a time window (#479), filtered BEFORE aggregation so
+ * means, helpful share and the n>=3 ranking gate are all computed
+ * inside the window only. Boundary is inclusive (exactly 30/90 days
+ * ago counts); future-dated entries are excluded from windowed views
+ * (they cannot be "in the last 30 days" yet) but kept in all-time.
+ * Legacy undated counts are never entries, so they can never enter a
+ * window — they belong to all-time only, labelled undated.
+ */
+export function filterCopingEntriesByWindow(
+  entries: readonly CopingEntry[],
+  window: CopingWindow,
+  now: number = Date.now(),
+): CopingEntry[] {
+  if (window === 'all') return [...entries];
+  const days = window === '30d' ? 30 : 90;
+  const cutoff = now - days * DAY_MS;
+  return entries.filter((e) => e.createdAt >= cutoff && e.createdAt <= now);
+}
+
 /** Aggregate entries per techniqueId + kind. Invalid rows are ignored. */
 export function summarizeCopingFeedback(
   entries: readonly CopingEntry[],
+  options: { window?: CopingWindow; now?: number } = {},
 ): TechniqueFeedbackSummary[] {
+  const scoped = filterCopingEntriesByWindow(
+    entries,
+    options.window ?? 'all',
+    options.now,
+  );
   const groups = new Map<string, CopingEntry[]>();
-  for (const raw of entries) {
+  for (const raw of scoped) {
     const entry = sanitizeCopingEntry(raw);
     if (!entry) continue;
     const key = `${entry.kind}:${entry.techniqueId}`;
@@ -365,8 +395,9 @@ export interface CopingRanking {
 
 export function rankTechniquesByFeedback(
   entries: readonly CopingEntry[],
+  options: { window?: CopingWindow; now?: number } = {},
 ): CopingRanking {
-  const summaries = summarizeCopingFeedback(entries);
+  const summaries = summarizeCopingFeedback(entries, options);
   const ranked = summaries
     .filter((s) => s.sufficient && s.meanDelta !== null)
     .sort(

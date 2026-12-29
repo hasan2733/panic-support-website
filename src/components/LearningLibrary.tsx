@@ -43,6 +43,7 @@ import { AdminNoteCards } from './AdminNoteCards';
 import { useSiteContent } from '../hooks/useSiteContent';
 import LatestArticles from './LatestArticles';
 import { useLanguage } from '../i18n/LanguageContext';
+import { textMatchesQuery } from '../lib/localSearch';
 
 export default function LearningLibrary() {
   const { tr } = useLanguage();
@@ -256,18 +257,28 @@ export default function LearningLibrary() {
   }
 
   const query = search.trim().toLowerCase();
+  // Roman Bangla + multi-word AND matching via the shared on-device
+  // matcher (#484); English/Bengali-script substring behaviour kept.
   const visibleResources = query
-    ? LEARNING_RESOURCES.filter((r) => [r.title, r.source, r.tagline, r.taglineBn, ...r.summary, ...r.summaryBn, ...r.keyPoints, ...r.keyPointsBn].join(' ').toLowerCase().includes(query))
+    ? LEARNING_RESOURCES.filter((r) =>
+        textMatchesQuery(
+          [r.title, r.source, r.tagline, r.taglineBn, ...r.summary, ...r.summaryBn, ...r.keyPoints, ...r.keyPointsBn].join(' '),
+          query,
+        ),
+      )
     : LEARNING_RESOURCES;
   const visibleBooks = query
-    ? BOOK_RECS.filter((b) => [b.title, b.author, b.why, b.whyBn].join(' ').toLowerCase().includes(query))
+    ? BOOK_RECS.filter((b) =>
+        textMatchesQuery([b.title, b.author, b.why, b.whyBn].join(' '), query),
+      )
     : BOOK_RECS;
 
   const visibleAdminNotes = query
     ? adminNotes.filter((n) =>
-        `${n.title} ${n.subtitle} ${n.body} ${n.reference}`
-          .toLowerCase()
-          .includes(query),
+        textMatchesQuery(
+          `${n.title} ${n.subtitle} ${n.body} ${n.reference}`,
+          query,
+        ),
       )
     : adminNotes;
 
