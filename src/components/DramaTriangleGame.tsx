@@ -350,8 +350,10 @@ export default function DramaTriangleGame({
                     }`}
                   >
                     <span className="block text-sm font-medium">{s.title[lang]}</span>
-                    <span className="mt-0.5 block">
+                    <span className="mt-1 inline-block rounded-full border border-glow-400/35 bg-glow-500/10 px-2 py-0.5 text-[11px] font-semibold text-glow-300">
                       {KIND_LABEL[s.kind][lang]}
+                    </span>
+                    <span className="mt-0.5 block">
                       {played
                         ? ` · ${L('played this round', 'এই রাউন্ডে খেলা হয়েছে')}`
                         : ''}
@@ -377,7 +379,13 @@ export default function DramaTriangleGame({
               : L('The white dot shows where you are on the triangle.', 'সাদা বিন্দুটা দেখায় আপনি ত্রিভুজের কোথায় আছেন।')}
           </p>
 
-          <h3 className="mt-4 font-semibold">{scenario.title[lang]}</h3>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold">{scenario.title[lang]}</h3>
+            {/* #281: scenario category chip, visible before playing. */}
+            <span className="inline-block rounded-full border border-glow-400/35 bg-glow-500/10 px-2 py-0.5 text-[11px] font-semibold text-glow-300">
+              {KIND_LABEL[scenario.kind][lang]}
+            </span>
+          </div>
           <p className="mt-1 text-sm leading-relaxed text-mist-300">{scenario.setup[lang]}</p>
 
           {!enteredAs && (
@@ -387,7 +395,11 @@ export default function DramaTriangleGame({
               </p>
               <div className="mt-2 grid gap-2 sm:grid-cols-3">
                 {(Object.keys(ROLES) as Role[]).map((role) => (
-                  <GhostButton key={role} onClick={() => startAs(role)}>
+                  <GhostButton
+                    key={role}
+                    onClick={() => startAs(role)}
+                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400"
+                  >
                     {ROLES[role].name[lang]}
                   </GhostButton>
                 ))}
@@ -408,7 +420,11 @@ export default function DramaTriangleGame({
               <p className="text-sm font-medium">{scenario.steps[step].prompt[lang]}</p>
               <div className="mt-2 grid gap-2">
                 {shuffledChoices(scenario, step).map((choice) => (
-                  <GhostButton key={choice.position} onClick={() => choose(choice)}>
+                  <GhostButton
+                    key={choice.position}
+                    onClick={() => choose(choice)}
+                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400"
+                  >
                     {choice.text[lang]}
                   </GhostButton>
                 ))}
