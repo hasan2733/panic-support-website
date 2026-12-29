@@ -80,6 +80,7 @@ const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
 const E2eeSettings = lazy(() => import('./E2eeSettings'));
 const SecureExportCard = lazy(() => import('./SecureExportCard'));
 import ShareCards from './ShareCards';
+import StorageHealthCard from './StorageHealthCard';
 import {
   DEFAULT_REMINDER,
   REMINDER_CHANGED_EVENT,
@@ -365,8 +366,16 @@ export default function Settings({
   onOpenCompanion?: () => void;
 } = {}) {
   const { user, logOut, updateNickname, deleteAccount } = useAuth();
-  const { theme, fontSize, accent, setTheme, setFontSize, setAccent } =
-    useAppearance();
+  const {
+    theme,
+    fontSize,
+    accent,
+    readingSpacing,
+    setTheme,
+    setFontSize,
+    setAccent,
+    setReadingSpacing,
+  } = useAppearance();
   const { t, tr, language } = useLanguage();
   const uid = user?.uid ?? null;
   const { enabled: syncedSettings, error: syncError } = useSyncedSettings(uid);
@@ -1845,7 +1854,7 @@ export default function Settings({
                 })}
               </div>
             </fieldset>
-            <fieldset>
+            <fieldset className="mb-5">
               <legend className="mb-2 text-sm font-medium text-mist-300">{tr('Text size', 'লেখার আকার')}</legend>
               <div className="grid gap-2 sm:grid-cols-3">
                 {(['normal', 'large', 'larger'] as const).map((f) => (
@@ -1874,6 +1883,41 @@ export default function Settings({
                   </button>
                 ))}
               </div>
+            </fieldset>
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium text-mist-300">
+                {tr('Reading spacing', 'পড়ার ফাঁক')}
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(['default', 'relaxed'] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setReadingSpacing(option)}
+                    aria-pressed={readingSpacing === option}
+                    className={`flex items-center gap-3 rounded-xl p-3 text-left transition-colors ${
+                      readingSpacing === option
+                        ? 'border-2 border-glow-300 bg-gradient-to-r from-glow-400/20 to-glow-500/5 shadow-[0_0_0_2px_rgba(151,190,144,0.08)]'
+                        : 'border border-night-600/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
+                    }`}
+                  >
+                    <span className="flex-1 text-sm font-medium text-mist-100">
+                      {option === 'default'
+                        ? tr('Default', 'সাধারণ')
+                        : tr('Relaxed', 'আরামদায়ক')}
+                    </span>
+                    {readingSpacing === option && (
+                      <IconCheck className="h-4 w-4 text-glow-300" />
+                    )}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-mist-400">
+                {tr(
+                  'Relaxed adds more space between lines and words in reading text. It can make longer passages easier to follow.',
+                  'আরামদায়ক বেছে নিলে পড়ার লেখায় লাইন ও শব্দের মাঝে বেশি ফাঁক থাকে। লম্বা লেখা অনুসরণ করা সহজ হতে পারে।',
+                )}
+              </p>
             </fieldset>
           </Card>
 
@@ -3142,6 +3186,10 @@ export default function Settings({
               )}
             </div>
           </Card>
+
+          {/* On-device storage health (#515): usage + eviction
+              protection, requested only from its explicit button. */}
+          <StorageHealthCard />
 
           <Suspense fallback={null}>
             <SecureExportCard uid={uid} />

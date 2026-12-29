@@ -157,3 +157,44 @@ describe('ClinicianSharePanel & SharePacketViewer (#387)', () => {
     expect(screen.queryByText('Secret tablet')).toBeNull();
   });
 });
+
+describe('ClinicianSharePanel clipboard auto-clear (#511)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockUseAuth.mockReturnValue({ user: null });
+  });
+
+  it('copying the share link warns the clipboard clears in 60 seconds', async () => {
+    let clipboardValue = '';
+    const writeText = vi.fn(async (text: string) => {
+      clipboardValue = text;
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText, readText: vi.fn(async () => clipboardValue) },
+    });
+    render(
+      <LanguageProvider>
+        <ClinicianSharePanel />
+      </LanguageProvider>,
+    );
+    fireEvent.click(
+      screen.getByLabelText(/I understand what will be included/i),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: /Create encrypted packet/i }),
+    );
+    expect(
+      await screen.findByText(/Encrypted packet ready/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy share link/i }));
+    expect(
+      await screen.findByText(
+        /Link copied — for your safety, the clipboard clears in 60 seconds if it still holds this link\. Paste it before then\./,
+      ),
+    ).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(clipboardValue).toContain('#share=');
+  });
+});
