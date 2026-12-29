@@ -173,6 +173,24 @@ export function EgogramChart({
       >
         {L(lang, 'Your egogram', 'আপনার ইগোগ্রাম')}
       </SectionTitle>
+      {/* #280: plain-language legend — dots vs 7-day bars. */}
+      <ul
+        className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-mist-500"
+        aria-label={L(lang, 'Egogram legend', 'ইগোগ্রামের ব্যাখ্যা')}
+      >
+        <li className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-2.5 w-8 rounded-md bg-glow-500/60" />
+          {L(lang, 'Bar = your 7-day average (0–4)', 'বার = আপনার ৭ দিনের গড় (০–৪)')}
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-3 w-3 rounded-full bg-glow-500/60" />
+          {L(
+            lang,
+            'Dot = one single day (bigger = that voice was more present)',
+            'বিন্দু = একেকটি দিন (বড় বিন্দু = সেই কণ্ঠ বেশি উপস্থিত ছিল)',
+          )}
+        </li>
+      </ul>
       {!rolling.ready ? (
         <p className="rounded-2xl bg-night-800/60 p-4 text-sm leading-relaxed text-mist-500">
           {L(

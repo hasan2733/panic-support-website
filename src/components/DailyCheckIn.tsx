@@ -98,6 +98,7 @@ import {
   SectionTitle,
   confirmDialog,
 } from './ui';
+import { gentleHaptic } from '../lib/comfortPrefs';
 
 const L = (lang: Lang, en: string, bn: string) => (lang === 'bn' ? bn : en);
 
@@ -129,12 +130,14 @@ function EgogramRating({
   label,
   describedBy,
   value,
+  optionLabels,
   onSelect,
 }: {
   lang: Lang;
   label: string;
   describedBy?: string;
   value: number | null | undefined;
+  optionLabels: string[];
   onSelect: (value: number | null) => void;
 }) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
@@ -178,6 +181,7 @@ function EgogramRating({
             type="button"
             role="radio"
             aria-checked={selected}
+            aria-label={optionLabels[i]}
             tabIndex={i === tabStop ? 0 : -1}
             onFocus={() => setFocused(i)}
             onKeyDown={(e) => onKeyDown(e, i)}
@@ -695,6 +699,14 @@ function DailyCheckInScope() {
   const waking = wakingHours(draft.sleepHours);
   const allocated = timeTotal(draft.time);
   const remaining = Math.round((waking - allocated) * 2) / 2;
+  // #278: calm step progress across the three numbered parts.
+  // A part counts when it has any real answer — never pressure to
+  // finish, and unanswered parts stay honestly uncounted.
+  const checkinPartsDone = [
+    allocated > 0,
+    items.some((item) => draft.egogram[item.id] !== undefined),
+    draft.mood !== null || draft.anxietyAvg !== null,
+  ].filter(Boolean).length;
   const weekCount = lastSevenCount(checkins, today);
 
   const patch = (p: Partial<CheckIn>) => {
@@ -837,6 +849,7 @@ function DailyCheckInScope() {
     // Encrypted at rest; if secure storage is unavailable the entry stays
     // in memory and the cloud save below may still work.
     await writeLocalCheckIns(uid, nextLocal);
+    gentleHaptic('save'); // #197, only if enabled in Settings
     if (uid) {
       const ops: SyncOp[] = [
         {
@@ -1043,6 +1056,7 @@ function DailyCheckInScope() {
     const nextDeleted = { ...deletedDates, [date]: now };
     setDeletedDates(nextDeleted);
     await writeLocalCheckIns(uid, nextLocal);
+    gentleHaptic('save'); // #197, only if enabled in Settings
     let ok = true;
     if (uid) {
       const ops: SyncOp[] = [
@@ -1459,6 +1473,33 @@ function DailyCheckInScope() {
             ))}
           </div>
 
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-mist-500">
+              {L(
+                lang,
+                `Step ${Math.min(checkinPartsDone + 1, 3)} of 3 · ${checkinPartsDone} of 3 parts answered`,
+                `ধাপ ${Math.min(checkinPartsDone + 1, 3)} / ৩ · ৩টি অংশের ${checkinPartsDone}টিতে উত্তর দেওয়া হয়েছে`,
+              )}
+            </p>
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-night-800"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={3}
+              aria-valuenow={checkinPartsDone}
+              aria-label={L(
+                lang,
+                `Check-in progress: ${checkinPartsDone} of 3 parts answered`,
+                `চেক-ইনের অগ্রগতি: ৩টি অংশের ${checkinPartsDone}টিতে উত্তর দেওয়া হয়েছে`,
+              )}
+            >
+              <div
+                className="h-full rounded-full bg-glow-400 transition-[width] duration-300"
+                style={{ width: `${(checkinPartsDone / 3) * 100}%` }}
+              />
+            </div>
+          </div>
+
           {(daySummary.panicCount > 0 || daySummary.notPanicCount > 0) && (
             <Card>
               <p
@@ -1740,6 +1781,20 @@ function DailyCheckInScope() {
                       label={item.text[lang]}
                       describedBy={state ? helpId : undefined}
                       value={val}
+                      optionLabels={[
+                        ...SCALE_LABELS.map((sc, i) =>
+                          L(
+                            lang,
+                            `${state?.name.en ?? item.state}: ${item.text.en} — ${i} of 4, ${sc.en}`,
+                            `${state?.name.bn ?? item.state}: ${item.text.bn} — ৪-এর মধ্যে ${i}, ${sc.bn}`,
+                          ),
+                        ),
+                        L(
+                          lang,
+                          `${state?.name.en ?? item.state}: ${item.text.en} — didn't come up today`,
+                          `${state?.name.bn ?? item.state}: ${item.text.bn} — আজ এই পরিস্থিতি আসেনি`,
+                        ),
+                      ]}
                       onSelect={(next) =>
                         patch({
                           egogram: { ...draft.egogram, [item.id]: next },
