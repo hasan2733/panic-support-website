@@ -99,6 +99,11 @@ describe('bundle size check', () => {
     // Bangla audio ships as .mp3.b64 — the guard must catch that too.
     'audio/bn/grounding/00.mp3.b64',
     'audio/bn/grounding/00.b64',
+    // Firestore SDK chunks stay lazy, signed-in only (#374).
+    'assets/db-a1b2.js',
+    'assets/index.esm-a1b2.js',
+    // Duplicated 512px logo; shell ships icon-192.png (#374).
+    'logo.png',
   ])('fails when %s is stored offline', (file) => {
     const sizes = { ...build.sizes, [file]: 1 };
     const result = checkBundle(

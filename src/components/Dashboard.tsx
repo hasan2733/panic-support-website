@@ -711,11 +711,6 @@ export default function Dashboard({
                   key={tile.id}
                   type="button"
                   onClick={tile.action}
-                  aria-label={`${tile.label}: ${
-                    loadError
-                      ? tr('could not load', 'লোড করা যায়নি')
-                      : tile.value
-                  }${tile.hint && !loadError ? `. ${tile.hint}` : ''}`}
                   className={`${className} press-feedback hover:border-glow-400/40`}
                 >
                   {content}

@@ -176,16 +176,16 @@ describe('Dashboard', () => {
     state.checkins = [todayCheckin()];
     renderDashboard();
     expect(
-      screen.getByRole('button', { name: 'Mood: Calm' }),
+      screen.getByRole('button', { name: /Mood.*Calm/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Daily check-in: Done' }),
+      screen.getByRole('button', { name: /Daily check-in.*Done/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Sleep: 8h · Good' }),
+      screen.getByRole('button', { name: /Sleep.*8h · Good/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Practice: 1 today' }),
+      screen.getByRole('button', { name: /Practice.*1 today/ }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'One gentle next step' }),
