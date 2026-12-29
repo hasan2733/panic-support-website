@@ -62,8 +62,11 @@ rights yourself.
 ## Other audio
 
 Learn-chapter audio elsewhere in this repository follows the same
-posture as the companion voice option chosen above.
-`[PLACEHOLDER: link docs/AUDIO-LICENSING.md once updated]`
+posture as the companion voice option chosen above. See
+[docs/AUDIO-LICENSING.md](docs/AUDIO-LICENSING.md) for the current
+inventory, the 252-line fixed-voice manifest, and the dry-run
+regeneration/validation pipeline. The voice-route decision above
+remains pending; the pipeline does not change it.
 
 ## Companion 3D models — Joya and Joy (opt-in beta, not default)
 
