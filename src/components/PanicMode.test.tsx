@@ -521,4 +521,20 @@ describe('PanicMode My Calm Card (#213)', () => {
       __resetActiveDataScopeForTests();
     }
   });
+
+  it('offers one opt-in Keep screen on switch for the calm space, below the single tel:999 (#507)', () => {
+    render(<PanicMode guest onClose={() => {}} />);
+    const toggles = screen.getAllByRole('switch', { name: 'Keep screen on' });
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0]).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/uses more battery/)).toBeInTheDocument();
+    const emergencyLinks = document.querySelectorAll('a[href="tel:999"]');
+    expect(emergencyLinks).toHaveLength(1);
+    // The emergency link comes before the wake-lock switch in the DOM:
+    // nothing new sits above or obscures 999.
+    expect(
+      emergencyLinks[0].compareDocumentPosition(toggles[0]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 });

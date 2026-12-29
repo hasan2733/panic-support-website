@@ -11,6 +11,7 @@ import CalmGames from './CalmGames';
 import EmergencyContacts from './EmergencyContacts';
 import OneHandPanic from './OneHandPanic';
 import TimedGroundingExercise from './TimedGroundingExercise';
+import WakeLockToggle from './WakeLockToggle';
 
 // Optional post-exercise rating, lazy so the panic chunk stays
 // within budget; it only loads after an exercise completes.
@@ -408,6 +409,12 @@ export default function PanicMode({
   );
   const [groundingMode, setGroundingMode] = useState<'pace' | 'timed'>('pace');
   const [oneHand, setOneHand] = useState(false);
+  // One opt-in "Keep screen on" switch for the whole calm space
+  // (#507): off by default, held only while Panic Mode is open, so
+  // breathing, grounding, the plan runner and games are covered
+  // without stacking a switch inside every tool. State lives here
+  // so it survives switching to/from one-hand mode.
+  const [keepScreenOn, setKeepScreenOn] = useState(false);
   // Encrypted calm setup hydrates async after a reload: once it
   // lands, honour a saved non-breathing preference for the initial
   // tab (only the initial choice — never override a tab the user
@@ -608,13 +615,21 @@ export default function PanicMode({
         )}
 
         {oneHand ? (
-          <OneHandPanic
-            guest={guest}
-            onExit={() => setOneHand(false)}
-            onClose={onClose}
-            onLogEpisode={onLogEpisode}
-            onReachSomeone={onReachSomeone}
-          />
+          <>
+            <OneHandPanic
+              guest={guest}
+              onExit={() => setOneHand(false)}
+              onClose={onClose}
+              onLogEpisode={onLogEpisode}
+              onReachSomeone={onReachSomeone}
+            />
+            <WakeLockToggle
+              className="mt-5 rounded-3xl border border-night-700/60 bg-night-900/60 px-4 py-3"
+              sessionActive
+              keepOn={keepScreenOn}
+              onKeepOnChange={setKeepScreenOn}
+            />
+          </>
         ) : (
           <>
         {/* One-tap crisis numbers for everyone, guest or signed in —
@@ -656,6 +671,13 @@ export default function PanicMode({
             )}
           </div>
         </section>
+
+        <WakeLockToggle
+          className="mb-5 rounded-3xl border border-night-700/60 bg-night-900/60 px-4 py-3"
+          sessionActive
+          keepOn={keepScreenOn}
+          onKeepOnChange={setKeepScreenOn}
+        />
 
         <button
           type="button"
@@ -809,6 +831,7 @@ export default function PanicMode({
               <RecoveryPlanRunner
                 setup={setup}
                 onReachSomeone={onReachSomeone}
+                showWakeLockToggle={false}
               />
             </Card>
           )}
@@ -906,6 +929,7 @@ export default function PanicMode({
                 <TimedGroundingExercise
                   onClose={() => setGroundingMode('pace')}
                   onFinished={() => requestCapture('grounding-54321')}
+                  showWakeLockToggle={false}
                 />
               )}
               {renderCapture('grounding-54321')}
