@@ -9,6 +9,7 @@ import {
   fetchModeRoute,
   formatDurationMin,
   googleMapsDirectionsUrl,
+  hospitalCopyText,
   MAX_HOSPITALS,
   rankHospitalsByRoute,
   sortHospitals,
@@ -76,6 +77,56 @@ function formatDrive(
     ' (straight-line; driving route unavailable)',
     ' (সরলরেখায়; গাড়ির রুট পাওয়া যায়নি)',
   )}`;
+}
+
+function CopyHospitalButton({ text }: { text: string }) {
+  const { tr } = useLanguage();
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(text);
+      setState('copied');
+    } catch {
+      setState('failed');
+    }
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2">
+      <button
+        type="button"
+        onClick={copy}
+        className="inline-flex min-h-11 items-center text-sm font-medium text-glow-300 underline"
+      >
+        {tr('Copy hospital details', 'হাসপাতালের তথ্য কপি করুন')}
+      </button>
+      {state === 'copied' && (
+        <span role="status" className="text-sm text-mist-300">
+          {tr('Copied', 'কপি হয়েছে')}
+        </span>
+      )}
+      {state === 'failed' && (
+        <span className="flex w-full flex-col gap-1">
+          <span role="status" className="text-sm text-mist-300">
+            {tr(
+              'Copy did not work here — select this text instead:',
+              'এখানে কপি কাজ করেনি — এই লেখাটি বেছে নিন:',
+            )}
+          </span>
+          <textarea
+            readOnly
+            value={text}
+            rows={Math.min(6, text.split('\n').length)}
+            onClick={(e) => e.stopPropagation()}
+            onFocus={(e) => e.currentTarget.select()}
+            aria-label={tr('Hospital details to copy', 'কপি করার হাসপাতালের তথ্য')}
+            className="w-full rounded-xl border border-night-700/60 bg-night-900/70 p-2 text-sm text-mist-100"
+          />
+        </span>
+      )}
+    </span>
+  );
 }
 
 const TRAVEL_MODES: {
@@ -1096,6 +1147,22 @@ export function EmergencyMap() {
                       >
                         {tr('Open map', 'মানচিত্র খুলুন')} <NewTabHint />
                       </a>
+                      <CopyHospitalButton
+                        text={hospitalCopyText(
+                          hospital,
+                          hospital.id === selectedHospital?.id &&
+                            modeRoute?.hospitalId === hospital.id &&
+                            modeRoute.mode === travelMode
+                            ? formatModeRoute(
+                                travelMode,
+                                modeRoute.route,
+                                hospital,
+                                tr,
+                              )
+                            : formatDrive(hospital, tr),
+                          tr,
+                        )}
+                      />
                     </div>
                   </div>
                 </Card>
