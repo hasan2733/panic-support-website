@@ -30,6 +30,10 @@ export function useCollection<T extends { createdAt?: number }>(
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [e2eeLockedCount, setE2eeLockedCount] = useState(0);
+  // Offline persistence (#330): writes queued on-device but not yet
+  // synced, and whether the snapshot came from the local cache.
+  const [hasPendingWrites, setHasPendingWrites] = useState(false);
+  const [fromCache, setFromCache] = useState(false);
   const { tr } = useLanguage();
   // Ref, not an effect dep: the fallback tr is a fresh function each
   // render, so depending on it would resubscribe every render.
@@ -42,6 +46,8 @@ export function useCollection<T extends { createdAt?: number }>(
     setItems([]);
     setError('');
     setE2eeLockedCount(0);
+    setHasPendingWrites(false);
+    setFromCache(false);
     if (!uid) {
       setLoading(false);
       return;
@@ -63,6 +69,8 @@ export function useCollection<T extends { createdAt?: number }>(
       q,
       (snap) => {
         if (cancelled) return;
+        setHasPendingWrites(snap.metadata.hasPendingWrites);
+        setFromCache(snap.metadata.fromCache);
         const docs = snap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as T),
@@ -115,5 +123,5 @@ export function useCollection<T extends { createdAt?: number }>(
     };
   }, [uid, collectionName, options?.limitToLast]);
 
-  return { items, loading, error, e2eeLockedCount };
+  return { items, loading, error, e2eeLockedCount, hasPendingWrites, fromCache };
 }
