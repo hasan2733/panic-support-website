@@ -22,6 +22,13 @@ describe('slice A UI polish', () => {
     expect(css).toMatch(
       /::selection \{[^}]*background-color: color-mix\(in srgb, var\(--color-glow-400\) 45%, transparent\);[^}]*color: var\(--color-mist-50\);/,
     );
+    // One canonical rule + the forced-colors Highlight override,
+    // and the canonical rule must come first so forced-colors wins.
+    const selections = [...css.matchAll(/::selection \{/g)];
+    expect(selections).toHaveLength(2);
+    expect(css.indexOf('color: var(--color-mist-50);')).toBeLessThan(
+      css.indexOf('background: Highlight;'),
+    );
   });
 
   it('#157 zoom reflow guards: media, wrapping, shrinkable children', () => {
