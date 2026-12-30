@@ -1,4 +1,6 @@
+// @ts-expect-error node builtins have no types in this project
 import { readFileSync } from 'node:fs';
+// @ts-expect-error node builtins have no types in this project
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { recitationCreditForAudioUrl } from './recitationCredit';
