@@ -35,6 +35,7 @@ import { PANIC_SYMPTOMS, symptomBn } from '../data/symptoms';
 import { copySensitiveText } from '../lib/sensitiveClipboard';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
+import { isConsentGranted } from '../lib/consent';
 import { IconClose, IconGround, IconHeart, IconSend } from './icons';
 
 const SYMPTOMS: string[] = [
@@ -151,6 +152,13 @@ export function EmergencyNotification({
   }, [uid]);
 
   const requestLocation = () => {
+    if (!isConsentGranted('location')) {
+      setLocationError({
+        en: 'Location is off in Settings → Privacy Center, so it was not requested. You can still call or message normally.',
+        bn: 'সেটিংস → গোপনীয়তা কেন্দ্রে অবস্থান বন্ধ আছে, তাই চাওয়া হয়নি। আপনি স্বাভাবিকভাবেই কল বা মেসেজ করতে পারবেন।',
+      });
+      return;
+    }
     if (!navigator.geolocation) {
       setLocationError({
         en: 'Location is not supported in this browser — you can still reach out normally.',

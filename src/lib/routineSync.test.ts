@@ -402,6 +402,8 @@ describe('routine encryption + database sync', () => {
           food: null,
           days: [],
           enabled: true,
+          timeZone: 'Asia/Dhaka',
+          scheduleVersion: 1,
           createdAt: 1,
           updatedAt: 1,
         },

@@ -1,8 +1,12 @@
 /**
- * Opt-in daily check-in reminder (held PR #94). Local-only: settings live in
- * localStorage, the notification fires from an open tab, and nothing is sent
- * to a server. Cross-tab changes propagate via the storage event; an invalid
- * or cleared time never silently re-arms the 19:30 default.
+ * Opt-in calm check-in reminder (blueprint F29). Local-only: settings
+ * live in localStorage (account-scoped; guest scope keeps the
+ * historical key), the notification fires from an open tab, and
+ * nothing is sent to a server. Chosen days, quiet hours (skip
+ * silently), pause-until, discreet lock-screen text (F37) and a
+ * stored IANA timezone are honoured. An invalid stored time never
+ * silently re-arms the 19:30 default. Missing a reminder does
+ * nothing — no streak, guilt or catch-up language anywhere.
  */
 import { useEffect, useRef } from 'react';
 import {
@@ -11,11 +15,17 @@ import {
   scopedKey,
   type DataScope,
 } from '../lib/dataStores';
+import { CONSENT_CHANGED_EVENT, isConsentGranted } from '../lib/consent';
+import {
+  DEFAULT_CHECKIN_REMINDER,
+  isValidReminderTime,
+  nextCheckInFire,
+  sanitizeCheckInReminder,
+  type CheckInReminderSettings,
+} from '../lib/reminderSettings';
 
-export interface CheckInReminderSettings {
-  enabled: boolean;
-  time: string;
-}
+export type { CheckInReminderSettings } from '../lib/reminderSettings';
+export { isValidReminderTime } from '../lib/reminderSettings';
 
 export const REMINDER_STORAGE_KEY = 'psw_checkin_reminder';
 
@@ -24,30 +34,19 @@ export const reminderStorageKey = (scope: DataScope = getActiveDataScope()) =>
   scopedKey(REMINDER_STORAGE_KEY, scope);
 export const REMINDER_CHANGED_EVENT = 'psw-checkin-reminder-changed';
 export const DEFAULT_REMINDER: CheckInReminderSettings = {
-  enabled: false,
-  time: '19:30',
+  ...DEFAULT_CHECKIN_REMINDER,
 };
-
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-export const isValidReminderTime = (t: string) => TIME_RE.test(t);
 
 export function readCheckInReminder(
   scope: DataScope = getActiveDataScope(),
 ): CheckInReminderSettings {
   try {
     const saved = localStorage.getItem(reminderStorageKey(scope));
-    if (saved) {
-      const value = JSON.parse(saved) as Partial<CheckInReminderSettings>;
-      if (typeof value.time === 'string' && isValidReminderTime(value.time)) {
-        return { enabled: value.enabled === true, time: value.time };
-      }
-      // Invalid stored time: fall back to OFF, never invent an armed 19:30.
-      return { ...DEFAULT_REMINDER };
-    }
+    if (saved) return sanitizeCheckInReminder(JSON.parse(saved) as unknown);
   } catch {
     /* fall through to defaults */
   }
-  return { ...DEFAULT_REMINDER };
+  return sanitizeCheckInReminder(null);
 }
 
 export function saveCheckInReminder(
@@ -55,8 +54,8 @@ export function saveCheckInReminder(
   scope: DataScope = getActiveDataScope(),
 ): void {
   const safe = isValidReminderTime(settings.time)
-    ? settings
-    : { ...DEFAULT_REMINDER };
+    ? sanitizeCheckInReminder(settings)
+    : sanitizeCheckInReminder(null);
   try {
     localStorage.setItem(reminderStorageKey(scope), JSON.stringify(safe));
   } catch {
@@ -65,6 +64,7 @@ export function saveCheckInReminder(
   window.dispatchEvent(new Event(REMINDER_CHANGED_EVENT));
 }
 
+/** Milliseconds until the next daily slot (legacy helper, device zone). */
 export function msUntilNext(hhmm: string, now = new Date()): number {
   if (!isValidReminderTime(hhmm)) return 0;
   const [h, m] = hhmm.split(':').map(Number);
@@ -74,8 +74,15 @@ export function msUntilNext(hhmm: string, now = new Date()): number {
   return next.getTime() - now.getTime();
 }
 
-/** Arm the reminder while `active` (signed in). Fires only when page hidden. */
-export function useCheckInReminder(active: boolean, onRemind: () => void) {
+/**
+ * Arm the reminder while `active` (signed in or guest). Fires only
+ * when the page is hidden; the callback receives the settings so
+ * the notification can honour discreet mode.
+ */
+export function useCheckInReminder(
+  active: boolean,
+  onRemind: (settings: CheckInReminderSettings) => void,
+) {
   const onRemindRef = useRef(onRemind);
   onRemindRef.current = onRemind;
 
@@ -89,11 +96,24 @@ export function useCheckInReminder(active: boolean, onRemind: () => void) {
     const schedule = () => {
       clear();
       const settings = readCheckInReminder();
-      if (!settings.enabled) return;
-      timer = window.setTimeout(() => {
-        if (document.hidden) onRemindRef.current();
-        schedule();
-      }, msUntilNext(settings.time));
+      // Consent withdrawal (F24) stops reminder notifications;
+      // the schedule itself stays saved.
+      if (!isConsentGranted('reminders')) return;
+      const fireAt = nextCheckInFire(settings);
+      if (!fireAt) return;
+      // Cap the timer and re-arm: setTimeout overflows past ~24.8
+      // days, and a paused/weekly schedule can legitimately be
+      // further out than one timer should span.
+      const delay = Math.min(fireAt.getTime() - Date.now(), 6 * 60 * 60_000);
+      timer = window.setTimeout(
+        () => {
+          if (Date.now() >= fireAt.getTime() - 1000) {
+            if (document.hidden) onRemindRef.current(readCheckInReminder());
+          }
+          schedule();
+        },
+        Math.max(delay, 0),
+      );
     };
     const onStorage = (event: StorageEvent) => {
       if (
@@ -106,11 +126,13 @@ export function useCheckInReminder(active: boolean, onRemind: () => void) {
     };
     schedule();
     window.addEventListener(REMINDER_CHANGED_EVENT, schedule);
+    window.addEventListener(CONSENT_CHANGED_EVENT, schedule);
     window.addEventListener(DATA_SCOPE_CHANGED_EVENT, schedule);
     window.addEventListener('storage', onStorage);
     return () => {
       clear();
       window.removeEventListener(REMINDER_CHANGED_EVENT, schedule);
+      window.removeEventListener(CONSENT_CHANGED_EVENT, schedule);
       window.removeEventListener(DATA_SCOPE_CHANGED_EVENT, schedule);
       window.removeEventListener('storage', onStorage);
     };

@@ -30,6 +30,8 @@ const baseItem = (over: Partial<RoutineItem> = {}): RoutineItem => ({
   food: null,
   days: [],
   enabled: true,
+  timeZone: 'Asia/Dhaka',
+  scheduleVersion: 1,
   createdAt: Date.parse('2026-12-20T00:00:00Z'),
   updatedAt: Date.parse('2026-12-20T00:00:00Z'),
   ...over,

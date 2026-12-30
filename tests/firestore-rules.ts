@@ -60,6 +60,7 @@ const KNOWN_COLLECTIONS = [
   'routineItems',
   'routineLog',
   'copingFeedback',
+  'consents',
 ] as const;
 
 /** A minimal valid document for a collection (fixed-shape docs differ). */
@@ -105,12 +106,23 @@ function validDoc(col: string): Record<string, unknown> {
       updatedAt: 1,
     };
   }
+  if (col === 'consents') {
+    return {
+      id: 'ai-sharing-1',
+      purpose: 'ai-sharing',
+      scope: 'alice',
+      policyVersion: 1,
+      grantedAt: 1,
+      revokedAt: null,
+    };
+  }
   return { text: 'hello', createdAt: 1 };
 }
 
 function validDocId(col: string): string {
   if (col === 'plans') return 'safety-plan';
   if (col === 'copingCards') return 'default';
+  if (col === 'consents') return 'ai-sharing-1';
   return 'doc1';
 }
 
@@ -659,6 +671,36 @@ describe('users/{uid}/{collection}/{document}', () => {
     );
   });
 
+  it('consent ledger is owner-only and shape-validated', async () => {
+    const db = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(userDoc(db, ALICE, 'consents', 'ai-sharing-1'), validDoc('consents')),
+    );
+    await assertFails(
+      getDoc(userDoc(verifiedDb(BOB), ALICE, 'consents', 'ai-sharing-1')),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'consents', 'bad-purpose'), {
+        ...validDoc('consents'),
+        id: 'bad-purpose',
+        purpose: 'everything',
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'consents', 'mismatched-id'), {
+        ...validDoc('consents'),
+        id: 'ai-sharing-1',
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'consents', 'free-text'), {
+        ...validDoc('consents'),
+        id: 'free-text',
+        note: 'sensitive free text must not ride along',
+      }),
+    );
+  });
+
   it('invalid medicine/routine shapes are denied', async () => {
     const db = verifiedDb(ALICE);
     const item = validDoc('routineItems');
@@ -703,6 +745,26 @@ describe('users/{uid}/{collection}/{document}', () => {
         pausedUntil: 'x'.repeat(11),
       }),
     );
+    // F38: stored zone + scheduleVersion accepted, bad versions denied.
+    await assertSucceeds(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'zoned'), {
+        ...item,
+        timeZone: 'Asia/Dhaka',
+        scheduleVersion: 2,
+      }),
+    );
+    for (const [id, scheduleVersion] of [
+      ['v0', 0],
+      ['vfloat', 1.5],
+      ['vstr', '2'],
+    ] as const) {
+      await assertFails(
+        setDoc(userDoc(db, ALICE, 'routineItems', id), {
+          ...item,
+          scheduleVersion,
+        }),
+      );
+    }
     await assertFails(
       setDoc(userDoc(db, ALICE, 'routineLog', 'a'), {
         ...validDoc('routineLog'),

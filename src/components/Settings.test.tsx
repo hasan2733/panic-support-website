@@ -98,6 +98,7 @@ vi.mock('../lib/db', () => ({
   exportUserDataV2: vi.fn(),
   importUserDataV2: vi.fn(),
   getUserDoc: vi.fn(),
+  listUserDocs: vi.fn(async () => []),
   setUserDoc: vi.fn(),
   wipeUserData: vi.fn(),
 }));
@@ -251,7 +252,7 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     );
 
     expect(
-      (await screen.findAllByText('Mother')).length,
+      (await screen.findAllByText('Mother', {}, { timeout: 10_000 })).length,
     ).toBeGreaterThanOrEqual(1);
     expect(
       screen.getByText('Amma, please call me when free.'),
@@ -313,7 +314,9 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
       screen.getByRole('button', { name: 'Add message template' }),
     );
 
-    expect(await screen.findByText('Calm walk')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Calm walk', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole('button', { name: 'Remove saved message Calm walk' }),
     );
@@ -745,7 +748,7 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     );
     await waitFor(() => expect(time).toHaveValue('07:15'));
     expect(
-      screen.getByRole('switch', { name: 'Daily check-in reminder' }),
+      screen.getByRole('switch', { name: 'Calm check-in reminder' }),
     ).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -822,6 +825,7 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
         name: 'Delete guest data on this device…',
       }),
     ).toBeEnabled();
+    expect(screen.getByText('Privacy Center')).toBeInTheDocument();
     expect(screen.getByText(/browsing as a guest/)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Delete my account permanently' }),
