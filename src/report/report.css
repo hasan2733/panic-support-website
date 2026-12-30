@@ -55,3 +55,12 @@ body{background:#fff;margin:0}
 .report tr{break-inside:avoid;page-break-inside:avoid}
 .no-print{display:none!important}
 }
+.report-export-overlay{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:16px;background:rgba(11,53,49,.55)}
+.report-export-dialog{width:min(100%,420px);background:#fff;color:#1e293b;border-radius:16px;padding:22px;box-shadow:0 18px 48px rgba(11,53,49,.28);font-family:"Noto Sans Bengali","Segoe UI",system-ui,sans-serif}
+.report-export-dialog h2{margin:0 0 8px;font-size:19px;line-height:1.4;color:#134e4a}
+.report-export-dialog p{margin:0;line-height:1.65}
+.report-export-actions{display:flex;gap:10px;margin-top:18px}
+.report-export-actions button{flex:1;min-height:44px;border-radius:999px;padding:10px 16px;font-weight:700;font-size:14px;cursor:pointer}
+.report-export-actions button:first-child{background:#fff;color:#134e4a;border:1px solid #2f7f76}
+.report-export-actions button:last-child{background:#14524b;color:#fff;border:1px solid #14524b}
+.report-export-actions button:focus-visible{outline:3px solid #7fb3c8;outline-offset:2px}
