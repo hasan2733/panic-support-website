@@ -68,9 +68,11 @@ import {
   readAmbientBreathing,
   readBreathingAnnounce,
   readGentleVibration,
+  readVoiceNavEnabled,
   setAmbientBreathing,
   setBreathingAnnounce,
   setGentleVibration,
+  setVoiceNavEnabled,
 } from '../lib/comfortPrefs';
 import IslamicComfortSettings from './IslamicComfortSettings';
 import LanguageSettings from './LanguageSettings';
@@ -443,6 +445,8 @@ export default function Settings({
     useState<boolean>(readGentleVibration);
   const [breathingAnnounce, setBreathingAnnounceState] =
     useState<boolean>(readBreathingAnnounce);
+  const [voiceNav, setVoiceNavState] =
+    useState<boolean>(readVoiceNavEnabled);
   const [chatProvider, setChatProviderState] = useState<ChatProvider>(() =>
     getChatProvider(),
   );
@@ -2281,6 +2285,27 @@ export default function Settings({
                   setBreathingAnnounce(next);
                 }}
                 label={tr('Announce breathing phases', 'শ্বাসের ধাপ ঘোষণা করুন')}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-mist-100">
+                  {tr('Offline voice navigation', 'অফলাইন ভয়েস নেভিগেশন')}
+                </p>
+                <p className="text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'Off by default. When on, a mic button appears; it listens only after you tap, only on this device, and only where the browser can guarantee offline recognition — otherwise it says so and never sends your voice to a server.',
+                    'ডিফল্ট বন্ধ। চালু করলে মাইক বোতাম আসবে; এটি শুধু আপনার স্পর্শের পর শোনে, শুধু এই ডিভাইসে, আর শুধু যেখানে ব্রাউজার অফলাইন চেনার নিশ্চয়তা দিতে পারে — না হলে তা জানিয়ে দেবে, আপনার কণ্ঠ কখনো সার্ভারে পাঠাবে না।',
+                  )}
+                </p>
+              </div>
+              <Switch
+                checked={voiceNav}
+                onChange={(next) => {
+                  setVoiceNavState(next);
+                  setVoiceNavEnabled(next);
+                }}
+                label={tr('Offline voice navigation', 'অফলাইন ভয়েস নেভিগেশন')}
               />
             </div>
           </Card>

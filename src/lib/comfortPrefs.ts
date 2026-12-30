@@ -10,6 +10,7 @@
 export const AMBIENT_BREATHING_KEY = 'psw_ambient_breathing';
 export const GENTLE_VIBRATION_KEY = 'psw_gentle_vibration';
 export const BREATHING_ANNOUNCE_KEY = 'psw_breathing_announce';
+export const VOICE_NAV_KEY = 'psw_voice_nav';
 export const COMFORT_PREFS_CHANGED_EVENT = 'psw:comfort-prefs-changed';
 
 function readFlag(key: string, fallback: boolean): boolean {
@@ -90,4 +91,16 @@ export function readBreathingAnnounce(): boolean {
 
 export function setBreathingAnnounce(on: boolean): void {
   writeFlag(BREATHING_ANNOUNCE_KEY, on);
+}
+
+/** #455: offline voice navigation opt-in, default OFF. Enabling only
+ * shows the mic button; the microphone itself starts solely on an
+ * explicit tap, and recognition runs only where the browser can
+ * guarantee on-device processing (see lib/voiceNavigation.ts). */
+export function readVoiceNavEnabled(): boolean {
+  return readFlag(VOICE_NAV_KEY, false);
+}
+
+export function setVoiceNavEnabled(on: boolean): void {
+  writeFlag(VOICE_NAV_KEY, on);
 }
