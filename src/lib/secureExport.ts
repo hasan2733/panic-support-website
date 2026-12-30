@@ -385,6 +385,11 @@ const COLLECTION_LABELS: Record<string, ItemLabel> = {
 };
 
 const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
+  consents: {
+    one: 'consent record',
+    many: 'consent records',
+    bn: 'সম্মতির রেকর্ড',
+  },
   dailyCheckinsLocal: { one: 'check-in', many: 'check-ins', bn: 'চেক-ইন' },
   checkinLearned: {
     one: 'check-in tip',
