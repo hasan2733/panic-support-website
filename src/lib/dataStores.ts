@@ -905,6 +905,19 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnWipe: true,
     clearOnLogout: true,
   },
+  {
+    // Calm-session resume checkpoint (lib/calmSession.ts, #375):
+    // sessionStorage tool+step only, owner-tagged, two-hour TTL.
+    // Transient UI state, never exported or imported (a backup must
+    // not reopen a half-finished exercise), cleared on wipe/logout
+    // so sign-out or delete-all leaves no trace of the session.
+    id: 'calmSession',
+    kind: 'session-only',
+    key: () => 'psw_calm_session_v1',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
 ];
 
 /** Legacy/plaintext keys that must never survive a wipe or logout. */
