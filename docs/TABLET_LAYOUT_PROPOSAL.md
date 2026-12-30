@@ -123,8 +123,8 @@ Implementation notes:
 3. One visible 999: when the rail shows its 999 button, should
    in-content 999 hide at ≥1024px, or should the rail button hide on
    crisis/settings surfaces? (Recommended: rail 999 is the one;
-   content keeps Kaan pill only, panic overlay keeps its own Call 999
-   and rail is covered by overlay.)
+   content keeps no second 999, only the Kaan pill; panic overlay
+   keeps its own Call 999 and rail is covered by overlay.)
 4. Content caps: 720px reading / 880px grids as proposed, or wider?
 5. Foldables: treat unfolded (~884px) as tablet portrait band —
    confirm no separate fold handling in v1.
