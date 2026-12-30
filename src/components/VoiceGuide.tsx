@@ -204,7 +204,7 @@ export default function VoiceGuide() {
       </div>
 
       {!supported && (
-        <p role="status" className="mb-3 text-sm leading-relaxed text-mist-300">
+        <p className="mb-3 text-sm leading-relaxed text-mist-300">
           {tr(
             'This browser cannot speak aloud. The full steps are below to read.',
             'এই ব্রাউজার জোরে পড়তে পারে না। পুরো ধাপগুলো নিচে পড়ার জন্য দেওয়া আছে।',
@@ -212,7 +212,7 @@ export default function VoiceGuide() {
         </p>
       )}
       {bnVoiceMissing && (
-        <p role="status" className="mb-3 text-sm leading-relaxed text-mist-300">
+        <p className="mb-3 text-sm leading-relaxed text-mist-300">
           {tr(
             'No Bangla voice was found on this device, so listening may sound wrong. The Bangla steps below are complete to read.',
             'এই ডিভাইসে বাংলা কণ্ঠ পাওয়া যায়নি, তাই শুনতে ভুল শোনাতে পারে। নিচের বাংলা ধাপগুলো পড়ার জন্য সম্পূর্ণ দেওয়া আছে।',
