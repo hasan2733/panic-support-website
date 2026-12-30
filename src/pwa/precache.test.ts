@@ -659,6 +659,14 @@ describe('offline-first gaps: css, audio runtime cache, navigation', () => {
   it('SW runtime-caches played audio only, bounded, and times out navigation to cache', () => {
     const sw = buildServiceWorkerSource(selectPrecacheAssets(bundle));
     expect(sw).toContain("const AUDIO_CACHE = 'psw-audio-v1'");
+    // Learn offline packs (#486): dedicated cache, served before the
+    // runtime audio FIFO, old versions dropped on activate, and
+    // never precached (explicit download only).
+    expect(sw).toContain("const LEARN_CACHE = 'psw-learn-v1'");
+    expect(sw.indexOf('caches.open(LEARN_CACHE)')).toBeLessThan(
+      sw.indexOf('caches.open(AUDIO_CACHE)'),
+    );
+    expect(selectPrecacheAssets(bundle).join(' ')).not.toContain('psw-learn');
     // Report fonts: runtime-cached cache-first, never precached.
     expect(sw).toContain("const FONT_CACHE = 'psw-fonts-v1'");
     expect(sw).toContain(String.raw`/^\/fonts\/[^/]+\.ttf$/`);
@@ -672,6 +680,8 @@ describe('offline-first gaps: css, audio runtime cache, navigation', () => {
     const activateBlock = sw.slice(sw.indexOf("'activate'"), sw.indexOf("'fetch'"));
     expect(activateBlock).toContain('CACHE_PREFIX');
     expect(activateBlock).not.toContain('AUDIO_CACHE');
+    // Old Learn pack versions are invalidated on activate (#486).
+    expect(activateBlock).toContain("k.startsWith('psw-learn-') && k !== LEARN_CACHE");
   });
 
   it('fetch handler: audio cache-first, sensitive/cross-origin paths untouched', async () => {

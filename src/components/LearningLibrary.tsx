@@ -20,6 +20,7 @@ import {
   type LearningResource,
 } from '../data/learning';
 import ArticleReader from './ArticleReader';
+import LearnOfflinePack from './LearnOfflinePack';
 import {
   docProgressPercent,
   dueReviewCount,
@@ -165,6 +166,7 @@ export default function LearningLibrary() {
           }}
           footer={
             <>
+              <LearnOfflinePack doc={doc} />
               {current && (
                 <Card className="mb-6">
                   <div className="mb-2 flex items-center justify-between">

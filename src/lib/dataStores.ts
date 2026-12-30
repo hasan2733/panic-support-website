@@ -1172,6 +1172,13 @@ export async function clearLocalData(
   // Companion offline pack (Cache Storage, device-global): cached
   // URLs reveal companion+language, so wipe AND logout purge it.
   await purgeCompanionCaches();
+  if (reason === 'wipe') {
+    // Learn offline packs (#486) are public audio, kept across
+    // logout, but delete-all-data removes them too.
+    await import('./learnOfflinePacks')
+      .then((m) => m.purgeLearnPackCaches())
+      .catch(() => undefined);
+  }
   await clearMemoryCaches(scope, reason);
   if (reason === 'wipe') {
     // Delete encryption keys whose ciphertext is now fully gone
