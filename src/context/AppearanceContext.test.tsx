@@ -276,3 +276,65 @@ describe('AppearanceContext reading spacing (#489)', () => {
     expect(document.documentElement.dataset.readingSpacing).toBe('default');
   });
 });
+
+function LowStimulationProbe() {
+  const { lowStimulation, setLowStimulation } = useAppearance();
+  return (
+    <div>
+      <span data-testid="low-stimulation">{String(lowStimulation)}</span>
+      <button type="button" onClick={() => setLowStimulation(true)}>
+        low-on
+      </button>
+      <button type="button" onClick={() => setLowStimulation(false)}>
+        low-off
+      </button>
+    </div>
+  );
+}
+
+describe('AppearanceContext low stimulation (#375)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-low-stimulation');
+  });
+
+  it('defaults off, persists, and applies html[data-low-stimulation]', () => {
+    render(
+      <AppearanceProvider>
+        <LowStimulationProbe />
+      </AppearanceProvider>,
+    );
+    expect(screen.getByTestId('low-stimulation')).toHaveTextContent('false');
+    expect(document.documentElement.dataset.lowStimulation).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'low-on' }));
+    expect(screen.getByTestId('low-stimulation')).toHaveTextContent('true');
+    expect(document.documentElement.dataset.lowStimulation).toBe('true');
+    expect(
+      JSON.parse(localStorage.getItem('psw_appearance') ?? '{}'),
+    ).toMatchObject({ lowStimulation: true });
+  });
+
+  it('restores a saved choice; older saves without it load as off', () => {
+    localStorage.setItem(
+      'psw_appearance',
+      JSON.stringify({ theme: 'night', lowStimulation: true }),
+    );
+    const { unmount } = render(
+      <AppearanceProvider>
+        <LowStimulationProbe />
+      </AppearanceProvider>,
+    );
+    expect(screen.getByTestId('low-stimulation')).toHaveTextContent('true');
+    unmount();
+    localStorage.setItem(
+      'psw_appearance',
+      JSON.stringify({ theme: 'night', fontSize: 'large' }),
+    );
+    render(
+      <AppearanceProvider>
+        <LowStimulationProbe />
+      </AppearanceProvider>,
+    );
+    expect(screen.getByTestId('low-stimulation')).toHaveTextContent('false');
+  });
+});

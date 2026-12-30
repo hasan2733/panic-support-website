@@ -387,10 +387,12 @@ export default function Settings({
     fontSize,
     accent,
     readingSpacing,
+    lowStimulation,
     setTheme,
     setFontSize,
     setAccent,
     setReadingSpacing,
+    setLowStimulation,
   } = useAppearance();
   const { t, tr, language } = useLanguage();
   const uid = user?.uid ?? null;
@@ -1943,6 +1945,28 @@ export default function Settings({
                 )}
               </p>
             </fieldset>
+            {/* Low-stimulation (#375): the single Settings entry.
+                Device-local Appearance preference; Panic Mode shows
+                fewer cards in one column, motion/decoration still.
+                999 and Kaan Pete Roi are never hidden by it. */}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-night-700/70 pt-4">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-mist-100">
+                  {tr('Low stimulation', 'কম উদ্দীপনা')}
+                </p>
+                <p className="text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'Fewer cards, one column, no background movement or decoration in the calm space. Emergency numbers stay visible. Saved only on this device.',
+                    'শান্ত জায়গায় কম কার্ড, এক কলাম, পটভূমির নড়াচড়া বা সাজসজ্জা ছাড়া। জরুরি নম্বর সবসময় দেখা যাবে। শুধু এই ডিভাইসেই সংরক্ষিত থাকে।',
+                  )}
+                </p>
+              </div>
+              <Switch
+                checked={lowStimulation}
+                onChange={setLowStimulation}
+                label={tr('Low stimulation', 'কম উদ্দীপনা')}
+              />
+            </div>
           </Card>
 
           {/* Language (#78): English / Bangla core UI */}

@@ -32,6 +32,8 @@ vi.mock("./context/AppearanceContext", () => ({
     setFontSize: vi.fn(),
     setAccent: vi.fn(),
     setReadingSpacing: vi.fn(),
+    lowStimulation: false,
+    setLowStimulation: vi.fn(),
   }),
 }));
 

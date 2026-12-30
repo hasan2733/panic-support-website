@@ -5,6 +5,7 @@
  */
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useAppearanceOptional } from '../context/AppearanceContext';
 // lib/db (and the Firestore SDK behind it) is loaded lazily, only
 // for a signed-in coping-card read/write (#374): a static import
 // pulled the ~172 kB-gzip Firestore chunk into the precached
@@ -34,6 +35,16 @@ const AdaptivePanic = lazy(() => import('./AdaptivePanic'));
 import { useCalmSetup } from '../hooks/useCalmSetup';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { BREATH_PATTERNS } from '../lib/breathingPatterns';
+import {
+  clearCalmSession,
+  isResumable,
+  readCalmSession,
+  saveCalmSession,
+  type BreathPatternId,
+  type CalmSessionCheckpoint,
+  type CalmSessionTool,
+} from '../lib/calmSession';
+import { orderedCalmTools, type CalmToolId } from '../lib/calmSetup';
 import { gentleHaptic } from '../lib/comfortPrefs';
 import { useBreathingAnnounce } from '../hooks/useBreathingAnnounce';
 import {
@@ -75,14 +86,24 @@ const PHASE_ORDER: readonly Phase[] = ['in', 'hold', 'out', 'rest'];
 
 function BreathingGuide({
   onCalmFinished,
+  initialPattern = 'calm',
+  onPatternChange,
 }: {
   /** Calm 4-6 pattern stopped after running at least 30 seconds. */
   onCalmFinished?: () => void;
-} = {}) {
+  /** Resume checkpoint pattern (#375); reports changes back. */
+  initialPattern?: BreathPatternId;
+  onPatternChange?: (pattern: BreathPatternId) => void;
+}) {
   const { t } = useLanguage();
   const announcePhases = useBreathingAnnounce();
   const [running, setRunning] = useState(false);
-  const [patternId, setPatternId] = useState<(typeof BREATH_PATTERNS)[number]['id']>('calm');
+  const [patternId, setPatternIdState] =
+    useState<BreathPatternId>(initialPattern);
+  const setPatternId = (next: BreathPatternId) => {
+    setPatternIdState(next);
+    onPatternChange?.(next);
+  };
   const [phase, setPhase] = useState<Phase>('in');
   const timer = useRef<number | null>(null);
   const startedAt = useRef<number | null>(null);
@@ -165,7 +186,7 @@ function BreathingGuide({
           {BREATH_PATTERNS.map((p) => (
             <button
               key={p.id}
-              onClick={() => setPatternId(p.id)}
+              onClick={() => setPatternId(p.id as BreathPatternId)}
               aria-pressed={patternId === p.id}
               className={`min-h-11 rounded-full border px-4 py-2 text-sm font-medium ${
                 patternId === p.id
@@ -246,11 +267,22 @@ function BreathingGuide({
 
 function GroundingWalkthrough({
   onFinished,
+  initialStep = 0,
+  onStepChange,
 }: {
   onFinished?: () => void;
+  /** Resume checkpoint step (#375), clamped to the walkthrough. */
+  initialStep?: number;
+  onStepChange?: (step: number) => void;
 } = {}) {
   const { t } = useLanguage();
-  const [stepIdx, setStepIdx] = useState(0);
+  const [stepIdx, setStepIdxState] = useState(
+    Math.min(GROUNDING_STEPS.length - 1, Math.max(0, initialStep)),
+  );
+  const setStepIdx = (next: number) => {
+    setStepIdxState(next);
+    onStepChange?.(next);
+  };
   const [tapped, setTapped] = useState<number[]>([]);
   const [done, setDone] = useState(false);
   const step = GROUNDING_STEPS[stepIdx];
@@ -266,6 +298,9 @@ function GroundingWalkthrough({
     setTapped([]);
     if (stepIdx === GROUNDING_STEPS.length - 1) {
       setDone(true);
+      // Finished: the checkpoint should reopen at the start, not
+      // on the last step.
+      onStepChange?.(0);
       onFinished?.();
     } else setStepIdx(stepIdx + 1);
   };
@@ -407,20 +442,105 @@ export default function PanicMode({
   const [setup, updateSetup, calmSetupPending] =
     useCalmSetup(canUseLocalPersonalData);
   const online = useOnlineStatus();
-  const [focusTool, setFocusTool] = useState<
-    | 'all'
-    | 'for-me'
-    | 'contacts'
-    | 'plan'
-    | 'card'
-    | 'breathe'
-    | 'non-breathe'
-    | 'games'
-    | 'ground'
-  >(
+  const { lowStimulation } = useAppearanceOptional();
+  const [focusTool, setFocusTool] = useState<CalmSessionTool>(
     canUseLocalPersonalData && setup.preferNonBreathing ? 'non-breathe' : 'all',
   );
   const [groundingMode, setGroundingMode] = useState<'pace' | 'timed'>('pace');
+  // Step/pattern checkpoint values live in refs, not state: a
+  // grounding tap must not re-render the whole calm space just to
+  // update sessionStorage. The tools keep their own step state and
+  // report changes here; remounts (tab switch, Resume) seed from
+  // the refs.
+  const groundingStepRef = useRef(0);
+  const planStepRef = useRef<number | null>(null);
+  const breathPatternRef = useRef<BreathPatternId>('calm');
+  const [resumeMountKey, setResumeMountKey] = useState(0);
+  // Resume checkpoint owner (#375): the guest scope, or the signed-in
+  // account in the normal shell. PIN-lock / verify-email / guest
+  // renderings with an account present get no owner, so they never
+  // read, offer, write, or clear the owner's checkpoint.
+  const sessionOwner = canUsePersonalCard && user ? user.uid : !user ? 'guest' : null;
+  const [pendingResume, setPendingResume] =
+    useState<CalmSessionCheckpoint | null>(() => {
+      if (!sessionOwner) return null;
+      const checkpoint = readCalmSession(sessionOwner);
+      return checkpoint && isResumable(checkpoint) ? checkpoint : null;
+    });
+  const pendingResumeRef = useRef(pendingResume);
+  pendingResumeRef.current = pendingResume;
+  // Keep the checkpoint current while this space is open. Only
+  // tool + step are stored (lib/calmSession); nothing is uploaded,
+  // guest included. While the resume offer is unanswered, do not
+  // overwrite the interrupted session with the fresh default state.
+  const writeCheckpoint = (
+    tool: CalmSessionTool = focusTool,
+    mode: 'pace' | 'timed' = groundingMode,
+  ) => {
+    if (!sessionOwner || pendingResumeRef.current) return;
+    const step =
+      tool === 'ground'
+        ? groundingStepRef.current
+        : tool === 'plan' || tool === 'all'
+          ? (planStepRef.current ?? 0)
+          : 0;
+    if (tool === 'all' && step === 0) {
+      clearCalmSession();
+      return;
+    }
+    saveCalmSession({
+      owner: sessionOwner,
+      tool,
+      step,
+      groundingMode: mode,
+      breathPattern: breathPatternRef.current,
+    });
+  };
+  useEffect(() => {
+    writeCheckpoint();
+    // writeCheckpoint reads refs + the two state values below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionOwner, pendingResume, focusTool, groundingMode]);
+  const resumeSession = () => {
+    if (!pendingResume) return;
+    breathPatternRef.current = pendingResume.breathPattern;
+    if (pendingResume.tool === 'ground')
+      groundingStepRef.current = pendingResume.step;
+    if (pendingResume.tool === 'plan' || pendingResume.tool === 'all')
+      planStepRef.current =
+        pendingResume.step > 0 ? pendingResume.step : null;
+    setFocusTool(pendingResume.tool);
+    setGroundingMode(pendingResume.groundingMode);
+    setResumeMountKey((k) => k + 1);
+    setPendingResume(null);
+  };
+  const startFresh = () => {
+    clearCalmSession();
+    groundingStepRef.current = 0;
+    planStepRef.current = null;
+    breathPatternRef.current = 'calm';
+    setFocusTool('all');
+    setGroundingMode('pace');
+    setResumeMountKey((k) => k + 1);
+    setPendingResume(null);
+  };
+  // An explicit close ends the session discreetly: unmounting
+  // clears the checkpoint. A refresh, phone call, or tab switch
+  // does not run this cleanup, so an interrupted session can still
+  // offer Resume when the space reopens. Locked renderings (no
+  // owner) never clear the owner's checkpoint.
+  useEffect(() => {
+    if (!sessionOwner) return;
+    return () => clearCalmSession();
+    // Owner is fixed for a mount; a scope change remounts the space.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const discardResume = () => {
+    // Dismiss the offer and forget the checkpoint, staying exactly
+    // where the user already is (unlike Start fresh, which resets).
+    clearCalmSession();
+    setPendingResume(null);
+  };
   const [oneHand, setOneHand] = useState(false);
   // One opt-in "Keep screen on" switch for the whole calm space
   // (#507): off by default, held only while Panic Mode is open, so
@@ -434,12 +554,22 @@ export default function PanicMode({
   // picked themselves while waiting).
   const calmPreferenceAppliedRef = useRef(false);
   useEffect(() => {
-    if (calmSetupPending || calmPreferenceAppliedRef.current) return;
+    if (calmSetupPending || calmPreferenceAppliedRef.current || pendingResume)
+      return;
     calmPreferenceAppliedRef.current = true;
-    if (canUseLocalPersonalData && setup.preferNonBreathing) {
+    if (
+      canUseLocalPersonalData &&
+      setup.preferNonBreathing &&
+      !pendingResume
+    ) {
       setFocusTool((current) => (current === 'all' ? 'non-breathe' : current));
     }
-  }, [calmSetupPending, canUseLocalPersonalData, setup.preferNonBreathing]);
+  }, [
+    calmSetupPending,
+    canUseLocalPersonalData,
+    setup.preferNonBreathing,
+    pendingResume,
+  ]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useModalDialog(dialogRef, onClose, closeButtonRef);
@@ -553,8 +683,14 @@ export default function PanicMode({
       tabIndex={-1}
       className={`fixed inset-0 z-50 overflow-y-auto bg-night-950/95 ${setup.sensory.largeText ? 'sensory-large-text' : ''} ${setup.sensory.highContrast ? 'sensory-high-contrast' : ''} ${setup.sensory.reduceMotion ? 'sensory-reduce-motion' : ''}`}
     >
-      <div className="ambient" aria-hidden="true" />
-      <div className="relative mx-auto max-w-4xl px-4 pt-6 pb-16 sm:px-6 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl">
+      {!lowStimulation && <div className="ambient" aria-hidden="true" />}
+      <div
+        className={`relative mx-auto px-4 pt-6 pb-16 sm:px-6 ${
+          lowStimulation
+            ? 'max-w-2xl'
+            : 'max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl'
+        }`}
+      >
         {/* Title and close button always share the top row on phones so
             a long Reach someone label (especially in Bangla) cannot
             crush the heading into a narrow column and push Call 999 /
@@ -689,6 +825,46 @@ export default function PanicMode({
           </div>
         </section>
 
+        {pendingResume && (
+          <section
+            aria-label={tr(
+              'Resume your calm session',
+              'আপনার শান্ত সেশন চালিয়ে যান',
+            )}
+            className="mb-5 rounded-3xl border border-glow-400/30 bg-glow-500/10 px-4 py-3.5"
+          >
+            <p className="text-sm leading-relaxed text-mist-100">
+              {tr(
+                'You were in the middle of a calm exercise. You can pick up where you left off, or start fresh — either is fine. This was kept only in this tab on this device.',
+                'আপনি একটি শান্ত অনুশীলনের মাঝখানে ছিলেন। যেখানে ছিলেন সেখান থেকে চালিয়ে যেতে পারেন, অথবা নতুন করে শুরু করতে পারেন — দুটোই ঠিক আছে। এটি শুধু এই ডিভাইসের এই ট্যাবেই রাখা ছিল।',
+              )}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={resumeSession}
+                className="min-h-11 rounded-full bg-glow-400 px-5 text-sm font-semibold text-on-accent hover:bg-glow-300"
+              >
+                {tr('Resume', 'চালিয়ে যান')}
+              </button>
+              <button
+                type="button"
+                onClick={startFresh}
+                className="min-h-11 rounded-full border border-night-700/70 px-5 text-sm font-medium text-mist-100 hover:bg-night-850"
+              >
+                {tr('Start fresh', 'নতুন করে শুরু করুন')}
+              </button>
+              <button
+                type="button"
+                onClick={discardResume}
+                className="min-h-11 rounded-full px-4 text-sm font-medium text-mist-500 hover:text-mist-100"
+              >
+                {tr('Discard', 'বাদ দিন')}
+              </button>
+            </div>
+          </section>
+        )}
+
         <WakeLockToggle
           className="mb-5 rounded-3xl border border-night-700/60 bg-night-900/60 px-4 py-3"
           sessionActive
@@ -711,7 +887,7 @@ export default function PanicMode({
             them. Navigates away via callback; no companion code is
             imported here, so the precached chunk stays light. Hidden
             in discreet mode, like the other named content. */}
-        {onCompanion && !setup.discreet && (
+        {onCompanion && !setup.discreet && !lowStimulation && (
           <CompanionEntryButton onClick={onCompanion} />
         )}
 
@@ -721,16 +897,22 @@ export default function PanicMode({
             [
               { id: 'all', label: t('panic.tabAll') },
               { id: 'for-me', label: tr('For me now', 'এখন আমার জন্য') },
-              { id: 'plan', label: tr('My plan', 'আমার পরিকল্পনা') },
-              { id: 'card', label: tr('My Calm Card', 'আমার শান্ত কার্ড') },
-              { id: 'breathe', label: t('panic.tabBreathing') },
-              {
-                id: 'non-breathe',
-                label: tr('Without breathing', 'শ্বাস ছাড়া'),
-              },
-              { id: 'games', label: t('panic.tabGames') },
-              { id: 'ground', label: t('panic.tabGrounding') },
-              { id: 'contacts', label: tr('Contacts', 'যোগাযোগ') },
+              // The user's own tool order/tags (#375): helpful and
+              // ordered tools first, not-preferred last but reachable.
+              ...orderedCalmTools(setup).map((id) => ({
+                id,
+                label: (
+                  {
+                    plan: tr('My plan', 'আমার পরিকল্পনা'),
+                    card: tr('My Calm Card', 'আমার শান্ত কার্ড'),
+                    breathe: t('panic.tabBreathing'),
+                    'non-breathe': tr('Without breathing', 'শ্বাস ছাড়া'),
+                    games: t('panic.tabGames'),
+                    ground: t('panic.tabGrounding'),
+                    contacts: tr('Contacts', 'যোগাযোগ'),
+                  } as Record<CalmToolId, string>
+                )[id],
+              })),
             ] as const
           ).map((tab) => (
             <button
@@ -749,8 +931,8 @@ export default function PanicMode({
           ))}
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          {focusTool === 'all' && (
+        <div className={`grid gap-4 ${lowStimulation ? '' : 'lg:grid-cols-2'}`}>
+          {focusTool === 'all' && !lowStimulation && (
             /* Collapsed entry point only: keep My plan / breathing /
                grounding and Contacts accessible near the top of All. */
             <Card className="border-glow-400/25 lg:col-span-2">
@@ -770,7 +952,9 @@ export default function PanicMode({
             </Card>
           )}
 
-          {focusTool === 'all' && (
+          {focusTool === 'all' &&
+            !lowStimulation &&
+            !setup.toolPrefs.notPreferred.includes('contacts') && (
             <Card className="lg:col-span-2">
               <h2 className="mb-2 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconHeart className="h-4 w-4 text-glow-300" />
@@ -839,21 +1023,31 @@ export default function PanicMode({
             </Card>
           )}
 
-          {(focusTool === 'all' || focusTool === 'plan') && (
+          {((focusTool === 'all' &&
+            !setup.toolPrefs.notPreferred.includes('plan')) ||
+            focusTool === 'plan') && (
             <Card className="border-glow-400/25">
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconHeart className="h-4 w-4 text-glow-300" />
                 {tr('My calm plan', 'আমার শান্ত পরিকল্পনা')}
               </h2>
               <RecoveryPlanRunner
+                key={`plan-${resumeMountKey}`}
                 setup={setup}
                 onReachSomeone={onReachSomeone}
                 showWakeLockToggle={false}
+                initialIndex={planStepRef.current}
+                onIndexChange={(index) => {
+                  planStepRef.current = index;
+                  writeCheckpoint();
+                }}
               />
             </Card>
           )}
 
-          {(focusTool === 'all' || focusTool === 'card') && (
+          {((focusTool === 'all' &&
+            !setup.toolPrefs.notPreferred.includes('card')) ||
+            focusTool === 'card') && (
             <Card className={focusTool === 'card' ? 'lg:col-span-2' : ''}>
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconJournal className="h-4 w-4 text-glow-300" />
@@ -877,7 +1071,9 @@ export default function PanicMode({
             </Card>
           )}
 
-          {(focusTool === 'all' || focusTool === 'non-breathe') && (
+          {((focusTool === 'all' &&
+            !setup.toolPrefs.notPreferred.includes('non-breathe')) ||
+            focusTool === 'non-breathe') && (
             <Card>
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconGround className="h-4 w-4 text-glow-300" />
@@ -887,7 +1083,11 @@ export default function PanicMode({
             </Card>
           )}
 
-          {(focusTool === 'all' || focusTool === 'breathe') && (
+          {((focusTool === 'all' &&
+            !setup.showBreathingLess &&
+            !setup.preferNonBreathing &&
+            !setup.toolPrefs.notPreferred.includes('breathe')) ||
+            focusTool === 'breathe') && (
             <Card>
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconWave className="h-4 w-4 text-glow-300" />
@@ -900,13 +1100,21 @@ export default function PanicMode({
                 )}
               </p>
               <BreathingGuide
+                key={`breathe-${resumeMountKey}`}
+                initialPattern={breathPatternRef.current}
+                onPatternChange={(pattern) => {
+                  breathPatternRef.current = pattern;
+                  writeCheckpoint();
+                }}
                 onCalmFinished={() => requestCapture('slow-breathing')}
               />
               {renderCapture('slow-breathing')}
             </Card>
           )}
 
-          {(focusTool === 'all' || focusTool === 'ground') && (
+          {((focusTool === 'all' &&
+            !setup.toolPrefs.notPreferred.includes('ground')) ||
+            focusTool === 'ground') && (
             <Card>
               <h2 className="mb-3 flex items-center gap-2 font-display text-lg text-mist-50">
                 <IconGround className="h-4 w-4 text-glow-300" />
@@ -940,6 +1148,12 @@ export default function PanicMode({
               </div>
               {groundingMode === 'pace' ? (
                 <GroundingWalkthrough
+                  key={`ground-${resumeMountKey}`}
+                  initialStep={groundingStepRef.current}
+                  onStepChange={(step) => {
+                    groundingStepRef.current = step;
+                    writeCheckpoint();
+                  }}
                   onFinished={() => requestCapture('grounding-54321')}
                 />
               ) : (
@@ -953,7 +1167,10 @@ export default function PanicMode({
             </Card>
           )}
 
-          {(focusTool === 'all' || focusTool === 'games') && (
+          {((focusTool === 'all' &&
+            !lowStimulation &&
+            !setup.toolPrefs.notPreferred.includes('games')) ||
+            focusTool === 'games') && (
             <div className="lg:col-span-2">
               <div className="mb-1 flex items-center gap-2 px-1 text-xs font-semibold uppercase tracking-wider text-glow-300">
                 <IconSpark className="h-3.5 w-3.5" />
@@ -963,7 +1180,7 @@ export default function PanicMode({
             </div>
           )}
 
-          {focusTool === 'all' && (
+          {focusTool === 'all' && !lowStimulation && (
             <>
               <Card className="border-glow-400/20">
                 <div className="mb-3 flex items-center justify-between">

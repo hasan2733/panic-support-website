@@ -19,9 +19,13 @@ import {
   SUGGESTED_PLAN,
   rehearsalSteps,
   cardVoiceLang,
+  moveCalmTool,
   movePlanStep,
+  orderedCalmTools,
+  tagCalmTool,
   togglePlanStep,
   type CalmSetup,
+  type CalmToolId,
   type PlanStepId,
   type SensoryProfile,
 } from '../lib/calmSetup';
@@ -82,6 +86,25 @@ function stepBody(step: PlanStepId, tr: (en: string, bn: string) => string): str
         'Reach your trusted person, or call 999 if you feel unsafe.',
         'আপনার বিশ্বস্ত মানুষের সঙ্গে যোগাযোগ করুন, অনিরাপদ বোধ করলে 999-এ কল করুন।',
       );
+  }
+}
+
+function toolLabel(tool: CalmToolId, tr: (en: string, bn: string) => string): string {
+  switch (tool) {
+    case 'plan':
+      return tr('My calm plan', 'আমার শান্ত পরিকল্পনা');
+    case 'card':
+      return tr('My Calm Card', 'আমার শান্ত কার্ড');
+    case 'breathe':
+      return tr('Breathing', 'শ্বাস-প্রশ্বাস');
+    case 'non-breathe':
+      return tr('Without breathing', 'শ্বাস ছাড়া');
+    case 'games':
+      return tr('Calm games', 'শান্ত গেম');
+    case 'ground':
+      return tr('Grounding', 'গ্রাউন্ডিং');
+    case 'contacts':
+      return tr('Contacts', 'যোগাযোগ');
   }
 }
 
@@ -249,10 +272,15 @@ export function RecoveryPlanRunner({
   onReachSomeone,
   showEmergencyLink = true,
   showWakeLockToggle = true,
+  initialIndex = null,
+  onIndexChange,
 }: {
   setup: CalmSetup;
   onReachSomeone?: () => void;
   showEmergencyLink?: boolean;
+  /** Resume checkpoint (#375): step to reopen at, and step reports. */
+  initialIndex?: number | null;
+  onIndexChange?: (index: number | null) => void;
   /**
    * Panic Mode renders one calm-space "Keep screen on" switch (#507)
    * covering every tool, so it hides this surface's own toggle.
@@ -261,7 +289,15 @@ export function RecoveryPlanRunner({
 }) {
   const { tr } = useLanguage();
   const plan = setup.plan.length >= 2 ? setup.plan : [...SUGGESTED_PLAN];
-  const [index, setIndex] = useState<number | null>(null);
+  const [index, setIndexState] = useState<number | null>(
+    initialIndex === null
+      ? null
+      : Math.min(plan.length - 1, Math.max(0, initialIndex)),
+  );
+  const setIndex = (next: number | null) => {
+    setIndexState(next);
+    onIndexChange?.(next);
+  };
   const step = index === null ? null : plan[index];
   // Opt-in state lives here so it survives the pre-start -> running
   // branch switch; the lock engages only while a step is showing.
@@ -771,6 +807,20 @@ export default function CalmSetupScreen({
               onChange={(v) => change({ ...setup, preferNonBreathing: v })}
             />
           </label>
+          <label className="mt-3 flex items-center justify-between gap-3 text-sm text-mist-100">
+            <span>{tr('Show breathing less', 'শ্বাসের উপায় কম দেখান')}</span>
+            <Switch
+              checked={setup.showBreathingLess}
+              label={tr('Show breathing less', 'শ্বাসের উপায় কম দেখান')}
+              onChange={(v) => change({ ...setup, showBreathingLess: v })}
+            />
+          </label>
+          <p className="mt-2 text-xs leading-relaxed text-mist-500">
+            {tr(
+              'A softer choice: breathing stays reachable in its own tab, it just leaves the main view and comes after the non-breathing tools. The stronger choice above leads with non-breathing tools instead.',
+              'এটি নরম পছন্দ: শ্বাসের উপায় নিজের ট্যাবে থাকবেই, শুধু মূল দৃশ্য থেকে সরে শ্বাস-ছাড়া উপায়গুলোর পরে আসবে। উপরের জোরালো পছন্দটি শ্বাস-ছাড়া উপায় দিয়েই শুরু করে।',
+            )}
+          </p>
           <div className="mt-5 border-t border-night-700/70 pt-4">
             <RecoveryPlanRunner setup={setup} showEmergencyLink={false} />
           </div>
@@ -871,6 +921,96 @@ export default function CalmSetupScreen({
           </Card>
         </div>
       </div>
+
+      {/* Tool order + tags (#375): inside the same encrypted setup,
+          so guest choices stay local and are never auto-uploaded. */}
+      <Card className="mt-4">
+        <SectionTitle
+          sub={tr(
+            'Put the tools you chose in your order, and tag what feels helpful or not preferred. Not-preferred tools leave the main view but stay reachable in their tab — help is never hidden entirely. Saved encrypted on this device.',
+            'আপনার বেছে নেওয়া উপায়গুলো নিজের ক্রমে সাজান, আর কোনটি সহায়ক বা পছন্দ নয় তা চিহ্নিত করুন। পছন্দ-নয় উপায় মূল দৃশ্য থেকে সরবে, তবে নিজের ট্যাবে থাকবেই — সাহায্য কখনো পুরোপুরি লুকানো হয় না। এই ডিভাইসে এনক্রিপ্ট করে সংরক্ষিত থাকে।',
+          )}
+        >
+          {tr('Your tools', 'আপনার উপায়')}
+        </SectionTitle>
+        <ol className="space-y-2">
+          {orderedCalmTools(setup).map((tool, i, all) => {
+            const helpful = setup.toolPrefs.helpful.includes(tool);
+            const notPreferred =
+              setup.toolPrefs.notPreferred.includes(tool);
+            return (
+              <li
+                key={tool}
+                className="flex flex-wrap items-center gap-2 text-sm text-mist-100"
+              >
+                <span className="min-w-0 flex-1">{toolLabel(tool, tr)}</span>
+                <Chip
+                  active={helpful}
+                  onClick={() =>
+                    change({
+                      ...setup,
+                      toolPrefs: tagCalmTool(
+                        setup.toolPrefs,
+                        tool,
+                        helpful ? null : 'helpful',
+                      ),
+                    })
+                  }
+                >
+                  {tr('Helpful for me', 'আমার জন্য সহায়ক')}
+                </Chip>
+                <Chip
+                  active={notPreferred}
+                  onClick={() =>
+                    change({
+                      ...setup,
+                      toolPrefs: tagCalmTool(
+                        setup.toolPrefs,
+                        tool,
+                        notPreferred ? null : 'notPreferred',
+                      ),
+                    })
+                  }
+                >
+                  {tr('Not preferred', 'পছন্দ নয়')}
+                </Chip>
+                <button
+                  type="button"
+                  aria-label={tr(
+                    `Move ${toolLabel(tool, tr)} earlier`,
+                    `${toolLabel(tool, tr)} আগে নিন`,
+                  )}
+                  disabled={i === 0 || notPreferred}
+                  onClick={() =>
+                    change({ ...setup, toolPrefs: moveCalmTool(setup, tool, -1) })
+                  }
+                  className="min-h-11 min-w-11 rounded-full border border-night-700/70 text-mist-300 disabled:opacity-40"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  aria-label={tr(
+                    `Move ${toolLabel(tool, tr)} later`,
+                    `${toolLabel(tool, tr)} পরে নিন`,
+                  )}
+                  disabled={
+                    notPreferred ||
+                    i === all.length - 1 ||
+                    setup.toolPrefs.notPreferred.includes(all[i + 1])
+                  }
+                  onClick={() =>
+                    change({ ...setup, toolPrefs: moveCalmTool(setup, tool, 1) })
+                  }
+                  className="min-h-11 min-w-11 rounded-full border border-night-700/70 text-mist-300 disabled:opacity-40"
+                >
+                  ↓
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </Card>
     </Screen>
   );
 }
