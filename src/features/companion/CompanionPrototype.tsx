@@ -1197,6 +1197,12 @@ export default function CompanionPrototype({
 
   const profile = choice ? COMPANIONS[choice] : null;
   const name = profile?.name[language] ?? '';
+  // Portrait alt (#566): original AI companion, never a real person or
+  // counsellor; does not repeat the visible name/AI-pill caption.
+  const portraitAlt = tr(
+    `Illustrated portrait of ${name}, an original AI companion — not a real person`,
+    `${name} — মূল এআই সঙ্গীর আঁকা ছবি, প্রকৃত মানুষ নন`,
+  );
 
   const stopSpeech = useCallback(() => {
     sentenceQueueRef.current?.stop();
@@ -3339,9 +3345,10 @@ export default function CompanionPrototype({
                     aria-checked={selected}
                     onClick={() => setPending(id)}
                     aria-label={tr(
-                      `Sit with ${p.name.en}`,
-                      `${p.name.bn}-এর সঙ্গে বসুন`,
+                      `Sit with ${p.name.en}, an original AI companion — illustrated portrait, not a real person`,
+                      `${p.name.bn}-এর সঙ্গে বসুন — মূল এআই সঙ্গীর আঁকা ছবি, প্রকৃত মানুষ নন`,
                     )}
+                    aria-describedby={`companion-tagline-${id}`}
                     className={`cp-enter relative overflow-hidden rounded-t-[7rem] rounded-b-3xl bg-[var(--cp-stage)] text-left shadow-lg ring-1 ring-black/40 transition ${
                       selected
                         ? 'ring-4 ring-[var(--cp-focus)]'
@@ -3389,7 +3396,10 @@ export default function CompanionPrototype({
                           {tr('AI', 'এআই')}
                         </span>
                       </span>
-                      <span className="mt-1 block min-h-[2.45rem] text-xs leading-relaxed text-[#c9d8c6]">
+                      <span
+                        id={`companion-tagline-${id}`}
+                        className="mt-1 block min-h-[2.45rem] text-xs leading-relaxed text-[#c9d8c6]"
+                      >
                         {p.tagline[language]}
                       </span>
                     </span>
@@ -3522,10 +3532,7 @@ export default function CompanionPrototype({
         {/* Stage: avatar fills the height, front centre of its zone,
           face/body uncropped (contain). Caption glass + quiet top
           bar overlay; conversation lives in the panel beside/below. */}
-        <section
-          aria-label={tr(`${name}, AI companion`, `${name}, এআই সঙ্গী`)}
-          className="cp-stage"
-        >
+        <section className="cp-stage">
           {!crisisActive && (
             <a
               href="#companion-call-999"
@@ -3574,10 +3581,7 @@ export default function CompanionPrototype({
                     }
                     speechStartedAt={crisisActive ? undefined : speechStartedAt}
                     progressRef={crisisActive ? undefined : segmentProgressRef}
-                    ariaLabel={tr(
-                      `${name}, AI companion portrait`,
-                      `${name}, এআই সঙ্গীর ছবি`,
-                    )}
+                    ariaLabel={portraitAlt}
                   />
                 }
               >
@@ -3618,10 +3622,7 @@ export default function CompanionPrototype({
                   }
                   speechStartedAt={crisisActive ? undefined : speechStartedAt}
                   progressRef={crisisActive ? undefined : segmentProgressRef}
-                  ariaLabel={tr(
-                    `${name}, AI companion portrait`,
-                    `${name}, এআই সঙ্গীর ছবি`,
-                  )}
+                  ariaLabel={portraitAlt}
                 />
               </Suspense>
             ) : (
@@ -3661,10 +3662,7 @@ export default function CompanionPrototype({
                 }
                 speechStartedAt={crisisActive ? undefined : speechStartedAt}
                 progressRef={crisisActive ? undefined : segmentProgressRef}
-                ariaLabel={tr(
-                  `${name}, AI companion portrait`,
-                  `${name}, এআই সঙ্গীর ছবি`,
-                )}
+                ariaLabel={portraitAlt}
               />
             )}
           </div>

@@ -33,6 +33,7 @@ import {
 import OfflineNotice from './components/OfflineNotice';
 import FeatureUnavailable from './components/FeatureUnavailable';
 import { FeatureFlagsProvider, useFeatureFlags } from './context/FeatureFlagsContext';
+import type { VoiceNavTarget } from './lib/voiceNavigation';
 import { isDataSaverOn, openCrisisPage } from './lib/dataSaver';
 import AppFooter from './components/AppFooter';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -78,6 +79,9 @@ import {
 // Firestore) are split into their own chunks and only downloaded when
 // first opened, so the sign-in/guest first screen ships less JS (#123).
 const Dashboard = lazy(() => import('./components/Dashboard'));
+// #455 voice navigation UI: lazy so the opt-in (default off) feature
+// stays out of the entry chunk.
+const VoiceNav = lazy(() => import('./components/VoiceNav'));
 const VerifyEmailScreen = lazy(() => import('./components/VerifyEmailScreen'));
 const PinLockScreen = lazy(() => import('./components/PinLockScreen'));
 const PanicMode = lazy(() => import('./components/PanicMode'));
@@ -1078,6 +1082,39 @@ function Shell() {
       />
 
       {!companionOpen && <OfflineNotice />}
+      {/* #455 offline voice navigation: renders nothing unless the
+          user opted in in Settings (default off). Emergency/helpline
+          show the 999 screen; voice never auto-dials and can never
+          dismiss crisis guidance (leaving needs on-screen confirm
+          inside VoiceNav). */}
+      {!companionOpen && (
+        <Suspense fallback={null}>
+        <VoiceNav
+          crisisOpen={panicOpen || guestPanicOpen || showEmergencyAlert}
+          onNavigate={(target: VoiceNavTarget) => {
+            if (target === 'emergency' || target === 'helpline') {
+              setShowEmergencyAlert(true);
+            } else if (target === 'home') {
+              setPanicOpen(false);
+              setGuestPanicOpen(false);
+              setShowEmergencyAlert(false);
+              goTab('home');
+            } else if (target === 'journal') {
+              setPanicOpen(false);
+              setGuestPanicOpen(false);
+              setShowEmergencyAlert(false);
+              goTab('journal');
+            } else {
+              // breathing / grounding live in Practice.
+              setPanicOpen(false);
+              setGuestPanicOpen(false);
+              setShowEmergencyAlert(false);
+              goTab('practice');
+            }
+          }}
+        />
+        </Suspense>
+      )}
       <KeyboardShortcutHelp onOpenCheckIn={() => goMore('checkin')} />
       <Suspense fallback={null}>
         <DataSaverSuggestion />
