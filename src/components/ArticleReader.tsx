@@ -46,6 +46,7 @@ import {
   type LearningProgress,
 } from '../lib/learningProgress';
 import { runLearningAi, type LearningAiKind } from '../lib/learningAi';
+import { useFeatureFlags } from '../context/FeatureFlagsContext';
 import { preferredScrollBehavior } from '../lib/scroll';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
@@ -72,6 +73,7 @@ export default function ArticleReader({
   footer?: ReactNode;
 }) {
   const { tr, language, setLanguage } = useLanguage();
+  const featureFlags = useFeatureFlags();
   // One language model (Abid 2026-12-27): the article follows the app
   // language. The reader toggle below switches the whole app language,
   // so header and article can never disagree. The old separate
@@ -235,6 +237,17 @@ export default function ArticleReader({
 
   const runAi = async (kind: AiKind, chapter?: (typeof doc.sections)[number]) => {
     if (aiBusy) return;
+    // F25 kill switch: learning AI off -> honest unavailable, article
+    // itself and offline reading are unaffected.
+    if (!featureFlags.learningAi) {
+      setAiError(
+        tr(
+          'AI help for articles is temporarily unavailable. The article itself still works fully offline.',
+          'প্রবন্ধের জন্য AI সাহায্য সাময়িকভাবে পাওয়া যাচ্ছে না। প্রবন্ধটি নিজে অফলাইনেই পুরোপুরি কাজ করবে।',
+        ),
+      );
+      return;
+    }
     setAiError('');
     setAiResult(null);
     setAiPartial('');
