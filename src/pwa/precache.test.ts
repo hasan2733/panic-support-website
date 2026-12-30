@@ -1033,7 +1033,7 @@ describe('companion audio HTTP-cache purge guard (#559 O6)', () => {
       addAll: async () => {},
     };
     let offline = false;
-    const fetchStub = vi.fn(async (_input: unknown, _init?: unknown) => {
+    const fetchStub = vi.fn(async () => {
       if (offline) throw new Error('offline');
       return new Response('fresh-clip', {
         headers: { 'Content-Type': 'audio/mpeg', ...publicCc },
@@ -1092,7 +1092,7 @@ describe('companion audio HTTP-cache purge guard (#559 O6)', () => {
     expect(fresh.headers.get('Cache-Control')).toBe('no-store');
     expect(await fresh.text()).toBe('fresh-clip');
     expect(fetchStub).toHaveBeenCalledTimes(1);
-    const [fetchInput, fetchInit] = fetchStub.mock.calls[0] as [
+    const [fetchInput, fetchInit] = fetchStub.mock.calls[0] as unknown as [
       string, { cache?: string; credentials?: string },
     ];
     expect(fetchInput).toBe(freshUrl);
