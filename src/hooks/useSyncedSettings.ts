@@ -36,6 +36,7 @@ import {
 } from '../lib/apiKeyStorage';
 
 export { SETTINGS_CHANGED_EVENT, getStoredKey, hydrateStoredKey, setStoredKey };
+import { isConsentGranted } from '../lib/consent';
 
 const SYNC_PREF = 'psw_sync_key';
 const MODEL_STORAGE = 'psw_openrouter_model';
@@ -190,6 +191,9 @@ export async function pushSyncedSettings(
   opts?: { force?: boolean },
 ) {
   if (!uid || getActiveDataScope() !== uid) return;
+  // Cloud-sync consent withdrawal (F24) blocks future sync pushes,
+  // even a forced one; already-synced data stays until deleted.
+  if (!isConsentGranted('cloud-sync', uid)) return;
   if (!opts?.force && !getSyncPref()) return;
   // A caller that read the key before local decryption finished may
   // pass ''; never let that overwrite the synced copy with empty.

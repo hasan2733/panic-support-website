@@ -79,6 +79,7 @@ import LanguageSettings from './LanguageSettings';
 import { requestOnboardingReplay } from '../lib/onboarding';
 import { DataSaverSettings } from './DataSaver';
 import PinLockSettings from './PinLockSettings';
+import PrivacyCenter from './PrivacyCenter';
 import AccessibilitySettings from './AccessibilitySettings';
 import LocalInsights from './LocalInsights';
 import EmergencyContacts from './EmergencyContacts';
@@ -97,6 +98,12 @@ import {
   type CheckInReminderSettings,
 } from '../hooks/useCheckInReminder';
 import {
+  buildReminderNotification,
+  deviceTimeZone,
+  inQuietHours,
+  nextCheckInFire,
+} from '../lib/reminderSettings';
+import {
   SUGGESTED_COPING_STEP_ITEMS,
   buildSafetyPlanPrintHtml,
   buildSafetyPlanText,
@@ -112,6 +119,7 @@ import {
 } from '../lib/safetyPlan';
 import {
   Card,
+  Chip,
   Field,
   GhostButton,
   PageHeader,
@@ -817,9 +825,9 @@ export default function Settings({
     const time = isValidReminderTime(fresh.time)
       ? fresh.time
       : DEFAULT_REMINDER.time;
-    saveCheckInReminder({ enabled: true, time });
+    saveCheckInReminder({ ...fresh, enabled: true, time });
     setReminderMsgKind('status');
-    setReminderMsg(tr('Daily check-in reminder is on. It fires from an open tab and can arrive a little late.', 'দৈনিক চেক-ইন রিমাইন্ডার চালু হয়েছে। এটি খোলা ট্যাব থেকে আসে এবং কিছুটা দেরি হতে পারে।'));
+    setReminderMsg(tr('Calm check-in reminder is on. It fires from an open tab and can arrive a little late. Missing one does nothing — no streak, no guilt.', 'শান্ত চেক-ইন রিমাইন্ডার চালু হয়েছে। এটি খোলা ট্যাব থেকে আসে এবং কিছুটা দেরি হতে পারে। একটি মিস হলে কিছুই হয় না — কোনো স্ট্রিক বা অপরাধবোধ নয়।'));
   };
 
   const changeReminderTime = (time: string) => {
@@ -828,6 +836,11 @@ export default function Settings({
     // Base on the stored value, not possibly-stale state, so changing
     // the time can never flip enabled back on/off by accident.
     saveCheckInReminder({ ...readCheckInReminder(), time });
+  };
+
+  const updateReminder = (patch: Partial<CheckInReminderSettings>) => {
+    saveCheckInReminder({ ...readCheckInReminder(), ...patch });
+    setReminder(readCheckInReminder());
   };
 
   const saveKey = async () => {
@@ -2018,7 +2031,7 @@ export default function Settings({
           {/* Daily check-in reminder */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">
-              {tr('Daily check-in reminder', 'দৈনিক চেক-ইন রিমাইন্ডার')}
+              {tr('Calm check-in reminder', 'শান্ত চেক-ইন রিমাইন্ডার')}
             </h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
@@ -2041,7 +2054,7 @@ export default function Settings({
               <Switch
                 checked={reminder.enabled}
                 onChange={(next) => void toggleReminder(next)}
-                label={tr('Daily check-in reminder', 'দৈনিক চেক-ইন রিমাইন্ডার')}
+                label={tr('Calm check-in reminder', 'শান্ত চেক-ইন রিমাইন্ডার')}
               />
             </div>
             {reminderMsg && (
@@ -2052,6 +2065,187 @@ export default function Settings({
                 {reminderMsg}
               </p>
             )}
+            {/* F29: chosen days, quiet hours, pause — opt-in, calm. */}
+            <div className="mt-4 space-y-3">
+              <div>
+                <p className="mb-1.5 text-sm text-mist-100">
+                  {tr('Days', 'দিন')} ·{' '}
+                  <span className="text-mist-400">
+                    {tr('none selected = every day', 'কিছু না বাছলে প্রতিদিন')}
+                  </span>
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    tr('Sun', 'রবি'),
+                    tr('Mon', 'সোম'),
+                    tr('Tue', 'মঙ্গল'),
+                    tr('Wed', 'বুধ'),
+                    tr('Thu', 'বৃহস্পতি'),
+                    tr('Fri', 'শুক্র'),
+                    tr('Sat', 'শনি'),
+                  ].map((label, day) => (
+                    <Chip
+                      key={day}
+                      active={reminder.days.includes(day)}
+                      onClick={() =>
+                        updateReminder({
+                          days: reminder.days.includes(day)
+                            ? reminder.days.filter((d) => d !== day)
+                            : [...reminder.days, day].sort((a, b) => a - b),
+                        })
+                      }
+                    >
+                      {label}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Switch
+                  checked={reminder.quietHours !== null}
+                  onChange={(on) =>
+                    updateReminder({
+                      quietHours: on ? { start: '22:00', end: '07:00' } : null,
+                    })
+                  }
+                  label={tr('Quiet hours', 'নীরব সময়')}
+                />
+                <span className="text-sm text-mist-100">
+                  {tr('Quiet hours', 'নীরব সময়')}
+                </span>
+                {reminder.quietHours && (
+                  <>
+                    <input
+                      type="time"
+                      value={reminder.quietHours.start}
+                      aria-label={tr('Quiet hours start', 'নীরব সময়ের শুরু')}
+                      className="!w-auto"
+                      onChange={(e) =>
+                        isValidReminderTime(e.target.value) &&
+                        updateReminder({
+                          quietHours: {
+                            start: e.target.value,
+                            end: reminder.quietHours!.end,
+                          },
+                        })
+                      }
+                    />
+                    <span aria-hidden="true">–</span>
+                    <input
+                      type="time"
+                      value={reminder.quietHours.end}
+                      aria-label={tr('Quiet hours end', 'নীরব সময়ের শেষ')}
+                      className="!w-auto"
+                      onChange={(e) =>
+                        isValidReminderTime(e.target.value) &&
+                        updateReminder({
+                          quietHours: {
+                            start: reminder.quietHours!.start,
+                            end: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </>
+                )}
+              </div>
+              {reminder.enabled &&
+                inQuietHours(reminder.time, reminder.quietHours) && (
+                  <p
+                    role="status"
+                    className="text-xs leading-relaxed text-mist-400"
+                  >
+                    {tr(
+                      'Your reminder time is inside quiet hours, so it will not ring. Move the time or the quiet hours.',
+                      'আপনার রিমাইন্ডারের সময় নীরব সময়ের ভেতরে, তাই এটি বাজবে না। সময় বা নীরব সময় বদলে দিন।',
+                    )}
+                  </p>
+                )}
+              <div className="flex flex-wrap items-center gap-2">
+                {reminder.pausedUntil &&
+                Date.parse(reminder.pausedUntil) > Date.now() ? (
+                  <>
+                    <span className="text-sm text-mist-100">
+                      {tr('Paused until', 'বিরতি চলবে')}{' '}
+                      {new Date(reminder.pausedUntil).toLocaleString(
+                        language === 'bn' ? 'bn-BD' : undefined,
+                      )}
+                    </span>
+                    <GhostButton
+                      className="!w-auto"
+                      onClick={() => updateReminder({ pausedUntil: null })}
+                    >
+                      {tr('Resume', 'আবার চালু করুন')}
+                    </GhostButton>
+                  </>
+                ) : (
+                  <GhostButton
+                    className="!w-auto"
+                    onClick={() =>
+                      updateReminder({
+                        pausedUntil: new Date(
+                          Date.now() + 24 * 60 * 60_000,
+                        ).toISOString(),
+                      })
+                    }
+                  >
+                    {tr('Pause for a day', 'এক দিনের বিরতি')}
+                  </GhostButton>
+                )}
+                <span className="text-xs text-mist-400">
+                  {tr('Timezone', 'টাইমজোন')}: {reminder.timeZone}
+                  {reminder.timeZone !== deviceTimeZone()
+                    ? ` · ${tr('device', 'ডিভাইস')}: ${deviceTimeZone()}`
+                    : ''}
+                </span>
+              </div>
+              {reminder.enabled && nextCheckInFire(reminder) && (
+                <p className="text-xs text-mist-400">
+                  {tr('Next reminder', 'পরের রিমাইন্ডার')}:{' '}
+                  {nextCheckInFire(reminder)!.toLocaleString(
+                    language === 'bn' ? 'bn-BD' : undefined,
+                    { timeZone: reminder.timeZone },
+                  )}{' '}
+                  ({reminder.timeZone})
+                </p>
+              )}
+              {/* F37: discreet lock-screen text + honest preview. */}
+              <div className="flex flex-wrap items-center gap-3 border-t border-night-700/70 pt-3">
+                <Switch
+                  checked={reminder.discreet}
+                  onChange={(on) => updateReminder({ discreet: on })}
+                  label={tr('Discreet notifications', 'গোপনীয় নোটিফিকেশন')}
+                />
+                <span className="text-sm text-mist-100">
+                  {tr('Discreet notifications', 'গোপনীয় নোটিফিকেশন')}
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-mist-400">
+                {tr('Preview: ', 'প্রিভিউ: ')}“
+                {
+                  buildReminderNotification(
+                    'checkin',
+                    reminder.discreet,
+                    language,
+                  ).title
+                }{' '}
+                —{' '}
+                {
+                  buildReminderNotification(
+                    'checkin',
+                    reminder.discreet,
+                    language,
+                  ).body
+                }
+                ”
+              </p>
+              <p className="text-xs leading-relaxed text-mist-400">
+                {tr(
+                  'Discreet text shows no medicine name, note or health detail on the lock screen; detail opens only inside the app. Your phone settings still decide lock-screen preview, so check them too. Missing a reminder does nothing — no streak, no guilt.',
+                  'গোপনীয় লেখায় লক স্ক্রিনে ওষুধের নাম, নোট বা স্বাস্থ্যের বিবরণ দেখায় না; বিবরণ শুধু অ্যাপের ভেতরে খোলে। লক স্ক্রিনের প্রিভিউ আপনার ফোনের সেটিংসই ঠিক করে, তাই সেটিও দেখে নিন। একটি রিমাইন্ডার মিস হলে কিছুই হয় না — কোনো স্ট্রিক বা অপরাধবোধ নয়।',
+                )}
+              </p>
+            </div>
           </Card>
 
           {/* Comfort toggles (#195 ambient breathing, #197 haptics):
@@ -2162,6 +2356,8 @@ export default function Settings({
           <Suspense fallback={null}>
             <E2eeSettings uid={uid} />
           </Suspense>
+          {/* Privacy Center + consent ledger (Blueprint F17/F24) */}
+          <PrivacyCenter uid={uid} onExport={() => void doExport()} exportBusy={exportBusy} />
 
           <SettingsSectionHeading
             id="settings-ai"

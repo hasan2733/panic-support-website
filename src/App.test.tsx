@@ -139,6 +139,8 @@ describe("App", () => {
           food: null,
           days: [],
           enabled: true,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          scheduleVersion: 1,
           createdAt: 1,
           updatedAt: 1,
         },

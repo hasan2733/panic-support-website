@@ -28,6 +28,9 @@ import {
   occurrencesForDate,
   pauseRoutineItem,
   readRoutineItems,
+  routineDeviceTimeZone,
+  routineZoneDiffersFromDevice,
+  todayOccurrences,
   readRoutineLog,
   restoreOccurrenceLog,
   resumeRoutineItem,
@@ -69,7 +72,6 @@ interface Draft {
   /** True when prefilled by Copy (#498): saves as a brand-new item. */
   copied?: boolean;
   scheduleMode?: RoutineItem['scheduleMode'];
-  timeZone?: string;
   name: string;
   type: RoutineType;
   times: string[];
@@ -79,6 +81,7 @@ interface Draft {
   endDate: string;
   note: string;
   enabled: boolean;
+  timeZone: string;
 }
 
 const blankDraft = (): Draft => ({
@@ -91,6 +94,7 @@ const blankDraft = (): Draft => ({
   endDate: '',
   note: '',
   enabled: true,
+  timeZone: routineDeviceTimeZone(),
 });
 
 const draftOf = (item: RoutineItem): Draft => ({
@@ -251,7 +255,11 @@ export default function RoutineReminders() {
       item.days.length === 0
         ? tr('Every day', 'প্রতিদিন')
         : item.days.map((d) => dayLabels[d]).join(', ');
-    return `${item.times.map(formatTime).join(', ')} · ${days}`;
+    const zone =
+      item.scheduleMode === 'elapsed' && routineZoneDiffersFromDevice(item)
+        ? ` · ${item.timeZone}`
+        : '';
+    return `${item.times.map(formatTime).join(', ')} · ${days}${zone}`;
   };
 
   const today = useMemo(() => {
@@ -262,7 +270,7 @@ export default function RoutineReminders() {
       taken: 3,
       skipped: 3,
     };
-    return occurrencesForDate(items, localDateKey(now))
+    return todayOccurrences(items, now)
       .map((occurrence) => ({
         occurrence,
         state: dueState(occurrence, log, now),
@@ -503,6 +511,48 @@ export default function RoutineReminders() {
             {tr('Dismiss', 'বন্ধ করুন')}
           </GhostButton>
         </div>
+      )}
+
+      {items.some(
+        (item) =>
+          item.scheduleMode === 'elapsed' &&
+          routineZoneDiffersFromDevice(item),
+      ) && (
+        <Card className="mb-6">
+          <p className="text-sm leading-relaxed text-mist-300">
+            {tr(
+              `Some anchored reminders keep a different timezone than this device (${routineDeviceTimeZone()}). Their times stay as set — travelling does not move them. Switch only if you want the same clock time here.`,
+              `কিছু বাঁধা রিমাইন্ডার এই ডিভাইসের (${routineDeviceTimeZone()}) থেকে আলাদা টাইমজোন ধরে রেখেছে। তাদের সময় আগের মতোই থাকবে — ভ্রমণে বদলাবে না। এখানে একই ঘড়ির সময় চাইলে তবেই বদলান।`,
+            )}
+          </p>
+          <div className="mt-3">
+            <GhostButton
+              className="!w-auto"
+              onClick={() => {
+                for (const item of items) {
+                  if (
+                    item.scheduleMode === 'elapsed' &&
+                    routineZoneDiffersFromDevice(item)
+                  ) {
+                    upsertRoutineItem({
+                      ...item,
+                      timeZone: routineDeviceTimeZone(),
+                    });
+                  }
+                }
+                setStatusMsg(
+                  tr(
+                    'Reminders now use this device timezone.',
+                    'রিমাইন্ডার এখন এই ডিভাইসের টাইমজোন ব্যবহার করবে।',
+                  ),
+                );
+                reload();
+              }}
+            >
+              {tr('Use this device timezone', 'এই ডিভাইসের টাইমজোন ব্যবহার করুন')}
+            </GhostButton>
+          </div>
+        </Card>
       )}
 
       {draft && (
@@ -835,6 +885,15 @@ export default function RoutineReminders() {
                       {stateLabel(state, occurrence.item)}
                     </span>
                   </div>
+                  {state === 'missed' &&
+                    occurrence.item.type === 'medicine' && (
+                      <p className="mt-2 text-sm leading-relaxed text-mist-400">
+                        {tr(
+                          'Missed this one — no need to double up. Follow your prescription, or ask your doctor or pharmacist what to do.',
+                          'এটি মিস হয়েছে — দ্বিগুণ খাওয়ার দরকার নেই। প্রেসক্রিপশন মেনে চলুন, অথবা চিকিৎসক বা ফার্মাসিস্টকে জিজ্ঞেস করুন কী করতে হবে।',
+                        )}
+                      </p>
+                    )}
                   {state !== 'taken' && state !== 'skipped' && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       <PrimaryButton
@@ -1124,8 +1183,8 @@ export default function RoutineReminders() {
                 <div role="status" className="mt-3 space-y-1.5 text-sm text-mist-500">
                   <p>
                     {tr(
-                      'Notifications are blocked in this browser. In-app reminders still appear while this app is open, or you can use the calendar export.',
-                      'এই ব্রাউজারে নোটিফিকেশন বন্ধ আছে। অ্যাপ খোলা থাকলে অ্যাপের ভেতরে রিমাইন্ডার দেখাবে, অথবা ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
+                      'Notifications are blocked in this browser. The in-app list above still works and reminders still appear while this app is open, or you can use the calendar export.',
+                      'এই ব্রাউজারে নোটিফিকেশন বন্ধ আছে। উপরের অ্যাপের তালিকা তবু কাজ করবে এবং অ্যাপ খোলা থাকলে রিমাইন্ডার দেখাবে, অথবা ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
                     )}
                   </p>
                   <p className="text-xs leading-relaxed text-mist-400">
@@ -1137,8 +1196,8 @@ export default function RoutineReminders() {
             {permission === 'unsupported' && (
               <p role="status" className="mt-3 text-sm text-mist-500">
                 {tr(
-                  'Notifications are not supported in this browser. Use the calendar export.',
-                  'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়। ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
+                  'Notifications are not supported in this browser. The in-app list above still works — use the calendar export for phone reminders.',
+                  'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়। উপরের অ্যাপের তালিকা তবু কাজ করবে — ফোনের রিমাইন্ডারের জন্য ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
                 )}
               </p>
             )}
