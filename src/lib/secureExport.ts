@@ -386,6 +386,11 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     many: 'check-in tips',
     bn: 'চেক-ইন টিপস',
   },
+  calmRehearsals: {
+    one: 'calm rehearsal practice',
+    many: 'calm rehearsal practice',
+    bn: 'শান্ত অনুশীলন',
+  },
   dramaRecent: {
     one: 'recent practice',
     many: 'recent practice',
