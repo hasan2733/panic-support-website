@@ -871,6 +871,17 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // #394 approved directory overrides cache: public crisis
+    // numbers + provenance only, no personal data. Derived cache,
+    // never exported in a backup; refreshed from Firestore.
+    id: 'directoryOverridesCache',
+    kind: 'device-only',
+    key: () => 'psw_directory_overrides_v1',
+    exportable: false,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',

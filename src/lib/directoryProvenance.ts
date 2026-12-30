@@ -8,6 +8,7 @@
 import type {
   AuditDiffField,
   DirectoryEntryKind,
+  DirectoryProvenanceOverride,
   DirectorySnapshot,
   VerificationMethod,
 } from '../types';
@@ -251,4 +252,192 @@ export function buildVerifiedCatalog(
   }));
 
   return [...helplineRecords, ...hospitalRecords];
+}
+
+/* ------------------------------------------------------------------ */
+/* Approved overrides applied in the crisis UI (#394).                 */
+/*                                                                     */
+/* directoryOverrides docs are written ONLY by the human review      */
+/* queue (#383/#392, rules-paired with an approved review + audit).   */
+/* This layer is the read side: validate every doc again on the      */
+/* client, then apply phone + provenance over the verified entry.    */
+/* Anything invalid falls back to the verified entry unchanged — a   */
+/* bad override can never blank or hijack a crisis number. OSM data  */
+/* never reaches this layer; only human-approved overrides apply.    */
+/* ------------------------------------------------------------------ */
+
+/** 999 can never be overridden, reordered, or impersonated. */
+export const PROTECTED_HELPLINE_ID = 'bd-999';
+/** Kaan Pete Roi: number + hours are pinned; see guard below. */
+export const KAAN_PETE_ROI_ID = 'kaan-pete-roi';
+export const KAAN_PETE_ROI_PHONE_DIGITS = '09612119911';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Validate an untrusted directoryOverrides document. Returns null for
+ * anything malformed — callers fall back to the verified entry.
+ * `docId`, when given, must match the canonical override key so a doc
+ * cannot claim another entry's identity.
+ */
+export function parseDirectoryOverride(
+  raw: unknown,
+  docId?: string,
+  now = Date.now(),
+): DirectoryProvenanceOverride | null {
+  if (!isRecord(raw)) return null;
+  const {
+    entryKind,
+    entryId,
+    phone,
+    sourceName,
+    sourceUrl,
+    verifiedOn,
+    verifiedBy,
+    verificationMethod,
+    updatedAt,
+    updatedBy,
+  } = raw;
+  if (entryKind !== 'helpline' && entryKind !== 'hospital') return null;
+  if (typeof entryId !== 'string' || !entryId.trim() || entryId.length > 120)
+    return null;
+  if (docId !== undefined && docId !== buildOverrideKey(entryKind, entryId))
+    return null;
+  if (typeof phone !== 'string') return null;
+  const cleanPhone = phone.trim();
+  // Dialable characters only; 3-digit short codes stay possible for
+  // helplines, hospital hotlines are 5+, mobiles/landlines longer.
+  if (!/^\+?[\d\s()-]+$/.test(cleanPhone)) return null;
+  const digits = cleanPhone.replace(/\D/g, '');
+  if (digits.length < 3 || digits.length > 15) return null;
+  if (
+    typeof sourceName !== 'string' ||
+    typeof sourceUrl !== 'string' ||
+    typeof verifiedOn !== 'string' ||
+    typeof verifiedBy !== 'string' ||
+    typeof verificationMethod !== 'string'
+  )
+    return null;
+  if (
+    !hasRequiredProvenance({
+      sourceName,
+      sourceUrl,
+      verifiedOn,
+      verifiedBy,
+      verificationMethod: verificationMethod as VerificationMethod,
+    })
+  )
+    return null;
+  // A future verification date is not provenance, it is a typo/forgery.
+  if (Date.parse(`${verifiedOn}T00:00:00Z`) > now + MS_PER_DAY) return null;
+  if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) || updatedAt <= 0)
+    return null;
+  if (typeof updatedBy !== 'string' || !updatedBy.trim()) return null;
+  return {
+    entryKind,
+    entryId,
+    phone: cleanPhone,
+    sourceName: sourceName.trim(),
+    sourceUrl: sourceUrl.trim(),
+    verifiedOn,
+    verifiedBy: verifiedBy.trim(),
+    verificationMethod: verificationMethod as VerificationMethod,
+    updatedAt,
+    updatedBy,
+  };
+}
+
+/**
+ * Safety guards that hold even for a well-formed, human-approved doc:
+ * - 999 entry itself is never overridden;
+ * - no other entry may be overridden TO 999 (impersonation / a second
+ *   999 in the list);
+ * - Kaan Pete Roi's number is pinned — an override may refresh its
+ *   provenance, but a different number is rejected outright, and its
+ *   hours/cost copy never comes from an override (daily 3pm–3am, not
+ *   24/7, never claimed free), so they cannot be weakened here.
+ */
+export function isOverrideApplicable(
+  override: DirectoryProvenanceOverride,
+): boolean {
+  if (override.entryKind === 'helpline' && override.entryId === PROTECTED_HELPLINE_ID)
+    return false;
+  const digits = normalizeBdPhone(override.phone);
+  if (digits === '999') return false;
+  if (
+    override.entryKind === 'helpline' &&
+    override.entryId === KAAN_PETE_ROI_ID &&
+    digits !== KAAN_PETE_ROI_PHONE_DIGITS
+  )
+    return false;
+  return true;
+}
+
+export type DirectoryOverrideMap = ReadonlyMap<
+  string,
+  DirectoryProvenanceOverride
+>;
+
+/** Index validated, applicable overrides by canonical key. */
+export function buildOverrideMap(
+  overrides: readonly DirectoryProvenanceOverride[],
+): DirectoryOverrideMap {
+  const map = new Map<string, DirectoryProvenanceOverride>();
+  for (const override of overrides) {
+    if (!isOverrideApplicable(override)) continue;
+    const key = buildOverrideKey(override.entryKind, override.entryId);
+    const existing = map.get(key);
+    if (!existing || override.updatedAt >= existing.updatedAt) {
+      map.set(key, override);
+    }
+  }
+  return map;
+}
+
+export interface OverridableHelpline {
+  id: string;
+  phone: string;
+  tel: string;
+  sourceName: string | { en: string; bn: string };
+  sourceUrl: string;
+  verifiedOn: string;
+  verifiedBy: string;
+  verificationMethod: VerificationMethod;
+  overrideApplied?: boolean;
+}
+
+/**
+ * Apply approved helpline overrides over verified entries. Only the
+ * phone and its provenance change — name, description, hours and cost
+ * always stay the verified copy, so an override cannot weaken hours
+ * or cost honesty. 999 is pinned first whatever the input order.
+ */
+export function applyHelplineOverrides<T extends OverridableHelpline>(
+  helplines: readonly T[],
+  overrides: DirectoryOverrideMap,
+): T[] {
+  const applied = helplines.map((helpline) => {
+    if (helpline.id === PROTECTED_HELPLINE_ID) return helpline;
+    const override = overrides.get(buildOverrideKey('helpline', helpline.id));
+    if (!override || !isOverrideApplicable(override)) return helpline;
+    return {
+      ...helpline,
+      phone: override.phone,
+      tel: override.phone.replace(/[^\d+]/g, ''),
+      sourceName:
+        typeof helpline.sourceName === 'string'
+          ? override.sourceName
+          : { en: override.sourceName, bn: override.sourceName },
+      sourceUrl: override.sourceUrl,
+      verifiedOn: override.verifiedOn,
+      verifiedBy: override.verifiedBy,
+      verificationMethod: override.verificationMethod,
+      overrideApplied: true,
+    };
+  });
+  const first = applied.filter((h) => h.id === PROTECTED_HELPLINE_ID);
+  const rest = applied.filter((h) => h.id !== PROTECTED_HELPLINE_ID);
+  return [...first, ...rest];
 }

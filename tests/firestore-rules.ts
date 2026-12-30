@@ -1627,6 +1627,14 @@ describe('moderators/{email} and moderator powers', () => {
     await assertSucceeds(
       getDoc(doc(verifiedDb(ALICE), 'directoryOverrides', 'helpline-bd-999')),
     );
+    // Guest read is public (#394): crisis numbers must be consistent
+    // for guests; guest write stays denied.
+    await assertSucceeds(
+      getDoc(doc(dbOf(testEnv.unauthenticatedContext()), 'directoryOverrides', 'helpline-bd-999')),
+    );
+    await assertFails(
+      setDoc(doc(dbOf(testEnv.unauthenticatedContext()), 'directoryOverrides', 'helpline-bd-999'), override),
+    );
     // Regular user denied review read/write and override write
     await assertFails(getDoc(doc(verifiedDb(ALICE), 'directoryReviews', 'r1')));
     await assertFails(
