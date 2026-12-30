@@ -10,6 +10,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { romanInline } from '../i18n/romanRuntime';
 import {
   CARD_MESSAGE_BN,
   CARD_MESSAGE_EN,
@@ -89,12 +90,15 @@ function stepBody(step: PlanStepId, tr: (en: string, bn: string) => string): str
 /* ------------------------------------------------------------------ */
 
 export function CommunicationCard({ setup }: { setup: CalmSetup }) {
-  const { tr, language } = useLanguage();
-  const [showBn, setShowBn] = useState(language === 'bn');
+  const { tr, language, roman } = useLanguage();
+  const [showBn, setShowBn] = useState(language === 'bn' || roman);
   const [speaking, setSpeaking] = useState(false);
   const [voiceNote, setVoiceNote] = useState('');
   const custom = setup.cardMessage.trim();
-  const message = custom || (showBn ? CARD_MESSAGE_BN : CARD_MESSAGE_EN);
+  // Speak from the Bangla source: Roman Bangla is a reading aid, so
+  // read-aloud uses the bn-BD voice instead of reading Latin letters.
+  const spoken = custom || (showBn ? CARD_MESSAGE_BN : CARD_MESSAGE_EN);
+  const message = custom || !roman ? spoken : romanInline(CARD_MESSAGE_EN, spoken);
 
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
 
@@ -114,7 +118,7 @@ export function CommunicationCard({ setup }: { setup: CalmSetup }) {
     // the built-in card toggle is on English, and an English custom
     // message with an English voice. If the device has no Bangla
     // voice, say so plainly — never read Bangla in an English voice.
-    const lang = cardVoiceLang(message, showBn, Boolean(custom));
+    const lang = cardVoiceLang(spoken, showBn, Boolean(custom));
     const voice = pickVoice(synth.getVoices(), lang);
     if (!voice) {
       setVoiceNote(
@@ -132,7 +136,7 @@ export function CommunicationCard({ setup }: { setup: CalmSetup }) {
     }
     setVoiceNote('');
     setSpeaking(true);
-    speakInSentences(synth, (text) => new SpeechSynthesisUtterance(text), message, {
+    speakInSentences(synth, (text) => new SpeechSynthesisUtterance(text), spoken, {
       lang,
       voice,
       onEnd: () => setSpeaking(false),

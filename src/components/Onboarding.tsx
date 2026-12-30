@@ -63,7 +63,7 @@ export default function Onboarding({
   /** Immediate help: App marks seen and opens Calm space. */
   onNeedHelpNow: () => void;
 }) {
-  const { tr, language, setLanguage } = useLanguage();
+  const { tr, languageChoice, setLanguage } = useLanguage();
   const { theme, setTheme, accent, setAccent } = useAppearance();
   const [step, setStep] = useState(0);
   const [contactName, setContactName] = useState('');
@@ -225,14 +225,15 @@ export default function Onboarding({
                   [
                     ['en', 'English'],
                     ['bn', 'বাংলা'],
+                    ['bn-Latn', 'Roman Bangla'],
                   ] as [Language, string][]
                 ).map(([value, label]) => (
                   <button
                     key={value}
                     type="button"
-                    aria-pressed={language === value}
+                    aria-pressed={languageChoice === value}
                     onClick={() => setLanguage(value)}
-                    className={choiceClass(language === value)}
+                    className={`${choiceClass(languageChoice === value)}${value === 'bn' ? ' font-bengali' : ''}`}
                   >
                     {label}
                   </button>

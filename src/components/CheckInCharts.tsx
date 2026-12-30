@@ -16,9 +16,11 @@ import {
   type DailyCheckIn,
   type Lang,
 } from '../lib/checkin';
+import { isRomanBanglaActive, romanInline } from '../i18n/romanRuntime';
 import { Card, SectionTitle } from './ui';
 
-const L = (lang: Lang, en: string, bn: string) => (lang === 'bn' ? bn : en);
+const L = (lang: Lang, en: string, bn: string) =>
+  isRomanBanglaActive() ? romanInline(en, bn) : lang === 'bn' ? bn : en;
 
 function HowToRead({ lang, en, bn }: { lang: Lang; en: string; bn: string }) {
   const [open, setOpen] = useState(false);

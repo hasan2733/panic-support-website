@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LanguageProvider } from '../i18n/LanguageContext';
+import { LanguageProvider, ensureRomanResolver } from '../i18n/LanguageContext';
 import { AuthProvider } from '../context/AuthContext';
 import CalmSetupScreen, { CommunicationCard, NonBreathingPath, RecoveryPlanRunner } from './CalmSetup';
 import {
@@ -172,6 +172,21 @@ describe('CommunicationCard read aloud', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read aloud' }));
     expect(spoken.length).toBeGreaterThan(0);
     expect(spoken.every((u) => u.lang === 'en-US' && u.voice === enVoice)).toBe(true);
+  });
+
+  it('shows Roman Bangla but speaks the Bangla spoken form with the Bangla voice', async () => {
+    localStorage.setItem('psw_language', 'bn-Latn');
+    await ensureRomanResolver();
+    const setup = structuredClone(DEFAULT_CALM_SETUP);
+    wrap(<CommunicationCard setup={setup} />);
+    expect(await screen.findByText(/ami ekhon khub/i)).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /pore shonan|read aloud/i }),
+    );
+    expect(spoken.length).toBeGreaterThan(0);
+    expect(spoken.every((u) => u.lang === 'bn-BD' && u.voice === bnVoice)).toBe(
+      true,
+    );
   });
 
   it('never reads Bangla in an English voice when no Bangla voice exists', () => {

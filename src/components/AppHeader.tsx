@@ -87,7 +87,7 @@ export default function AppHeader({
   onEmergency?: () => void;
 }) {
   const { theme, setTheme } = useAppearance();
-  const { language, setLanguage, t } = useLanguage();
+  const { languageChoice, setLanguage, t } = useLanguage();
   const dark = isDarkTheme(theme);
 
   // Track the last theme used on each side (including picks made in
@@ -101,6 +101,16 @@ export default function AppHeader({
     setTheme(dark ? (pair.light ?? 'day') : (pair.dark ?? 'night'));
   };
 
+  const languageOptions = [
+    { value: 'en', label: 'EN', name: 'English', ariaName: undefined },
+    { value: 'bn', label: 'বাংলা', name: 'বাংলা', ariaName: undefined },
+    { value: 'bn-Latn', label: 'Roman', name: 'Roman Bangla', ariaName: 'Roman Bangla' },
+  ] as const;
+  const currentIndex = languageOptions.findIndex(
+    (option) => option.value === languageChoice,
+  );
+  const nextLanguage = languageOptions[(currentIndex + 1) % languageOptions.length];
+
   const languageToggle = (
     <>
       {/* Segmented control where there is room… */}
@@ -109,19 +119,17 @@ export default function AppHeader({
         aria-label={t('header.language')}
         className="hidden shrink-0 items-center rounded-full border border-night-700/70 bg-night-900/60 p-0.5 sm:flex"
       >
-        {(
-          [
-            { value: 'en', label: 'EN' },
-            { value: 'bn', label: 'বাংলা' },
-          ] as const
-        ).map((option) => (
+        {languageOptions.map((option) => (
           <button
             key={option.value}
             type="button"
-            aria-pressed={language === option.value}
+            aria-label={option.ariaName}
+            aria-pressed={languageChoice === option.value}
             onClick={() => setLanguage(option.value)}
             className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-3 text-xs font-semibold transition-colors ${
-              language === option.value
+              option.value === 'bn' ? 'font-bengali ' : ''
+            }${
+              languageChoice === option.value
                 ? 'bg-glow-500/20 text-glow-300'
                 : 'text-mist-500 hover:text-mist-50'
             }`}
@@ -130,14 +138,14 @@ export default function AppHeader({
           </button>
         ))}
       </div>
-      {/* …and a single tap-to-switch button on narrow screens. */}
+      {/* …and a single tap-to-cycle button on narrow screens. */}
       <button
         type="button"
-        aria-label={`${t('header.language')}: ${language === 'en' ? 'বাংলা' : 'EN'}`}
-        onClick={() => setLanguage(language === 'en' ? 'bn' : 'en')}
-        className={`${iconButtonClass} px-2.5 text-xs font-semibold sm:hidden`}
+        aria-label={`${t('header.language')}: ${nextLanguage.name}`}
+        onClick={() => setLanguage(nextLanguage.value)}
+        className={`${iconButtonClass} px-2.5 text-xs font-semibold sm:hidden ${nextLanguage.value === 'bn' ? 'font-bengali' : ''}`}
       >
-        {language === 'en' ? 'বাংলা' : 'EN'}
+        {nextLanguage.label}
       </button>
     </>
   );

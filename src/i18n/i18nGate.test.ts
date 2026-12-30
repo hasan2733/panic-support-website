@@ -5,8 +5,10 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   checkI18nParity,
+  checkRomanCoverage,
   extractDictionaries,
   extractPlaceholders,
+  extractRomanKeys,
   formatI18nReport,
   // @ts-expect-error pure JS script tested directly from Vitest
 } from '../../scripts/check-i18n.mjs';
@@ -78,5 +80,30 @@ describe('i18n parity CI gate (#385)', () => {
     expect(result.issues).toEqual([]);
     expect(result.enCount).toBeGreaterThanOrEqual(400);
     expect(result.bnCount).toBe(result.enCount);
+  });
+
+  it('measures Roman Bangla coverage without requiring 100% of all keys', () => {
+    const src = readFileSync(resolve('src/i18n/LanguageContext.tsx'), 'utf8');
+    const { en, bn } = extractDictionaries(src);
+    const romanSrc = readFileSync(resolve('src/i18n/bnLatn.ts'), 'utf8');
+    const romanKeys = extractRomanKeys(romanSrc);
+
+    expect(romanKeys.size).toBeGreaterThan(200);
+    expect(romanKeys.has('nav.home')).toBe(true);
+
+    const coverage = checkRomanCoverage(en, bn, romanKeys);
+    // All core keys that exist in EN resolve to Roman, but the app as a
+    // whole is not forced to 100% (out-of-scope screens fall back).
+    expect(coverage.coreCount).toBe(romanKeys.size);
+    expect(coverage.covered).toBe(coverage.coreCount);
+    expect(coverage.percent).toBe(100);
+    expect(coverage.overallPercent).toBeLessThan(100);
+
+    const report = formatI18nReport(
+      { ok: true, enCount: 430, bnCount: 430, allowlisted: 0, issues: [] },
+      coverage,
+    );
+    expect(report).toContain(`roman coverage: ${coverage.covered}/${coverage.coreCount}`);
+    expect(report).toContain(`${coverage.percent}%`);
   });
 });
