@@ -46,6 +46,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [design/127-prayer-aware-support.md](design/127-prayer-aware-support.md) — design proposal awaiting maintainer approval; no code yet.
 - [design/331-e2ee-cloud-sync.md](design/331-e2ee-cloud-sync.md) — design only: opt-in end-to-end encrypted cloud sync, maintainer review required.
 - [E2EE_SYNC_DESIGN.md](E2EE_SYNC_DESIGN.md) — status + generalisation design: Phase 1 `dailyCheckins` pilot shipped, phases 2+ design only, maintainer decisions listed.
+- [CRDT_JOURNAL_DESIGN.md](CRDT_JOURNAL_DESIGN.md) — design + isolated merge prototype for #454 multi-device journal editing; not wired into sync, maintainer decisions listed.
 
 ## Companion (beta, opt-in)
 
