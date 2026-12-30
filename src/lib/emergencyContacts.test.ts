@@ -178,7 +178,7 @@ describe('emergency contacts store', () => {
       iv?: string;
       data?: string;
     };
-    expect(envelope.v).toBe(1);
+    expect(envelope.v).toBe(2);
     expect(envelope.iv).toBeTruthy();
     expect(envelope.data).toBeTruthy();
     // A cold cache decrypts the same contacts back.
@@ -347,7 +347,7 @@ describe('emergency contacts store', () => {
       iv?: string;
       data?: string;
     };
-    expect(migratedEnvelope.v).toBe(1);
+    expect(migratedEnvelope.v).toBe(2);
     expect(migratedEnvelope.iv).toBeTruthy();
     expect(migratedEnvelope.data).toBeTruthy();
     expect(raw).not.toContain('"name"');

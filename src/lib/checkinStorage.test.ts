@@ -53,7 +53,7 @@ describe('encrypted local check-in storage', () => {
       iv?: string;
       data?: string;
     };
-    expect(envelope.v).toBe(1);
+    expect(envelope.v).toBe(2);
     expect(envelope.iv).toBeTruthy();
     expect(envelope.data).toBeTruthy();
 

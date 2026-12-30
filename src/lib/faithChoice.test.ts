@@ -62,7 +62,7 @@ describe('faith choice storage (#350)', () => {
     const raw = localStorage.getItem(FAITH_CHOICE_STORAGE_KEY);
     expect(raw).toBeTruthy();
     expect(raw).not.toContain('islam');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     clearFaithChoiceCache(null);
     expect(await readFaithChoiceAsync(null)).toBe('islam');
     writeFaithChoice('hinduism', null);

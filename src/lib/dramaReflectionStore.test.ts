@@ -37,7 +37,7 @@ describe('dramaReflectionStore (#377)', () => {
     await flushDramaReflectionWrites(null);
     const raw = localStorage.getItem(REFLECTION_STORAGE_KEY);
     expect(raw).toBeTruthy();
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     expect(raw).not.toContain('secret-trigger');
     expect(raw).not.toContain('family-marks');
     expect(await readDramaReflectionsAsync(null)).toHaveLength(1);
@@ -55,7 +55,7 @@ describe('dramaReflectionStore (#377)', () => {
     await flushDramaReflectionWrites(null);
     // …and re-saved encrypted under the same key.
     const raw = localStorage.getItem(REFLECTION_STORAGE_KEY);
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     expect(raw).not.toContain('legacy-trigger');
     expect(await readDramaReflectionsAsync(null)).toHaveLength(1);
   });
