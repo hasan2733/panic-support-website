@@ -19,6 +19,11 @@
  */
 
 import type { VerificationMethod } from '../types';
+import {
+  buildOverrideKey,
+  isOverrideApplicable,
+  type DirectoryOverrideMap,
+} from './directoryProvenance';
 
 export interface GeoPoint {
   latitude: number;
@@ -45,6 +50,8 @@ export interface Hospital {
   phoneSourceDetail?: string;
   /** ISO date the directory entry was last checked, when known. */
   phoneVerifiedOn?: string;
+  /** True when a human-approved directory override supplied the phone (#394). */
+  phoneOverrideApplied?: boolean;
   address?: string;
   /** OpenStreetMap lists an emergency department (`emergency=yes`). */
   emergency?: boolean;
@@ -472,6 +479,42 @@ export function matchDirectory(name: string): DirectoryEntry | undefined {
       normalized.includes(normalizeName(fragment)),
     ),
   );
+}
+
+/**
+ * Apply a human-approved directory override (#394) to a hospital whose
+ * name matches a verified-directory entry. The approved number wins
+ * over both the OSM listing and the built-in directory phone, with
+ * its provenance shown; invalid/protected overrides leave the
+ * hospital unchanged. OSM data itself never overwrites anything here.
+ */
+export function applyHospitalOverride<
+  T extends Pick<
+    Hospital,
+    | 'name'
+    | 'phone'
+    | 'phoneSource'
+    | 'phoneSourceDetail'
+    | 'phoneVerifiedOn'
+    | 'phoneOverrideApplied'
+    | 'tertiary'
+    | 'specialized'
+  >,
+>(hospital: T, overrides: DirectoryOverrideMap): T {
+  const entry = matchDirectory(hospital.name);
+  if (!entry) return hospital;
+  const override = overrides.get(buildOverrideKey('hospital', entry.id));
+  if (!override || !isOverrideApplicable(override)) return hospital;
+  return {
+    ...hospital,
+    phone: override.phone,
+    phoneSource: 'directory',
+    phoneSourceDetail: override.sourceUrl || override.sourceName,
+    phoneVerifiedOn: override.verifiedOn,
+    phoneOverrideApplied: true,
+    tertiary: hospital.tertiary || entry.tertiary,
+    specialized: hospital.specialized || entry.specialized,
+  };
 }
 
 /** Fill a missing phone / type flags from the verified directory. */

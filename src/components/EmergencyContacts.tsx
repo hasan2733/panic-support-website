@@ -37,6 +37,8 @@ import {
   type EmergencyContactsState,
 } from '../lib/emergencyContacts';
 import { Card, Field, GhostButton, PrimaryButton, SectionTitle, NewTabHint } from './ui';
+import { useDirectoryOverrides } from '../hooks/useDirectoryOverrides';
+import { applyHelplineOverrides } from '../lib/directoryProvenance';
 
 const callLinkClass =
   'inline-flex min-h-12 w-full shrink-0 items-center justify-center rounded-full bg-glow-400 px-5 py-3 font-semibold text-on-accent hover:bg-glow-300 active:scale-[0.99] transition-transform sm:w-auto';
@@ -151,6 +153,11 @@ function HelplineRow({
                 >
                   {helpline.sourceName[language]}
                  <NewTabHint /></a>
+                {helpline.overrideApplied &&
+                  tr(
+                    ' · Updated after human review.',
+                    ' · মানব পর্যালোচনার পর হালনাগাদ হয়েছে।',
+                  )}
                 {isHelplineStale(helpline.verifiedOn) &&
                   tr(
                     ' · This listing may be out of date — if it does not work, call 999.',
@@ -162,6 +169,11 @@ function HelplineRow({
           {compact && (
             <p className="mt-0.5 text-xs leading-relaxed text-mist-400">
               {helpline.hours[language]} · {helpline.cost[language]}
+              {helpline.overrideApplied &&
+                tr(
+                  ` · Updated after human review, last verified ${helpline.verifiedOn}.`,
+                  ` · মানব পর্যালোচনার পর হালনাগাদ, সর্বশেষ যাচাই ${helpline.verifiedOn}।`,
+                )}
             </p>
           )}
         </div>
@@ -333,11 +345,21 @@ export default function EmergencyContacts({
   const state = useEmergencyContactsState(!hidePersonalContacts);
   const [categoryFilter, setCategoryFilter] =
     useState<HelplineFilter>('all');
-  const visibleAll = visiblePredefinedHelplines(state);
+  // Approved directory overrides (#394): phone + provenance only,
+  // 999/Kaan guards in the lib; guests/offline fall back to the
+  // verified built-in entries with identical crisis numbers.
+  const directoryOverrides = useDirectoryOverrides();
+  const visibleAll = applyHelplineOverrides(
+    visiblePredefinedHelplines(state),
+    directoryOverrides,
+  );
   const visible = compact
     ? visibleAll
     : filterHelplinesByCategory(visibleAll, categoryFilter);
-  const hidden = hiddenPredefinedHelplines(state);
+  const hidden = applyHelplineOverrides(
+    hiddenPredefinedHelplines(state),
+    directoryOverrides,
+  );
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formName, setFormName] = useState('');

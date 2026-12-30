@@ -52,6 +52,8 @@ export interface Helpline {
   verifiedOn: string;
   /** How this entry was verified. */
   verificationMethod: VerificationMethod;
+  /** True when a human-approved directory override supplied phone/provenance (#394). */
+  overrideApplied?: boolean;
 }
 
 /** Original full-pass date, kept for entries not rechecked on 2026-12-28. */
