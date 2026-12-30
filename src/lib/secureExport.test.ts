@@ -467,6 +467,7 @@ describe('registry coverage', () => {
     'encrypted-journal-draft',
     'encrypted-guest-safety-plan',
     'encrypted-calm-setup',
+    'encrypted-tool-feedback',
     'encrypted-drama-reflections',
     'encrypted-toolbox',
     'encrypted-learning-progress',

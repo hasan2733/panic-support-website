@@ -102,6 +102,11 @@ const ShareImportStaging = lazy(
   () => import('./components/ShareImportStaging'),
 );
 const CalmSetupScreen = lazy(() => import('./components/CalmSetup'));
+// Accessibility profile (F12, #375): mirrors sensory switches onto
+// <html> data attributes; lazy, renders nothing.
+const AccessibilityProfileApplier = lazy(
+  () => import('./components/AccessibilityProfileApplier'),
+);
 // First-run onboarding (#202): lazy so returning users never
 // download it; shown once per device, replayable from Settings.
 const Onboarding = lazy(() => import('./components/Onboarding'));
@@ -1130,6 +1135,14 @@ function Shell() {
         guest={isGuest}
         compact={onChatScreen}
       />
+      <Suspense fallback={null}>
+        <AccessibilityProfileApplier
+          enabled={
+            isGuest ||
+            (!!user && !pinLocked && !needsEmailVerification(user))
+          }
+        />
+      </Suspense>
       <main
         ref={mainRef}
         id="main-content"

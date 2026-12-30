@@ -21,6 +21,7 @@
  */
 import { getActiveDataScope, scopedKey, type DataScope } from './dataStores';
 import { createEncryptedObjectStore } from './encryptedObjectStore';
+import { isA11yProfileId, type A11yProfileId } from './accessibility';
 
 export const CALM_SETUP_STORAGE_KEY = 'psw_calm_setup';
 export const calmSetupStorageKey = (scope: DataScope = getActiveDataScope()) =>
@@ -44,6 +45,10 @@ export interface SensoryProfile {
   highContrast: boolean;
   minimalWords: boolean;
   noSound: boolean;
+  /** Accessibility profile (F12): calmer, less dense layout app-wide. */
+  lowDensity: boolean;
+  /** Accessibility profile (F12): strong focus ring, underlined links, 48px targets. */
+  srFriendly: boolean;
 }
 
 /** "My Calm Card" (#213): the user's own three steps + trusted person. */
@@ -72,6 +77,13 @@ export interface CalmSetup {
   /** Breathing focus feels wrong: lead with non-breathing tools. */
   preferNonBreathing: boolean;
   sensory: SensoryProfile;
+  /**
+   * Accessibility preset last chosen in Settings (F12). The switches
+   * in `sensory` are the single source of truth; this only remembers
+   * which preset they came from ('custom' after hand-mixing). Same
+   * encrypted store — no second, competing profile record.
+   */
+  a11yProfile: A11yProfileId;
   /** Neutral labels + a Quick Exit control in Panic Mode. */
   discreet: boolean;
   /**
@@ -94,7 +106,10 @@ export const DEFAULT_CALM_SETUP: CalmSetup = {
     highContrast: false,
     minimalWords: false,
     noSound: false,
+    lowDensity: false,
+    srFriendly: false,
   },
+  a11yProfile: 'standard',
   discreet: false,
   rehearsalReflection: null,
 };
@@ -177,7 +192,12 @@ export function sanitizeCalmSetup(value: unknown): CalmSetup {
       highContrast: bool(sensory.highContrast),
       minimalWords: bool(sensory.minimalWords),
       noSound: bool(sensory.noSound),
+      lowDensity: bool(sensory.lowDensity),
+      srFriendly: bool(sensory.srFriendly),
     },
+    a11yProfile: isA11yProfileId(raw.a11yProfile)
+      ? raw.a11yProfile
+      : 'standard',
     discreet: bool(raw.discreet),
     rehearsalReflection: sanitizeRehearsalReflection(
       raw.rehearsalReflection,
@@ -233,6 +253,7 @@ export const isCalmSetupEmpty = (setup: CalmSetup): boolean =>
   !setup.preferNonBreathing &&
   !setup.discreet &&
   !setup.rehearsalReflection &&
+  setup.a11yProfile === 'standard' &&
   !Object.values(setup.sensory).some(Boolean);
 
 /**
