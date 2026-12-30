@@ -63,7 +63,7 @@ describe('toolbox storage', () => {
     expect(raw).toBeTruthy();
     expect(raw).not.toContain('chat');
     expect(raw).not.toContain('faith');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     // Scope isolation: another account / guest sees no pins.
     expect(await readToolboxAsync('user-b')).toEqual([]);
     expect(await readToolboxAsync(null)).toEqual([]);

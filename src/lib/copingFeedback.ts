@@ -282,7 +282,7 @@ async function runLegacyMigration(
   if (rawBefore) {
     try {
       const envelope = JSON.parse(rawBefore) as { v?: number };
-      if (envelope.v === 1) await store.decryptRaw(rawBefore);
+      if (envelope.v === 1 || envelope.v === 2) await store.decryptRaw(rawBefore);
     } catch {
       return;
     }

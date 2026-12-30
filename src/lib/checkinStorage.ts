@@ -16,10 +16,12 @@
  * silently wiped); the in-memory copy is used instead.
  */
 import { checkinStorageKey, type DailyCheckIn } from './checkin';
-import { registerEncryptionKeyReset } from './encryptionKeys';
+import {
+  encryptionAad,
+  getOrCreateEncryptionKey,
+  registerEncryptionKeyReset,
+} from './encryptionKeys';
 
-const KEY_DB_NAME = 'psw-secure-storage';
-const KEY_STORE_NAME = 'keys';
 const KEY_ID = 'daily-checkins-aes-gcm';
 
 // `persisted` distinguishes entries that reached encrypted storage from
@@ -73,26 +75,6 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function openKeyDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(KEY_DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(KEY_STORE_NAME)) {
-        request.result.createObjectStore(KEY_STORE_NAME);
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
 let keyPromise: Promise<CryptoKey> | null = null;
 registerEncryptionKeyReset(KEY_ID, () => {
   keyPromise = null;
@@ -100,32 +82,7 @@ registerEncryptionKeyReset(KEY_ID, () => {
 
 function getEncryptionKey(): Promise<CryptoKey> {
   if (!keyPromise) {
-    keyPromise = (async () => {
-      const db = await openKeyDb();
-      try {
-        const existing = await idbRequest<CryptoKey | undefined>(
-          db
-            .transaction(KEY_STORE_NAME, 'readonly')
-            .objectStore(KEY_STORE_NAME)
-            .get(KEY_ID),
-        );
-        if (existing) return existing;
-        const key = await crypto.subtle.generateKey(
-          { name: 'AES-GCM', length: 256 },
-          false,
-          ['encrypt', 'decrypt'],
-        );
-        await idbRequest(
-          db
-            .transaction(KEY_STORE_NAME, 'readwrite')
-            .objectStore(KEY_STORE_NAME)
-            .put(key, KEY_ID),
-        );
-        return key;
-      } finally {
-        db.close();
-      }
-    })();
+    keyPromise = getOrCreateEncryptionKey(KEY_ID);
     // Allow a later retry if IndexedDB/WebCrypto was temporarily unavailable.
     keyPromise.catch(() => {
       keyPromise = null;
@@ -139,12 +96,12 @@ async function encryptCheckIns(entries: DailyCheckIn[]): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(entries));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
+    { name: 'AES-GCM', iv, additionalData: encryptionAad(KEY_ID) },
     key,
     plaintext,
   );
   return JSON.stringify({
-    v: 1,
+    v: 2,
     iv: bytesToBase64(iv),
     data: bytesToBase64(new Uint8Array(ciphertext)),
   });
@@ -152,12 +109,12 @@ async function encryptCheckIns(entries: DailyCheckIn[]): Promise<string> {
 
 export async function decryptCheckIns(raw: string): Promise<DailyCheckIn[]> {
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
-  if (parsed.v !== 1 || !parsed.iv || !parsed.data) {
+  if ((parsed.v !== 1 && parsed.v !== 2) || !parsed.iv || !parsed.data) {
     throw new Error('unrecognised check-in cache format');
   }
   const key = await getEncryptionKey();
   const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(parsed.iv) },
+    { name: 'AES-GCM', iv: base64ToBytes(parsed.iv), ...(parsed.v === 2 ? { additionalData: encryptionAad(KEY_ID) } : {}) },
     key,
     base64ToBytes(parsed.data),
   );
@@ -308,12 +265,12 @@ async function encryptJson(value: unknown): Promise<string> {
   const key = await getEncryptionKey();
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
+    { name: 'AES-GCM', iv, additionalData: encryptionAad(KEY_ID) },
     key,
     new TextEncoder().encode(JSON.stringify(value)),
   );
   return JSON.stringify({
-    v: 1,
+    v: 2,
     iv: bytesToBase64(iv),
     data: bytesToBase64(new Uint8Array(ciphertext)),
   });
@@ -321,12 +278,12 @@ async function encryptJson(value: unknown): Promise<string> {
 
 async function decryptJson(raw: string): Promise<unknown> {
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
-  if (parsed.v !== 1 || !parsed.iv || !parsed.data) {
+  if ((parsed.v !== 1 && parsed.v !== 2) || !parsed.iv || !parsed.data) {
     throw new Error('unrecognised encrypted cache format');
   }
   const key = await getEncryptionKey();
   const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(parsed.iv) },
+    { name: 'AES-GCM', iv: base64ToBytes(parsed.iv), ...(parsed.v === 2 ? { additionalData: encryptionAad(KEY_ID) } : {}) },
     key,
     base64ToBytes(parsed.data),
   );

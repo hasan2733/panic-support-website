@@ -133,7 +133,7 @@ describe('coping feedback sync', () => {
     // Encrypted at rest.
     const raw = localStorage.getItem(copingFeedbackStorageKey(null)) ?? '';
     expect(raw).not.toContain('box-breathing');
-    expect(JSON.parse(raw)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw)).toMatchObject({ v: 2 });
   });
 
   it('signed-in add syncs the exact cloud shape, incl. panic-adaptive null distress', async () => {

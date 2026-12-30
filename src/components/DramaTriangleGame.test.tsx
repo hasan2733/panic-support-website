@@ -90,7 +90,7 @@ describe('DramaTriangleGame', () => {
     await waitFor(() => {
       const raw = localStorage.getItem('psw_drama_triangle_reflections_v1');
       expect(raw).toBeTruthy();
-      expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+      expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
       expect(raw).not.toContain('family-marks');
     });
     // Playing counts the scenario into the round so the next play differs.

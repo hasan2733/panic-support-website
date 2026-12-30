@@ -6,7 +6,11 @@
  * written to localStorage in clear text. If WebCrypto/IndexedDB is
  * unavailable, contacts are kept in memory for the session only.
  */
-import { registerEncryptionKeyReset } from './encryptionKeys';
+import {
+  encryptionAad,
+  getOrCreateEncryptionKey,
+  registerEncryptionKeyReset,
+} from './encryptionKeys';
 import { fromBengaliDigits } from '../i18n/digits';
 import type { TrustedContact } from '../types';
 // ./db (Firestore) is imported dynamically in the sync functions below
@@ -17,8 +21,6 @@ import type { TrustedContact } from '../types';
 const CONTACTS_STORAGE_PREFIX = 'psw_trusted_contacts_enc_';
 const LEGACY_CONTACTS_STORAGE_PREFIX = 'psw_trusted_contacts_';
 const LEGACY_EMAIL_STORAGE_PREFIX = 'psw_emergency_contacts_';
-const KEY_DB_NAME = 'psw-secure-storage';
-const KEY_STORE_NAME = 'keys';
 const KEY_ID = 'trusted-contacts-aes-gcm';
 
 interface ContactsMeta {
@@ -156,24 +158,6 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function openKeyDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(KEY_DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(KEY_STORE_NAME);
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
 let keyPromise: Promise<CryptoKey> | null = null;
 registerEncryptionKeyReset(KEY_ID, () => {
   keyPromise = null;
@@ -181,32 +165,7 @@ registerEncryptionKeyReset(KEY_ID, () => {
 
 function getEncryptionKey(): Promise<CryptoKey> {
   if (!keyPromise) {
-    keyPromise = (async () => {
-      const db = await openKeyDb();
-      try {
-        const existing = await idbRequest<CryptoKey | undefined>(
-          db
-            .transaction(KEY_STORE_NAME, 'readonly')
-            .objectStore(KEY_STORE_NAME)
-            .get(KEY_ID),
-        );
-        if (existing) return existing;
-        const key = await crypto.subtle.generateKey(
-          { name: 'AES-GCM', length: 256 },
-          false,
-          ['encrypt', 'decrypt'],
-        );
-        await idbRequest(
-          db
-            .transaction(KEY_STORE_NAME, 'readwrite')
-            .objectStore(KEY_STORE_NAME)
-            .put(key, KEY_ID),
-        );
-        return key;
-      } finally {
-        db.close();
-      }
-    })();
+    keyPromise = getOrCreateEncryptionKey(KEY_ID);
     // Allow a later retry if IndexedDB/WebCrypto was temporarily unavailable.
     keyPromise.catch(() => {
       keyPromise = null;
@@ -220,12 +179,12 @@ async function encryptContacts(meta: ContactsMeta): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(meta));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
+    { name: 'AES-GCM', iv, additionalData: encryptionAad(KEY_ID) },
     key,
     plaintext,
   );
   return JSON.stringify({
-    v: 1,
+    v: 2,
     iv: bytesToBase64(iv),
     data: bytesToBase64(new Uint8Array(ciphertext)),
   });
@@ -234,10 +193,10 @@ async function encryptContacts(meta: ContactsMeta): Promise<string> {
 export async function decryptContacts(raw: string): Promise<ContactsMeta> {
   const empty: ContactsMeta = { contacts: [], updatedAt: 0, syncedOnce: false };
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
-  if (parsed.v !== 1 || !parsed.iv || !parsed.data) return empty;
+  if ((parsed.v !== 1 && parsed.v !== 2) || !parsed.iv || !parsed.data) return empty;
   const key = await getEncryptionKey();
   const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(parsed.iv) },
+    { name: 'AES-GCM', iv: base64ToBytes(parsed.iv), ...(parsed.v === 2 ? { additionalData: encryptionAad(KEY_ID) } : {}) },
     key,
     base64ToBytes(parsed.data),
   );

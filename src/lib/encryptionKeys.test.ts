@@ -3,6 +3,8 @@ import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import {
   ENCRYPTION_KEY_FAMILIES,
   deleteUnusedEncryptionKeys,
+  encryptionAad,
+  getOrCreateEncryptionKey,
   registerEncryptionKeyReset,
 } from './encryptionKeys';
 
@@ -81,5 +83,47 @@ describe('deleteUnusedEncryptionKeys (#493)', () => {
         }
       }
     }
+  });
+});
+
+describe('getOrCreateEncryptionKey cross-tab race (#380)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    installFakeIndexedDb();
+  });
+
+  it('concurrent first-run callers all get the single stored key', async () => {
+    const keys = await Promise.all([
+      getOrCreateEncryptionKey('race-test-aes-gcm'),
+      getOrCreateEncryptionKey('race-test-aes-gcm'),
+      getOrCreateEncryptionKey('race-test-aes-gcm'),
+    ]);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+    const again = await getOrCreateEncryptionKey('race-test-aes-gcm');
+    expect(again).toBe(keys[0]);
+  });
+
+  it('AAD binds ciphertext to its store: another store id cannot decrypt', async () => {
+    const key = await getOrCreateEncryptionKey('aad-test-aes-gcm');
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: encryptionAad('store-a') },
+      key,
+      new TextEncoder().encode('secret'),
+    );
+    await expect(
+      crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv, additionalData: encryptionAad('store-b') },
+        key,
+        ct,
+      ),
+    ).rejects.toThrow();
+    const pt = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: encryptionAad('store-a') },
+      key,
+      ct,
+    );
+    expect(new TextDecoder().decode(pt)).toBe('secret');
   });
 });

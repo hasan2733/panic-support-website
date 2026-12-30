@@ -40,7 +40,7 @@ describe('journal draft encryption', () => {
     const raw = localStorage.getItem(journalDraftStorageKey('user-a'));
     expect(raw).toBeTruthy();
     expect(raw).not.toContain('very private');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     // Simulate a reload: drop the memory cache, decrypt from storage.
     clearJournalDraftCache('user-a');
     await expect(readJournalDraftAsync('user-a')).resolves.toEqual(draft);
@@ -55,7 +55,7 @@ describe('journal draft encryption', () => {
     await flushJournalDraftWrites('user-a');
     const raw = localStorage.getItem(journalDraftStorageKey('user-a'));
     expect(raw).not.toContain('very private');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
   });
 
   it('wipe and logout remove only their own scope draft', async () => {
@@ -105,7 +105,7 @@ describe('guest safety plan encryption + registry', () => {
     const raw = localStorage.getItem(GUEST_SAFETY_PLAN_KEY);
     expect(raw).toBeTruthy();
     expect(raw).not.toContain('sister');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     clearGuestSafetyPlanCache();
     await expect(loadGuestSafetyPlanAsync()).resolves.toEqual(plan);
   });
@@ -116,7 +116,7 @@ describe('guest safety plan encryption + registry', () => {
     await flushGuestSafetyPlanWrites();
     const raw = localStorage.getItem(GUEST_SAFETY_PLAN_KEY);
     expect(raw).not.toContain('sister');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
   });
 
   it('guest wipe removes it; a signed-in wipe/logout leaves it alone', async () => {

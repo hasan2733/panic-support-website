@@ -294,25 +294,32 @@ export async function wipeUserData(
   uid: string,
   opts: { keepTombstone?: boolean } = {},
 ) {
+  // Atomicity (#380): collect EVERYTHING before deleting
+  // anything. The old flow deleted collection-by-collection and
+  // wrote the tombstone last, so a failure mid-wipe lost the
+  // deleted-hash record (a pre-wipe backup could resurrect the
+  // already-deleted half) and left local data able to re-upload.
+  // Now: (1) read all collections — a read failure deletes
+  // nothing; (2) write the tombstone FIRST, so resurrection is
+  // blocked from that moment; (3) clear local stores, so no
+  // sync module can re-upload while cloud deletes run; (4)
+  // delete cloud docs (tombstone excluded). Any failure after
+  // step 2 leaves a state a retry can finish idempotently:
+  // remaining docs are re-collected, hashes unioned, local
+  // clear is a no-op, deletes resume.
   const previous = await readTombstones(uid);
   const deletedHashes = new Set(previous?.deletedHashes ?? []);
+  const refs: Parameters<ReturnType<typeof writeBatch>['delete']>[0][] = [];
   for (const col of USER_COLLECTIONS) {
     const snap = await getDocs(query(userCol(uid, col)));
-    snap.docs.forEach((d) => {
-      if (!(col === 'settings' && d.id === 'dataTombstones')) {
-        deletedHashes.add(tombstoneHash(col, d.id));
+    for (const d of snap.docs) {
+      if (col === 'settings' && d.id === 'dataTombstones') {
+        if (opts.keepTombstone === false) refs.push(d.ref);
+        continue;
       }
-    });
-    for (let i = 0; i < snap.docs.length; i += 500) {
-      const batch = writeBatch(db);
-      snap.docs.slice(i, i + 500).forEach((d) => batch.delete(d.ref));
-      await batch.commit();
+      deletedHashes.add(tombstoneHash(col, d.id));
+      refs.push(d.ref);
     }
-  }
-  try {
-    await deleteDoc(doc(db, 'adminUsers', uid));
-  } catch {
-    /* ignore if directory summary document does not exist */
   }
   if (opts.keepTombstone !== false) {
     await setUserDoc(uid, 'settings', 'dataTombstones', {
@@ -325,8 +332,18 @@ export async function wipeUserData(
       updatedAt: Date.now(),
     });
   }
-  await import('./e2eeVault').then((v) => v.forgetE2eeStatus(uid)).catch(() => undefined);
   await clearLocalData(uid, { reason: 'wipe' });
+  for (let i = 0; i < refs.length; i += 500) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + 500).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+  try {
+    await deleteDoc(doc(db, 'adminUsers', uid));
+  } catch {
+    /* ignore if directory summary document does not exist */
+  }
+  await import('./e2eeVault').then((v) => v.forgetE2eeStatus(uid)).catch(() => undefined);
 }
 
 /**

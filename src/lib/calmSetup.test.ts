@@ -78,7 +78,7 @@ describe('storage (AES-GCM encrypted, issue #381)', () => {
     expect(raw).toBeTruthy();
     expect(raw).not.toContain('গোপন');
     expect(raw).not.toContain('cardMessage');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     expect(localStorage.getItem(calmSetupStorageKey('uid-2'))).toBeNull();
     expect(localStorage.getItem(calmSetupStorageKey(null))).toBeNull();
     // Simulate a reload: drop the memory cache, decrypt from storage.
@@ -107,7 +107,7 @@ describe('storage (AES-GCM encrypted, issue #381)', () => {
     // …then the stored copy is ciphertext only.
     const raw = localStorage.getItem(calmSetupStorageKey(null));
     expect(raw).not.toContain('stay near me');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     clearCalmSetupCache(null);
     await expect(readCalmSetupAsync(null)).resolves.toMatchObject({
       cardMessage: 'please stay near me quietly',
@@ -143,7 +143,7 @@ describe('storage (AES-GCM encrypted, issue #381)', () => {
     await importLocalData('uid-1', { calmSetup: exported.calmSetup });
     const raw = localStorage.getItem(calmSetupStorageKey('uid-1'));
     expect(raw).not.toContain('stay near me');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     clearCalmSetupCache('uid-1');
     await expect(readCalmSetupAsync('uid-1')).resolves.toMatchObject({
       cardMessage: 'please stay near me',

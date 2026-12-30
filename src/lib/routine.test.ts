@@ -340,7 +340,7 @@ describe('storage', () => {
     await flushRoutineWrites(null);
     const raw = localStorage.getItem(routineItemsStorageKey(null));
     expect(raw).not.toContain('Tablet');
-    expect(JSON.parse(raw ?? '{}')).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw ?? '{}')).toMatchObject({ v: 2 });
 
     activateDataScope('user-a');
     expect(readRoutineItems()).toHaveLength(0);

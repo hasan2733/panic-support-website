@@ -79,6 +79,82 @@ export const ENCRYPTION_KEY_FAMILIES: readonly EncryptionKeyFamily[] = [
   },
 ];
 
+function openKeyDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(KEY_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(KEY_STORE_NAME)) {
+        request.result.createObjectStore(KEY_STORE_NAME);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/**
+ * AAD binding a v2 envelope to its store key id, so ciphertext
+ * copied into another store's slot fails authentication instead
+ * of decrypting there. (Scope is deliberately not bound: the
+ * export readability check decrypts raw envelopes without one.)
+ */
+export function encryptionAad(keyId: string): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(`psw-enc-v2:${keyId}`);
+}
+
+/**
+ * Get-or-create a store key atomically across tabs (#380).
+ * The old per-module pattern read in one transaction, generated
+ * a key, then put it in a second transaction: two tabs on first
+ * run both saw "no key", generated different keys, and the
+ * second put overwrote the first — data the losing tab had
+ * already encrypted became undecryptable. Here the candidate
+ * key is generated first, then get-or-put happens inside ONE
+ * readwrite transaction, which IndexedDB serializes across
+ * tabs, so every tab ends up with the single stored key.
+ */
+export async function getOrCreateEncryptionKey(
+  keyId: string,
+): Promise<CryptoKey> {
+  let candidate: CryptoKey | null = null;
+  try {
+    candidate = await crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt'],
+    );
+  } catch {
+    candidate = null; // fall through: an existing key may still serve
+  }
+  const db = await openKeyDb();
+  try {
+    return await new Promise<CryptoKey>((resolve, reject) => {
+      const tx = db.transaction(KEY_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(KEY_STORE_NAME);
+      const get = store.get(keyId);
+      let settled: CryptoKey | null = null;
+      get.onsuccess = () => {
+        const existing = get.result as CryptoKey | undefined;
+        if (existing) {
+          settled = existing;
+        } else if (candidate) {
+          settled = candidate;
+          store.put(candidate, keyId);
+        }
+      };
+      get.onerror = () => reject(get.error);
+      tx.oncomplete = () => {
+        if (settled) resolve(settled);
+        else reject(new Error('encryption key unavailable'));
+      };
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('key transaction aborted'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
 const keyCacheResets = new Map<string, Set<() => void>>();
 
 /** Store modules register how to drop their cached CryptoKey. */
