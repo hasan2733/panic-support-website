@@ -17,10 +17,15 @@
  * still fire from an open tab / installed PWA only; the .ics export
  * hands reliable phone reminders to the calendar app.
  *
- * All schedule math is local-time based. Occurrences are built with
- * `new Date(y, m, d, hh, mm)`, so a wall-clock time that falls in a
- * DST gap is shifted by the engine instead of producing an invalid
- * instant (Asia/Dhaka has no DST; this keeps other zones sane).
+ * Schedule math keeps the shipped #389 semantics: wall-clock items
+ * (the default) follow the device zone when travelling, `elapsed`
+ * items stay anchored to their stored IANA timezone (F38). Every
+ * item records its stored zone; legacy items adopt the device zone
+ * on read. `scheduleVersion` increments on every schedule-affecting
+ * edit so
+ * reminder job identity changes with the schedule: an old job can
+ * never fire for a new schedule, and delete removes the item (and
+ * its log) so no pending job remains.
  */
 import {
   encryptionAad,
@@ -42,6 +47,13 @@ import {
   resolveOccurrenceInstant,
   type ScheduleMode,
 } from './routineSchedule';
+import { isConsentGranted } from './consent';
+import {
+  addDaysToDateKey,
+  dateKeyInZone,
+  deviceTimeZone,
+  weekdayOfDateKey,
+} from './reminderSettings';
 
 export type RoutineType = 'medicine' | 'exercise' | 'breathing' | 'routine';
 export type RoutineFood = 'before' | 'after' | 'with';
@@ -62,8 +74,6 @@ export interface RoutineItem {
   note?: string;
   /** Optional explicit schedule semantics (#389). Defaults to wall-clock. */
   scheduleMode?: ScheduleMode;
-  /** Optional IANA anchor timezone for travel / elapsed mode (#389). */
-  timeZone?: string;
   /**
    * Pause window (#499): inclusive local dates "YYYY-MM-DD" during
    * which occurrences do not fire and do not count as missed. The
@@ -73,6 +83,15 @@ export interface RoutineItem {
   pausedFrom?: string;
   pausedUntil?: string;
   enabled: boolean;
+  /**
+   * Stored IANA timezone (F38): the anchor zone for `elapsed` items
+   * (#389) and the creation zone for wall-clock items, whose times
+   * follow the device zone when travelling. Legacy rows adopt the
+   * device zone in the sanitizer.
+   */
+  timeZone: string;
+  /** Increments on schedule-affecting edits; part of job identity. */
+  scheduleVersion: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -167,6 +186,32 @@ function occurrenceDate(
   return new Date(y, m - 1, d, hh, mm, 0, 0);
 }
 
+/** Device IANA timezone (for new items + change detection). */
+export const routineDeviceTimeZone = deviceTimeZone;
+
+/** True when the item's stored zone differs from this device's. */
+export function routineZoneDiffersFromDevice(item: RoutineItem): boolean {
+  return item.timeZone !== deviceTimeZone();
+}
+
+/**
+ * Stable identity of one reminder job. Includes scheduleVersion, so
+ * editing the schedule retires every old job id and delete leaves
+ * no job that can still fire (F38 duplicate/cancel integrity).
+ */
+export function routineJobId(
+  occurrence: Pick<RoutineOccurrence, 'item' | 'itemId' | 'scheduledFor'>,
+): string {
+  return `${occurrence.itemId}|${occurrence.scheduledFor}|v${occurrence.item.scheduleVersion}`;
+}
+
+/** Zone an item's calendar day is read in (#389 + F38). */
+export function routineEffectiveTimeZone(item: RoutineItem): string {
+  return item.scheduleMode === 'elapsed' && item.timeZone
+    ? item.timeZone
+    : deviceTimeZone();
+}
+
 const TYPES: RoutineType[] = ['medicine', 'exercise', 'breathing', 'routine'];
 const FOODS: RoutineFood[] = ['before', 'after', 'with'];
 
@@ -256,9 +301,18 @@ export function sanitizeRoutineItem(
   const scheduleMode = isValidScheduleMode(raw.scheduleMode)
     ? raw.scheduleMode
     : undefined;
+  // F38: every item carries a stored zone + schedule version.
+  // Legacy/invalid zones adopt the device zone; a bad version
+  // repairs to 1 rather than rejecting the whole item.
   const timeZone = isValidTimeZone(raw.timeZone)
     ? raw.timeZone.trim()
-    : undefined;
+    : deviceTimeZone();
+  const scheduleVersion =
+    typeof raw.scheduleVersion === 'number' &&
+    Number.isInteger(raw.scheduleVersion) &&
+    raw.scheduleVersion >= 1
+      ? raw.scheduleVersion
+      : 1;
 
   // Firestore rules require both stamps > 0; a <= 0 stamp (legacy /
   // imported row) would be permanently rejected and wedge the sync
@@ -287,9 +341,10 @@ export function sanitizeRoutineItem(
     ...(endDate ? { endDate } : {}),
     ...(note ? { note } : {}),
     ...(scheduleMode ? { scheduleMode } : {}),
-    ...(timeZone ? { timeZone } : {}),
     ...(pausedFrom && pausedUntil ? { pausedFrom, pausedUntil } : {}),
     enabled: raw.enabled !== false,
+    timeZone,
+    scheduleVersion,
     createdAt,
     updatedAt,
   };
@@ -731,7 +786,7 @@ export function upsertRoutineItem(
   }
   const items = readRoutineItems(scope);
   const existing = input.id ? items.find((i) => i.id === input.id) : undefined;
-  const item = sanitizeRoutineItem(
+  const candidate = sanitizeRoutineItem(
     {
       ...existing,
       ...input,
@@ -740,6 +795,26 @@ export function upsertRoutineItem(
     },
     now,
   );
+  const scheduleChanged =
+    existing !== undefined &&
+    candidate !== null &&
+    (JSON.stringify(existing.times) !== JSON.stringify(candidate.times) ||
+      JSON.stringify(existing.days) !== JSON.stringify(candidate.days) ||
+      existing.startDate !== candidate.startDate ||
+      existing.endDate !== candidate.endDate ||
+      existing.timeZone !== candidate.timeZone ||
+      existing.scheduleMode !== candidate.scheduleMode ||
+      existing.pausedFrom !== candidate.pausedFrom ||
+      existing.pausedUntil !== candidate.pausedUntil ||
+      existing.enabled !== candidate.enabled);
+  const item = candidate
+    ? {
+        ...candidate,
+        scheduleVersion: existing
+          ? existing.scheduleVersion + (scheduleChanged ? 1 : 0)
+          : candidate.scheduleVersion,
+      }
+    : null;
   if (!item) return null;
   writeRoutineItems(
     existing
@@ -1179,6 +1254,11 @@ export function reconcileRoutineAfterPull(
  * published yet) leaves local data fully usable and ops queued.
  */
 export function syncRoutineWithCloud(uid: string): Promise<RoutineSyncResult> {
+  // Cloud-sync consent withdrawal (F24): local medicine data keeps
+  // working on this device; nothing is pushed or pulled.
+  if (!isConsentGranted('cloud-sync', uid)) {
+    return Promise.resolve({ ok: false, remaining: 0, quarantined: 0 });
+  }
   const existing = syncInFlight.get(uid);
   if (existing) return existing;
   const job = (async (): Promise<RoutineSyncResult> => {
@@ -1393,7 +1473,7 @@ export function itemActiveOn(item: RoutineItem, dateKey: string): boolean {
   if (item.startDate && dateKey < item.startDate) return false;
   if (item.endDate && dateKey > item.endDate) return false;
   if (item.days.length === 0) return true;
-  return item.days.includes(parseDateKey(dateKey).getDay());
+  return item.days.includes(weekdayOfDateKey(dateKey));
 }
 
 /** Occurrences of enabled items on one local date, earliest first. */
@@ -1468,13 +1548,11 @@ export function nextOccurrence(
   now: Date = new Date(),
 ): RoutineOccurrence | null {
   if (!item.enabled) return null;
-  const start = parseDateKey(localDateKey(now));
+  const startKey = dateKeyInZone(now, routineEffectiveTimeZone(item));
   // A weekly schedule repeats within 7 days; the wider bound only
   // covers a future startDate.
   for (let offset = 0; offset <= 370; offset += 1) {
-    const day = new Date(start);
-    day.setDate(day.getDate() + offset);
-    const dateKey = localDateKey(day);
+    const dateKey = addDaysToDateKey(startKey, offset);
     if (item.endDate && dateKey > item.endDate) return null;
     for (const occurrence of occurrencesForDate([item], dateKey)) {
       if (occurrence.at.getTime() > now.getTime()) return occurrence;
@@ -1608,12 +1686,15 @@ const FOOD_LABEL: Record<RoutineFood, string> = {
 };
 
 /**
- * One VEVENT per enabled item × time. DTSTART is floating local time
- * (the calendar app interprets it in the phone's timezone, matching
- * the in-app wall-clock schedule), RRULE repeats weekly on the
- * chosen days, and a VALARM fires at the event time. This is the
- * reliable-reminder path: the phone calendar notifies even when this
- * app is closed.
+ * One VEVENT per enabled item × time. `elapsed` items carry their
+ * stored IANA zone (TZID) so the calendar keeps them anchored;
+ * wall-clock items use floating local time, matching the in-app
+ * device-zone schedule (#389). RRULE repeats weekly on the chosen
+ * days, and a VALARM fires at the event time. The UID includes
+ * scheduleVersion:
+ * re-importing after an edit replaces the old event instead of
+ * duplicating it. This is the reliable-reminder path: the phone
+ * calendar notifies even when this app is closed.
  */
 export function buildIcs(
   items: RoutineItem[],
@@ -1669,14 +1750,28 @@ export function buildIcs(
         .join(' · ');
 
     for (const time of item.times) {
-      const start = occurrenceDate(firstKey, time);
+      const anchored = item.scheduleMode === 'elapsed';
+      const zone = routineEffectiveTimeZone(item);
+      const start = occurrenceDate(firstKey, time, item);
       const end = new Date(start.getTime() + 15 * 60_000);
+      const endKey = dateKeyInZone(end, zone);
+      const endParts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: zone,
+        hourCycle: 'h23',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).formatToParts(end);
+      const endTime = `${endParts.find((p) => p.type === 'hour')?.value ?? '00'}:${endParts.find((p) => p.type === 'minute')?.value ?? '00'}`;
       lines.push(
         'BEGIN:VEVENT',
-        `UID:${item.id}-${time.replace(':', '')}@panic-support`,
+        `UID:${item.id}-${time.replace(':', '')}-v${item.scheduleVersion}@panic-support`,
         `DTSTAMP:${icsUtcStamp(now)}`,
-        `DTSTART:${icsLocal(firstKey, time)}`,
-        `DTEND:${icsLocal(localDateKey(end), `${pad(end.getHours())}:${pad(end.getMinutes())}`)}`,
+        anchored
+          ? `DTSTART;TZID=${item.timeZone}:${icsLocal(firstKey, time)}`
+          : `DTSTART:${icsLocal(firstKey, time)}`,
+        anchored
+          ? `DTEND;TZID=${item.timeZone}:${icsLocal(endKey, endTime)}`
+          : `DTEND:${icsLocal(endKey, endTime)}`,
         rrule,
         `SUMMARY:${escapeIcsText(item.name)}`,
         ...(description ? [`DESCRIPTION:${escapeIcsText(description)}`] : []),
@@ -1697,18 +1792,46 @@ export function buildIcs(
 /* Due state for other surfaces (e.g. a future header bell)           */
 /* ------------------------------------------------------------------ */
 
-/** Occurrences due right now (today + yesterday's late snoozes). */
+/**
+ * Occurrences due right now. Each item's "today" is read in its
+ * effective zone (anchor zone for elapsed, device zone for
+ * wall-clock); yesterday covers late snoozes across midnight.
+ */
 export function dueOccurrences(
   items: RoutineItem[],
   log: RoutineLogEntry[],
   now: Date = new Date(),
 ): RoutineOccurrence[] {
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  return [
-    ...occurrencesForDate(items, localDateKey(yesterday)),
-    ...occurrencesForDate(items, localDateKey(now)),
-  ].filter((occurrence) => dueState(occurrence, log, now) === 'due');
+  const out: RoutineOccurrence[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    const todayKey = dateKeyInZone(now, routineEffectiveTimeZone(item));
+    for (const dateKey of [addDaysToDateKey(todayKey, -1), todayKey]) {
+      for (const occurrence of occurrencesForDate([item], dateKey)) {
+        const key = routineJobId(occurrence);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (dueState(occurrence, log, now) === 'due') out.push(occurrence);
+      }
+    }
+  }
+  return out.sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/** Each item's occurrences on its effective zone's current day. */
+export function todayOccurrences(
+  items: RoutineItem[],
+  now: Date = new Date(),
+): RoutineOccurrence[] {
+  return items
+    .flatMap((item) =>
+      occurrencesForDate([item], dateKeyInZone(now, routineEffectiveTimeZone(item))),
+    )
+    .sort(
+      (a, b) =>
+        a.at.getTime() - b.at.getTime() ||
+        a.item.name.localeCompare(b.item.name),
+    );
 }
 
 export function routineDueCount(

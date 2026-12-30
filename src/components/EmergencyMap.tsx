@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card, PageHeader, PrimaryButton, Screen, NewTabHint } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
+import { isConsentGranted } from '../lib/consent';
 import { IconGround } from './icons';
 import { HospitalMap } from './HospitalMap';
 import { isProvenanceStale } from '../lib/directoryProvenance';
@@ -412,6 +413,14 @@ export function EmergencyMap() {
       return true;
     };
 
+    if (!isConsentGranted('location')) {
+      setStatus('error');
+      setError({
+        en: 'Location is off in Settings → Privacy Center, so your location was not requested. Turn it on there, or open a map search below.',
+        bn: 'সেটিংস → গোপনীয়তা কেন্দ্রে অবস্থান বন্ধ আছে, তাই আপনার অবস্থান চাওয়া হয়নি। সেখানে চালু করুন, অথবা নিচে মানচিত্র অনুসন্ধান খুলুন।',
+      });
+      return;
+    }
     if (!window.isSecureContext || !navigator.geolocation) {
       setStatus('error');
       setError({

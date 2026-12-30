@@ -130,6 +130,10 @@ export const FIRESTORE_COLLECTIONS = [
   // to the account database; guests keep encrypted local copies
   // only. Listed here so export/delete-all cover the cloud rows.
   'copingFeedback',
+  // Consent ledger mirror (lib/consent.ts, Blueprint F24): versioned
+  // grant/revoke records, no sensitive text. Local ledger stays
+  // authoritative for gating; this copy survives device changes.
+  'consents',
   // Account-synced settings docs (trusted contacts, support messages,
   // language, motivational prefs, tombstones, opt-in synced API key).
   // Included so export/delete-all cover them; the API key value itself
@@ -465,6 +469,17 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     kind: 'device-only',
     key: always('psw_share_revoked_v1'),
     exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Consent ledger (lib/consent.ts): {records:[...]} grant/revoke
+    // history, no sensitive text. Exportable so a backup carries the
+    // user's choices; wiped with the account/guest data.
+    id: 'consents',
+    kind: 'json',
+    key: always('psw_consents'),
+    exportable: true,
     clearOnWipe: true,
     clearOnLogout: true,
   },
@@ -2241,13 +2256,66 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
       ) {
         bad();
       }
+      if (store.id === 'consents') {
+        const v = value as Record<string, unknown>;
+        if (
+          !Array.isArray(v.records) ||
+          v.records.length > 500 ||
+          v.records.some(
+            (r) =>
+              !isPlainObject(r) ||
+              typeof r.id !== 'string' ||
+              typeof r.purpose !== 'string' ||
+              typeof r.grantedAt !== 'number',
+          )
+        ) {
+          bad();
+        }
+      }
       if (store.id === 'checkinReminder') {
         const v = value as Record<string, unknown>;
+        const timeOk = (x: unknown) =>
+          typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x);
         if (v.enabled !== undefined && typeof v.enabled !== 'boolean') bad();
+        if (v.time !== undefined && !timeOk(v.time)) bad();
+        // v2 fields (F29/F37): days, quiet hours, pause, discreet, zone.
         if (
-          v.time !== undefined &&
-          (typeof v.time !== 'string' ||
-            !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time))
+          v.days !== undefined &&
+          (!Array.isArray(v.days) ||
+            v.days.length > 7 ||
+            v.days.some(
+              (d) =>
+                typeof d !== 'number' ||
+                !Number.isInteger(d) ||
+                d < 0 ||
+                d > 6,
+            ))
+        ) {
+          bad();
+        }
+        if (
+          v.quietHours !== undefined &&
+          v.quietHours !== null &&
+          (!isPlainObject(v.quietHours) ||
+            !timeOk(v.quietHours.start) ||
+            !timeOk(v.quietHours.end))
+        ) {
+          bad();
+        }
+        if (
+          v.pausedUntil !== undefined &&
+          v.pausedUntil !== null &&
+          (typeof v.pausedUntil !== 'string' ||
+            Number.isNaN(Date.parse(v.pausedUntil)))
+        ) {
+          bad();
+        }
+        if (v.discreet !== undefined && typeof v.discreet !== 'boolean') {
+          bad();
+        }
+        if (
+          v.timeZone !== undefined &&
+          (typeof v.timeZone !== 'string' || v.timeZone.length > 80)
         ) {
           bad();
         }

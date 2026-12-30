@@ -15,12 +15,20 @@ import AppHeader from './components/AppHeader';
 import { CrisisFallback, LogoMark, SkeletonCard } from './components/ui';
 import type { MoreView, TabId } from './types';
 import { EmergencyNotification } from './components/EmergencyNotification';
-import { useCheckInReminder } from './hooks/useCheckInReminder';
+import {
+  readCheckInReminder,
+  useCheckInReminder,
+} from './hooks/useCheckInReminder';
 import { useModalDialog } from './hooks/useModalDialog';
 import { useRoutineReminders } from './hooks/useRoutineReminders';
 import {
+  buildReminderNotification,
+  isDiscreetPayloadSafe,
+} from './lib/reminderSettings';
+import {
   SNOOZE_MINUTES,
   logOccurrence,
+  routineJobId,
   snoozeOccurrence,
   type RoutineOccurrence,
 } from './lib/routine';
@@ -371,10 +379,18 @@ function Shell() {
   }, [user, adminRoute]);
 
   // Local-only reminder; guests who opted in on this device get it too.
-  useCheckInReminder(Boolean(user) || isGuest, () => {
+  useCheckInReminder(Boolean(user) || isGuest, (settings) => {
     if ('Notification' in window && Notification.permission === 'granted') {
-      const notification = new Notification(tr('A gentle check-in', 'একটি হালকা চেক-ইন'), {
-        body: tr('Time for your daily check-in. How are you feeling right now?', 'আপনার প্রতিদিনের চেক-ইনের সময় হয়েছে। এখন কেমন অনুভব করছেন?'),
+      // F37: discreet by default — generic lock-screen text, detail
+      // only inside the app. Payload is audited before it is shown.
+      const text = buildReminderNotification(
+        'checkin',
+        settings.discreet,
+        language,
+      );
+      if (settings.discreet && !isDiscreetPayloadSafe(text)) return;
+      const notification = new Notification(text.title, {
+        body: text.body,
         tag: 'psw-checkin-reminder',
         lang: language === 'bn' ? 'bn-BD' : 'en',
       });
@@ -392,7 +408,8 @@ function Shell() {
   // Medicine/routine reminders: guests included (device-only);
   // signed-in rows sync to the account database. Hidden tab +
   // permission → system notification; visible → in-app banner below.
-  // Notification body stays generic: no medicine name on a lock screen.
+  // Notification body stays generic: no medicine name on a lock
+  // screen (F37 discreet mode is fully generic).
   useRoutineReminders(
     Boolean(user) || isGuest,
     ({ occurrence, notified }) => {
@@ -404,20 +421,39 @@ function Shell() {
       if (!('Notification' in window) || Notification.permission !== 'granted') {
         return false;
       }
-      const notification = new Notification(tr('Reminder', 'রিমাইন্ডার'), {
-        body: tr(
-          'A routine reminder is due. Tap to open.',
-          'একটি রুটিন রিমাইন্ডারের সময় হয়েছে। খুলতে ট্যাপ করুন।',
-        ),
-        tag: `psw-routine-${occurrence.itemId}-${occurrence.scheduledFor}`,
+      // F37: never the medicine name/note on a lock screen, in
+      // either mode; discreet mode is fully generic. The tag is the
+      // job id (includes scheduleVersion) with no sensitive text.
+      const discreet = readCheckInReminder().discreet;
+      const text = buildReminderNotification('routine', discreet, language);
+      if (
+        discreet &&
+        !isDiscreetPayloadSafe(text, [
+          occurrence.item.name,
+          occurrence.item.note ?? '',
+        ])
+      ) {
+        return false;
+      }
+      const notification = new Notification(text.title, {
+        body: text.body,
+        tag: `psw-routine-${routineJobId(occurrence)}`,
         lang: language === 'bn' ? 'bn-BD' : 'en',
       });
       notification.onclick = () => {
         window.focus();
         // Never close Panic Mode or an emergency alert from a reminder tap.
         setMoreOpen(false);
-        setTab('more');
-        setMoreView('routine');
+        // After logout the previous account's detail must not open:
+        // only enter the routine screen in a live guest/account
+        // scope, otherwise land on the neutral home screen.
+        if (user || isGuest) {
+          setTab('more');
+          setMoreView('routine');
+        } else {
+          setTab('home');
+          setMoreView(null);
+        }
         notification.close();
       };
       return true;

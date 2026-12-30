@@ -26,6 +26,7 @@ import {
 } from './learningProgress';
 import {
   readCheckInReminder,
+  DEFAULT_REMINDER,
   saveCheckInReminder,
   REMINDER_STORAGE_KEY,
 } from '../hooks/useCheckInReminder';
@@ -73,7 +74,7 @@ describe('account scoping', () => {
 
   it('toolbox, reminder, Islamic opt-in and chat provider are scoped', () => {
     saveToolbox(['chat']);
-    saveCheckInReminder({ enabled: true, time: '07:15' });
+    saveCheckInReminder({ ...DEFAULT_REMINDER, enabled: true, time: '07:15' });
     localStorage.setItem(ISLAMIC_COMFORT_STORAGE_KEY, 'true');
     setChatProvider('own-key');
 

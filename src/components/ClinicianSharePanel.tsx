@@ -26,6 +26,7 @@ import {
 } from '../lib/sharePacket';
 import { encodeQrMatrix, qrSvgPath } from '../lib/qrSvg';
 import { copySensitiveText } from '../lib/sensitiveClipboard';
+import { isConsentGranted } from '../lib/consent';
 import type { Episode } from '../types';
 import { Card, GhostButton, PrimaryButton, fmtDateTime } from './ui';
 
@@ -145,6 +146,17 @@ export default function ClinicianSharePanel() {
         tr(
           'Select at least one section to share.',
           'শেয়ার করতে অন্তত একটি অংশ নির্বাচন করুন।',
+        ),
+      );
+      return;
+    }
+    // F24: share links are off by default in the Privacy Center;
+    // this per-packet consent is in addition to that switch.
+    if (!isConsentGranted('share-links', uid)) {
+      setError(
+        tr(
+          'Share links are off in Settings → Privacy Center. Turn them on there first, then create the packet.',
+          'সেটিংস → গোপনীয়তা কেন্দ্রে শেয়ার লিংক বন্ধ আছে। আগে সেখানে চালু করুন, তারপর প্যাকেট তৈরি করুন।',
         ),
       );
       return;

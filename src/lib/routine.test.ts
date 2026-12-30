@@ -26,6 +26,7 @@ import {
   upsertRoutineItem,
   type RoutineItem,
 } from './routine';
+import { deviceTimeZone } from './reminderSettings';
 import {
   __resetActiveDataScopeForTests,
   activateDataScope,
@@ -39,6 +40,8 @@ const item = (over: Partial<RoutineItem> = {}): RoutineItem => ({
   food: 'after',
   days: [],
   enabled: true,
+  timeZone: deviceTimeZone(),
+  scheduleVersion: 1,
   createdAt: 1,
   updatedAt: 1,
   ...over,
@@ -391,7 +394,7 @@ describe('buildIcs', () => {
       new Date(`${SUN}T10:00:00`),
     );
     expect(ics).toContain('BEGIN:VCALENDAR\r\n');
-    expect(ics).toContain('DTSTART:20261228T080000'); // first Monday
+    expect(ics).toContain('DTSTART:20261228T080000'); // first Monday, wall-clock floating
     expect(ics).toContain(
       'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270131T235900',
     );

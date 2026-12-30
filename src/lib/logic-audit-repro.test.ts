@@ -299,6 +299,8 @@ describe('P0-4/P1-1 routine delete-in-flight + episode double-count', () => {
       food: null,
       days: [],
       enabled: true,
+      timeZone: 'Asia/Dhaka',
+      scheduleVersion: 1,
       createdAt: 1,
       updatedAt: 1,
     };
