@@ -148,6 +148,7 @@ export type LocalStoreKind =
   | 'encrypted-coping-conflicts'
   | 'encrypted-guest-safety-plan'
   | 'encrypted-calm-setup'
+  | 'encrypted-tool-feedback'
   | 'encrypted-drama-reflections'
   | 'encrypted-faith-choice'
   | 'encrypted-toolbox'
@@ -515,6 +516,17 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'calmSetup',
     kind: 'encrypted-calm-setup',
     key: guestBase('psw_calm_setup'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Tool feedback marks + on-device open counts (lib/feedback.ts,
+    // F34/F32): AES-GCM encrypted, device-local only, never synced
+    // or shown to admins/moderators. Guest base key / `<base>_<uid>`.
+    id: 'toolFeedback',
+    kind: 'encrypted-tool-feedback',
+    key: guestBase('psw_tool_feedback'),
     exportable: true,
     clearOnWipe: true,
     clearOnLogout: true,
@@ -959,6 +971,7 @@ export async function clearMemoryCaches(
     ),
     import('./journalDraft').then((m) => m.clearJournalDraftCache(scope)),
     import('./calmSetup').then((m) => m.clearCalmSetupCache(scope)),
+    import('./feedback').then((m) => m.clearFeedbackCache(scope)),
     import('./faithChoice').then((m) => m.clearFaithChoiceCache(scope)),
     import('./toolbox').then((m) => m.clearToolboxCache(scope)),
     import('./learningProgress').then((m) =>
@@ -2125,6 +2138,19 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
           bad();
         }
       }
+      if (
+        v.a11yProfile !== undefined &&
+        ![
+          'standard',
+          'low-stimulation',
+          'large-text',
+          'high-contrast',
+          'screen-reader',
+          'custom',
+        ].includes(v.a11yProfile as string)
+      ) {
+        bad();
+      }
       if (v.sensory !== undefined) {
         if (!isPlainObject(v.sensory)) bad();
         for (const field of [
@@ -2133,9 +2159,47 @@ export function validateLocalValue(store: LocalStore, value: unknown): void {
           'highContrast',
           'minimalWords',
           'noSound',
+          'lowDensity',
+          'srFriendly',
         ] as const) {
           const flag = (v.sensory as Record<string, unknown>)[field];
           if (flag !== undefined && typeof flag !== 'boolean') bad();
+        }
+      }
+      return;
+    }
+    case 'encrypted-tool-feedback': {
+      if (!isPlainObject(value)) bad();
+      const v = value as Record<string, unknown>;
+      if (
+        v.sharingConsent !== undefined &&
+        typeof v.sharingConsent !== 'boolean'
+      ) {
+        bad();
+      }
+      if (v.entries !== undefined) {
+        if (!Array.isArray(v.entries) || v.entries.length > 200) bad();
+        for (const row of v.entries as unknown[]) {
+          if (!isPlainObject(row)) bad();
+          const r = row as Record<string, unknown>;
+          if (
+            typeof r.id !== 'string' ||
+            !['breathing', 'grounding', 'games', 'coping-card'].includes(
+              r.tool as string,
+            ) ||
+            !['helpful', 'not-for-me'].includes(r.rating as string) ||
+            typeof r.at !== 'number' ||
+            !Number.isFinite(r.at) ||
+            r.at <= 0
+          ) {
+            bad();
+          }
+        }
+      }
+      if (v.usage !== undefined) {
+        if (!isPlainObject(v.usage)) bad();
+        for (const n of Object.values(v.usage as Record<string, unknown>)) {
+          if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) bad();
         }
       }
       return;
@@ -2584,6 +2648,17 @@ export async function exportLocalDataWithReport(
             failedStores.push(store.id);
           break;
         }
+        case 'encrypted-tool-feedback': {
+          const { readFeedbackAsync, isFeedbackEmpty, decryptFeedback } =
+            await import('./feedback');
+          const feedback = await readFeedbackAsync(scope);
+          if (!isFeedbackEmpty(feedback)) out[store.id] = feedback;
+          else if (
+            !(await isReadable(readRaw(store.key(scope)), decryptFeedback))
+          )
+            failedStores.push(store.id);
+          break;
+        }
         case 'encrypted-drama-reflections': {
           const {
             readDramaReflectionsAsync,
@@ -3003,6 +3078,17 @@ export async function importLocalData(
           await import('./calmSetup');
         saveCalmSetup(value as never, scope);
         await flushCalmSetupWrites(scope);
+        applied.push(id);
+        break;
+      }
+      case 'encrypted-tool-feedback': {
+        if (!isRecord(value))
+          fail('The tool feedback in the backup is malformed.');
+        // Written back through the encrypted store, never raw JSON.
+        const { saveFeedback, flushFeedbackWrites } =
+          await import('./feedback');
+        saveFeedback(value as never, scope);
+        await flushFeedbackWrites(scope);
         applied.push(id);
         break;
       }

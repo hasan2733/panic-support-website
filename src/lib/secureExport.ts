@@ -459,6 +459,11 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     bn: 'শব্দের মাত্রার সেটিং',
   },
   calmSetup: { one: 'calm setup', many: 'calm setup', bn: 'শান্ত সেটআপ' },
+  toolFeedback: {
+    one: 'tool feedback',
+    many: 'tool feedback',
+    bn: 'টুল মতামত',
+  },
   calmSkillsPath: {
     one: 'Calm Skills Path progress',
     many: 'Calm Skills Path progress',
