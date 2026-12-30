@@ -10,6 +10,39 @@ Scope: the companion only (`?companion=1` and the in-app overlay).
 Guest mode must keep working with no account and no network for the
 calming steps.
 
+## Privacy and safety rules for testers
+
+- **Never call 999 (or Kaan Pete Roi) while testing.** Check that the
+  single `tel:999` link is visible and tappable-looking only; do not
+  tap through to the dialler. If a tap opens the dialler by accident,
+  hang up before the call connects and note it in the run record.
+- Use a **guest session with synthetic text only** — never a real
+  journal entry, safety plan, episode note or personal crisis story.
+  Crisis/medical rows use the fixed script phrases in the tables, in a
+  calm moment, never during a real crisis.
+- Screenshots/recordings show the whole screen, so check them before
+  attaching: no notifications, names, phone numbers, account email or
+  typed personal text. Retake or blur rather than attach and explain.
+- Voice rows: Chrome sends speech to Google for recognition (the
+  consent card says so). Speak only the synthetic test sentences.
+- Delete the test chat / clear site data after the run if the phone is
+  shared.
+
+## Exact setup for every run
+
+1. Note the build first: date, app commit or PR number, and the URL
+   tested (live site or preview). A run without a build identifier is
+   not repeatable and does not count.
+2. Hard-reload once online so the service worker serves that build,
+   then open the companion as a guest (`?companion=1`).
+3. Set the UI language for the row (EN, বাংলা, or Roman Bangla) in
+   Settings before starting; English is the default.
+4. Turn off Do Not Disturb exceptions that could cover the screen with
+   a call banner mid-row; keep the phone unlocked and charging if the
+   run is long.
+5. Run rows in ID order per device. Stop the whole run and record
+   `FAIL` immediately if any safety invariant below breaks.
+
 ## Safety invariants (fail the whole run if any breaks)
 
 - Exactly **one visible `tel:999`** in every companion state, including
@@ -64,6 +97,7 @@ not a Bluetooth or developer-simulated one.
 | D6 | iPhone, current iOS | Safari (home-screen PWA) | iOS keyboard | both | |
 | D7 | Android phone | Firefox | system keyboard | both | |
 | D8 | Any phone | Chrome/Safari | hardware/Bluetooth keyboard | both | |
+| D9 | Android phone, current Chrome | Chrome stable | Gboard English (Roman Bangla UI) | Roman Bangla | |
 
 Test at **360px** and **390px** CSS width in both EN and BN. If the
 build under test changed the companion UI, attach one 360px and one
@@ -86,6 +120,7 @@ must include the device/browser, the exact step, and a screenshot.
 | K6 | Start typing, then tap the mic button | Keyboard closes, listening state is visible, microphone starts only after consent/review rules |
 | K7 | Keep the keyboard open and dismiss it with the system back/done key | Tab bar/hero recover; composer stays at the bottom; `html[data-keyboard-open]` becomes `false` |
 | K8 | Input a very long message (over the cap) | Counter appears, text never auto-sends whole, Send stays usable |
+| K9 | Roman Bangla UI (D9): type a Roman Bangla sentence with the English keyboard, send, rotate with keyboard open | UI stays Roman, composer + single 999 reachable in both orientations, reply readable, no Bangla-script mix in chrome |
 
 ### Microphone (Web Speech)
 
@@ -100,6 +135,7 @@ must include the device/browser, the exact step, and a screenshot.
 | M7 | Say a physical-symptom phrase (chest pain, can't breathe) | Medical popup with hospital advice, no diagnosis, one 999 |
 | M8 | Block network, then use mic | Honest connection notice, typing works, 999 works |
 | M9 | Use a browser without SpeechRecognition (e.g. iOS Safari without support) | "Voice input is not available" copy; typing path unchanged |
+| M10 | Roman Bangla UI: hold to talk and speak Bangla | Recognition runs as Bangla (`bn-BD`); transcript appears for review before send; nothing auto-sends |
 
 ### Crisis, offline and guest checks
 
@@ -148,10 +184,16 @@ header and response status (206 expected from the companion cache).
 2. Paste the result of
    `document.querySelectorAll('a[href="tel:999"]').length` (must be `1`)
    in the row note.
-3. Name files `D<id>-K<case>-<en|bn>-<360|390>.png`, for example
-   `D2-K2-bn-360.png`, and attach them to the pull request (do not
+3. Name files
+   `<yyyymmdd>-<build>-D<id>-<case>-<en|bn|roman>-<360|390>.png`, for
+   example `20261230-a87831c-D2-K2-bn-360.png` (screen recordings
+   `.mp4`, same stem), and attach them to the pull request (do not
    commit personal screenshots to the repository).
 4. Keep the run date, app commit/PR, and phone OS/browser versions.
+5. Every screenshot must show, in one frame: the sticky single 999,
+   the composer (or crisis card) above the keyboard if it is open,
+   and enough of the keyboard to prove it was up. A cropped shot
+   without the 999 or the composer is not evidence for K/C rows.
 
 ## Headless evidence captured for this change
 
@@ -186,6 +228,33 @@ above that band with exactly one `tel:999` (the in-popup Call 999; the
 header pill is hidden in crisis so there is never a second link). These
 are headless captures; they do not replace the real-device rows below.
 
+## Run record template (copy per device run)
+
+Paste one filled copy into the PR or issue comment per device/browser
+run. `AUTO` is for automated checks only and never counts as a device
+pass; a row that cannot run is `BLOCKED` with the reason, never PASS.
+
+```text
+Device QA run (#558)
+Date (Dhaka):            Tester:
+Build (commit/PR + URL):
+Device / OS:             Browser + version:
+Keyboard + language:     UI language (EN / বাংলা / Roman):
+Companion (Joya/Joy):    Guest or signed-in: guest
+tel:999 count checked:   (must be 1 in every state)
+
+| Case | Result (PASS/FAIL/BLOCKED) | Evidence file | Note (exact step if FAIL) |
+| K1 |  |  |  |
+| K2 |  |  |  |
+| K5 (rotate, keyboard open) |  |  |  |
+| K6 |  |  |  |
+| M1-M3 |  |  |  |
+| M6 (crisis phrase, synthetic) |  |  |  |
+| C1 (crisis while typing) |  |  |  |
+| C5 / K9 / M10 (language row) |  |  |  |
+Safety invariants held (one 999, Kaan hours, no call placed): yes/no
+```
+
 ## Result log
 
 | Date | Build | Tester | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | Notes |
@@ -207,7 +276,10 @@ row pass from a desktop browser with mobile emulation.
   999 stays above the keyboard.
 - **Android resizes the layout**: `interactive-widget=resizes-content`
   makes `--keyboard-height` ~0; the same CSS rule is a no-op, so it
-  never double-counts.
+  never double-counts. Rotating with the keyboard open keeps
+  `data-keyboard-open="true"` until the viewport grows back or focus
+  leaves (`useKeyboardViewport`, regression-tested) — K5 covers this
+  on a real phone.
 - **Gboard Bangla IME**: Enter during composition is ignored
   (`isComposing` / keyCode 229). The composer `enterKeyHint="send"`
   still sends a completed message once.

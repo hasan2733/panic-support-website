@@ -49,6 +49,12 @@ export function installKeyboardViewport(win: Window = window): () => void {
   let baselineHeight = win.innerHeight;
   let baselineWidth = win.innerWidth;
   let wasOpen = false;
+  // Height right after rotating with the keyboard open (#558). Android
+  // resizes the layout viewport, so the pre-rotation baseline is
+  // meaningless in the new orientation and the shrink test alone would
+  // report "closed" while the keyboard is still up. Stay open until
+  // the viewport grows back (keyboard closed) or focus leaves.
+  let rotatedOpenHeight: number | null = null;
   let scrollTimer: number | undefined;
 
   const update = () => {
@@ -56,7 +62,18 @@ export function installKeyboardViewport(win: Window = window): () => void {
     if (win.innerWidth !== baselineWidth) {
       baselineWidth = win.innerWidth;
       baselineHeight = win.innerHeight;
-    } else if (!editable && win.innerHeight > baselineHeight) {
+      rotatedOpenHeight = editable && wasOpen ? win.innerHeight : null;
+    } else if (!editable) {
+      rotatedOpenHeight = null;
+      if (win.innerHeight > baselineHeight) {
+        baselineHeight = win.innerHeight;
+      }
+    } else if (
+      rotatedOpenHeight !== null &&
+      win.innerHeight >= rotatedOpenHeight + KEYBOARD_OPEN_THRESHOLD_PX
+    ) {
+      // Keyboard closed after rotation: viewport grew back.
+      rotatedOpenHeight = null;
       baselineHeight = win.innerHeight;
     }
     const visualHeight = vv?.height ?? win.innerHeight;
@@ -69,7 +86,8 @@ export function installKeyboardViewport(win: Window = window): () => void {
     const open =
       editable &&
       (overlay >= KEYBOARD_OPEN_THRESHOLD_PX ||
-        layoutShrink >= KEYBOARD_OPEN_THRESHOLD_PX);
+        layoutShrink >= KEYBOARD_OPEN_THRESHOLD_PX ||
+        rotatedOpenHeight !== null);
     root.style.setProperty('--keyboard-height', `${overlay}px`);
     root.style.setProperty('--visual-viewport-height', `${Math.round(visualHeight)}px`);
     root.dataset.keyboardOpen = open ? 'true' : 'false';
