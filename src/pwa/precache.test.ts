@@ -529,7 +529,7 @@ describe('crisis page first load: poisoned-cache guard (#542)', () => {
       handlers.get('fetch')!({
         request: {
           method: 'GET', url: `https://example.test${path}`, mode,
-          headers: { has: () => false },
+          headers: { has: () => false, get: () => null },
         },
         respondWith: (p: Promise<Response>) => { responded = p; },
         waitUntil: (p: Promise<unknown>) => { waits.push(p); },
