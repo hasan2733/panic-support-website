@@ -1432,7 +1432,10 @@ export default function AIChat({
     }
     if (announcedReplyIdRef.current !== lastAssistant.id) {
       announcedReplyIdRef.current = lastAssistant.id;
-      setLiveReply(lastAssistant.content.trim());
+      // Clear first: an identical reply text must still re-announce.
+      setLiveReply('');
+      const text = lastAssistant.content.trim();
+      window.requestAnimationFrame(() => setLiveReply(text));
     }
   }, [sortedMessages]);
 
@@ -3228,6 +3231,7 @@ export default function AIChat({
                   <div
                     className="flex justify-start"
                     data-testid="safety-streaming-reply"
+                    aria-hidden="true"
                   >
                     <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
                       {pendingSafetyText}
@@ -3242,6 +3246,7 @@ export default function AIChat({
                     <div
                       className="flex justify-start"
                       data-testid="streaming-reply"
+                      aria-hidden="true"
                     >
                       <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
                         <p className="mb-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-mist-500">

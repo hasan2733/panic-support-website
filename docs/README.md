@@ -50,6 +50,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 ## Companion (beta, opt-in)
 
 - [COMPANION_DEVICE_QA.md](COMPANION_DEVICE_QA.md) — living: real-device keyboard/mic QA matrix for the companion.
+- [SCREEN_READER_QA.md](SCREEN_READER_QA.md) — living: screen-reader journey policy, #339 fixes, device checklist (real SR pass pending).
 - [companion-3d-avatar.md](companion-3d-avatar.md) — status dated 2026-12-29: opt-in 3D avatar beta, default off.
 - [COMMUNITY_DESIGN.md](COMMUNITY_DESIGN.md) — design/spec: community prototype status and production backend notes.
 - [qa/companion/2026-12-28/](qa/companion/2026-12-28/) — dated QA screenshots (phone widths, EN/BN, keyboard states).

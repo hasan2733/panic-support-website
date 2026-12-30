@@ -143,4 +143,44 @@ describe('useModalDialog (#494)', () => {
     keydown({ key: 'Escape' });
     expect(document.activeElement).toBe(opener);
   });
+
+  it('stacked dialogs: Escape closes only the top, focus returns below, scroll stays locked (#339)', () => {
+    const closeBottom = vi.fn();
+    const closeTop = vi.fn();
+    function Stack() {
+      const [bottom, setBottom] = useState(false);
+      const [top, setTop] = useState(false);
+      return (
+        <>
+          <main id="main-content" tabIndex={-1} />
+          <button type="button" onClick={() => setBottom(true)}>Open bottom</button>
+          {bottom && (
+            <div>
+              <Dialog onClose={() => { closeBottom(); setBottom(false); }} />
+              <button type="button" onClick={() => setTop(true)}>Open top</button>
+            </div>
+          )}
+          {top && <Dialog onClose={() => { closeTop(); setTop(false); }} />}
+        </>
+      );
+    }
+    render(<Stack />);
+    const opener = screen.getByRole('button', { name: 'Open bottom' });
+    opener.focus();
+    fireEvent.click(opener);
+    const openTop = screen.getByRole('button', { name: 'Open top' });
+    openTop.focus();
+    fireEvent.click(openTop);
+    expect(screen.getAllByRole('dialog')).toHaveLength(2);
+    expect(document.body.style.overflow).toBe('hidden');
+    keydown({ key: 'Escape' });
+    expect(closeTop).toHaveBeenCalledTimes(1);
+    expect(closeBottom).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.activeElement).not.toBe(document.body);
+    keydown({ key: 'Escape' });
+    expect(closeBottom).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(document.body);
+  });
 });
