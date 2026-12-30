@@ -3743,40 +3743,43 @@ describe('community slice C: edits, pin, report counter, auto-hide, queue, log',
       writeComment(verifiedDb(ALICE), 'p1', 'c1', communityComment(ALICE)),
     );
     const aliceDb = verifiedDb(ALICE);
+    // writeComment stamped the post updatedAt with Date.now(); edits must
+    // stay monotonic (rules require updatedAt >= previous updatedAt).
+    const editNow = Date.now() + 1000;
     await assertSucceeds(
       updateDoc(doc(aliceDb, 'communityPosts', 'p1'), {
         title: 'An edited calm title',
         body: 'An edited calm body with enough length.',
-        editedAt: 200,
-        updatedAt: 200,
+        editedAt: editNow,
+        updatedAt: editNow,
       }),
     );
     await assertFails(
       updateDoc(doc(verifiedDb(BOB), 'communityPosts', 'p1'), {
         title: 'Hijacked title here',
-        editedAt: 300,
-        updatedAt: 300,
+        editedAt: editNow + 100,
+        updatedAt: editNow + 100,
       }),
     );
     await assertFails(
       updateDoc(doc(aliceDb, 'communityPosts', 'p1'), {
         status: 'hidden',
-        editedAt: 300,
-        updatedAt: 300,
+        editedAt: editNow + 100,
+        updatedAt: editNow + 100,
       }),
     );
     await assertFails(
       updateDoc(doc(aliceDb, 'communityPosts', 'p1'), {
         upvotes: 99,
-        editedAt: 300,
-        updatedAt: 300,
+        editedAt: editNow + 100,
+        updatedAt: editNow + 100,
       }),
     );
     await assertFails(
       updateDoc(doc(aliceDb, 'communityPosts', 'p1'), {
         pinned: true,
-        editedAt: 300,
-        updatedAt: 300,
+        editedAt: editNow + 100,
+        updatedAt: editNow + 100,
       }),
     );
     // A crisis-flag edit cannot stay approved.
@@ -3784,8 +3787,8 @@ describe('community slice C: edits, pin, report counter, auto-hide, queue, log',
       updateDoc(doc(aliceDb, 'communityPosts', 'p1'), {
         body: 'Edited body that now carries a crisis flag.',
         safetyFlags: ['crisis'],
-        editedAt: 300,
-        updatedAt: 300,
+        editedAt: editNow + 100,
+        updatedAt: editNow + 100,
       }),
     );
     await assertSucceeds(
@@ -3811,8 +3814,8 @@ describe('community slice C: edits, pin, report counter, auto-hide, queue, log',
     await assertFails(
       updateDoc(doc(aliceDb, 'communityPosts', 'p1'), {
         title: 'Edit while locked title',
-        editedAt: 400,
-        updatedAt: 400,
+        editedAt: editNow + 200,
+        updatedAt: editNow + 200,
       }),
     );
   });
