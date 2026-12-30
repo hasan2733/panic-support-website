@@ -8,9 +8,13 @@
  * - Dictionary keys: only keys used by core screens are romanised here;
  *   anything else falls back to Bangla script, then English, so the UI
  *   never pretends an out-of-scope screen is translated.
- * - Inline `tr(en, bn)` strings: natural full-string overrides win first
- *   (crisis/safety copy stays exact), then a word glossary, then a
- *   deterministic syllable transliterator for anything left.
+ * - Inline `tr(en, bn)` strings are romanised app-wide (companion and
+ *   community included): natural full-string overrides win first
+ *   (crisis/safety copy stays exact), then a word glossary with suffix
+ *   stripping, then a deterministic syllable transliterator. Gating
+ *   tr() by screen is not possible without caller identity, and mixing
+ *   Bangla script into a Roman Bangla UI would be worse; quality is
+ *   sampled across companion/community strings in the tests instead.
  * - User content and data-driven content (Learn chapters, faith texts,
  *   community posts, journal/notes) is rendered directly, never through
  *   this module, so it is never altered.
@@ -85,7 +89,7 @@ export const WORDS: Record<string, string> = {
   'থাকলে': 'thakle',
   'পারে': 'pare',
   'পারেন': 'paren',
-  'চলুন': 'cholon',
+  'চলুন': 'cholun',
   'নিন': 'nin',
   'দিন': 'din',
   'আসুন': 'ashun',
@@ -173,8 +177,8 @@ export const WORDS: Record<string, string> = {
   'সংরক্ষিত': 'songrokkhito',
   'মুছে': 'muche',
   'মোছা': 'mochha',
-  'সম্পাদনা': 'sompaddona',
-  'বিশ্বস্ত': 'bishwasto',
+  'সম্পাদনা': 'shompadona',
+  'বিশ্বস্ত': 'bishwosto',
   'অতিথি': 'otithi',
   'ডিভাইসে': 'device-e',
   'অনুশীলন': 'onushilon',
@@ -264,7 +268,7 @@ export const WORDS: Record<string, string> = {
   'না': 'na',
   'নয়': 'noy',
   'জায়গা': 'jayga',
-  'ট্যাবে': 'tabe',
+  'ট্যাবে': 'tab-e',
   'ট্র্যাকার': 'tracker',
   'হাসপাতাল': 'haspatal',
   'নেভিগেশন': 'navigation',
@@ -273,21 +277,21 @@ export const WORDS: Record<string, string> = {
   'বিষয়বস্তুতে': 'bishoybostute',
   'বিষয়বস্তু': 'bishoybostu',
   'পরবর্তী': 'poroborti',
-  'সম্পদ': 'sompod',
+  'সম্পদ': 'shompod',
   'লাগছে': 'lagche',
   'ফ্রি': 'free',
   'কল': 'call',
   'চার্জ': 'charge',
   'পাসওয়ার্ড': 'password',
-  'শ্বাসকষ্ট': 'shashkosto',
+  'শ্বাসকষ্ট': 'shashkoshto',
   'করছি': 'korchi',
   'দিনটা': 'dinta',
   'লাগবে': 'lagbe',
   'ভাবনার': 'bhabnar',
   'জার্নাল': 'journal',
   'জার্নালের': 'journaler',
-  'আরামদায়ক': 'aramdajok',
-  'অস্বস্তি': 'oswasti',
+  'আরামদায়ক': 'aramdayok',
+  'অস্বস্তি': 'oshosti',
   'সাপোর্ট': 'support',
   'পারসন': 'person',
   'ডিভাইস': 'device',
@@ -298,6 +302,272 @@ export const WORDS: Record<string, string> = {
   'করবে': 'korbe',
   'পারবে': 'parbe',
   'বলবে': 'bolbe',
+  // Review fixes (#677): loanwords people write in English, frequent
+  // core words, and spellings the character fallback gets wrong.
+  'অ্যাডমিন': 'admin',
+  'অ্যাটাক': 'attack',
+  'অফলাইন': 'offline',
+  'অডিও': 'audio',
+  'ইন্টারঅ্যাক্টিভ': 'interactive',
+  'ইনবক্স': 'inbox',
+  'এক': 'ek',
+  'কখন': 'kokhon',
+  'কাছ': 'kachh',
+  'কাছে': 'kachhe',
+  'কীবোর্ড': 'keyboard',
+  'ক্লাউড': 'cloud',
+  'ক্লিনিক': 'clinic',
+  'কন্ট্রোল': 'control',
+  'কনসোল': 'console',
+  'কমিউনিটি': 'community',
+  'ক্যামেরা': 'camera',
+  'কোড': 'code',
+  'গাইড': 'guide',
+  'গাইডেড': 'guided',
+  'গার্ডেন': 'garden',
+  'গ্যালারি': 'gallery',
+  'গ্রাউন্ডিং': 'grounding',
+  'ঘুম': 'ghum',
+  'চিহ্ন': 'chinho',
+  'চিহ্নিত': 'chihnito',
+  'চেকবক্স': 'checkbox',
+  'ছিল': 'chhilo',
+  'ছিলেন': 'chhilen',
+  'ছিলাম': 'chhilam',
+  'জিনিস': 'jinis',
+  'টুল': 'tool',
+  'টুলবক্স': 'toolbox',
+  'ট্যাব': 'tab',
+  'ডায়ালগ': 'dialog',
+  'ডিরেক্টরি': 'directory',
+  'ড্যাশবোর্ড': 'dashboard',
+  'থিম': 'theme',
+  'দুঃখ': 'dukkho',
+  'দ্বিগুণ': 'digun',
+  'দ্বিতীয়': 'ditiyo',
+  'ধন্যবাদ': 'dhonnobad',
+  'নিয়োগ': 'niyog',
+  'নির্দেশনা': 'nirdeshona',
+  'পাওয়া': 'pawa',
+  'প্যাটার্ন': 'pattern',
+  'প্যাকেজ': 'package',
+  'প্রশ্বাস': 'proshshash',
+  'প্রোভাইডার': 'provider',
+  'ফোন': 'phone',
+  'ফোল্ডার': 'folder',
+  'বিষয়': 'bishoy',
+  'ব্যক্তি': 'byakti',
+  'ব্যক্তিগত': 'byaktigoto',
+  'ব্যথা': 'byatha',
+  'ব্যস্ত': 'byasto',
+  'ব্যাটারি': 'battery',
+  'ব্যাখ্যা': 'byakkha',
+  'ব্যাজ': 'badge',
+  'ব্যাকআপ': 'backup',
+  'ভাবনা': 'bhabna',
+  'মন্তব্য': 'montobbo',
+  'মুহূর্ত': 'muhurto',
+  'ম্যানেজার': 'manager',
+  'যাওয়া': 'jawa',
+  'যাচ্ছে': 'jachche',
+  'যাচ্ছেন': 'jachchen',
+  'যথেষ্ট': 'jothesto',
+  'রিসেট': 'reset',
+  'লিংক': 'link',
+  'ল্যাভেন্ডার': 'lavender',
+  'শর্টকাট': 'shortcut',
+  'স্বাগতম': 'shagotom',
+  'স্বয়ংক্রিয়': 'shoyongkriyo',
+  'স্ক্রিন': 'screen',
+  'স্কুল': 'school',
+  'স্ট্যাটাস': 'status',
+  'স্টোর': 'store',
+  'স্প্যাম': 'spam',
+  'সাধারণ': 'shadharon',
+  'সদস্য': 'shodossho',
+  'সংখ্যা': 'shongkha',
+  'সক্রিয়': 'shokriyo',
+  'সবুজ': 'shobuj',
+  'সবচেয়ে': 'shobcheye',
+  'সবসময়': 'shobshomoy',
+  'সেই': 'shei',
+  'সেটি': 'sheti',
+  'সুর': 'shur',
+  'সেশন': 'session',
+  'হৃদয়': 'hridoy',
+  'হয়ে': 'hoye',
+  'আসলে': 'ashole',
+  'এখানেই': 'ekhanei',
+  'ইতিমধ্যে': 'itimoddhe',
+  'ইতিমধ্যেই': 'itimoddhei',
+  'উদ্বিগ্ন': 'udbiggo',
+  'খাচ্ছে': 'khachche',
+  'গেছে': 'geche',
+  'দেওয়া': 'dewa',
+  'নেওয়া': 'newa',
+  'খাওয়া': 'khawa',
+  'হওয়া': 'howa',
+  'চাওয়া': 'chawa',
+  'বিপদ': 'bipod',
+  'মেঝে': 'mejhe',
+  'রাখে': 'rakhe',
+  'পেছনে': 'pechhone',
+  'সামনে': 'shamne',
+  'ভেতরে': 'bhetore',
+  'বাইরে': 'baire',
+  'পাশে': 'pashe',
+  'মাঝে': 'majhe',
+  'রাতে': 'rate',
+  'হাতে': 'hate',
+  'আমাদের': 'amader',
+  'তাদের': 'tader',
+  'বিজ্ঞান': 'biggan',
+  'ব্রাহ্মণ': 'brammon',
+  'আহ্বান': 'ahoban',
+  'পরিচালনা': 'porichalona',
+  'গবেষণা': 'gobeshona',
+  'বৃত্ত': 'britto',
+  'এক্সপোর্ট': 'export',
+  'অ্যাপটি': 'app-ti',
+  'ট্যাপে': 'tap-e',
+  'অ্যাকাউন্টে': 'account-e',
+  'আস': 'ash',
+  'সন্ধ্যা': 'sondhya',
+  'আচ্ছা': 'achcha',
+  'ব্যাংক': 'bank',
+  'পাশ': 'pash',
+  'মাঝ': 'majh',
+  'উপর': 'upor',
+  'ভেতর': 'bhetor',
+  'মডারেটররা': 'moderator-ra',
+  'ব্যবহারকারী': 'byaboharkari',
+  'সত্য': 'shotto',
+  'কর্তব্য': 'kortobbo',
+  'গ্যাস': 'gas',
+  'একজন': 'ekjon',
+  'কপি': 'copy',
+  'পোস্ট': 'post',
+  'পোস্টটি': 'post-ti',
+  'নম্বর': 'nombor',
+  'রেটিং': 'rating',
+  'এনক্রিপ্ট': 'encrypt',
+  'এনক্রিপ্টেড': 'encrypted',
+  'ডিভাইসের': 'device-er',
+  'ভয়েস': 'voice',
+  'রেকর্ড': 'record',
+  'মুছুন': 'muchun',
+  'দ্রুত': 'druto',
+  'এআই': 'AI',
+  'ব্রাউজার': 'browser',
+  'যাচাইকৃত': 'jachai-krito',
+  'ডাউনলোড': 'download',
+  'লোকেশন': 'location',
+  'রিপোর্ট': 'report',
+  'টাইপ': 'type',
+  'স্কোর': 'score',
+  'অডিট': 'audit',
+  'লাইভ': 'live',
+  'মডারেশন': 'moderation',
+  'সম্পন্ন': 'shomponno',
+  'পাসফ্রেজ': 'passphrase',
+  'এপিসোডের': 'episode-er',
+  'প্যাকেট': 'packet',
+  'রিভিউর': 'review-er',
+  'সরাসরি': 'sorasori',
+  'পুরনো': 'purono',
+  'লগে': 'log-e',
+  'মেসেজ': 'message',
+  'উৎস': 'utso',
+  'অফলাইনে': 'offline-e',
+  'মুহূর্তে': 'muhurte',
+  'অ্যাপে': 'app-e',
+  'অ্যাপের': 'app-er',
+  'সেটিংসে': 'settings-e',
+  'অনলাইন': 'online',
+  'অনলাইনে': 'online-e',
+  'শব্দের': 'shobder',
+  'মিনিটের': 'minute-er',
+  'অ্যাকাউন্টের': 'account-er',
+  'উদ্বেগ': 'udbeg',
+  'হওয়ার': 'howar',
+  'সহায়তা': 'shohayota',
+  'সহায়ক': 'shohayok',
+  'সর্বশেষ': 'shorboshesh',
+  'অনুমতি': 'onumoti',
+  'ইতিহাস': 'itihash',
+  'সংকট': 'shongkot',
+  'অধ্যায়': 'oddhyay',
+  'আউট': 'out',
+  'লম্বা': 'lomba',
+  'সারাংশ': 'sarangsho',
+  'অংশ': 'ongsho',
+  'অন্তত': 'ontoto',
+  'হোল্ড': 'hold',
+  'কন্টাক্ট': 'contact',
+  'ফাইল': 'file',
+  'বদলাতে': 'bodlate',
+  'অনুপ্রেরণামূলক': 'onupreronamulok',
+  'সঙ্গী': 'shongi',
+  'লক': 'lock',
+  'অনুগ্রহ': 'onugroho',
+  'লাইন': 'line',
+  'ইনপুট': 'input',
+  'এন্ট্রি': 'entry',
+  'লোকাল': 'local',
+  'লেবেল': 'label',
+  'রুট': 'route',
+  'ব্যাকআপের': 'backup-er',
+  'প্রিভিউ': 'preview',
+  'কনটেন্ট': 'content',
+  'সাধারণত': 'shadharonoto',
+  'স্বয়ংক্রিয়ভাবে': 'shoyongkriyobhabe',
+  'বদলান': 'bodlan',
+  'চ্যাটের': 'chat-er',
+  'গেম': 'game',
+  'লক্ষ্য': 'lokkho',
+  'সংস্করণ': 'shongskoron',
+  'কিউ': 'queue',
+  'অটো': 'auto',
+  'রেটিংটি': 'rating-ti',
+  'আইটেম': 'item',
+  'উদ্বেগজনক': 'udbegjonok',
+  'এক্সপোজার': 'exposure',
+  'রোল': 'role',
+  'প্রম্পট': 'prompt',
+  'রিকভারি': 'recovery',
+  'দেওয়ার': 'dewar',
+  'ভোট': 'vote',
+  'বাংলাদেশের': 'Bangladesher',
+  'রিফ্রেশ': 'refresh',
+  'বদলানো': 'bodlano',
+  'গোপনীয়তা': 'goponiyota',
+  'নোটের': 'note-er',
+  'নোটটি': 'note-ti',
+  'কার্ডটি': 'card-ti',
+  'কার্ডে': 'card-e',
+  'আসা': 'asha',
+  'প্রিন্ট': 'print',
+  'রিভিউ': 'review',
+  'ট্রান্সক্রিপ্ট': 'transcript',
+  'স্টোরেজ': 'storage',
+  'প্রোটোটাইপ': 'prototype',
+  'অ্যাক্টর': 'actor',
+  'অনুমোদিত': 'onumodito',
+  'মেডিটেশন': 'meditation',
+  'ক্যালেন্ডার': 'calendar',
+  'সঙ্গীর': 'shongir',
+  'পাবলিক': 'public',
+  'মাইক': 'mic',
+  'মাইক্রোফোন': 'microphone',
+  'সম্প্রতি': 'shomproti',
+  'এসেছেন': 'eshechen',
+  'সবার': 'shobar',
+  'সম্পর্কে': 'shomporke',
+  'অসম্পূর্ণ': 'oshompurno',
+  'দৃশ্য': 'drishsho',
+  'ধড়ফড়': 'dhorphor',
+  'শ্বাসকষ্টে': 'shashkoshte',
+  'দরকার': 'dorkar',
 };
 
 const CONS: Record<string, string> = {
@@ -343,38 +613,210 @@ function isBengaliLetter(ch: string): boolean {
   return true;
 }
 
+/**
+ * Common suffixes, longest first. Stripping them before the character
+ * fallback keeps typed-Roman forms: প্যানিকের → panic+er (not pjaniker),
+ * লাগলে → lag+le (not lagole), দেখতে → dekh+te, করছেন → kor+chen.
+ * `stemInGlossary` suffixes (emphatic ই/ও, এই, এ) only strip when the
+ * stem is a known word, so আমি/মনে/কিছুই-type words are never split.
+ */
+const SUFFIXES: ReadonlyArray<{
+  bn: string;
+  roman: string;
+  stemInGlossary?: boolean;
+}> = [
+  { bn: 'ছিলেন', roman: 'chhilen' },
+  { bn: 'ছিলাম', roman: 'chhilam' },
+  { bn: 'ছিল', roman: 'chhilo' },
+  { bn: 'গুলোর', roman: 'gulor' },
+  { bn: 'গুলোতে', roman: 'gulote' },
+  { bn: 'গুলিতে', roman: 'gulite' },
+  { bn: 'গুলো', roman: 'gulo' },
+  { bn: 'ছেন', roman: 'chen' },
+  { bn: 'ছি', roman: 'chi' },
+  { bn: 'ছে', roman: 'che' },
+  { bn: 'লেন', roman: 'len' },
+  { bn: 'লাম', roman: 'lam' },
+  { bn: 'তেন', roman: 'ten' },
+  { bn: 'তাম', roman: 'tam' },
+  { bn: 'বেন', roman: 'ben' },
+  { bn: 'দের', roman: 'der' },
+  { bn: 'লে', roman: 'le' },
+  { bn: 'তে', roman: 'te' },
+  { bn: 'বে', roman: 'be' },
+  { bn: 'ের', roman: 'er' },
+  { bn: 'কে', roman: 'ke' },
+  { bn: 'রা', roman: 'ra' },
+  { bn: 'টি', roman: 'ti' },
+  { bn: 'টা', roman: 'ta' },
+  { bn: 'এই', roman: 'ei', stemInGlossary: true },
+  { bn: 'ে', roman: 'e', stemInGlossary: true },
+  { bn: 'ই', roman: 'i', stemInGlossary: true },
+  { bn: 'ও', roman: 'o', stemInGlossary: true },
+  { bn: 'য়', roman: 'y' },
+];
+
+/** Geminate form for য-ফলা without া: তথ্য tottho, মধ্যে moddhe, বাক্য bakko. */
+function geminate(cons: string): string {
+  const unaspirated: Record<string, string> = {
+    kh: 'kkh', gh: 'ggh', chh: 'cchh', jh: 'jjh', th: 'tth', dh: 'ddh',
+    ph: 'pph', bh: 'bbh', sh: 'ssh',
+  };
+  return unaspirated[cons] ?? cons + cons;
+}
+
 /** Transliterate one Bengali word (no whitespace inside). */
 export function romanizeWord(raw: string): string {
   // Normalise decomposed nukta forms (য + ় → য়) so য়/ড়/ঢ় map correctly.
   const word = nfc(raw);
   const known = WORDS_NFC.get(word);
   if (known !== undefined) return known;
+  for (const suffix of SUFFIXES) {
+    if (!word.endsWith(suffix.bn) || word.length <= suffix.bn.length) continue;
+    const stem = word.slice(0, -suffix.bn.length);
+    if (stem.endsWith(VIRAMA)) continue; // যাচ্ছে/হচ্ছে stay whole (glossary)
+    if (suffix.stemInGlossary && !WORDS_NFC.has(stem)) continue;
+    // য় is only a suffix after া/ে/ো (জায়গায়, দেয়); প্রিয়/আত্মীয় keep য়.
+    if (suffix.bn === 'য়' && !/[ােো]$/.test(stem) && !WORDS_NFC.has(stem)) continue;
+    const stemRoman =
+      [...stem].length === 1 && CONS[stem] !== undefined
+        ? CONS[stem] + 'o'
+        : romanizeWord(stem);
+    return stemRoman + suffix.roman;
+  }
+  const chars = [...word];
   let out = '';
   let pending: string | null = null;
+  let pendingFromVirama = false;
+  let lastVowelWasMatra = false;
+  let pendingPrevMatra = false;
   const flush = (implicit: boolean) => {
     if (pending !== null) {
       out += pending + (implicit ? 'o' : '');
       pending = null;
+      pendingFromVirama = false;
     }
   };
-  for (const ch of word) {
-    if (CONS[ch] !== undefined) {
-      flush(true);
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    // Word-initial অ্যা is the English "a" sound: অ্যাপ app, অ্যাডমিন admin.
+    if (
+      i === 0 && ch === 'অ' && chars[1] === VIRAMA &&
+      chars[2] === 'য' && chars[3] === 'া'
+    ) {
+      out += 'a';
+      i = 3;
+      lastVowelWasMatra = true;
+      continue;
+    }
+    if (ch === VIRAMA) {
+      const next = chars[i + 1];
+      if (pending !== null && next === 'য') {
+        // য-ফলা: ব্যা bya / সন্ধ্যা sondhya with া; তথ্য tottho,
+        // মধ্যে moddhe, ধন্যবাদ dhonnobad without it; র্য is rj (কার্য karjo).
+        const after = chars[i + 2];
+        if (['b', 'bh', 'm', 'sh'].includes(pending)) {
+          // ব্য/ভ্য/ম্য/শ্য read as bya/bhya/mya/shya: ব্যবহার, অভ্যাস, শ্যাম.
+          out += pending + 'ya';
+          pending = null;
+          lastVowelWasMatra = true;
+          i += after === 'া' ? 2 : 1;
+        } else if (pending === 'r') {
+          pending = 'rj';
+          pendingFromVirama = true;
+          i += 1;
+        } else if (after === 'া') {
+          // বিদ্যা bidda, কল্যাণ kollan vs ধ্যান dhyan, সন্ধ্যা sondhya.
+          const geminateSet = ['t', 'd', 'n', 'k', 's', 'th', 'j', 'l', 'ch'];
+          out += geminateSet.includes(pending)
+            ? geminate(pending) + 'a'
+            : pending + 'ya';
+          pending = null;
+          lastVowelWasMatra = true;
+          i += 2;
+        } else if (after !== undefined && MATRA[after] !== undefined) {
+          out += geminate(pending) + MATRA[after];
+          pending = null;
+          lastVowelWasMatra = true;
+          i += 2;
+        } else {
+          out += geminate(pending) + 'o';
+          pending = null;
+          lastVowelWasMatra = false;
+          i += 1;
+        }
+        continue;
+      }
+      if (pending !== null && next === 'ব') {
+        // ব-ফলা: স্বাগতম shagotom, বিশ্ব bishsho, দ্বারা dara.
+        if (pending === 's') pending = 'sh';
+        else if (pending === 'sh') pending = 'shsh';
+        // দ্‌ব and other C্‌ব keep the first consonant only.
+        pendingFromVirama = true;
+        i += 1;
+        continue;
+      }
+      if (pending === 'k' && next === 'ষ') {
+        // ক্ষ: ক্ষমা khoma word-initial, লক্ষণ lokkhon medial.
+        pending = out === '' ? 'kh' : 'kkh';
+        pendingFromVirama = true;
+        i += 1;
+        continue;
+      }
+      if (pending === 'j' && next === 'ঞ') {
+        // জ্ঞ: জ্ঞান gyan word-initial, বিজ্ঞান biggan medial (glossary).
+        pending = out === '' ? 'gy' : 'gg';
+        pendingFromVirama = true;
+        i += 1;
+        continue;
+      }
+      if (pending === 'ch' && next === 'ছ') {
+        pending = 'chch';
+        pendingFromVirama = true;
+        i += 1;
+        continue;
+      }
+      if (pending === 'h' && (next === 'ম' || next === 'ন')) {
+        pending = next === 'ম' ? 'mm' : 'nn';
+        pendingFromVirama = true;
+        i += 1;
+        continue;
+      }
+      flush(false); // consonant joins the next: no vowel between them
+      pendingFromVirama = true;
+    } else if (CONS[ch] !== undefined) {
+      if (pending !== null) {
+        // Schwa deletion: চারপাশে charpashe, ব্যবহারকারী byaboharkari —
+        // a medial inherent "o" drops between two explicit vowels.
+        const nextMatra = chars[i + 1];
+        const schwaDrops =
+          pendingPrevMatra &&
+          pending.length <= 2 &&
+          nextMatra !== undefined &&
+          MATRA[nextMatra] !== undefined;
+        flush(!schwaDrops);
+      }
       pending = CONS[ch];
+      pendingPrevMatra = lastVowelWasMatra;
+      lastVowelWasMatra = false;
     } else if (INDEP[ch] !== undefined) {
       flush(true);
       out += INDEP[ch];
+      lastVowelWasMatra = false;
     } else if (MATRA[ch] !== undefined) {
       if (pending !== null) {
         out += pending + MATRA[ch];
         pending = null;
+        pendingFromVirama = false;
       } else {
         out += MATRA[ch];
       }
+      lastVowelWasMatra = true;
     } else if (MARKS[ch] !== undefined) {
       // Anusvara/chandrabindu/visarga keep the preceding inherent vowel.
       flush(true);
       out += MARKS[ch];
+      lastVowelWasMatra = false;
     } else if (ch === '\u09BC') {
       // Nukta: ড→ড় (r), ঢ→ঢ় (rh), য→য় (y). NFC keeps these
       // composition-excluded letters decomposed, so the nukta arrives
@@ -382,15 +824,18 @@ export function romanizeWord(raw: string): string {
       if (pending === 'd') pending = 'r';
       else if (pending === 'dh') pending = 'rh';
       else if (pending === 'j') pending = 'y';
-    } else if (ch === VIRAMA) {
-      flush(false); // consonant joins the next: no vowel between them
-    } else if (ch === '\u0982' || ch === '\u0981') {
-      flush(true);
     }
-    // Nukta and any other combining mark are ignored; precomposed
-    // ড়/ঢ়/য় are already handled by the CONS map.
+    // Any other combining mark is ignored; precomposed ড়/ঢ়/য় are
+    // already handled by the CONS map.
   }
-  flush(false); // a final consonant carries no inherent vowel
+  if (pending !== null) {
+    // A final consonant carries no inherent vowel (বড় bor), except the
+    // second member of a conjunct (পূর্ণ purno, গল্প golpo, প্রশ্ন proshno)
+    // and য় after ি (প্রিয় priyo, সক্রিয় shokriyo).
+    const keepO =
+      pendingFromVirama || (pending === 'y' && pendingPrevMatra);
+    out += pending + (keepO ? 'o' : '');
+  }
   return out;
 }
 
@@ -398,6 +843,7 @@ export function romanizeWord(raw: string): string {
 export function romanize(text: string): string {
   // Keep the helpline brand exactly as written rather than transliterating
   // its words ("kan pete roi") inside longer crisis sentences.
+  text = text.replace(/[\u200c\u200d]/g, '');
   text = text.split('কান পেতে রই').join('Kaan Pete Roi');
   let out = '';
   let word = '';

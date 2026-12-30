@@ -82,6 +82,80 @@ describe('Roman Bangla transliteration (#487)', () => {
     expect(body).toContain('Kaan Pete Roi 09612-119911');
     expect(body).not.toContain('kan pete roi');
   });
+
+
+  it('fixes the review worst-words: য-ফলা, suffixes, schwa, loanwords', () => {
+    const cases: Record<string, string> = {
+      'প্যানিকের': 'panicer',
+      'ব্যথা': 'byatha',
+      'লাগলে': 'lagle',
+      'লাগতে': 'lagte',
+      'এখনই': 'ekhoni',
+      'ব্যাটারি': 'battery',
+      'স্বাগতম': 'shagotom',
+      'অ্যাপটি': 'app-ti',
+      'জায়গায়': 'jaygay',
+      'তথ্য': 'tottho',
+      'পূর্ণ': 'purno',
+      'ইন্টারঅ্যাক্টিভ': 'interactive',
+      'চলুন': 'cholun',
+      'আরামদায়ক': 'aramdayok',
+      'অস্বস্তি': 'oshosti',
+      'শ্বাসকষ্ট': 'shashkoshto',
+      'সম্পাদনা': 'shompadona',
+      'বিশ্বস্ত': 'bishwosto',
+      'সান্ত্বনা': 'shantona',
+      'মধ্যে': 'moddhe',
+      'বাক্য': 'bakko',
+      'বিদ্যা': 'bidda',
+      'সন্ধ্যা': 'sondhya',
+      'ব্যবহারকারী': 'byaboharkari',
+      'চারপাশে': 'charpashe',
+      'হালনাগাদ': 'halnagad',
+      'করছেন': 'korchen',
+      'দেখতে': 'dekhte',
+      'আসছে': 'ashche',
+      'হলে': 'hole',
+      'বলে': 'bole',
+      'প্রিয়': 'priyo',
+      'অ্যাকাউন্টে': 'account-e',
+      'মন্তব্য': 'montobbo',
+      'ব্যক্তিগত': 'byaktigoto',
+    };
+    for (const [bn, roman] of Object.entries(cases)) {
+      expect(romanize(bn), bn).toBe(roman);
+    }
+    expect(romanize('বুকে ব্যথা')).toBe('buke byatha');
+  });
+
+  it('reads crisis, check-in and settings strings as typed Roman Bangla', () => {
+    expect(
+      romanize(
+        'সরাসরি বিপদে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা)। কান পেতে রই 09612-119911 প্রতিদিন বিকেল ৩টা–রাত ৩টা খোলা (২৪ ঘণ্টা নয়; সাধারণ কল চার্জ লাগতে পারে)।',
+      ),
+    ).toBe(
+      'sorasori bipode prothome 999-e call korun (free, 24 ghonta). Kaan Pete Roi 09612-119911 protidin bikel 3ta–rat 3ta khola (24 ghonta noy; shadharon call charge lagte pare).',
+    );
+    expect(
+      romanize('বুকে ব্যথা বা শ্বাসকষ্টে জরুরি চিকিৎসা লাগতে পারে।'),
+    ).toBe('buke byatha ba shashkoshte joruri chikitsha lagte pare.');
+    expect(
+      romanize('আজকের চেক-ইনে প্রায় দুই মিনিট লাগে, যখন প্রস্তুত হন।'),
+    ).toBe('ajker check-ine pray dui minute lage, jokhon prostut hon.');
+    expect(romanize('থিম, বিশ্বস্ত মানুষের নম্বর, API কী ও ডেটা এক্সপোর্ট।')).toBe(
+      'theme, bishwosto manusher nombor, API ki o data export.',
+    );
+  });
+
+  it('samples companion and community strings (tr() is app-wide)', () => {
+    expect(
+      romanize('আমি জয়া, আপনার সঙ্গী। এখন আস্তে আস্তে শ্বাস নিন, আমি এখানেই আছি।'),
+    ).toBe('ami joya, apnar shongi. ekhon aste aste shash nin, ami ekhanei achi.');
+    expect(
+      romanize('কমিউনিটিতে পোস্ট করতে সাইন ইন করুন। মন্তব্য ও তথ্য যাচাই করে দেখুন।'),
+    ).toBe('communityte post korte sign in korun. montobbo o tottho jachai kore dekhun.');
+  });
+
 });
 
 describe('Roman resolver (#487)', () => {
