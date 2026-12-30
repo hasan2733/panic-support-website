@@ -107,3 +107,16 @@ export function voteTotals(votes: Record<string, 1 | -1>): {
   }
   return { upvotes, downvotes, score: upvotes - downvotes };
 }
+
+/** True when screening flagged crisis content (never votable or ranked). */
+export function hasCrisisFlag(flags: SafetyFlag[] | undefined): boolean {
+  return Boolean(flags?.includes('crisis'));
+}
+
+/**
+ * Score as a given viewer may see it. Authors never see a negative score
+ * on their own post/comment; everyone else sees the real total.
+ */
+export function displayScore(score: number, isAuthor: boolean): number {
+  return isAuthor ? Math.max(0, score) : score;
+}

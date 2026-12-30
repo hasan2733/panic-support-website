@@ -8,7 +8,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   canDeleteUserSummary,
   canEditSiteContent,
+  canGrantDoctorBadge,
+  canManageCommunitySettings,
   canManageModerators,
+  canModerateCommunity,
+  canReviewAppeals,
+  canSanctionCommunityUser,
   isRulesPermissionError,
   isValidModeratorEmail,
   normalizeEmail,
@@ -109,6 +114,22 @@ describe('role capabilities', () => {
     expect(canDeleteUserSummary('admin')).toBe(true);
     expect(canDeleteUserSummary('moderator')).toBe(false);
     expect(canDeleteUserSummary('none')).toBe(false);
+  });
+
+  it('community queue for admin+moderator; settings/badge/ban/appeal admin-only', () => {
+    expect(canModerateCommunity('admin')).toBe(true);
+    expect(canModerateCommunity('moderator')).toBe(true);
+    expect(canModerateCommunity('none')).toBe(false);
+    for (const fn of [
+      canManageCommunitySettings,
+      canGrantDoctorBadge,
+      canSanctionCommunityUser,
+      canReviewAppeals,
+    ]) {
+      expect(fn('admin')).toBe(true);
+      expect(fn('moderator')).toBe(false);
+      expect(fn('none')).toBe(false);
+    }
   });
 
   it('admin and moderator edit site content', () => {

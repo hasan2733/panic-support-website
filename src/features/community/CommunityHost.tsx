@@ -20,7 +20,7 @@ import {
   type CommunityCommentAction,
   type CommunityModerationAction,
 } from './communityFirestore';
-import { assessCommunityText, voteTotals } from './communitySafety';
+import { assessCommunityText, displayScore, hasCrisisFlag, voteTotals } from './communitySafety';
 import { DEMO_DOCTOR_ID, DEMO_MEMBER_ID } from './communitySeed';
 import { useCommunityFirestore } from './useCommunityFirestore';
 import {
@@ -35,8 +35,13 @@ import {
   createPost,
   deleteComment,
   deletePost,
+  editComment,
+  editPost,
   filterAndSortPosts,
+  getRestriction,
   isCommentVisibleTo,
+  isCommentsLocked,
+  isCrisisContent,
   loadCommunityState,
   moderateItem,
   openModerationCount,
@@ -44,20 +49,58 @@ import {
   resetCommunityDemo,
   saveCommunityState,
   setDoctorVerification,
+  sortCommentsBest,
+  toggleSavedPost,
   toggleVote,
 } from './communityStore';
+import {
+  COMMENT_COOLDOWN_MS,
+  POST_COOLDOWN_MS,
+  REPORT_COOLDOWN_MS,
+} from './communityLimits';
 import type {
   CommunityComment,
   CommunityPost,
+  CommunityRestriction,
   CommunityRole,
+  CommunitySettings,
   CommunitySort,
   CommunityState,
   CommunityTab,
   CommunityTopic,
   DoctorVerification,
+  HoldReason,
   ModerationReason,
   SafetyFlag,
 } from './communityTypes';
+
+/**
+ * Adapter from the live Firestore model (useCommunityFirestore) to the
+ * shape this screen consumes. Settings come from the public banner doc,
+ * the restriction from the viewer's own restriction doc (only when
+ * active and unexpired), saved ids from communitySaves, and edit/save
+ * actions adapt the hook's signatures to {held, holdReason} results.
+ */
+interface CommunityRemoteAdapter {
+  settings: CommunitySettings;
+  restriction: CommunityRestriction | null;
+  savedPostIds: string[];
+  actions: {
+    editPost: (input: {
+      postId: string;
+      title: string;
+      body: string;
+      topic: CommunityTopic;
+      contentWarning: string | null;
+    }) => Promise<{ held: boolean; holdReason: HoldReason | null }>;
+    editComment: (input: {
+      postId: string;
+      commentId: string;
+      body: string;
+    }) => Promise<{ held: boolean; holdReason: HoldReason | null }>;
+    toggleSavedPost: (postId: string) => Promise<{ saved: boolean }>;
+  };
+}
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-glow-300 focus-visible:ring-offset-2 focus-visible:ring-offset-night-950';
@@ -119,6 +162,8 @@ function statusLabel(status: string, tr: (en: string, bn: string) => string): st
       return tr('approved', 'অনুমোদিত');
     case 'pending':
       return tr('pending', 'অপেক্ষমাণ');
+    case 'crisis_hold':
+      return tr('held for safety review', 'নিরাপত্তা রিভিউর জন্য রাখা');
     case 'hidden':
       return tr('hidden', 'লুকানো');
     case 'removed':
@@ -176,7 +221,7 @@ function statusPillClass(status: string): string {
   if (status === 'approved' || status === 'verified') {
     return 'border-glow-400/50 bg-glow-500/15 text-glow-300';
   }
-  if (status === 'pending' || status === 'hidden' || status === 'revoked' || status === 'expired') {
+  if (status === 'pending' || status === 'crisis_hold' || status === 'hidden' || status === 'revoked' || status === 'expired') {
     return 'border-rosesoft-300/50 bg-rosesoft-300/15 text-rosesoft-300';
   }
   return 'border-night-700/70 bg-night-850 text-mist-300';
@@ -234,6 +279,24 @@ function actionErrorMessage(
   }
   if (message === 'not-found') {
     return tr('That item no longer exists.', 'এই আইটেমটি আর নেই।');
+  }
+  if (message === 'held-edit') {
+    return tr(
+      'This edit contains crisis, medical, dosage, diagnosis, or unverified-contact content, so it cannot stay public. Remove that part or ask a moderator to review it.',
+      'এই সম্পাদনায় সংকট, চিকিৎসা, ওষুধের মাত্রা, রোগ নির্ণয় বা অযাচাইকৃত যোগাযোগের বিষয় আছে, তাই এটি পাবলিক থাকতে পারে না। সেই অংশ সরান অথবা মডারেটরকে রিভিউ করতে বলুন।',
+    );
+  }
+  if (message === 'restricted' || message === 'banned') {
+    return tr(
+      'Your account is restricted from posting right now.',
+      'আপনার অ্যাকাউন্টে এখন পোস্ট করার সীমাবদ্ধতা আছে।',
+    );
+  }
+  if (message === 'posting-paused') {
+    return tr(
+      'Posting is paused by the moderators right now.',
+      'মডারেটররা এখন পোস্ট করা সাময়িকভাবে বন্ধ রেখেছেন।',
+    );
   }
   if (err instanceof CommunityWriteError && err.code === 'rate-limited') {
     const seconds = Math.max(1, Math.ceil((err.retryAfterMs ?? 0) / 1000));
@@ -356,6 +419,71 @@ function SafetyPreviewBox({ check }: { check: ReturnType<typeof assessCommunityT
   );
 }
 
+/**
+ * Honest author-facing state notice: pre-moderation pending, crisis hold
+ * (999 first, then Kaan Pete Roi 3pm–3am), auto-hidden, removed.
+ * Never adds a second tel:999 — the header keeps the single 999 pill.
+ */
+function AuthorStateBanner({
+  status,
+  safetyFlags,
+  reportCount,
+}: {
+  status: string;
+  safetyFlags: SafetyFlag[];
+  reportCount?: number;
+}) {
+  const { tr } = useLanguage();
+  if (status === 'approved') return null;
+  if (status === 'crisis_hold' || hasCrisisFlag(safetyFlags)) {
+    return (
+      <div
+        role="alert"
+        className="mt-3 space-y-2 rounded-2xl border border-rosesoft-300/60 bg-rosesoft-300/15 p-3.5 text-sm leading-relaxed text-mist-50"
+      >
+        <p className="font-semibold">
+          {tr(
+            'Held for a safety review — only you and moderators can see this right now. If you might act on urges to hurt yourself, call 999 now using the button at the top of this page.',
+            'নিরাপত্তা রিভিউর জন্য রাখা হয়েছে — এখন শুধু আপনি ও মডারেটররা এটি দেখতে পারছেন। নিজের ক্ষতি করার তাগিদে সাড়া দেওয়ার আশঙ্কা থাকলে এই পেজের উপরের বাটন দিয়ে এখনই 999-এ কল করুন।',
+          )}
+        </p>
+        <p>
+          {tr(
+            'You can also talk to Kaan Pete Roi on 09612-119911, 3pm–3am.',
+            'আপনি কান পেতে রই-এর 09612-119911 নম্বরে বিকাল ৩টা–রাত ৩টা পর্যন্ত কথা বলতে পারেন।',
+          )}
+        </p>
+        <div>
+          <KaanPeteRoiPill compact />
+        </div>
+      </div>
+    );
+  }
+  const copy =
+    status === 'pending'
+      ? tr(
+          'Waiting for moderator review — only you and moderators can see this until it is approved. First posts and safety-flagged content are always reviewed first.',
+          'মডারেটর রিভিউর অপেক্ষায় — অনুমোদনের আগে শুধু আপনি ও মডারেটররা এটি দেখতে পারছেন। প্রথম পোস্ট ও নিরাপত্তা-চিহ্নিত কনটেন্ট সবসময় আগে রিভিউ হয়।',
+        )
+      : status === 'hidden'
+        ? tr(
+            `Hidden after reports from ${reportCount ?? 'several'} members — a moderator will review it. Only you and moderators can see it now.`,
+            `${reportCount ?? 'কয়েকজন'} সদস্যের রিপোর্টের পর লুকানো হয়েছে — একজন মডারেটর এটি রিভিউ করবেন। এখন শুধু আপনি ও মডারেটররা এটি দেখতে পারছেন।`,
+          )
+        : tr(
+            'Removed by a moderator — only you and moderators can see this.',
+            'একজন মডারেটর এটি সরিয়ে দিয়েছেন — শুধু আপনি ও মডারেটররা এটি দেখতে পারছেন।',
+          );
+  return (
+    <p
+      role="status"
+      className="mt-3 rounded-2xl border border-night-700/70 bg-night-950/60 px-3.5 py-2.5 text-sm leading-relaxed text-mist-100"
+    >
+      {copy}
+    </p>
+  );
+}
+
 function VoteControls({
   votes,
   upvotes,
@@ -363,6 +491,7 @@ function VoteControls({
   score,
   userId,
   canVote = true,
+  isAuthor = false,
   layout = 'inline',
   onVote,
   subjectLabel,
@@ -373,6 +502,8 @@ function VoteControls({
   score?: number;
   userId: string;
   canVote?: boolean;
+  /** Authors never see a negative score (or downvote count) on their own content. */
+  isAuthor?: boolean;
   /** `rail` = Reddit left vertical rail on md+, horizontal bar on mobile. */
   layout?: 'inline' | 'rail';
   onVote: (value: 1 | -1) => void;
@@ -382,7 +513,7 @@ function VoteControls({
   const local = voteTotals(votes);
   const up = upvotes ?? local.upvotes;
   const down = downvotes ?? local.downvotes;
-  const total = score ?? local.score;
+  const total = displayScore(score ?? local.score, isAuthor);
   const mine = votes[userId];
   const disabledHint = tr(
     'Sign in with a verified account and do not vote on your own posts.',
@@ -425,7 +556,11 @@ function VoteControls({
               ? 'text-rosesoft-300'
               : 'text-mist-100'
         }`}
-        title={tr(`Score: ${total} (${up} up, ${down} down)`, `স্কোর: ${total} (${up} আপ, ${down} ডাউন)`)}
+        title={
+          isAuthor
+            ? tr(`Score: ${total}`, `স্কোর: ${total}`)
+            : tr(`Score: ${total} (${up} up, ${down} down)`, `স্কোর: ${total} (${up} আপ, ${down} ডাউন)`)
+        }
       >
         {total}
       </span>
@@ -434,7 +569,7 @@ function VoteControls({
         onClick={() => onVote(-1)}
         disabled={!canVote}
         aria-pressed={mine === -1}
-        aria-label={tr(`Downvote ${subjectLabel} (${down})`, `ডাউনভোট ${subjectLabel} (${down})`)}
+        aria-label={isAuthor ? tr(`Downvote ${subjectLabel}`, `ডাউনভোট ${subjectLabel}`) : tr(`Downvote ${subjectLabel} (${down})`, `ডাউনভোট ${subjectLabel} (${down})`)}
         className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-xs font-semibold transition disabled:opacity-45 ${FOCUS_RING} ${
           mine === -1
             ? 'bg-rosesoft-300 text-night-950'
@@ -444,7 +579,7 @@ function VoteControls({
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4 shrink-0" aria-hidden>
           <path d="M10 16 4.5 9h11L10 16z" strokeLinejoin="round" />
         </svg>
-        <span className={isRail ? 'sr-only' : 'tabular-nums'}>{down}</span>
+        <span className={isRail || isAuthor ? 'sr-only' : 'tabular-nums'}>{isAuthor ? '' : down}</span>
       </button>
     </div>
   );
@@ -735,6 +870,28 @@ export default function CommunityHost({
   const [topicFilter, setTopicFilter] = useState<CommunityTopic | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<CommunitySort>('recent');
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [revealedWarnings, setRevealedWarnings] = useState<Record<string, boolean>>({});
+  const [highlightPostId, setHighlightPostId] = useState<string | null>(null);
+  const [editingPost, setEditingPost] = useState<{
+    postId: string;
+    title: string;
+    body: string;
+    topic: CommunityTopic;
+    contentWarning: string;
+  } | null>(null);
+  const [editingComment, setEditingComment] = useState<{
+    postId: string;
+    commentId: string;
+    body: string;
+  } | null>(null);
+  const [editError, setEditError] = useState('');
+  // Device-local write cooldowns (live mode is rate-limited server-side).
+  const lastWriteRef = useRef<{ post: number; comment: number; report: number }>({
+    post: 0,
+    comment: 0,
+    report: 0,
+  });
   const [expandedPostIds, setExpandedPostIds] = useState<Record<string, boolean>>({
     'post-seed-1': true,
   });
@@ -749,6 +906,8 @@ export default function CommunityHost({
   const [postTopic, setPostTopic] = useState<CommunityTopic>('coping');
   const [postTitle, setPostTitle] = useState('');
   const [postBody, setPostBody] = useState('');
+  const [postContentWarningOn, setPostContentWarningOn] = useState(false);
+  const [postContentWarning, setPostContentWarning] = useState('');
   const [postError, setPostError] = useState('');
 
   // Per-post comment draft & errors
@@ -805,9 +964,91 @@ export default function CommunityHost({
   const actorId = firestoreMode ? remote.uid : roleActorId(localRole);
   const isMod = firestoreMode ? remote.isModerator : canModerate(localRole);
   const isAdmin = firestoreMode ? remote.isAdmin : localRole === 'admin';
-  const canWrite = firestoreMode ? remote.canWrite : true;
+  const remoteSavedPostIds = useMemo(
+    () => (remote.saves ?? []).map((save) => save.postId),
+    [remote.saves],
+  );
+  const remoteAdapter: CommunityRemoteAdapter = {
+    settings: {
+      postingPaused: Boolean(remote.publicSettings?.postingPaused),
+      // Live pre-moderation holds every member post/comment until
+      // first-post tracking exists; the flag name is the local model's.
+      preModerateFirstPost: Boolean(remote.publicSettings?.preModeration),
+    },
+    restriction:
+      remote.myRestriction &&
+      remote.myRestriction.status === 'active' &&
+      (remote.myRestriction.expiresAt === 0 ||
+        remote.myRestriction.expiresAt > Date.now())
+        ? {
+            kind: remote.myRestriction.kind,
+            reason: remote.myRestriction.reason,
+            until: remote.myRestriction.expiresAt || null,
+            createdAt: remote.myRestriction.createdAt,
+          }
+        : null,
+    savedPostIds: remoteSavedPostIds,
+    actions: {
+      editPost: async ({ postId, title, body, topic, contentWarning }) => {
+        if (!remote.actions.editPost) {
+          throw new Error('not-available');
+        }
+        const result = await remote.actions.editPost(postId, {
+          title,
+          body,
+          topic,
+          contentWarning,
+        });
+        return {
+          held: result.held,
+          holdReason: result.held
+            ? (result.holdReason ??
+              (result.flags.includes('crisis') ? 'crisis' : 'safety'))
+            : null,
+        };
+      },
+      editComment: async ({ postId, commentId, body }) => {
+        if (!remote.actions.editComment) {
+          throw new Error('not-available');
+        }
+        const result = await remote.actions.editComment(
+          postId,
+          commentId,
+          body,
+        );
+        return {
+          held: result.held,
+          holdReason: result.held
+            ? (result.holdReason ??
+              (result.flags.includes('crisis') ? 'crisis' : 'safety'))
+            : null,
+        };
+      },
+      toggleSavedPost: async (postId) => {
+        const isSaved = remoteSavedPostIds.includes(postId);
+        if (isSaved) {
+          await remote.actions.unsavePost?.(postId);
+          return { saved: false };
+        }
+        await remote.actions.savePost?.(postId);
+        return { saved: true };
+      },
+    },
+  };
+  const settings: CommunitySettings = firestoreMode
+    ? remoteAdapter.settings
+    : (localState.settings ?? {});
+  const postingPaused = Boolean(settings.postingPaused);
+  const restriction: CommunityRestriction | null = firestoreMode
+    ? remoteAdapter.restriction
+    : getRestriction(localState, actorId);
+  const savedPostIds = firestoreMode
+    ? remoteAdapter.savedPostIds
+    : (localState.savedPostIds ?? []);
+  const canWrite = (firestoreMode ? remote.canWrite : true) && !restriction;
+  const canPostNow = canWrite && (!postingPaused || isMod);
   const canVoteOnItem = (authorId: string) =>
-    firestoreMode ? canWrite && Boolean(actorId) && authorId !== actorId : true;
+    canWrite && Boolean(actorId) && authorId !== actorId;
   const modCount = useMemo(() => openModerationCount(state), [state]);
   const allVisiblePosts = useMemo(
     () =>
@@ -821,14 +1062,19 @@ export default function CommunityHost({
   );
   const visiblePosts = useMemo(
     () =>
-      filterAndSortPosts(state, {
-        topic: topicFilter,
-        sort,
-        viewerId: actorId,
-        viewerRole: role,
-        query: searchQuery,
-      }),
-    [state, topicFilter, sort, actorId, role, searchQuery],
+      filterAndSortPosts(
+        { ...state, savedPostIds },
+        {
+          topic: topicFilter,
+          sort,
+          viewerId: actorId,
+          viewerRole: role,
+          query: searchQuery,
+          savedOnly,
+        },
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state, topicFilter, sort, actorId, role, searchQuery, savedOnly, savedPostIds.join(',')],
   );
   const flairCounts = useMemo(() => {
     const counts: Record<string, number> = { all: allVisiblePosts.length };
@@ -856,6 +1102,15 @@ export default function CommunityHost({
     () => assessCommunityText(`${postTitle}\n${postBody}`),
     [postTitle, postBody],
   );
+  const isFirstPost =
+    !isMod &&
+    settings.preModerateFirstPost !== false &&
+    !state.posts.some((p) => p.authorId === actorId && p.status === 'approved');
+  // Live pre-moderation currently holds every member post (no first-post
+  // tracking yet), so the submit label must not promise publishing.
+  const willPreModerate = firestoreMode
+    ? !isMod && settings.preModerateFirstPost === true
+    : isFirstPost;
   const sampleDoctorBadge = firestoreMode
     ? remote.uid
       ? state.doctorBadges[remote.uid]
@@ -868,14 +1123,91 @@ export default function CommunityHost({
 
   useEffect(() => {
     if (!firestoreMode || !user) return;
+    // Pseudonymous by default: never derive the public handle from the
+    // account's real display name or email.
     setPostHandle((current) =>
       current && current !== defaultHandleForRole('member')
         ? current
-        : normalizeHandle(user.displayName ?? '', user.uid),
+        : normalizeHandle('', user.uid),
     );
   }, [firestoreMode, user]);
 
+  // Permalink: /?community=1&post=<id> expands, highlights, scrolls to post.
+  const permalinkHandledRef = useRef(false);
+  useEffect(() => {
+    if (permalinkHandledRef.current) return;
+    if (firestoreMode && remote.loading) return;
+    const targetId = new URLSearchParams(window.location.search).get('post');
+    if (!targetId) {
+      permalinkHandledRef.current = true;
+      return;
+    }
+    const exists = state.posts.some((post) => post.id === targetId);
+    permalinkHandledRef.current = true;
+    if (!exists) {
+      setFeedback(
+        tr(
+          'That linked post is not available (removed, held, or not visible to you).',
+          'লিংকের পোস্টটি পাওয়া যাচ্ছে না (সরানো, রিভিউতে রাখা, বা আপনার জন্য দৃশ্যমান নয়)।',
+        ),
+      );
+      return;
+    }
+    setActiveTab('feed');
+    setExpandedPostIds((prev) => ({ ...prev, [targetId]: true }));
+    setHighlightPostId(targetId);
+    window.setTimeout(() => {
+      document
+        .getElementById(`community-post-${targetId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firestoreMode, remote.loading, state.posts.length]);
+
+  const localCooldownLeft = (kind: 'post' | 'comment' | 'report'): number => {
+    if (firestoreMode) return 0;
+    const limit =
+      kind === 'post'
+        ? POST_COOLDOWN_MS
+        : kind === 'comment'
+          ? COMMENT_COOLDOWN_MS
+          : REPORT_COOLDOWN_MS;
+    return Math.max(0, lastWriteRef.current[kind] + limit - Date.now());
+  };
+  const cooldownMessage = (ms: number) =>
+    tr(
+      `You're going a little fast. Please wait ${Math.ceil(ms / 1000)}s and try again.`,
+      `আপনি একটু দ্রুত যাচ্ছেন। ${Math.ceil(ms / 1000)} সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।`,
+    );
+  const heldFeedback = (kind: 'post' | 'comment', reason: HoldReason | null): string => {
+    if (reason === 'crisis') {
+      return tr(
+        'Held for a safety review — only you and moderators can see it. If you might act on urges to hurt yourself, call 999 now using the button at the top. Kaan Pete Roi: 09612-119911, 3pm–3am.',
+        'নিরাপত্তা রিভিউর জন্য রাখা হয়েছে — শুধু আপনি ও মডারেটররা দেখতে পারছেন। নিজের ক্ষতি করার তাগিদে সাড়া দেওয়ার আশঙ্কা থাকলে উপরের বাটন দিয়ে এখনই 999-এ কল করুন। কান পেতে রই: 09612-119911, বিকাল ৩টা–রাত ৩টা।',
+      );
+    }
+    if (reason === 'first-post') {
+      return tr(
+        'Your first post is waiting for moderator review before it appears publicly. Only you and moderators can see it for now.',
+        'আপনার প্রথম পোস্টটি পাবলিক হওয়ার আগে মডারেটর রিভিউর অপেক্ষায় আছে। আপাতত শুধু আপনি ও মডারেটররা এটি দেখতে পারছেন।',
+      );
+    }
+    return kind === 'post'
+      ? tr(
+          'Post held in the Moderation queue for safety review.',
+          'পোস্টটি নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
+        )
+      : tr(
+          'Comment held for safety review in Moderation.',
+          'মন্তব্যটি নিরাপত্তা রিভিউর জন্য মডারেশনে রাখা হয়েছে।',
+        );
+  };
+
   const handleRoleSwitch = (nextRole: CommunityRole) => {
+    // Preview roles exist only in the guest local prototype. In live
+    // Firestore mode the role comes from Auth/claims and can never be
+    // switched from the UI.
+    if (firestoreMode) return;
     setLocalRole(nextRole);
     setPostHandle(defaultHandleForRole(nextRole));
     setFeedback(
@@ -908,6 +1240,24 @@ export default function CommunityHost({
       );
       return;
     }
+    if (restriction) {
+      setPostError(
+        tr(
+          'Your account is restricted from posting right now.',
+          'আপনার অ্যাকাউন্টে এখন পোস্ট করার সীমাবদ্ধতা আছে।',
+        ),
+      );
+      return;
+    }
+    if (postingPaused && !isMod) {
+      setPostError(
+        tr(
+          'Posting is paused by the moderators right now. You can still read and react later.',
+          'মডারেটররা এখন পোস্ট করা সাময়িকভাবে বন্ধ রেখেছেন। আপনি এখনো পড়তে পারছেন।',
+        ),
+      );
+      return;
+    }
     if (!canWrite) {
       setPostError(
         tr(
@@ -917,7 +1267,16 @@ export default function CommunityHost({
       );
       return;
     }
+    const cooldown = localCooldownLeft('post');
+    if (cooldown > 0) {
+      setPostError(cooldownMessage(cooldown));
+      return;
+    }
     setPostError('');
+    const contentWarning = postContentWarningOn
+      ? postContentWarning.trim() ||
+        tr('Sensitive content', 'সংবেদনশীল কনটেন্ট')
+      : null;
     try {
       if (firestoreMode) {
         const result = await remote.actions.createPost({
@@ -925,21 +1284,31 @@ export default function CommunityHost({
           title: postTitle,
           body: postBody,
           authorHandle: postHandle,
+          contentWarning,
         });
         setPostTitle('');
         setPostBody('');
+        setPostContentWarningOn(false);
+        setPostContentWarning('');
         setComposerOpen(false);
         setExpandedPostIds((prev) => ({ ...prev, [result.id]: true }));
         setFeedback(
           result.held
-            ? tr(
-                'Post submitted and held in the Moderation queue for safety review.',
-                'পোস্টটি নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে পাঠানো হয়েছে।',
+            ? heldFeedback(
+                'post',
+                hasCrisisFlag(result.flags as SafetyFlag[])
+                  ? 'crisis'
+                  : 'safety',
               )
-            : tr(
-                'Post published to the community feed.',
-                'পোস্টটি কমিউনিটি ফিডে প্রকাশিত হয়েছে।',
-              ),
+            : result.preModerated
+              ? tr(
+                  'Your post is waiting for moderator review before it appears publicly. Only you and moderators can see it for now.',
+                  'আপনার পোস্টটি পাবলিক হওয়ার আগে মডারেটর রিভিউর অপেক্ষায় আছে। আপাতত শুধু আপনি ও মডারেটররা এটি দেখতে পারছেন।',
+                )
+              : tr(
+                  'Post published to the community feed.',
+                  'পোস্টটি কমিউনিটি ফিডে প্রকাশিত হয়েছে।',
+                ),
         );
         return;
       }
@@ -950,21 +1319,30 @@ export default function CommunityHost({
         topic: postTopic,
         title: postTitle,
         body: postBody,
+        contentWarning,
       });
+      if (!result.post) {
+        setPostError(
+          result.blocked === 'restricted'
+            ? tr('Your account is restricted from posting right now.', 'আপনার অ্যাকাউন্টে এখন পোস্ট করার সীমাবদ্ধতা আছে।')
+            : tr('Posting is paused by the moderators right now.', 'মডারেটররা এখন পোস্ট করা সাময়িকভাবে বন্ধ রেখেছেন।'),
+        );
+        return;
+      }
+      lastWriteRef.current.post = Date.now();
       updateLocalState(result.state);
       setPostTitle('');
       setPostBody('');
+      setPostContentWarningOn(false);
+      setPostContentWarning('');
       setComposerOpen(false);
-      setExpandedPostIds((prev) => ({ ...prev, [result.post.id]: true }));
+      setExpandedPostIds((prev) => ({ ...prev, [result.post!.id]: true }));
       setFeedback(
         result.held
-          ? tr(
-              'Post saved locally and held in the Moderation queue for safety review.',
-              'পোস্টটি এই ডিভাইসে সংরক্ষিত হয়েছে এবং নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
-            )
+          ? heldFeedback('post', result.holdReason)
           : tr(
-              'Post added to the local prototype feed.',
-              'পোস্টটি লোকাল প্রোটোটাইপ ফিডে যোগ হয়েছে।',
+              'Post added to the local prototype feed (not published online).',
+              'পোস্টটি লোকাল প্রোটোটাইপ ফিডে যোগ হয়েছে (অনলাইনে প্রকাশ হয়নি)।',
             ),
       );
     } catch (err) {
@@ -984,14 +1362,20 @@ export default function CommunityHost({
       }));
       return;
     }
-    if (!canWrite) {
+    if (!canPostNow) {
       setCommentErrors((prev) => ({
         ...prev,
-        [post.id]: tr(
-          'Verify your email address before replying.',
-          'মন্তব্য করার আগে আপনার ইমেইল ঠিকানা যাচাই করুন।',
-        ),
+        [post.id]: restriction
+          ? tr('Your account is restricted from commenting right now.', 'আপনার অ্যাকাউন্টে এখন মন্তব্য করার সীমাবদ্ধতা আছে।')
+          : postingPaused && !isMod
+            ? tr('Posting is paused by the moderators right now.', 'মডারেটররা এখন পোস্ট করা সাময়িকভাবে বন্ধ রেখেছেন।')
+            : tr('Verify your email address before replying.', 'মন্তব্য করার আগে আপনার ইমেইল ঠিকানা যাচাই করুন।'),
       }));
+      return;
+    }
+    const commentCooldown = localCooldownLeft('comment');
+    if (commentCooldown > 0) {
+      setCommentErrors((prev) => ({ ...prev, [post.id]: cooldownMessage(commentCooldown) }));
       return;
     }
     setCommentErrors((prev) => ({ ...prev, [post.id]: '' }));
@@ -1004,14 +1388,21 @@ export default function CommunityHost({
         setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
         setFeedback(
           result.held
-            ? tr(
-                'Comment submitted and held for safety review in Moderation.',
-                'মন্তব্যটি নিরাপত্তা রিভিউর জন্য মডারেশনে পাঠানো হয়েছে।',
+            ? heldFeedback(
+                'comment',
+                hasCrisisFlag(result.flags as SafetyFlag[])
+                  ? 'crisis'
+                  : 'safety',
               )
-            : tr(
-                'Comment added to the community feed.',
-                'মন্তব্য কমিউনিটি ফিডে যোগ হয়েছে।',
-              ),
+            : result.preModerated
+              ? tr(
+                  'Your comment is waiting for moderator review before it appears publicly.',
+                  'আপনার মন্তব্যটি পাবলিক হওয়ার আগে মডারেটর রিভিউর অপেক্ষায় আছে।',
+                )
+              : tr(
+                  'Comment added to the community feed.',
+                  'মন্তব্য কমিউনিটি ফিডে যোগ হয়েছে।',
+                ),
         );
         return;
       }
@@ -1023,14 +1414,12 @@ export default function CommunityHost({
         body: draft,
       });
       if (!result.comment) return;
+      lastWriteRef.current.comment = Date.now();
       updateLocalState(result.state);
       setCommentDrafts((prev) => ({ ...prev, [post.id]: '' }));
       setFeedback(
         result.held
-          ? tr(
-              'Comment saved locally and held for safety review in Moderation.',
-              'মন্তব্যটি নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
-            )
+          ? heldFeedback('comment', result.holdReason)
           : tr('Comment added locally.', 'মন্তব্য যোগ হয়েছে।'),
       );
     } catch (err) {
@@ -1045,6 +1434,13 @@ export default function CommunityHost({
     value: 1 | -1,
     current: 1 | -1 | undefined,
   ) => {
+    // No self-votes and no votes on crisis content, in either mode.
+    const post = state.posts.find((p) => p.id === postId);
+    const target =
+      targetType === 'post' ? post : post?.comments.find((c) => c.id === targetId);
+    if (!target || target.authorId === actorId || isCrisisContent(target) || restriction) {
+      return;
+    }
     try {
       if (firestoreMode) {
         await remote.actions.vote(targetType, postId, targetId, value, current);
@@ -1060,7 +1456,7 @@ export default function CommunityHost({
     targetType: 'post' | 'comment',
     postId: string,
     targetId: string,
-    action: 'approve' | 'hide' | 'remove' | 'lock' | 'unlock',
+    action: 'approve' | 'hide' | 'remove' | 'lock' | 'unlock' | 'pin' | 'unpin',
   ) => {
     const reason = modReason || `${action} via moderation queue`;
     try {
@@ -1072,7 +1468,7 @@ export default function CommunityHost({
             reason,
           );
         } else {
-          if (action === 'lock' || action === 'unlock') return;
+          if (action === 'lock' || action === 'unlock' || action === 'pin' || action === 'unpin') return;
           await remote.actions.moderateComment(
             postId,
             targetId,
@@ -1248,7 +1644,7 @@ export default function CommunityHost({
     }
   };
 
-  const handleNestedReply = (post: CommunityPost, parentCommentId: string) => {
+  const handleNestedReply = async (post: CommunityPost, parentCommentId: string) => {
     const draft = nestedDraft.trim();
     if (draft.length < COMMENT_BODY_MIN || draft.length > COMMENT_BODY_MAX) {
       setNestedError(
@@ -1259,28 +1655,185 @@ export default function CommunityHost({
       );
       return;
     }
+    if (!canPostNow) {
+      setNestedError(
+        restriction
+          ? tr('Your account is restricted from commenting right now.', 'আপনার অ্যাকাউন্টে এখন মন্তব্য করার সীমাবদ্ধতা আছে।')
+          : tr('Posting is paused or your email is not verified yet.', 'পোস্ট করা বন্ধ আছে অথবা আপনার ইমেইল এখনো যাচাই হয়নি।'),
+      );
+      return;
+    }
+    const cooldown = localCooldownLeft('comment');
+    if (cooldown > 0) {
+      setNestedError(cooldownMessage(cooldown));
+      return;
+    }
     setNestedError('');
-    const result = addComment(localState, {
-      postId: post.id,
-      parentCommentId,
-      authorId: actorId,
-      authorHandle: postHandle,
-      authorRole: localRole,
-      body: draft,
-    });
-    if (!result.comment) return;
-    updateLocalState(result.state);
-    setCollapsedComments((prev) => ({ ...prev, [parentCommentId]: false }));
-    setReplyingTo(null);
-    setNestedDraft('');
-    setFeedback(
-      result.held
-        ? tr(
-            'Reply saved locally and held for safety review in Moderation.',
-            'উত্তরটি নিরাপত্তা রিভিউর জন্য মডারেশন কিউতে রাখা হয়েছে।',
-          )
-        : tr('Reply added to thread.', 'থ্রেডে উত্তর যোগ হয়েছে।'),
-    );
+    try {
+      if (firestoreMode) {
+        const result = await remote.actions.addComment(post.id, {
+          body: draft,
+          authorHandle: postHandle,
+          parentCommentId,
+        });
+        setCollapsedComments((prev) => ({ ...prev, [parentCommentId]: false }));
+        setReplyingTo(null);
+        setNestedDraft('');
+        setFeedback(
+          result.held
+            ? heldFeedback(
+                'comment',
+                hasCrisisFlag(result.flags as SafetyFlag[])
+                  ? 'crisis'
+                  : 'safety',
+              )
+            : result.preModerated
+              ? tr(
+                  'Your reply is waiting for moderator review before it appears publicly.',
+                  'আপনার উত্তরটি পাবলিক হওয়ার আগে মডারেটর রিভিউর অপেক্ষায় আছে।',
+                )
+              : tr('Reply added to thread.', 'থ্রেডে উত্তর যোগ হয়েছে।'),
+        );
+        return;
+      }
+      const result = addComment(localState, {
+        postId: post.id,
+        parentCommentId,
+        authorId: actorId,
+        authorHandle: postHandle,
+        authorRole: localRole,
+        body: draft,
+      });
+      if (!result.comment) return;
+      lastWriteRef.current.comment = Date.now();
+      updateLocalState(result.state);
+      setCollapsedComments((prev) => ({ ...prev, [parentCommentId]: false }));
+      setReplyingTo(null);
+      setNestedDraft('');
+      setFeedback(
+        result.held
+          ? heldFeedback('comment', result.holdReason)
+          : tr('Reply added to thread.', 'থ্রেডে উত্তর যোগ হয়েছে।'),
+      );
+    } catch (err) {
+      setNestedError(actionErrorMessage(err, tr));
+    }
+  };
+
+  const handleSaveToggle = async (post: CommunityPost) => {
+    const isSaved = savedPostIds.includes(post.id);
+    try {
+      if (firestoreMode) {
+        await remoteAdapter.actions.toggleSavedPost(post.id);
+      } else {
+        updateLocalState(toggleSavedPost(localState, post.id).state);
+      }
+      setFeedback(
+        isSaved
+          ? tr('Removed from your saved posts.', 'আপনার সংরক্ষিত পোস্ট থেকে সরানো হয়েছে।')
+          : tr('Saved. Find it under the Saved filter.', 'সংরক্ষিত হয়েছে। সংরক্ষিত ফিল্টারে পাবেন।'),
+      );
+    } catch (err) {
+      setFeedback(actionErrorMessage(err, tr));
+    }
+  };
+
+  const handleSharePost = async (post: CommunityPost) => {
+    const url = `${window.location.origin}${window.location.pathname}?community=1&post=${encodeURIComponent(post.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setFeedback(
+        firestoreMode
+          ? tr('Link copied. Signed-in members can open this post directly.', 'লিংক কপি হয়েছে। সাইন-ইন করা সদস্যরা সরাসরি এই পোস্টটি খুলতে পারবেন।')
+          : tr('Link copied. Note: this is the local prototype, so the link only opens this post on this device.', 'লিংক কপি হয়েছে। মনে রাখুন: এটি লোকাল প্রোটোটাইপ, তাই লিংকটি শুধু এই ডিভাইসেই এই পোস্টটি খুলবে।'),
+      );
+    } catch {
+      setFeedback(tr(`Copy this link: ${url}`, `এই লিংকটি কপি করুন: ${url}`));
+    }
+  };
+
+  const handleEditPostSave = async () => {
+    if (!editingPost) return;
+    if (
+      editingPost.title.trim().length < POST_TITLE_MIN ||
+      editingPost.body.trim().length < POST_BODY_MIN
+    ) {
+      setEditError(
+        tr('Title or body is too short.', 'শিরোনাম বা মূল লেখা খুব ছোট।'),
+      );
+      return;
+    }
+    setEditError('');
+    const contentWarning = editingPost.contentWarning.trim() || null;
+    try {
+      if (firestoreMode) {
+        const result = await remoteAdapter.actions.editPost({
+          postId: editingPost.postId,
+          title: editingPost.title,
+          body: editingPost.body,
+          topic: editingPost.topic,
+          contentWarning,
+        });
+        setEditingPost(null);
+        setFeedback(
+          result.held ? heldFeedback('post', result.holdReason) : tr('Post updated.', 'পোস্ট হালনাগাদ হয়েছে।'),
+        );
+        return;
+      }
+      const result = editPost(localState, {
+        postId: editingPost.postId,
+        actorId,
+        title: editingPost.title,
+        body: editingPost.body,
+        topic: editingPost.topic,
+        contentWarning,
+      });
+      if (!result.post) return;
+      updateLocalState(result.state);
+      setEditingPost(null);
+      setFeedback(
+        result.held ? heldFeedback('post', result.holdReason) : tr('Post updated.', 'পোস্ট হালনাগাদ হয়েছে।'),
+      );
+    } catch (err) {
+      setEditError(actionErrorMessage(err, tr));
+    }
+  };
+
+  const handleEditCommentSave = async () => {
+    if (!editingComment) return;
+    if (editingComment.body.trim().length < COMMENT_BODY_MIN) {
+      setEditError(tr('Comment is too short.', 'মন্তব্য খুব ছোট।'));
+      return;
+    }
+    setEditError('');
+    try {
+      if (firestoreMode) {
+        const result = await remoteAdapter.actions.editComment({
+          postId: editingComment.postId,
+          commentId: editingComment.commentId,
+          body: editingComment.body,
+        });
+        setEditingComment(null);
+        setFeedback(
+          result.held ? heldFeedback('comment', result.holdReason) : tr('Comment updated.', 'মন্তব্য হালনাগাদ হয়েছে।'),
+        );
+        return;
+      }
+      const result = editComment(localState, {
+        postId: editingComment.postId,
+        commentId: editingComment.commentId,
+        actorId,
+        body: editingComment.body,
+      });
+      if (!result.comment) return;
+      updateLocalState(result.state);
+      setEditingComment(null);
+      setFeedback(
+        result.held ? heldFeedback('comment', result.holdReason) : tr('Comment updated.', 'মন্তব্য হালনাগাদ হয়েছে।'),
+      );
+    } catch (err) {
+      setEditError(actionErrorMessage(err, tr));
+    }
   };
 
   const renderComment = (
@@ -1293,7 +1846,14 @@ export default function CommunityHost({
       comment.authorRole === 'verified_doctor'
         ? state.doctorBadges[comment.authorId]
         : undefined;
-    const canDelete = comment.authorId === actorId || isAdmin;
+    const canDelete = firestoreMode
+      ? isMod
+      : comment.authorId === actorId || isAdmin;
+    const isOwnComment = comment.authorId === actorId;
+    const isDoctorAnswer = comment.authorRole === 'verified_doctor';
+    const crisisComment = isCrisisContent(comment);
+    const isEditingThis =
+      editingComment?.postId === post.id && editingComment.commentId === comment.id;
     const children = byParent.get(comment.id) ?? [];
     const isCollapsed = Boolean(collapsedComments[comment.id]);
     const isReplyingHere =
@@ -1312,6 +1872,11 @@ export default function CommunityHost({
             {badge && (
               <VerifiedBadgeButton badge={badge} onClick={() => setBadgeDialog(badge)} />
             )}
+            {isDoctorAnswer && depth === 0 && (
+              <span className="rounded-full border border-glow-400/50 bg-glow-500/15 px-2 py-0.5 text-xs font-semibold text-glow-300">
+                {tr('Verified doctor answer · pinned', 'যাচাইকৃত ডাক্তারের উত্তর · পিন করা')}
+              </span>
+            )}
             {comment.status !== 'approved' && (
               <span
                 className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${statusPillClass(comment.status)}`}
@@ -1321,13 +1886,62 @@ export default function CommunityHost({
             )}
             <span className="text-xs tabular-nums text-mist-400">
               {formatTime(comment.createdAt, language)}
+              {comment.editedAt
+                ? ` · ${tr('edited', 'সম্পাদিত')}`
+                : ''}
             </span>
           </div>
+          {isOwnComment && !isCollapsed && (
+            <AuthorStateBanner
+              status={comment.status}
+              safetyFlags={comment.safetyFlags}
+              reportCount={comment.reportCount}
+            />
+          )}
           {!isCollapsed && (
             <>
-              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100">
-                {comment.body}
-              </p>
+              {isEditingThis ? (
+                <div className="mt-2 space-y-2">
+                  <label className="block text-sm">
+                    <span className="sr-only">{tr('Edit comment', 'মন্তব্য সম্পাদনা করুন')}</span>
+                    <textarea
+                      rows={3}
+                      value={editingComment.body}
+                      maxLength={COMMENT_BODY_MAX}
+                      onChange={(e) =>
+                        setEditingComment({ ...editingComment, body: e.target.value })
+                      }
+                      className={`w-full rounded-xl border border-night-700/70 bg-night-950 px-3 py-2 text-sm text-mist-50 ${FOCUS_RING}`}
+                    />
+                  </label>
+                  <SafetyPreviewBox check={assessCommunityText(editingComment.body)} />
+                  {editError && (
+                    <p role="alert" className="text-xs font-medium text-rosesoft-300">
+                      {editError}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingComment(null)}
+                      className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                    >
+                      {tr('Cancel', 'বাতিল')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleEditCommentSave()}
+                      className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
+                    >
+                      {tr('Save edit', 'সম্পাদনা সংরক্ষণ করুন')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100">
+                  {comment.body}
+                </p>
+              )}
               {comment.safetyFlags.length > 0 && (isMod || comment.authorId === actorId) && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {comment.safetyFlags.map((flag) => (
@@ -1345,19 +1959,26 @@ export default function CommunityHost({
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {!isCollapsed && (
               <>
-                <VoteControls
-                  votes={comment.votes}
-                  upvotes={comment.upvotes}
-                  downvotes={comment.downvotes}
-                  score={comment.score}
-                  userId={actorId}
-                  canVote={canVoteOnItem(comment.authorId)}
-                  subjectLabel={tr('comment', 'মন্তব্য')}
-                  onVote={(val) =>
-                    void handleVote('comment', post.id, comment.id, val, comment.votes[actorId])
-                  }
-                />
-                {!firestoreMode && !post.locked && post.status === 'approved' && (
+                {crisisComment ? (
+                  <span className="inline-flex min-h-11 items-center rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-3 text-xs font-semibold text-rosesoft-300">
+                    {tr('Support, not votes', 'ভোট নয়, সহায়তা')}
+                  </span>
+                ) : (
+                  <VoteControls
+                    votes={comment.votes}
+                    upvotes={comment.upvotes}
+                    downvotes={comment.downvotes}
+                    score={comment.score}
+                    userId={actorId}
+                    isAuthor={isOwnComment}
+                    canVote={canVoteOnItem(comment.authorId)}
+                    subjectLabel={tr('comment', 'মন্তব্য')}
+                    onVote={(val) =>
+                      void handleVote('comment', post.id, comment.id, val, comment.votes[actorId])
+                    }
+                  />
+                )}
+                {!isCommentsLocked(post) && post.status === 'approved' && canPostNow && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1422,6 +2043,23 @@ export default function CommunityHost({
                 {tr('Report', 'রিপোর্ট')}
               </button>
             )}
+            {!isCollapsed && isOwnComment && comment.status !== 'removed' && (
+              <button
+                type="button"
+                aria-expanded={isEditingThis}
+                onClick={() => {
+                  setEditError('');
+                  setEditingComment(
+                    isEditingThis
+                      ? null
+                      : { postId: post.id, commentId: comment.id, body: comment.body },
+                  );
+                }}
+                className={`min-h-11 rounded-full border border-night-700/70 px-3 text-xs font-medium text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+              >
+                {tr('Edit', 'সম্পাদনা')}
+              </button>
+            )}
             {!isCollapsed && canDelete && (
               <button
                 type="button"
@@ -1430,8 +2068,8 @@ export default function CommunityHost({
                     title: tr('Delete comment?', 'মন্তব্য মুছে ফেলবেন?'),
                     body: firestoreMode
                       ? tr(
-                          'This removes the comment for everyone.',
-                          'এটি সবার জন্য মন্তব্যটি মুছে ফেলবে।',
+                          'This permanently removes the comment for everyone and records the deletion in the moderation log.',
+                          'এটি সবার জন্য মন্তব্যটি স্থায়ীভাবে মুছে ফেলবে এবং মডারেশন লগে রেকর্ড রাখবে।',
                         )
                       : tr(
                           'This removes the comment and any nested replies from this device prototype.',
@@ -1485,7 +2123,7 @@ export default function CommunityHost({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleNestedReply(post, comment.id)}
+                  onClick={() => void handleNestedReply(post, comment.id)}
                   className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
                 >
                   {tr('Post reply', 'উত্তর দিন')}
@@ -1507,10 +2145,14 @@ export default function CommunityHost({
   };
 
   const openReports = state.reports.filter((r) => r.status === 'open');
-  const pendingPosts = state.posts.filter((p) => p.status === 'pending');
+  const pendingPosts = state.posts.filter(
+    (p) => p.status === 'pending' || p.status === 'crisis_hold',
+  );
   const pendingComments = state.posts.flatMap((post) =>
     post.comments
-      .filter((comment) => comment.status === 'pending')
+      .filter(
+        (comment) => comment.status === 'pending' || comment.status === 'crisis_hold',
+      )
       .map((comment) => ({ post, comment })),
   );
 
@@ -1534,8 +2176,8 @@ export default function CommunityHost({
               </h1>
               <p className="truncate text-xs text-mist-300">
                 {firestoreMode
-                  ? tr('Live community', 'লাইভ কমিউনিটি')
-                  : tr('Local prototype', 'লোকাল প্রোটোটাইপ')}
+                  ? tr('Live community · signed in', 'লাইভ কমিউনিটি · সাইন ইন করা')
+                  : tr('Guest · local prototype, not live', 'অতিথি · লোকাল প্রোটোটাইপ, লাইভ নয়')}
               </p>
             </div>
           </div>
@@ -1569,13 +2211,14 @@ export default function CommunityHost({
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                 <span className="rounded-full border border-glow-400/40 bg-glow-500/10 px-2.5 py-1 font-semibold text-glow-300">
-                  {tr('Signed in', 'সাইন ইন করা')} ·{' '}
-                  {user?.displayName || user?.email || tr('Member', 'সদস্য')}
+                  {tr('Signed in as', 'সাইন ইন করেছেন')}{' '}
+                  {postHandle || tr('Member', 'সদস্য')} ·{' '}
+                  {tr('pseudonymous', 'ছদ্মনামে')}
                 </span>
                 <span className="rounded-full border border-night-700/70 bg-night-950 px-2.5 py-1 font-semibold text-mist-100">
                   {ROLE_OPTIONS.find((r) => r.id === role)?.en ?? role}
                 </span>
-                {!canWrite && (
+                {!canWrite && !restriction && (
                   <span className="rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-2.5 py-1 font-semibold text-rosesoft-300">
                     {tr(
                       'Verify your email to post, vote, or report',
@@ -1626,6 +2269,51 @@ export default function CommunityHost({
             </>
           )}
         </section>
+
+        {restriction && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-rosesoft-300/60 bg-rosesoft-300/15 px-4 py-3 text-sm leading-relaxed text-mist-50"
+          >
+            <p className="font-semibold">
+              {restriction.kind === 'banned'
+                ? tr('Your community account is banned.', 'আপনার কমিউনিটি অ্যাকাউন্ট নিষিদ্ধ করা হয়েছে।')
+                : tr('Your community account is muted.', 'আপনার কমিউনিটি অ্যাকাউন্ট মিউট করা হয়েছে।')}
+            </p>
+            <p className="mt-1">
+              {tr(
+                'You can still read posts, but you cannot post, comment, or vote',
+                'আপনি এখনো পোস্ট পড়তে পারছেন, কিন্তু পোস্ট, মন্তব্য বা ভোট দিতে পারছেন না',
+              )}
+              {restriction.until
+                ? tr(
+                    ` until ${formatTime(restriction.until, language)}.`,
+                    ` — ${formatTime(restriction.until, language)} পর্যন্ত।`,
+                  )
+                : tr(' until a moderator lifts this.', ' — একজন মডারেটর এটি তুলে না নেওয়া পর্যন্ত।')}
+              {restriction.reason
+                ? ` ${tr('Reason given:', 'দেওয়া কারণ:')} ${restriction.reason}`
+                : ''}
+            </p>
+          </div>
+        )}
+
+        {postingPaused && (
+          <div
+            role="status"
+            className="rounded-2xl border border-night-700/70 bg-night-900 px-4 py-3 text-sm leading-relaxed text-mist-100"
+          >
+            {isMod
+              ? tr(
+                  'Posting is paused for members. As a moderator you can still post announcements.',
+                  'সদস্যদের জন্য পোস্ট করা বন্ধ আছে। মডারেটর হিসেবে আপনি এখনো ঘোষণা পোস্ট করতে পারছেন।',
+                )
+              : tr(
+                  'Posting is paused by the moderators right now. Reading stays open; please check back later.',
+                  'মডারেটররা এখন পোস্ট করা সাময়িকভাবে বন্ধ রেখেছেন। পড়া চালু আছে; পরে আবার দেখুন।',
+                )}
+          </div>
+        )}
 
         {feedback && (
           <div
@@ -1753,6 +2441,18 @@ export default function CommunityHost({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setSort('hot')}
+                      aria-pressed={sort === 'hot'}
+                      className={`min-h-11 rounded-full px-3 text-xs font-semibold ${FOCUS_RING} ${
+                        sort === 'hot'
+                          ? 'bg-night-850 text-mist-50'
+                          : 'text-mist-300 hover:text-mist-50'
+                      }`}
+                    >
+                      {tr('Hot', 'হট')}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setSort('top')}
                       aria-pressed={sort === 'top'}
                       className={`min-h-11 rounded-full px-3 text-xs font-semibold ${FOCUS_RING} ${
@@ -1766,7 +2466,19 @@ export default function CommunityHost({
                   </div>
                   <button
                     type="button"
-                    disabled={!canWrite}
+                    aria-pressed={savedOnly}
+                    onClick={() => setSavedOnly((v) => !v)}
+                    className={`min-h-11 rounded-full border px-3.5 text-xs font-semibold ${FOCUS_RING} ${
+                      savedOnly
+                        ? 'border-glow-400 bg-glow-500/15 text-glow-300'
+                        : 'border-night-700/70 bg-night-950 text-mist-300 hover:bg-night-850 hover:text-mist-50'
+                    }`}
+                  >
+                    {tr(`Saved (${savedPostIds.length})`, `সংরক্ষিত (${savedPostIds.length})`)}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canPostNow}
                     onClick={() => setComposerOpen((v) => !v)}
                     aria-expanded={composerOpen}
                     className={`min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
@@ -1895,6 +2607,43 @@ export default function CommunityHost({
                     className={`w-full rounded-xl border border-night-700/70 bg-night-950 px-3 py-2.5 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
                   />
                 </label>
+                <div className="rounded-2xl border border-night-700/70 bg-night-950/60 p-3.5">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-mist-100">
+                    <input
+                      type="checkbox"
+                      checked={postContentWarningOn}
+                      onChange={(e) => setPostContentWarningOn(e.target.checked)}
+                      className="h-5 w-5 shrink-0 accent-emerald-300"
+                    />
+                    <span>
+                      {tr(
+                        'Add a content warning (body stays blurred until each reader chooses to reveal it)',
+                        'কনটেন্ট সতর্কতা যোগ করুন (প্রতিটি পাঠক নিজে খুলতে না চাইলে মূল লেখা ঝাপসা থাকবে)',
+                      )}
+                    </span>
+                  </label>
+                  {postContentWarningOn && (
+                    <label className="mt-2 block text-sm">
+                      <span className="mb-1 block font-medium text-mist-100">
+                        {tr('Warning label', 'সতর্কতার লেবেল')}
+                      </span>
+                      <input
+                        type="text"
+                        value={postContentWarning}
+                        onChange={(e) => setPostContentWarning(e.target.value)}
+                        maxLength={80}
+                        placeholder={tr('e.g. Panic symptoms described', 'যেমন: প্যানিকের লক্ষণ বর্ণনা করা হয়েছে')}
+                        className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
+                      />
+                    </label>
+                  )}
+                </div>
+                <p className="text-xs leading-relaxed text-mist-300">
+                  {tr(
+                    'Your first post is reviewed by a moderator before it appears publicly. Crisis or medical content is always held for review first. There are no direct messages here — please keep support in public threads and never share phone numbers or emails.',
+                    'আপনার প্রথম পোস্টটি পাবলিক হওয়ার আগে একজন মডারেটর রিভিউ করবেন। সংকট বা চিকিৎসা সংক্রান্ত কনটেন্ট সবসময় আগে রিভিউর জন্য রাখা হয়। এখানে সরাসরি বার্তা (DM) নেই — সহায়তা পাবলিক থ্রেডেই রাখুন এবং ফোন নম্বর বা ইমেইল কখনো শেয়ার করবেন না।',
+                  )}
+                </p>
                 <SafetyPreviewBox check={postSafety} />
                 {postError && (
                   <p role="alert" className="text-sm font-medium text-rosesoft-300">
@@ -1916,7 +2665,7 @@ export default function CommunityHost({
                     type="submit"
                     className={`min-h-11 rounded-full bg-glow-400 px-5 text-sm font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
                   >
-                    {postSafety.autoHold
+                    {postSafety.autoHold || willPreModerate
                       ? tr('Submit for review', 'রিভিউর জন্য পাঠান')
                       : firestoreMode
                         ? tr('Publish', 'প্রকাশ করুন')
@@ -1929,7 +2678,12 @@ export default function CommunityHost({
             {visiblePosts.length === 0 ? (
               <div className="rounded-3xl border border-night-700/70 bg-night-900 p-8 text-center">
                 <p className="text-sm text-mist-300">
-                  {tr('No posts match this filter yet.', 'এই ফিল্টারে এখনো কোনো পোস্ট নেই।')}
+                  {savedOnly
+                    ? tr(
+                        'No saved posts yet. Tap Save on any post to keep it here.',
+                        'এখনো কোনো সংরক্ষিত পোস্ট নেই। যেকোনো পোস্টে সংরক্ষণ চাপলে এখানে থাকবে।',
+                      )
+                    : tr('No posts match this filter yet.', 'এই ফিল্টারে এখনো কোনো পোস্ট নেই।')}
                 </p>
                 {(searchQuery.trim() !== '' || topicFilter !== 'all') && (
                   <button
@@ -1966,31 +2720,58 @@ export default function CommunityHost({
                       topLevelComments.push(c);
                     }
                   }
+                  for (const list of byParent.values()) {
+                    list.sort((a, b) => a.createdAt - b.createdAt);
+                  }
                   const expanded = Boolean(expandedPostIds[post.id]);
-                  const canDelete = post.authorId === actorId || isAdmin;
+                  const canDelete = firestoreMode
+                            ? isMod
+                            : post.authorId === actorId || isAdmin;
+                  const isOwnPost = post.authorId === actorId;
+                  const crisisPost = isCrisisContent(post);
+                  const isSavedPost = savedPostIds.includes(post.id);
+                  const warningRevealed =
+                    !post.contentWarning ||
+                    isOwnPost ||
+                    isMod ||
+                    Boolean(revealedWarnings[post.id]);
+                  const isEditingThisPost = editingPost?.postId === post.id;
+                  const orderedTopLevel = sortCommentsBest(topLevelComments);
                   const topicMeta = TOPICS.find((t) => t.id === post.topic);
                   const commentDraft = commentDrafts[post.id] ?? '';
                   const commentSafety = assessCommunityText(commentDraft);
                   return (
                     <article
                       key={post.id}
-                      className="overflow-hidden rounded-3xl border border-night-700/70 bg-night-900 md:flex md:flex-row"
+                      id={`community-post-${post.id}`}
+                      className={`scroll-mt-24 overflow-hidden rounded-3xl border bg-night-900 md:flex md:flex-row ${
+                        highlightPostId === post.id
+                          ? 'border-glow-400/70 ring-2 ring-glow-400/40'
+                          : 'border-night-700/70'
+                      }`}
                     >
                       {/* Desktop left vertical vote rail / mobile compact top bar */}
                       <div className="flex items-center justify-between border-b border-night-700/70 bg-night-950/45 px-3 py-2 md:block md:border-b-0 md:bg-transparent md:p-0">
-                        <VoteControls
-                          layout="rail"
-                          votes={post.votes}
-                          upvotes={post.upvotes}
-                          downvotes={post.downvotes}
-                          score={post.score}
-                          userId={actorId}
-                          canVote={canVoteOnItem(post.authorId)}
-                          subjectLabel={tr('post', 'পোস্ট')}
-                          onVote={(val) =>
-                            void handleVote('post', post.id, post.id, val, post.votes[actorId])
-                          }
-                        />
+                        {crisisPost ? (
+                          <span className="inline-flex min-h-11 items-center rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-3 text-xs font-semibold text-rosesoft-300 md:m-3 md:text-center">
+                            {tr('Support, not votes', 'ভোট নয়, সহায়তা')}
+                          </span>
+                        ) : (
+                          <VoteControls
+                            layout="rail"
+                            votes={post.votes}
+                            upvotes={post.upvotes}
+                            downvotes={post.downvotes}
+                            score={post.score}
+                            userId={actorId}
+                            isAuthor={isOwnPost}
+                            canVote={canVoteOnItem(post.authorId)}
+                            subjectLabel={tr('post', 'পোস্ট')}
+                            onVote={(val) =>
+                              void handleVote('post', post.id, post.id, val, post.votes[actorId])
+                            }
+                          />
+                        )}
                         {topicMeta && (
                           <span
                             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold md:hidden ${topicMeta.flairClass}`}
@@ -2030,25 +2811,166 @@ export default function CommunityHost({
                             >
                               {post.status === 'pending'
                                 ? tr('Pending review', 'রিভিউয়ের অপেক্ষায়')
-                                : statusLabel(post.status, tr)}
+                                : post.status === 'crisis_hold'
+                                  ? tr('Held for safety review', 'নিরাপত্তা রিভিউর জন্য রাখা')
+                                  : statusLabel(post.status, tr)}
                             </span>
                           )}
-                          {post.locked && (
+                          {post.pinned && (
+                            <span className="rounded-full border border-glow-400/50 bg-glow-500/15 px-2.5 py-0.5 text-xs font-semibold text-glow-300">
+                              {tr('Pinned by moderators', 'মডারেটরদের পিন করা')}
+                            </span>
+                          )}
+                          {post.contentWarning && (
+                            <span className="rounded-full border border-rosesoft-300/50 bg-rosesoft-300/15 px-2.5 py-0.5 text-xs font-semibold text-rosesoft-300">
+                              {tr('Content warning', 'কনটেন্ট সতর্কতা')}: {post.contentWarning}
+                            </span>
+                          )}
+                          {isCommentsLocked(post) && (
                             <span className="rounded-full border border-night-700/70 bg-night-850 px-2.5 py-0.5 text-xs font-semibold text-mist-100">
-                              {tr('Locked', 'লক করা')}
+                              {tr('Comments locked', 'মন্তব্য লক করা')}
                             </span>
                           )}
                           <span className="text-xs tabular-nums text-mist-400">
                             {formatTime(post.createdAt, language)}
+                            {post.editedAt ? ` · ${tr('edited', 'সম্পাদিত')}` : ''}
                           </span>
                         </div>
 
+                        {isOwnPost && (
+                          <AuthorStateBanner
+                            status={post.status}
+                            safetyFlags={post.safetyFlags}
+                            reportCount={post.reportCount}
+                          />
+                        )}
                         <h3 className="font-display mt-3 break-words text-lg font-semibold leading-snug text-mist-50 sm:text-xl">
                           {post.title}
                         </h3>
-                        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100">
-                          {post.body}
-                        </p>
+                        {isEditingThisPost ? (
+                          <div className="mt-3 space-y-3">
+                            <label className="block text-sm">
+                              <span className="mb-1 block font-medium text-mist-100">
+                                {tr('Title', 'শিরোনাম')}
+                              </span>
+                              <input
+                                type="text"
+                                value={editingPost.title}
+                                maxLength={POST_TITLE_MAX}
+                                onChange={(e) =>
+                                  setEditingPost({ ...editingPost, title: e.target.value })
+                                }
+                                className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 ${FOCUS_RING}`}
+                              />
+                            </label>
+                            <label className="block text-sm">
+                              <span className="mb-1 block font-medium text-mist-100">
+                                {tr('Post details', 'পোস্টের বিস্তারিত')}
+                              </span>
+                              <textarea
+                                rows={4}
+                                value={editingPost.body}
+                                maxLength={POST_BODY_MAX}
+                                onChange={(e) =>
+                                  setEditingPost({ ...editingPost, body: e.target.value })
+                                }
+                                className={`w-full rounded-xl border border-night-700/70 bg-night-950 px-3 py-2.5 text-sm text-mist-50 ${FOCUS_RING}`}
+                              />
+                            </label>
+                            <label className="block text-sm">
+                              <span className="mb-1 block font-medium text-mist-100">
+                                {tr('Content warning label (empty = none)', 'কনটেন্ট সতর্কতার লেবেল (খালি = নেই)')}
+                              </span>
+                              <input
+                                type="text"
+                                value={editingPost.contentWarning}
+                                maxLength={80}
+                                onChange={(e) =>
+                                  setEditingPost({
+                                    ...editingPost,
+                                    contentWarning: e.target.value,
+                                  })
+                                }
+                                className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 ${FOCUS_RING}`}
+                              />
+                            </label>
+                            <SafetyPreviewBox
+                              check={assessCommunityText(
+                                `${editingPost.title}\n${editingPost.body}`,
+                              )}
+                            />
+                            {editError && (
+                              <p role="alert" className="text-sm font-medium text-rosesoft-300">
+                                {editError}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingPost(null)}
+                                className={`min-h-11 rounded-full border border-night-700/70 px-4 text-sm font-medium text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                              >
+                                {tr('Cancel', 'বাতিল')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleEditPostSave()}
+                                className={`min-h-11 rounded-full bg-glow-400 px-5 text-sm font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
+                              >
+                                {tr('Save edit', 'সম্পাদনা সংরক্ষণ করুন')}
+                              </button>
+                            </div>
+                          </div>
+                        ) : warningRevealed ? (
+                          <>
+                            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100">
+                              {post.body}
+                            </p>
+                            {post.contentWarning && !isOwnPost && !isMod && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedWarnings((prev) => ({
+                                    ...prev,
+                                    [post.id]: false,
+                                  }))
+                                }
+                                className={`mt-2 min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                              >
+                                {tr('Hide again', 'আবার লুকান')}
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <div className="mt-2 rounded-2xl border border-rosesoft-300/40 bg-night-950/60 p-3.5">
+                            <p
+                              aria-hidden
+                              className="select-none whitespace-pre-wrap break-words text-sm leading-relaxed text-mist-100 blur-sm"
+                            >
+                              {post.body}
+                            </p>
+                            <p className="mt-2 text-sm text-mist-100">
+                              {tr('Content warning:', 'কনটেন্ট সতর্কতা:')}{' '}
+                              {post.contentWarning}.{' '}
+                              {tr(
+                                'Read it only when you feel ready.',
+                                'আপনি প্রস্তুত বোধ করলেই কেবল পড়ুন।',
+                              )}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedWarnings((prev) => ({
+                                  ...prev,
+                                  [post.id]: true,
+                                }))
+                              }
+                              className={`mt-2 min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 ${FOCUS_RING}`}
+                            >
+                              {tr('Reveal post', 'পোস্টটি দেখুন')}
+                            </button>
+                          </div>
+                        )}
 
                         {post.safetyFlags.length > 0 && (isMod || post.authorId === actorId) && (
                           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -2095,6 +3017,48 @@ export default function CommunityHost({
                           >
                             {tr('Report', 'রিপোর্ট')}
                           </button>
+                          <button
+                            type="button"
+                            aria-pressed={isSavedPost}
+                            onClick={() => void handleSaveToggle(post)}
+                            className={`min-h-11 rounded-full border px-3.5 text-xs font-semibold ${FOCUS_RING} ${
+                              isSavedPost
+                                ? 'border-glow-400 bg-glow-500/15 text-glow-300'
+                                : 'border-night-700/70 text-mist-100 hover:bg-night-850'
+                            }`}
+                          >
+                            {isSavedPost ? tr('Saved', 'সংরক্ষিত') : tr('Save', 'সংরক্ষণ')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleSharePost(post)}
+                            className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                          >
+                            {tr('Copy link', 'লিংক কপি করুন')}
+                          </button>
+                          {isOwnPost && post.status !== 'removed' && (
+                            <button
+                              type="button"
+                              aria-expanded={isEditingThisPost}
+                              onClick={() => {
+                                setEditError('');
+                                setEditingPost(
+                                  isEditingThisPost
+                                    ? null
+                                    : {
+                                        postId: post.id,
+                                        title: post.title,
+                                        body: post.body,
+                                        topic: post.topic,
+                                        contentWarning: post.contentWarning ?? '',
+                                      },
+                                );
+                              }}
+                              className={`min-h-11 rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                            >
+                              {tr('Edit', 'সম্পাদনা')}
+                            </button>
+                          )}
                           {canDelete && (
                             <button
                               type="button"
@@ -2103,8 +3067,8 @@ export default function CommunityHost({
                                   title: tr('Delete post?', 'পোস্ট মুছে ফেলবেন?'),
                                   body: firestoreMode
                                     ? tr(
-                                        'This removes the post for everyone. Existing comments stay in the moderation record.',
-                                        'এটি সবার জন্য পোস্টটি মুছে ফেলবে। বিদ্যমান মন্তব্য মডারেশন রেকর্ডে থাকবে।',
+                                        'This permanently removes the post for everyone and records the deletion in the moderation log. Existing comments stay in the moderation record.',
+                                        'এটি সবার জন্য পোস্টটি স্থায়ীভাবে মুছে ফেলবে এবং মডারেশন লগে রেকর্ড রাখবে। বিদ্যমান মন্তব্য মডারেশন রেকর্ডে থাকবে।',
                                       )
                                     : tr(
                                         'This removes the post and its comments from this device prototype.',
@@ -2125,7 +3089,7 @@ export default function CommunityHost({
                           <div className="mt-4 space-y-3 border-t border-night-700/70 pt-4">
                             {topLevelComments.length > 0 ? (
                               <ul className="space-y-3">
-                                {topLevelComments.map((c) => renderComment(post, c, byParent, 0))}
+                                {orderedTopLevel.map((c) => renderComment(post, c, byParent, 0))}
                               </ul>
                             ) : (
                               <p className="text-sm text-mist-300">
@@ -2133,12 +3097,27 @@ export default function CommunityHost({
                               </p>
                             )}
 
-                            {post.locked || post.status !== 'approved' ? (
+                            {isCommentsLocked(post) || post.status !== 'approved' || !canPostNow ? (
                               <p className="rounded-2xl border border-night-700/70 bg-night-950/60 px-3.5 py-2.5 text-sm text-mist-300">
-                                {tr(
-                                  'Comments are closed for this post.',
-                                  'এই পোস্টে মন্তব্য বন্ধ রাখা হয়েছে।',
-                                )}
+                                {restriction
+                                  ? tr(
+                                      'Your account is restricted, so commenting is unavailable.',
+                                      'আপনার অ্যাকাউন্টে সীমাবদ্ধতা আছে, তাই মন্তব্য করা যাচ্ছে না।',
+                                    )
+                                  : postingPaused && !isMod
+                                    ? tr(
+                                        'Posting is paused by the moderators right now.',
+                                        'মডারেটররা এখন পোস্ট করা সাময়িকভাবে বন্ধ রেখেছেন।',
+                                      )
+                                    : post.status !== 'approved'
+                                      ? tr(
+                                          'Comments open after this post is approved.',
+                                          'পোস্টটি অনুমোদিত হলে মন্তব্য চালু হবে।',
+                                        )
+                                      : tr(
+                                          'Comments are locked for this post.',
+                                          'এই পোস্টে মন্তব্য লক করা আছে।',
+                                        )}
                               </p>
                             ) : (
                               <div className="space-y-2">
@@ -2169,7 +3148,7 @@ export default function CommunityHost({
                                 <div className="flex justify-end">
                                   <button
                                     type="button"
-                                    disabled={!canWrite}
+                                    disabled={!canPostNow}
                                     onClick={() => void handleAddComment(post)}
                                     className={`min-h-11 rounded-full bg-glow-400 px-4 text-xs font-semibold text-on-accent hover:bg-glow-300 disabled:opacity-45 ${FOCUS_RING}`}
                                   >
@@ -2316,7 +3295,7 @@ export default function CommunityHost({
                         >
                           {statusLabel(post.status, tr)}
                         </span>
-                        {post.locked && (
+                        {isCommentsLocked(post) && (
                           <span className="rounded-full border border-night-700/70 bg-night-850 px-2.5 py-0.5 text-xs font-semibold text-mist-100">
                             {tr('locked', 'লক করা')}
                           </span>
@@ -2379,12 +3358,26 @@ export default function CommunityHost({
                                 'post',
                                 post.id,
                                 post.id,
-                                post.locked ? 'unlock' : 'lock',
+                                isCommentsLocked(post) ? 'unlock' : 'lock',
                               )
                             }
                             className={`min-h-11 rounded-full border border-night-700/70 bg-night-900 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
                           >
-                            {post.locked ? tr('Unlock', 'আনলক') : tr('Lock', 'লক')}
+                            {isCommentsLocked(post) ? tr('Unlock', 'আনলক') : tr('Lock', 'লক')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleModAction(
+                                'post',
+                                post.id,
+                                post.id,
+                                post.pinned ? 'unpin' : 'pin',
+                              )
+                            }
+                            className={`min-h-11 rounded-full border border-night-700/70 bg-night-900 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                          >
+                            {post.pinned ? tr('Unpin', 'পিন সরান') : tr('Pin', 'পিন করুন')}
                           </button>
                         </div>
                       )}
@@ -2790,6 +3783,12 @@ export default function CommunityHost({
           onClose={() => setReportTarget(null)}
           onSubmit={(reason, note) => {
             void (async () => {
+              const reportCooldown = localCooldownLeft('report');
+              if (reportCooldown > 0) {
+                setReportTarget(null);
+                setFeedback(cooldownMessage(reportCooldown));
+                return;
+              }
               try {
                 if (firestoreMode) {
                   const res = await remote.actions.report(
@@ -2821,6 +3820,7 @@ export default function CommunityHost({
                   reason,
                   note,
                 });
+                lastWriteRef.current.report = Date.now();
                 updateLocalState(res.state);
                 setReportTarget(null);
                 setFeedback(
@@ -2829,10 +3829,15 @@ export default function CommunityHost({
                         'You already have an open report for this item.',
                         'এই আইটেমটির জন্য আপনার একটি খোলা রিপোর্ট আগে থেকেই আছে।',
                       )
-                    : tr(
-                        'Report submitted to the local Moderation queue.',
-                        'রিপোর্টটি লোকাল মডারেশন কিউতে পাঠানো হয়েছে।',
-                      ),
+                    : res.autoHidden
+                      ? tr(
+                          'Report submitted. Enough members reported this, so it is now hidden pending moderator review.',
+                          'রিপোর্ট পাঠানো হয়েছে। যথেষ্ট সদস্য রিপোর্ট করায় মডারেটর রিভিউ পর্যন্ত এটি এখন লুকানো আছে।',
+                        )
+                      : tr(
+                          'Report submitted to the local Moderation queue.',
+                          'রিপোর্টটি লোকাল মডারেশন কিউতে পাঠানো হয়েছে।',
+                        ),
                 );
               } catch (err) {
                 setReportTarget(null);

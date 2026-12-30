@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { User } from 'firebase/auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminConsole from './AdminConsole';
+import { createLocalDemoModerationAdapter } from '../lib/moderation';
 import { useAuth } from '../context/AuthContext';
 import {
   computeAdminOverview,
@@ -496,7 +497,7 @@ describe('AdminConsole UI & security gate', () => {
 
     // Audit log tab
     fireEvent.click(screen.getByRole('tab', { name: /Audit log/i }));
-    expect(await screen.findByText('content.update')).toBeInTheDocument();
+    expect((await screen.findAllByText('content.update')).length).toBeGreaterThan(0);
     expect(screen.getByText('Old body')).toBeInTheDocument();
 
     // Version history rollback
@@ -898,5 +899,143 @@ describe('AdminConsole UI & security gate', () => {
       screen.getByText(/মডারেটররা মডারেটর পরিচালনা করতে পারেন না/),
     ).toBeInTheDocument();
   });
+});
 
+describe('Community moderation expansion (slice B)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.removeItem('psw_language');
+    vi.mocked(resolveAdminRole).mockImplementation(async (user) =>
+      isAuthorizedAdmin(user) ? 'admin' : 'none',
+    );
+    vi.mocked(listModerators).mockResolvedValue([]);
+    vi.mocked(listAdminUsers).mockResolvedValue([SARA_ENTRY]);
+    vi.mocked(listSiteContent).mockResolvedValue([]);
+    vi.mocked(listAuditLog).mockResolvedValue([]);
+    vi.mocked(listDirectoryReviews).mockResolvedValue([]);
+  });
+
+  function seededAdapter() {
+    return createLocalDemoModerationAdapter({
+      posts: [
+        {
+          id: 'p1', authorId: 'u1', authorHandle: 'Peer One', authorRole: 'member',
+          topic: 'coping', title: 'Crisis post', body: 'I feel unsafe tonight',
+          status: 'pending', locked: false, safetyFlags: ['crisis'], votes: {},
+          comments: [], createdAt: 1_700_000_000_000,
+        },
+      ],
+      comments: [
+        {
+          id: 'c1', postId: 'p1', authorId: 'u2', authorHandle: 'Peer Two',
+          authorRole: 'member', body: 'pending comment body', status: 'pending',
+          safetyFlags: [], votes: {}, createdAt: 1_700_000_100_000,
+        },
+      ],
+      reports: [
+        {
+          id: 'r1', targetType: 'comment', targetId: 'c1', postId: 'p1',
+          reporterId: 'u9', reason: 'harassment', note: 'mean words',
+          status: 'open', createdAt: 1_700_000_200_000,
+        },
+      ],
+      badgeRequests: [
+        {
+          id: 'br1', uid: 'doc1', displayName: 'Dr A', specialty: 'Psychiatry',
+          registryLabel: 'BMDC', note: '', status: 'pending', decisionReason: '',
+          createdAt: 1_700_000_000_000, decidedAt: 0, decidedBy: '',
+        },
+      ],
+      appeals: [
+        {
+          id: 'ap1', uid: 'u5', handle: 'Peer Five', sanctionId: '',
+          message: 'please review my timeout', status: 'pending',
+          decisionReason: '', createdAt: 1_700_000_000_000, decidedAt: 0, decidedBy: '',
+        },
+      ],
+    });
+  }
+
+  it('moderator: queue incl. comments + crisis template, no admin-only controls', async () => {
+    vi.mocked(resolveAdminRole).mockResolvedValue('moderator');
+    vi.mocked(useAuth).mockReturnValue(makeAuth(MODERATOR_USER));
+    const adapter = seededAdapter();
+    render(<AdminConsole onExit={() => {}} moderationAdapter={adapter} />);
+    expect(await screen.findByRole('heading', { name: 'Admin Console' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Community admin/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/preview role|switch role|demo role/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Community queue/i }));
+    expect(await screen.findByText('Crisis post')).toBeInTheDocument();
+    expect(screen.getByText('pending comment body')).toBeInTheDocument();
+    expect(screen.getByText(/09612-119911/)).toBeInTheDocument();
+    expect(screen.getByText(/1 distinct reporters/)).toBeInTheDocument();
+    expect(screen.queryByText('Community settings')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mute \/ timeout \/ ban/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Grant badge' })).not.toBeInTheDocument();
+
+    const approveButtons = screen.getAllByRole('button', { name: 'Approve' });
+    fireEvent.click(approveButtons[approveButtons.length - 1]);
+    expect(await screen.findByText(/Done\. The action was logged\./)).toBeInTheDocument();
+    await waitFor(async () => {
+      const logs = await adapter.listDemoLogs();
+      expect(logs.some((l) => l.action === 'approve' && l.targetType === 'comment')).toBe(true);
+    });
+  });
+
+  it('admin: settings, badge queue, ban and appeal review', async () => {
+    vi.mocked(useAuth).mockReturnValue(makeAuth(AUTHORIZED_ADMIN_USER));
+    const adapter = seededAdapter();
+    render(<AdminConsole onExit={() => {}} moderationAdapter={adapter} />);
+    expect(await screen.findByRole('heading', { name: 'Admin Console' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Community admin/i }));
+    expect(await screen.findByText('Community settings')).toBeInTheDocument();
+    expect(screen.getAllByText(/local demo — not live for members yet/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByLabelText(/Pause posting now/));
+    expect(screen.getByLabelText(/Pause posting now/)).toBeChecked();
+    fireEvent.change(screen.getByLabelText('Auto-hide threshold'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save community settings' }));
+    expect(await screen.findByText('Settings saved and logged.')).toBeInTheDocument();
+    await waitFor(async () => {
+      const settings = await adapter.loadSettings();
+      expect(settings.postingPaused).toBe(true);
+      expect(settings.autoHideThreshold).toBe(4);
+      expect(settings.crisisHold).toBe(true);
+    });
+
+    fireEvent.change(screen.getByLabelText('Badge decision reason br1'), {
+      target: { value: 'registry not verified' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reject request' }));
+    expect(await screen.findByText('Request rejected and logged.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Sanction member uid'), { target: { value: 'u5' } });
+    fireEvent.change(screen.getByLabelText('Sanction reason'), { target: { value: 'repeated harassment' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply sanction' }));
+    expect(await screen.findByText('Sanction applied and logged.')).toBeInTheDocument();
+    await waitFor(async () => expect(await adapter.listSanctions()).toHaveLength(1));
+
+    fireEvent.change(screen.getByLabelText('Appeal decision reason ap1'), {
+      target: { value: 'first offence, warning given' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Overturn + lift' }));
+    expect(await screen.findByText(/Appeal overturned/)).toBeInTheDocument();
+  });
+
+  it('unverified / non-member session gets no community tabs', async () => {
+    vi.mocked(resolveAdminRole).mockResolvedValue('none');
+    vi.mocked(useAuth).mockReturnValue(
+      makeAuth({
+        uid: 'stranger',
+        email: 'mod@example.com',
+        emailVerified: false,
+        providerData: [{ providerId: 'password', uid: 'mod@example.com' }],
+      } as unknown as User),
+    );
+    render(<AdminConsole onExit={() => {}} moderationAdapter={seededAdapter()} />);
+    expect(await screen.findByText(/Access denied for current session/i)).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Community queue/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Community admin/i })).not.toBeInTheDocument();
+  });
 });
