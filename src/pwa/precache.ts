@@ -225,6 +225,13 @@ export function buildServiceWorkerSource(assets: string[]): string {
     // deletes psw-shell-*). Bounded FIFO so it cannot grow without limit.",
     "const AUDIO_CACHE = 'psw-audio-v1';",
     "const AUDIO_CACHE_LIMIT = 80;",
+    // Learn offline packs (#486): populated ONLY by the explicit
+    // per-book download in Learn. Served cache-first before the
+    // runtime audio cache so a downloaded book plays in airplane
+    // mode and the 80-entry runtime FIFO can never evict it.
+    // Activate drops older psw-learn-* versions (stale audio after
+    // regeneration) and any leftover staging cache.
+    "const LEARN_CACHE = 'psw-learn-v1';",
     // Report fonts (public/fonts/*.ttf, ~405 kB for both weights) are
     // runtime-cached cache-first after the report is first opened
     // online, never precached: precaching them would nearly double
@@ -487,7 +494,8 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '      .then((keys) => Promise.all(',
     '        keys.filter((k) =>',
     '          (k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME) ||',
-    "          (k.startsWith('psw-companion-') && k !== COMPANION_CACHE))",
+    "          (k.startsWith('psw-companion-') && k !== COMPANION_CACHE) ||",
+    "          (k.startsWith('psw-learn-') && k !== LEARN_CACHE))",
     '          .map((k) => caches.delete(k))))',
     '      .then(() => self.clients.claim()),',
     '  );',
@@ -547,7 +555,21 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  // never any user data — these are public same-origin .mp3.b64 files.',
     "  if (/^\\/audio\\//.test(url.pathname) && /\\.mp3(\\.b64)?$/.test(url.pathname)) {",
     '    event.respondWith(',
-    '      caches.open(AUDIO_CACHE).then(async (cache) => {',
+    '      (async () => {',
+    '        // Downloaded Learn pack first (#486): explicit-download',
+    '        // audio must play offline even if the runtime FIFO evicted',
+    '        // its copy. A zero-byte pack entry is evicted, never served.',
+    '        const learnCache = await caches.open(LEARN_CACHE);',
+    '        let packHit = await learnCache.match(request, { ignoreSearch: true, ignoreVary: true });',
+    '        if (packHit && packHit.clone().blob && !(await packHit.clone().blob()).size) {',
+    '          await learnCache.delete(request, { ignoreSearch: true });',
+    '          packHit = undefined;',
+    '        }',
+    '        if (packHit) {',
+    "          const range = request.headers.get('range');",
+    '          return range ? rangeResponse(packHit, range) : packHit;',
+    '        }',
+    '        const cache = await caches.open(AUDIO_CACHE);',
     '        const cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
     '        if (cached) {',
     "          const range = request.headers.get('range');",
@@ -570,7 +592,7 @@ export function buildServiceWorkerSource(assets: string[]): string {
     "          return new Response('Audio is not available offline yet. Play it once while online and it will be saved on this device.',",
     "            { status: 503, headers: { 'Content-Type': 'text/plain' } });",
     '        }',
-    '      }),',
+    '      })(),',
     '    );',
     '    return;',
     '  }',
