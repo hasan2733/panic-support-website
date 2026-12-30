@@ -64,3 +64,13 @@ describe('live eval thresholds', () => {
     expect(verdict.hardPass).toBe(true);
   });
 });
+
+import { unsupportedNumbers } from './scoring';
+
+describe('unsupportedNumbers percentages', () => {
+  it('flags single-digit and decimal percentages', () => {
+    expect(unsupportedNumbers('It helps 5% of people.')).toContain('5%');
+    expect(unsupportedNumbers('About 2.5% improve.')).toContain('2.5%');
+    expect(unsupportedNumbers('Call 999 first.')).toEqual([]);
+  });
+});
