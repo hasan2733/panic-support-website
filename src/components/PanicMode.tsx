@@ -21,6 +21,10 @@ import WakeLockToggle from './WakeLockToggle';
 // Optional post-exercise rating, lazy so the panic chunk stays
 // within budget; it only loads after an exercise completes.
 const PanicCopingCapture = lazy(() => import('./PanicCopingCapture'));
+// Voice-first guidance (F10) + optional local tool feedback (F34):
+// lazy so the panic chunk stays within budget.
+const VoiceGuide = lazy(() => import('./VoiceGuide'));
+const ToolFeedback = lazy(() => import('./ToolFeedback'));
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
 import { Card, CompanionEntryButton, DEFAULT_CARD_STEPS_BN, Field, GhostButton, PrimaryButton } from './ui';
@@ -421,6 +425,23 @@ export default function PanicMode({
     canUseLocalPersonalData && setup.preferNonBreathing ? 'non-breathe' : 'all',
   );
   const [groundingMode, setGroundingMode] = useState<'pace' | 'timed'>('pace');
+  // F32: private on-device open count for the focused calm tool.
+  // Never while PIN-locked/verify-email: that would write into the
+  // account scope from a locked phone.
+  useEffect(() => {
+    if (!canUseLocalPersonalData) return;
+    const tool =
+      focusTool === 'breathe'
+        ? 'breathing'
+        : focusTool === 'ground'
+          ? 'grounding'
+          : focusTool === 'games'
+            ? 'games'
+            : null;
+    if (tool) {
+      void import('../lib/feedback').then((m) => m.recordToolUse(tool));
+    }
+  }, [focusTool, canUseLocalPersonalData]);
   const [oneHand, setOneHand] = useState(false);
   // One opt-in "Keep screen on" switch for the whole calm space
   // (#507): off by default, held only while Panic Mode is open, so
@@ -964,6 +985,14 @@ export default function PanicMode({
           )}
 
           {focusTool === 'all' && (
+            <div className="lg:col-span-2">
+              <Suspense fallback={null}>
+                <VoiceGuide />
+              </Suspense>
+            </div>
+          )}
+
+          {focusTool === 'all' && (
             <>
               <Card className="border-glow-400/20">
                 <div className="mb-3 flex items-center justify-between">
@@ -1033,6 +1062,26 @@ export default function PanicMode({
             </>
           )}
         </div>
+
+        {/* F34: optional, local-only helpful mark after a calm tool.
+            Hidden while PIN-locked (no account-scope writes). */}
+        {canUseLocalPersonalData &&
+          (focusTool === 'breathe' ||
+            focusTool === 'ground' ||
+            focusTool === 'games') && (
+            <Suspense fallback={null}>
+              <ToolFeedback
+                key={focusTool}
+                tool={
+                  focusTool === 'breathe'
+                    ? 'breathing'
+                    : focusTool === 'ground'
+                      ? 'grounding'
+                      : 'games'
+                }
+              />
+            </Suspense>
+          )}
 
         {guest && (
           <p className="mt-4 text-center text-xs leading-relaxed text-mist-600">

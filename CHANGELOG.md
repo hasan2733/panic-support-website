@@ -8,6 +8,22 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2026-12-30: Accessibility profiles, voice guidance, and local tool
+  feedback (#375, blueprint F12/F10/F34/F32). Settings gains one
+  Accessibility profile entry (Standard / Low stimulation / Large
+  text / High contrast / Screen-reader friendly, plus a custom mix)
+  that writes the existing calm-plan sensory profile — one encrypted,
+  device-local profile, no competing settings, and no profile
+  disables 999 or Panic Mode. Panic Mode gains fixed, reviewed
+  voice guidance (grounding / breathing / quiet pause) read by the
+  device voice only after tapping Listen, with the full transcript
+  on screen and honest Bangla-voice fallback copy (bn-BD). Optional
+  "Was this helpful?" marks and on-device tool-open counts stay
+  encrypted on this device, appear only in the private Settings
+  insights card, and are never sent anywhere or shown to admins or
+  moderators; the sharing-consent switch defaults off and nothing is
+  sent today. EN/BN (আপনি) throughout; free/device features only.
+
 - 2026-12-29: Chat Stop button, honest history-cap notice, and deferred
   service-worker registration (#514, #518, #519). While a cloud chat
   reply is in flight, a labelled Stop button replaces the disabled Send

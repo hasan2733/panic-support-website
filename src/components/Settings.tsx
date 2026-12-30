@@ -77,6 +77,8 @@ import LanguageSettings from './LanguageSettings';
 import { requestOnboardingReplay } from '../lib/onboarding';
 import { DataSaverSettings } from './DataSaver';
 import PinLockSettings from './PinLockSettings';
+import AccessibilitySettings from './AccessibilitySettings';
+import LocalInsights from './LocalInsights';
 import EmergencyContacts from './EmergencyContacts';
 const ClinicianSharePanel = lazy(() => import('./ClinicianSharePanel'));
 const E2eeSettings = lazy(() => import('./E2eeSettings'));
@@ -155,6 +157,7 @@ const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
   routineItems: ['routine items', 'রুটিন তালিকা'],
   routineLog: ['routine log', 'রুটিন লগ'],
   copingFeedback: ['coping ratings', 'কোপিং রেটিং'],
+  toolFeedback: ['tool feedback', 'টুল মতামত'],
   toolbox: ['toolbox', 'টুলবক্স'],
   faithChoice: ['faith choice', 'বিশ্বাসের পছন্দ'],
   companionChoice: ['companion choice', 'সঙ্গীর পছন্দ'],
@@ -1945,6 +1948,10 @@ export default function Settings({
             </fieldset>
           </Card>
 
+          {/* Accessibility profiles (F12, #375): the one Settings
+              entry; writes the calm-plan sensory profile. */}
+          <AccessibilitySettings />
+
           {/* Language (#78): English / Bangla core UI */}
           <LanguageSettings />
 
@@ -2097,6 +2104,10 @@ export default function Settings({
           />
           {/* PIN lock (#80): optional, device-local, off by default */}
           <PinLockSettings />
+
+          {/* F32/F34 (#375): private on-device insights + feedback
+              sharing consent (nothing is sent today). */}
+          <LocalInsights />
 
           {/* E2EE cloud sync (#331 phase 1 pilot): opt-in only */}
           <Suspense fallback={null}>

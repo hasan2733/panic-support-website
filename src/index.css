@@ -1854,6 +1854,82 @@ html[data-page-hidden='true'] .ambient-breathing {
    decorative gradients and prints dark text on white. The report
    view keeps its own print rules (report.css), so the colour
    overrides skip pages that contain a report. */
+
+/* Accessibility profiles (blueprint F12). Driven by data attributes
+   set by AccessibilityProfileApplier from the calm-plan sensory
+   profile; presets and custom switches share these. */
+
+/* Reduce motion by choice, same effect as the OS setting. */
+html[data-motion="reduced"] {
+  scroll-behavior: auto;
+}
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Low stimulation / low density: no ambient decoration, roomier cards,
+   calmer shadows. Essential controls are never hidden. */
+html[data-density="low"] {
+  --ambient-a: transparent;
+  --ambient-b: transparent;
+  --card-shadow: none;
+  --dock-shadow: none;
+}
+html[data-density="low"] .card-surface {
+  padding: 1.5rem;
+}
+html[data-density="low"] .breathing-halo,
+html[data-density="low"] .about-orb {
+  display: none;
+}
+
+/* High contrast: strengthen muted text and borders on every theme.
+   Light themes darken, dark themes lighten. Status is never carried
+   by colour alone anywhere in the app; this only raises legibility. */
+html[data-contrast="high"] {
+  --color-mist-300: #2e4034;
+  --color-mist-400: #2e4034;
+  --color-mist-500: #33463a;
+  --color-mist-600: #33463a;
+  --color-muted-foreground: #33463a;
+  --color-night-600: #5f7a68;
+  --color-night-700: #7d9887;
+  --card-border: rgba(29, 43, 36, 0.45);
+}
+html[data-contrast="high"][data-theme="night"],
+html[data-contrast="high"][data-theme="midnight"] {
+  --color-mist-300: #e6f0e8;
+  --color-mist-400: #d8e6db;
+  --color-mist-500: #c9dbce;
+  --color-mist-600: #bcd2c1;
+  --color-muted-foreground: #c9dbce;
+  --color-night-600: #7d9887;
+  --color-night-700: #5f7a68;
+  --card-border: rgba(230, 240, 232, 0.4);
+}
+html[data-contrast="high"] :focus-visible {
+  outline-width: 3px;
+}
+
+/* Screen-reader-friendly: unmistakable focus, underlined links,
+   48px minimum targets. */
+html[data-sr-friendly="true"] :focus-visible {
+  outline: 3px solid var(--color-glow-400);
+  outline-offset: 3px;
+}
+html[data-sr-friendly="true"] a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+html[data-sr-friendly="true"] button,
+html[data-sr-friendly="true"] a[href^="tel:"] {
+  min-height: 3rem;
+}
+
 @media print {
   /* #188: sticky AppHeader (<header>) and AppFooter (<footer>) are
      screen chrome — never print them. */
