@@ -1,11 +1,16 @@
 # Offline Bangla voice navigation — feasibility and support matrix (#455)
 
-Status: **spike, not a shipped feature.** The fixed command grammar, safety
-decision rules and on-device support probe are implemented and unit-tested in
-`src/lib/voiceNavigation.ts`. No microphone UI is wired up, and nothing in
-the app claims offline voice navigation works today. This document records
-why, what would have to be true to ship it honestly, and the exact decision
-that remains.
+Status: **opt-in UI wired, probe-gated; not a general offline claim.** The
+fixed command grammar, safety decision rules and on-device support probe
+live in `src/lib/voiceNavigation.ts`; `src/components/VoiceNav.tsx` adds a
+Settings opt-in (default OFF, device-local `psw_voice_nav`). The mic starts
+only on an explicit tap and recognition runs only where
+`processLocally: true` reports `available` for the UI language; everywhere
+else the UI shows the honest EN/BN unavailable note with tap alternatives.
+No cloud fallback, no bundled/downloaded model in this step. Whether a
+Bangla (`bn-BD`) on-device pack is actually offered on real Chrome/Edge/
+Firefox desktop machines remains **unverified** and is a device-QA item —
+until then, do not claim offline Bangla voice navigation works for users.
 
 Crisis facts, as everywhere: in immediate danger call **999** first. Kaan
 Pete Roi 09612-119911 is open daily 3pm–3am (not 24/7; a normal call charge
@@ -76,6 +81,13 @@ transcribe in Bengali script — the grammar therefore accepts all three
 forms) before any claim is made.
 
 ## What is implemented now
+
+UI (`src/components/VoiceNav.tsx`, tests `VoiceNav.test.tsx`): in-flow bar
+rendered only when opted in; explicit mic tap; visible listening state
+(`aria-live`); downloadable pack installs only from its own button;
+crisis-leave confirmation; emergency/helpline show the 999 screen and
+never auto-dial; tap alternatives for all six targets; transcripts are
+component state only, never stored or sent.
 
 `src/lib/voiceNavigation.ts` (unit tests in
 `src/lib/voiceNavigation.test.ts`):

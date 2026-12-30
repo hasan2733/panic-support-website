@@ -827,6 +827,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // #455 offline voice navigation opt-in: device-only preference.
+    // No audio or transcript is ever stored.
+    id: 'voiceNav',
+    kind: 'device-only',
+    key: () => 'psw_voice_nav',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',

@@ -140,15 +140,61 @@ describe('CompanionPrototype panel', () => {
         /not a real person, counsellor, psychologist, or emergency service/,
       ),
     ).toBeInTheDocument();
-    const joya = screen.getByRole('radio', { name: 'Sit with Joya' });
-    const joy = screen.getByRole('radio', { name: 'Sit with Joy' });
+    const joya = screen.getByRole('radio', { name: /Sit with Joya, an original AI companion/ });
+    const joy = screen.getByRole('radio', { name: /Sit with Joy, an original AI companion/ });
     expect(joya.getAttribute('aria-checked')).toBe('false');
     expect(joy.getAttribute('aria-checked')).toBe('false');
+    // #566: portrait identity in the radio name (img itself is
+    // decorative inside the labelled control), tagline described
+    // after it, no real-person/counsellor wording, no caption repeat.
+    for (const [radio, tagline] of [
+      [joya, 'A calm, warm presence to sit with'],
+      [joy, 'A steady, gentle friend beside you'],
+    ] as const) {
+      expect(radio.getAttribute('aria-label')).toContain(
+        'illustrated portrait, not a real person',
+      );
+      expect(radio.getAttribute('aria-label')).not.toMatch(
+        /counsellor|counselor|therapist/i,
+      );
+      expect(radio.getAttribute('aria-label')).not.toContain(tagline);
+      const descId = radio.getAttribute('aria-describedby');
+      expect(descId).toBeTruthy();
+      expect(document.getElementById(descId!)?.textContent).toBe(tagline);
+      expect(radio.querySelector('img')?.getAttribute('alt')).toBe('');
+    }
+    // Screen-reader order at 360px: crisis pills before the chooser.
+    const pills = screen.getByRole('link', { name: /Call 999 now/ });
+    expect(
+      pills.compareDocumentPosition(joya) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Choose one to continue' }),
     ).toBeDisabled();
     expect(screen.queryByRole('log')).toBeNull();
     // Exactly one visible tel:999.
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+
+  it('chooser + panel portrait alt in Bangla আপনি register (#566)', () => {
+    localStorage.setItem('psw_language', 'bn');
+    renderPanel();
+    const joya = screen.getByRole('radio', {
+      name: /জয়া-এর সঙ্গে বসুন — মূল এআই সঙ্গীর আঁকা ছবি, প্রকৃত মানুষ নন/,
+    });
+    expect(
+      document.getElementById(
+        joya.getAttribute('aria-describedby')!,
+      )?.textContent,
+    ).toBe('শান্ত, উষ্ণ একটা সঙ্গ');
+    fireEvent.click(joya);
+    fireEvent.click(screen.getByRole('button', { name: 'এগিয়ে যান' }));
+    expect(
+      screen.getByRole('img', {
+        name: /জয়া — মূল এআই সঙ্গীর আঁকা ছবি, প্রকৃত মানুষ নন/,
+      }),
+    ).toBeInTheDocument();
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
   });
 
@@ -187,8 +233,8 @@ describe('CompanionPrototype panel', () => {
 
   it('choosing Joy persists locally and opens the panel with chat', () => {
     renderPanel();
-    fireEvent.click(screen.getByRole('radio', { name: 'Sit with Joy' }));
-    expect(screen.getByRole('radio', { name: 'Sit with Joy' })).toHaveAttribute(
+    fireEvent.click(screen.getByRole('radio', { name: /Sit with Joy, an original AI companion/ }));
+    expect(screen.getByRole('radio', { name: /Sit with Joy, an original AI companion/ })).toHaveAttribute(
       'aria-checked',
       'true',
     );
@@ -196,7 +242,7 @@ describe('CompanionPrototype panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(localStorage.getItem('psw_companion_choice')).toBe('joy');
     expect(
-      screen.getByRole('img', { name: /Joy, AI companion portrait/ }),
+      screen.getByRole('img', { name: /Illustrated portrait of Joy, an original AI companion — not a real person/ }),
     ).toBeInTheDocument();
     expect(screen.getByRole('log')).toBeInTheDocument();
     expect(screen.getAllByText(/Hi, I'm Joy/).length).toBeGreaterThan(0);
@@ -211,7 +257,7 @@ describe('CompanionPrototype panel', () => {
     renderPanel();
     // Chooser, nothing pre-selected, nothing persisted.
     expect(
-      screen.getByRole('radio', { name: 'Sit with Joya' }),
+      screen.getByRole('radio', { name: /Sit with Joya, an original AI companion/ }),
     ).toHaveAttribute('aria-checked', 'false');
     expect(localStorage.getItem('psw_companion_choice')).toBeNull();
   });

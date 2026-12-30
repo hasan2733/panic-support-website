@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
-import { importUserDataV2 } from '../lib/db';
+import { addItem, importUserDataV2 } from '../lib/db';
 import {
   readJournalDraftAsync,
   writeJournalDraft,
@@ -53,6 +53,7 @@ export default function ShareImportStaging() {
   const [message, setMessage] = useState('');
   const [fileError, setFileError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [destination, setDestination] = useState<'journal' | 'quick'>('journal');
   const handledRef = useRef(false);
 
   useEffect(() => {
@@ -101,10 +102,34 @@ export default function ShareImportStaging() {
     clearShareParams();
   };
 
-  const saveShareToJournal = async () => {
+  const saveShare = async () => {
     if (!share || busy) return;
     setBusy(true);
     try {
+      if (destination === 'quick' && user) {
+        // Quick note = signed-in thoughtRecords entry (entryMode
+        // 'quick'); guests keep the on-device journal draft only.
+        await addItem(user.uid, 'thoughtRecords', {
+          situation: shareToJournalText(share),
+          automaticThought: '',
+          evidenceFor: '',
+          evidenceAgainst: '',
+          alternativeThought: '',
+          balancedResponse: '',
+          nextAction: '',
+          entryMode: 'quick',
+          feelings: [],
+          thoughtTags: [],
+          behaviors: [],
+          intensity: 5,
+        });
+        setMessage(
+          tr('Saved as a quick note.', 'দ্রুত নোট হিসেবে সংরক্ষণ করা হয়েছে।'),
+        );
+        setShare(null);
+        clearShareParams();
+        return;
+      }
       const scope = user?.uid ?? null;
       const draft = await readJournalDraftAsync(scope);
       const addition = shareToJournalText(share);
@@ -185,14 +210,42 @@ export default function ShareImportStaging() {
             <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-night-950/60 p-3 text-sm">
               {shareToJournalText(share)}
             </pre>
+            <fieldset className="space-y-1">
+              <legend className="text-sm font-medium">
+                {tr('Save where?', 'কোথায় সংরক্ষণ করবেন?')}
+              </legend>
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="share-destination"
+                  checked={destination === 'journal'}
+                  onChange={() => setDestination('journal')}
+                />
+                {tr('Journal draft (this device)', 'জার্নাল খসড়া (এই ডিভাইসে)')}
+              </label>
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="share-destination"
+                  checked={destination === 'quick'}
+                  disabled={!user}
+                  onChange={() => setDestination('quick')}
+                />
+                {tr('Quick note', 'দ্রুত নোট')}
+                {!user &&
+                  tr(' (sign-in needed)', ' (সাইন ইন লাগবে)')}
+              </label>
+            </fieldset>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void saveShareToJournal()}
+                onClick={() => void saveShare()}
                 className="min-h-11 rounded-full bg-glow-400 px-4 text-sm font-semibold text-on-accent"
               >
-                {tr('Save to journal draft', 'জার্নাল খসড়ায় সংরক্ষণ করুন')}
+                {destination === 'quick'
+                  ? tr('Save quick note', 'দ্রুত নোট সংরক্ষণ করুন')
+                  : tr('Save to journal draft', 'জার্নাল খসড়ায় সংরক্ষণ করুন')}
               </button>
               <button
                 type="button"

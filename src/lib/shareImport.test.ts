@@ -121,3 +121,53 @@ describe('readBackupFile (#391)', () => {
     ).toBeUndefined();
   });
 });
+
+describe('readBackupFile fuzz fixtures (#391)', () => {
+  const wrap = (firestore: string, local = '{}') =>
+    `{"schemaVersion":2,"app":"panic-support-website","firestore":${firestore},"local":${local}}`;
+  const cases: Array<[string, string | Uint8Array]> = [
+    ['top-level array', '[]'],
+    ['top-level string', '"hello"'],
+    ['trailing garbage', `${validBackup}evil`],
+    ['wrong app', validBackup.replace('panic-support-website', 'other-app')],
+    ['wrong schema', validBackup.replace('"schemaVersion":2', '"schemaVersion":99')],
+    ['constructor key', wrap('{"moodLogs":[{"id":"a","mood":"calm","constructor":{"x":1}}]}')],
+    ['prototype key', wrap('{"moodLogs":[{"id":"a","mood":"calm","prototype":{}}]}')],
+    ['deep nesting', wrap(`{"moodLogs":[{"id":"a","mood":"calm","x":${'{"a":'.repeat(12)}1${'}'.repeat(12)}}]}`)],
+    ['row cap', wrap('{}', `{"dramaReflections":[${'{"id":"a"},'.repeat(50001).slice(0, -1)}]}`)],
+    ['huge string field', wrap(`{"moodLogs":[{"id":"a","mood":"calm","note":"${'x'.repeat(100001)}"}]}`)],
+    ['id path traversal', wrap('{"moodLogs":[{"id":"../admin","mood":"calm"}]}')],
+    ['nested zip string', wrap('{"moodLogs":[{"id":"a","mood":"calm","note":"UEsDBBQAAAAI"}]}', '{"nope":[]}')],
+    ['BOM + binary tail', new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x00, 0x7d])],
+    ['gzip magic', new Uint8Array([0x1f, 0x8b, 0x08, 0x00])],
+    ['ELF magic', new Uint8Array([0x7f, 0x45, 0x4c, 0x46])],
+    ['empty', ''],
+  ];
+  it.each(cases)('rejects %s atomically', async (_name, content) => {
+    await expect(readBackupFile(fileOf(content))).rejects.toThrow(
+      /Nothing was imported|too large|empty/,
+    );
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('script-bearing strings validate as inert text only', async () => {
+    const xss = wrap(
+      '{"thoughtRecords":[{"id":"t1","situation":"<script>alert(1)</script>","automaticThought":"<img src=x onerror=alert(1)>"}]}',
+    );
+    const { validated } = await readBackupFile(fileOf(xss));
+    // Stored verbatim as data; every render path is React text.
+    expect(validated.firestore.thoughtRecords[0].situation).toContain('<script>');
+  });
+
+  it('share params: data/file urls dropped, oversized title capped', () => {
+    const staged = parseShareParams(
+      new URLSearchParams({
+        title: 't'.repeat(500),
+        text: 'ok',
+        url: 'data:text/html,<script>alert(1)</script>',
+      }),
+    );
+    expect(staged!.title.length).toBeLessThanOrEqual(200);
+    expect(staged!.url).toBe('');
+  });
+});

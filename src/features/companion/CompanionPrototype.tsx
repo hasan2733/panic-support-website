@@ -84,6 +84,7 @@ import {
 } from './companionTypes';
 import { SCRIPT_LINES, lineText, type ScriptLine } from './scriptLibrary';
 import { HELP_FAQ, HELP_SECTIONS } from './helpContent';
+import { COMPANION_STARTER_CHIPS, starterChipCopy } from './starterChips';
 import {
   COMPANION_MESSAGE_CHAR_CAP,
   classifyCompanionRoute,
@@ -898,7 +899,7 @@ export default function CompanionPrototype({
   onClose,
   exitKind = 'back',
 }: { onClose?: () => void; exitKind?: CompanionExitKind } = {}) {
-  const { language, setLanguage, tr } = useLanguage();
+  const { language, roman, setLanguage, tr } = useLanguage();
 
   // No who/lang deep-link params: a shared link must never choose a
   // companion or language for the user (nothing pre-selected).
@@ -1196,6 +1197,12 @@ export default function CompanionPrototype({
 
   const profile = choice ? COMPANIONS[choice] : null;
   const name = profile?.name[language] ?? '';
+  // Portrait alt (#566): original AI companion, never a real person or
+  // counsellor; does not repeat the visible name/AI-pill caption.
+  const portraitAlt = tr(
+    `Illustrated portrait of ${name}, an original AI companion — not a real person`,
+    `${name} — মূল এআই সঙ্গীর আঁকা ছবি, প্রকৃত মানুষ নন`,
+  );
 
   const stopSpeech = useCallback(() => {
     sentenceQueueRef.current?.stop();
@@ -3338,9 +3345,10 @@ export default function CompanionPrototype({
                     aria-checked={selected}
                     onClick={() => setPending(id)}
                     aria-label={tr(
-                      `Sit with ${p.name.en}`,
-                      `${p.name.bn}-এর সঙ্গে বসুন`,
+                      `Sit with ${p.name.en}, an original AI companion — illustrated portrait, not a real person`,
+                      `${p.name.bn}-এর সঙ্গে বসুন — মূল এআই সঙ্গীর আঁকা ছবি, প্রকৃত মানুষ নন`,
                     )}
+                    aria-describedby={`companion-tagline-${id}`}
                     className={`cp-enter relative overflow-hidden rounded-t-[7rem] rounded-b-3xl bg-[var(--cp-stage)] text-left shadow-lg ring-1 ring-black/40 transition ${
                       selected
                         ? 'ring-4 ring-[var(--cp-focus)]'
@@ -3388,7 +3396,10 @@ export default function CompanionPrototype({
                           {tr('AI', 'এআই')}
                         </span>
                       </span>
-                      <span className="mt-1 block min-h-[2.45rem] text-xs leading-relaxed text-[#c9d8c6]">
+                      <span
+                        id={`companion-tagline-${id}`}
+                        className="mt-1 block min-h-[2.45rem] text-xs leading-relaxed text-[#c9d8c6]"
+                      >
                         {p.tagline[language]}
                       </span>
                     </span>
@@ -3488,33 +3499,8 @@ export default function CompanionPrototype({
   );
   const journeyRevisiting = journeyVm.availability === 'revisit';
   const journeyCopy = (text: { en: string; bn: string }) => text[language];
-  const quickChips: {
-    label: { en: string; bn: string };
-    text: { en: string; bn: string };
-  }[] = [
-    {
-      label: { en: 'Breathe', bn: 'শ্বাস নিন' },
-      text: {
-        en: 'Please guide me to breathe slowly.',
-        bn: 'আমাকে ধীরে শ্বাস নিতে সাহায্য করুন।',
-      },
-    },
-    {
-      label: { en: 'Ground me', bn: 'গ্রাউন্ডিং' },
-      text: {
-        en: 'Please ground me, 5-4-3-2-1.',
-        bn: 'আমাকে ৫-৪-৩-২-১ গ্রাউন্ডিং করান।',
-      },
-    },
-    {
-      label: { en: 'Just talk', bn: 'শুধু কথা' },
-      text: {
-        en: 'I just want to talk for a while.',
-        bn: 'আমি শুধু কিছুক্ষণ কথা বলতে চাই।',
-      },
-    },
-  ];
-
+  // Starter chips (#567): EN/BN/Roman parity copy lives in starterChips.ts.
+  const quickChips = COMPANION_STARTER_CHIPS;
   return (
     <main
       className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${chatScrolled && !kbOpen && !showControls && !crisisActive ? 'cp-scrolled' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${listening ? 'cp-listening-on' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
@@ -3546,10 +3532,7 @@ export default function CompanionPrototype({
         {/* Stage: avatar fills the height, front centre of its zone,
           face/body uncropped (contain). Caption glass + quiet top
           bar overlay; conversation lives in the panel beside/below. */}
-        <section
-          aria-label={tr(`${name}, AI companion`, `${name}, এআই সঙ্গী`)}
-          className="cp-stage"
-        >
+        <section className="cp-stage">
           {!crisisActive && (
             <a
               href="#companion-call-999"
@@ -3598,10 +3581,7 @@ export default function CompanionPrototype({
                     }
                     speechStartedAt={crisisActive ? undefined : speechStartedAt}
                     progressRef={crisisActive ? undefined : segmentProgressRef}
-                    ariaLabel={tr(
-                      `${name}, AI companion portrait`,
-                      `${name}, এআই সঙ্গীর ছবি`,
-                    )}
+                    ariaLabel={portraitAlt}
                   />
                 }
               >
@@ -3642,10 +3622,7 @@ export default function CompanionPrototype({
                   }
                   speechStartedAt={crisisActive ? undefined : speechStartedAt}
                   progressRef={crisisActive ? undefined : segmentProgressRef}
-                  ariaLabel={tr(
-                    `${name}, AI companion portrait`,
-                    `${name}, এআই সঙ্গীর ছবি`,
-                  )}
+                  ariaLabel={portraitAlt}
                 />
               </Suspense>
             ) : (
@@ -3685,10 +3662,7 @@ export default function CompanionPrototype({
                 }
                 speechStartedAt={crisisActive ? undefined : speechStartedAt}
                 progressRef={crisisActive ? undefined : segmentProgressRef}
-                ariaLabel={tr(
-                  `${name}, AI companion portrait`,
-                  `${name}, এআই সঙ্গীর ছবি`,
-                )}
+                ariaLabel={portraitAlt}
               />
             )}
           </div>
@@ -4753,10 +4727,10 @@ export default function CompanionPrototype({
                       className={`${chipClass} ${activeChip === chip.label.en ? 'bg-[#e8f2e7] font-bold text-[#12332e]' : ''}`}
                       onClick={() => {
                         setActiveChip(chip.label.en);
-                        void send(chip.text[language]);
+                        void send(starterChipCopy(chip, language, roman).text);
                       }}
                     >
-                      {chip.label[language]}
+                      {starterChipCopy(chip, language, roman).label}
                     </button>
                   ))}
                 </div>
