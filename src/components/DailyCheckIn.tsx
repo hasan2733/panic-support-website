@@ -11,6 +11,7 @@ import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, type Keybo
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
+import { isRomanBanglaActive, romanInline } from '../i18n/romanRuntime';
 import {
   EGO_STATES,
   EXAMPLE_DAY,
@@ -110,7 +111,8 @@ import {
 } from './ui';
 import { gentleHaptic } from '../lib/comfortPrefs';
 
-const L = (lang: Lang, en: string, bn: string) => (lang === 'bn' ? bn : en);
+const L = (lang: Lang, en: string, bn: string) =>
+  isRomanBanglaActive() ? romanInline(en, bn) : lang === 'bn' ? bn : en;
 
 const emptyPanic = (): PanicFields => ({
   hadEpisode: false,
@@ -209,7 +211,7 @@ function EgogramRating({
           >
             {option === null
               ? L(lang, "Didn't come up today", 'আজ এই পরিস্থিতি আসেনি')
-              : `${option} · ${SCALE_LABELS[option][lang]}`}
+              : `${option} · ${L(lang, SCALE_LABELS[option].en, SCALE_LABELS[option].bn)}`}
           </button>
         );
       })}
@@ -1264,9 +1266,9 @@ function DailyCheckInScope() {
         <div className="space-y-5">
           {LEARN_INTRO.map((s) => (
             <Card key={s.title.en}>
-              <SectionTitle>{s.title[lang]}</SectionTitle>
+              <SectionTitle>{L(lang, s.title.en, s.title.bn)}</SectionTitle>
               <p className="text-sm leading-relaxed text-mist-500">
-                {s.body[lang]}
+                {L(lang, s.body.en, s.body.bn)}
               </p>
             </Card>
           ))}
@@ -1288,19 +1290,19 @@ function DailyCheckInScope() {
                       className="mr-2 inline-block h-3 w-3 rounded-sm"
                       style={{ background: c.color }}
                     />
-                    {c.name[lang]}
+                    {L(lang, c.name.en, c.name.bn)}
                   </p>
                   <p className="mt-1 text-sm leading-relaxed text-mist-500">
-                    {c.plain[lang]}
+                    {L(lang, c.plain.en, c.plain.bn)}
                   </p>
                   <p className="mt-2 text-sm italic text-mist-400">
-                    “{c.example[lang]}”
+                    “{L(lang, c.example.en, c.example.bn)}”
                   </p>
                 </div>
               ))}
             </div>
             <p className="mt-4 text-sm text-mist-500">
-              {EXAMPLE_DAY.label[lang]}: {L(lang, 'sleep', 'ঘুম')}{' '}
+              {L(lang, EXAMPLE_DAY.label.en, EXAMPLE_DAY.label.bn)}: {L(lang, 'sleep', 'ঘুম')}{' '}
               {L(lang, `${EXAMPLE_DAY.sleep}h`, `${EXAMPLE_DAY.sleep}ঘ`)} ·{' '}
               {TIME_CATEGORIES.map((c) =>
                 L(
@@ -1323,13 +1325,13 @@ function DailyCheckInScope() {
                       className="mr-2 inline-block h-3 w-3 rounded-full"
                       style={{ background: s.color }}
                     />
-                    {s.name[lang]}
+                    {L(lang, s.name.en, s.name.bn)}
                   </p>
                   <p className="mt-1 text-sm leading-relaxed text-mist-500">
-                    {s.plain[lang]}
+                    {L(lang, s.plain.en, s.plain.bn)}
                   </p>
                   <p className="mt-2 text-sm italic text-mist-400">
-                    {s.example[lang]}
+                    {L(lang, s.example.en, s.example.bn)}
                   </p>
                 </div>
               ))}
@@ -1343,10 +1345,10 @@ function DailyCheckInScope() {
               {GLOSSARY.map((g) => (
                 <div key={g.term.en}>
                   <dt className="text-sm font-semibold text-mist-100">
-                    {g.term[lang]}
+                    {L(lang, g.term.en, g.term.bn)}
                   </dt>
                   <dd className="text-sm leading-relaxed text-mist-500">
-                    {g.def[lang]}
+                    {L(lang, g.def.en, g.def.bn)}
                   </dd>
                 </div>
               ))}
@@ -1733,7 +1735,7 @@ function DailyCheckInScope() {
                           setShowHelp(showHelp === c.id ? null : c.id)
                         }
                       >
-                        {c.name[lang]} <span className="text-glow-300">?</span>
+                        {L(lang, c.name.en, c.name.bn)} <span className="text-glow-300">?</span>
                       </button>
                       <span className="ml-auto flex items-center gap-2">
                         <button
@@ -1789,8 +1791,8 @@ function DailyCheckInScope() {
                     </div>
                     {showHelp === c.id && (
                       <p className="mt-2 text-sm leading-relaxed text-mist-500">
-                        {c.plain[lang]}{' '}
-                        <span className="italic">“{c.example[lang]}”</span>
+                        {L(lang, c.plain.en, c.plain.bn)}{' '}
+                        <span className="italic">“{L(lang, c.example.en, c.example.bn)}”</span>
                       </p>
                     )}
                     {fu && (
@@ -1845,7 +1847,7 @@ function DailyCheckInScope() {
                 return (
                   <div key={item.id}>
                     <p className="text-sm font-medium text-mist-100">
-                      {item.text[lang]}{' '}
+                      {L(lang, item.text.en, item.text.bn)}{' '}
                       <button
                         type="button"
                         className="text-xs text-glow-300"
@@ -1864,12 +1866,12 @@ function DailyCheckInScope() {
                         hidden={!helpOpen}
                         className="mt-1 text-sm text-mist-500"
                       >
-                        {state.plain[lang]}
+                        {L(lang, state.plain.en, state.plain.bn)}
                       </p>
                     )}
                     <EgogramRating
                       lang={lang}
-                      label={item.text[lang]}
+                      label={L(lang, item.text.en, item.text.bn)}
                       describedBy={state ? helpId : undefined}
                       value={val}
                       optionLabels={[

@@ -133,6 +133,7 @@ desktop results are `AUTO`, never a pass; a row that cannot run is
 | O5 | Repeat O1–O4 in the other language (re-download that pack online first) | EN and BN both pass; no wrong-language clip |
 | O6 | Purge: delete-all, then logout, then flag-off build if available; go offline after each | Pack shows not-downloaded, fixed audio no longer plays from cache, captions/steps/single 999 still work with an honest offline notice; flag-off without such a build is `BLOCKED`. Re-download online restores playback |
 | O7 | Fresh guest who never downloaded the pack, airplane mode | Honest not-available-offline behaviour; captions and 999 intact; no crash |
+| O8 | Guided audio: online, play one meditation/technique clip fully (runtime-caches it); airplane mode, cold relaunch, replay + pause/resume | Plays offline start→finish; no stall or silent failure; a clip never played online shows the honest not-available-offline notice |
 
 Evidence: one continuous screen recording per platform (airplane icon →
 cold relaunch → each clip audible with captions), whole-screen

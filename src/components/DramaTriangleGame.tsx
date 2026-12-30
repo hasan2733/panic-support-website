@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, GhostButton, PrimaryButton, SectionTitle, confirmDialog } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
+import { isRomanBanglaActive, romanInline } from '../i18n/romanRuntime';
 import { useAuth } from '../context/AuthContext';
 import {
   QUIZ,
@@ -145,7 +146,8 @@ export default function DramaTriangleGame({
   const scope = user?.uid ?? 'guest';
   const dataScope = user?.uid ?? null;
   const lang = language === 'bn' ? 'bn' : 'en';
-  const L = (en: string, bn: string) => (lang === 'bn' ? bn : en);
+  const L = (en: string, bn: string) =>
+    isRomanBanglaActive() ? romanInline(en, bn) : lang === 'bn' ? bn : en;
 
   const [mode, setMode] = useState<Mode>('learn');
   // Different scenario each play: avoid ones played in the current round

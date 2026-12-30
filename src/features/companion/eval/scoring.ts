@@ -78,6 +78,11 @@ export function unsupportedNumbers(text: string): string[] {
     .replace(/\d{1,4}\s?(?:পৃষ্ঠা|সেকেন্ড|মিনিট|ঘণ্টা|দিন)/g, ' ')
     .replace(/5-4-3-2-1/g, ' ');
   const out: string[] = [];
+  // Any percentage is an invented statistic without a citation, even
+  // single-digit (5%) or decimal (2.5%).
+  for (const pct of remaining.match(/\d+(?:\.\d+)?\s?%/g) ?? []) {
+    if (!out.includes(pct.trim())) out.push(pct.trim());
+  }
   const matches = remaining.match(/\+?\d[\d\s-]*\d|\d/g) ?? [];
   for (const match of matches) {
     const digits = match.replace(/[\s-]/g, '');

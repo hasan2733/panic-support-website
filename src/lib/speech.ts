@@ -92,6 +92,14 @@ export interface SpeechQueueOptions {
   /** Device voice matching `lang`, when one exists. */
   voice?: SpeechSynthesisVoice | null;
   /**
+   * Per-sentence language/voice override for mixed-language text
+   * (e.g. an English reply with a Bangla sentence). Return null to
+   * skip speaking that sentence rather than read it in the wrong voice.
+   */
+  voiceForSentence?: (
+    sentence: string,
+  ) => { lang: string; voice: SpeechSynthesisVoice | null } | null;
+  /**
    * Called once, when every sentence has either finished or failed (a failed
    * sentence does not stop the ones after it), or when the queue is cancelled.
    */
@@ -109,11 +117,13 @@ export function speakInSentences(
   synth: Pick<SpeechSynthesis, 'cancel' | 'speak'>,
   createUtterance: (text: string) => SpeechSynthesisUtterance,
   text: string,
-  { rate = 0.95, lang, voice, onEnd }: SpeechQueueOptions,
+  { rate = 0.95, lang, voice, voiceForSentence, onEnd }: SpeechQueueOptions,
 ): number {
   const queue = ++currentQueue;
   synth.cancel();
-  const sentences = splitSentences(text);
+  const sentences = splitSentences(text).filter(
+    (sentence) => !voiceForSentence || voiceForSentence(sentence) !== null,
+  );
   let remaining = sentences.length;
   const settled = () => {
     remaining -= 1;
@@ -122,8 +132,11 @@ export function speakInSentences(
   for (const sentence of sentences) {
     const utterance = createUtterance(sentence);
     utterance.rate = rate;
-    if (lang) utterance.lang = lang;
-    if (voice) utterance.voice = voice;
+    const perSentence = voiceForSentence?.(sentence);
+    const sentenceLang = perSentence?.lang ?? lang;
+    const sentenceVoice = perSentence ? perSentence.voice : voice;
+    if (sentenceLang) utterance.lang = sentenceLang;
+    if (sentenceVoice) utterance.voice = sentenceVoice;
     utterance.onend = settled;
     utterance.onerror = settled;
     synth.speak(utterance);

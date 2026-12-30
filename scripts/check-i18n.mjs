@@ -145,6 +145,57 @@ function isPureSymbolOrPlaceholder(text) {
   return stripped.length === 0;
 }
 
+/**
+ * Extract the `DICT_KEYS` set literal from `bnLatn.ts`: the core-screen
+ * dictionary keys that have a Roman Bangla rendering. Used to measure
+ * Roman coverage without forcing every app string to be Roman.
+ */
+export function extractRomanKeys(sourceText, fileName = 'bnLatn.ts') {
+  const sf = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const keys = new Set();
+  ts.forEachChild(sf, (node) => {
+    if (!ts.isVariableStatement(node)) return;
+    for (const decl of node.declarationList.declarations) {
+      if (!ts.isIdentifier(decl.name) || decl.name.text !== 'DICT_KEYS') continue;
+      let init = decl.initializer;
+      if (init && ts.isNewExpression(init)) {
+        const [arg] = init.arguments ?? [];
+        if (arg && ts.isArrayLiteralExpression(arg)) {
+          for (const el of arg.elements) {
+            if (ts.isStringLiteral(el) || ts.isNoSubstitutionTemplateLiteral(el)) {
+              keys.add(el.text);
+            }
+          }
+        }
+      }
+    }
+  });
+  return keys;
+}
+
+/**
+ * Roman coverage for core screens: of the core dictionary keys, how many
+ * resolve to Roman text (they have a Bangla source the engine romanises).
+ * Reported as a count + percent, never enforced at 100%.
+ */
+export function checkRomanCoverage(en, bn, romanKeys) {
+  const coreKeys = [...romanKeys].filter((key) => key in en);
+  const covered = coreKeys.filter(
+    (key) => typeof bn[key] === 'string' && bn[key].trim().length > 0,
+  );
+  const total = Object.keys(en).length;
+  const percent = coreKeys.length
+    ? Math.round((covered.length / coreKeys.length) * 1000) / 10
+    : 0;
+  return {
+    coreCount: coreKeys.length,
+    covered: covered.length,
+    percent,
+    totalKeys: total,
+    overallPercent: total ? Math.round((covered.length / total) * 1000) / 10 : 0,
+  };
+}
+
 export function checkI18nParity(en, bn, allowlist = {}) {
   const missingBnAllowed = allowlist.missingBnAllowed ?? {};
   const sameInBothAllowed = allowlist.sameInBothAllowed ?? {};
@@ -218,7 +269,7 @@ export function checkI18nParity(en, bn, allowlist = {}) {
   };
 }
 
-export function formatI18nReport(result) {
+export function formatI18nReport(result, roman) {
   const lines = [];
   if (result.ok) {
     lines.push(
@@ -232,15 +283,28 @@ export function formatI18nReport(result) {
       lines.push(`  [${issue.kind}] ${issue.message}`);
     }
   }
+  if (roman) {
+    lines.push(
+      `info roman coverage: ${roman.covered}/${roman.coreCount} core-screen keys (${roman.percent}%), ${roman.covered}/${roman.totalKeys} all keys (${roman.overallPercent}%) — measured, not required to be 100%`,
+    );
+  }
   return lines.join('\n');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const contextPath = process.argv[2] ? resolve(process.argv[2]) : DEFAULT_CONTEXT_PATH;
   const allowlistPath = process.argv[3] ? resolve(process.argv[3]) : DEFAULT_ALLOWLIST_PATH;
+  const romanPath = resolve(__dirname, '../src/i18n/bnLatn.ts');
   const { en, bn } = extractDictionaries(readFileSync(contextPath, 'utf8'), contextPath);
   const allowlist = JSON.parse(readFileSync(allowlistPath, 'utf8'));
   const result = checkI18nParity(en, bn, allowlist);
-  console.log(formatI18nReport(result));
+  let roman = null;
+  try {
+    const romanKeys = extractRomanKeys(readFileSync(romanPath, 'utf8'), romanPath);
+    roman = checkRomanCoverage(en, bn, romanKeys);
+  } catch {
+    // bnLatn.ts missing: skip the Roman coverage line, parity still gates.
+  }
+  console.log(formatI18nReport(result, roman));
   if (!result.ok) process.exitCode = 1;
 }

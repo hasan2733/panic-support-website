@@ -72,3 +72,102 @@ offline first, and only then build the opt-in download + memory-only
 embedding path behind the gates above. #434 stays open until that
 decision is made; this document plus the harness are the preparatory
 work, not a claim that semantic search exists.
+
+## Spike evidence (2026-12-30, #434 design + spike)
+
+The preparatory harness above now has a measured candidate run on
+personal-entry-style fixtures, reusing the Tier-1 static table already
+in the repo from the #603 companion-RAG evaluation
+(`docs/TIER1_RETRIEVAL_EVAL.md`: 14,000 × 256 int8, 3.71 MiB opt-in
+download, MIT `minishlab/potion-multilingual-128M` lineage). Spike
+code is eval-only (`src/lib/semanticSpike434.test.ts`, synthetic text
+only, no shipped UI, no model bytes added).
+
+Fixture: 200 synthetic entries (18 topical EN/Bangla/Roman-Bangla
+entries + 182 distractors), 20 queries (10 exact/remembered-word,
+10 paraphrase-only), recall@5.
+
+| Ranker | Exact recall@5 | Paraphrase recall@5 | MRR | EN | BN | Roman-BN |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shipped keyword (phonetic + synonyms) | 1.00 | 0.70 | 0.79 | 0.63 | 1.00 | 1.00 |
+| Tier-1 static embeddings alone | 1.00 | 0.80 | 0.83 | 0.88 | 1.00 | 0.83 |
+| Hybrid (reciprocal-rank fusion) | 1.00 | 0.80 | 0.84 | 0.75 | 1.00 | 1.00 |
+
+Ship-gate verdict: **fail**. Hybrid paraphrase improves +0.10, not the
+required +0.30; Tier-1 alone regresses Roman Bangla (1.00 → 0.83).
+The shipped keyword search is already perfect on Bangla-script and
+Roman-Bangla fixtures because of its curated cross-script synonym
+groups — the remaining gap is English paraphrase (keyword misses
+"fear of failing the test", "overwhelmed by loud crowded place",
+"stress from boss and time pressure"; hybrid still misses two).
+
+Scale probe (1,000 synthetic entries, desktop Node, comparison signal
+only — not a low-end phone): keyword index build ~12 ms, query
+~0.3 ms; Tier-1 embed-all ~110–165 ms, query ~2.7–4.0 ms. Vector
+memory is 1 KiB/entry as float32 (256 dims) or 256 B/entry int8 —
+1,000 entries ≈ 1 MiB / 256 KiB, acceptable; the table download
+(3.71 MiB) and ranking quality are the costs, not vector storage.
+
+### Candidate approaches compared
+
+| Approach | Download | Licence | Expected quality | Verdict |
+| --- | ---: | --- | --- | --- |
+| A. Reuse Tier-1 static table (pruned potion-multilingual) | 3.71 MiB opt-in | MIT | Measured above: +0.10 paraphrase hybrid, Roman regression alone | Does not pass gate today |
+| B. Small multilingual transformer (e.g. multilingual-e5-small / paraphrase-multilingual-MiniLM-L12-v2, 118M params, 384 dims, Bangla listed) | ~118 MB int8 ONNX + ~9–17 MB tokenizer | MIT / Apache-2.0 | Likely best paraphrase quality, unmeasured here; vocabulary-pruned EN+BN builds could shrink this but are unbuilt/unverified | Size is ~30× option A; hard to justify for a free low-data app without a maintainer size decision |
+| C. Keyword upgrade: expand synonym groups from failure fixtures, add stemming-lite + title/tag boosting | 0 | — | Directly targets the measured English-paraphrase misses; BN/Roman already 1.00 | Recommended next step; re-run spike fixtures after each expansion |
+| D. Hashing / character n-gram vectors | 0 | — | Captures spelling variants, not meaning; phonetic key already covers Roman variants | Not a semantic answer |
+
+Sources for B (checked 2026-12-30, verify again before any adoption):
+model cards/listings for `intfloat/multilingual-e5-small` (MIT, 118M
+params, 384 dims, Bangla in language list, ~118 MB quantized ONNX)
+and `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
+(Apache-2.0, 118M params, 384 dims, ~118 MB int8 ONNX). No model was
+downloaded for this spike.
+
+### Embedding privacy and index lifecycle (design)
+
+Embeddings leak content: nearest-neighbour structure and inversion
+attacks can recover topics and sometimes near-verbatim text from
+vectors, so a stored vector index is private data, not metadata.
+
+- **Recommended: memory-only**, identical to the shipped keyword
+  index. Vectors are computed after unlock from already-decrypted
+  entries, held in memory, dropped on lock / wipe / logout / flag-off,
+  never written to localStorage/IndexedDB/Firestore, never synced,
+  never exported, never in analytics. Entry edit/delete simply
+  rebuilds or patches the in-memory set; nothing stale can resurrect.
+- Persisted-encrypted vectors (only if rebuild cost ever forces it)
+  would need: AES-256-GCM per vector with a per-collection HKDF
+  subkey under the E2EE vault key (`src/lib/e2ee.ts` patterns),
+  AAD binding uid + collection + doc id + model version, deletion in
+  the same transaction as entry deletion, wipe on vault reset, and a
+  fresh threat-model review. Guest scope must never see account
+  entries or their vectors. This is explicitly not recommended now:
+  measured rebuild is ~110–165 ms per 1,000 entries on desktop, and
+  even 10× slower on a low-end phone it is a progress-bar cost, not
+  a reason to persist leakage-prone data.
+- Model bytes, if ever adopted, are public data: opt-in download,
+  integrity-pinned, deletable, never precached, size warning EN/BN.
+
+### Phased plan
+
+1. **Now:** expand keyword synonyms from the spike failure fixtures
+   (option C), grow fixtures with synthetic failure examples, keep
+   the gate. No download, no privacy change.
+2. **If paraphrase gap remains:** maintainer picks a size budget;
+   evaluate a vocabulary-pruned EN+BN transformer or a smaller static
+   table offline through this harness before any UI work.
+3. **Only after gate passes:** opt-in download + memory-only vectors
+   + hybrid ranking behind a setting, keyword fallback always,
+   EN/BN parity strings, 360/390 px screenshots, low-end latency
+   measured on a real device.
+
+### Decisions for the maintainer
+
+1. Accept option C first (synonym expansion, zero download), or set a
+   model download budget (3.71 MiB static vs ~118 MB transformer)?
+2. Confirm memory-only vectors (recommended) vs persisted-encrypted.
+3. Is English paraphrase the priority gap, given BN/Roman fixtures
+   already score 1.00 with keyword search?
+4. Fixture growth: approve adding synthetic failure examples as they
+   are found (never real entries).
