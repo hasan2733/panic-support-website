@@ -84,6 +84,7 @@ import {
 } from './companionTypes';
 import { SCRIPT_LINES, lineText, type ScriptLine } from './scriptLibrary';
 import { HELP_FAQ, HELP_SECTIONS } from './helpContent';
+import { COMPANION_STARTER_CHIPS, starterChipCopy } from './starterChips';
 import {
   COMPANION_MESSAGE_CHAR_CAP,
   classifyCompanionRoute,
@@ -898,7 +899,7 @@ export default function CompanionPrototype({
   onClose,
   exitKind = 'back',
 }: { onClose?: () => void; exitKind?: CompanionExitKind } = {}) {
-  const { language, setLanguage, tr } = useLanguage();
+  const { language, roman, setLanguage, tr } = useLanguage();
 
   // No who/lang deep-link params: a shared link must never choose a
   // companion or language for the user (nothing pre-selected).
@@ -3488,33 +3489,8 @@ export default function CompanionPrototype({
   );
   const journeyRevisiting = journeyVm.availability === 'revisit';
   const journeyCopy = (text: { en: string; bn: string }) => text[language];
-  const quickChips: {
-    label: { en: string; bn: string };
-    text: { en: string; bn: string };
-  }[] = [
-    {
-      label: { en: 'Breathe', bn: 'শ্বাস নিন' },
-      text: {
-        en: 'Please guide me to breathe slowly.',
-        bn: 'আমাকে ধীরে শ্বাস নিতে সাহায্য করুন।',
-      },
-    },
-    {
-      label: { en: 'Ground me', bn: 'গ্রাউন্ডিং' },
-      text: {
-        en: 'Please ground me, 5-4-3-2-1.',
-        bn: 'আমাকে ৫-৪-৩-২-১ গ্রাউন্ডিং করান।',
-      },
-    },
-    {
-      label: { en: 'Just talk', bn: 'শুধু কথা' },
-      text: {
-        en: 'I just want to talk for a while.',
-        bn: 'আমি শুধু কিছুক্ষণ কথা বলতে চাই।',
-      },
-    },
-  ];
-
+  // Starter chips (#567): EN/BN/Roman parity copy lives in starterChips.ts.
+  const quickChips = COMPANION_STARTER_CHIPS;
   return (
     <main
       className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${chatScrolled && !kbOpen && !showControls && !crisisActive ? 'cp-scrolled' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${listening ? 'cp-listening-on' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
@@ -4753,10 +4729,10 @@ export default function CompanionPrototype({
                       className={`${chipClass} ${activeChip === chip.label.en ? 'bg-[#e8f2e7] font-bold text-[#12332e]' : ''}`}
                       onClick={() => {
                         setActiveChip(chip.label.en);
-                        void send(chip.text[language]);
+                        void send(starterChipCopy(chip, language, roman).text);
                       }}
                     >
-                      {chip.label[language]}
+                      {starterChipCopy(chip, language, roman).label}
                     </button>
                   ))}
                 </div>
