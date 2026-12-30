@@ -500,6 +500,11 @@ const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
     many: 'gentle vibration setting',
     bn: 'হালকা কম্পন সেটিং',
   },
+  breathingAnnounce: {
+    one: 'announce breathing phases setting',
+    many: 'announce breathing phases setting',
+    bn: 'শ্বাসের ধাপ ঘোষণার সেটিং',
+  },
   guestMotivationalNotes: {
     one: 'motivational notes',
     many: 'motivational notes',

@@ -66,8 +66,10 @@ import {
 import { IconCheck } from './icons';
 import {
   readAmbientBreathing,
+  readBreathingAnnounce,
   readGentleVibration,
   setAmbientBreathing,
+  setBreathingAnnounce,
   setGentleVibration,
 } from '../lib/comfortPrefs';
 import IslamicComfortSettings from './IslamicComfortSettings';
@@ -159,6 +161,7 @@ const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
   companionPrefs: ['companion settings', 'সঙ্গীর সেটিংস'],
   ambientBreathing: ['ambient breathing setting', 'পরিবেশগত শ্বাস সেটিং'],
   gentleVibration: ['gentle vibration setting', 'হালকা কম্পন সেটিং'],
+  breathingAnnounce: ['announce breathing phases setting', 'শ্বাসের ধাপ ঘোষণার সেটিং'],
   backupTooLargeToRestore: [
     'a backup this large cannot be restored by the app yet — please keep this file safe and contact support before deleting anything',
     'এত বড় ব্যাকআপ অ্যাপ এখনো ফিরিয়ে আনতে পারে না — ফাইলটি নিরাপদে রাখুন এবং কিছু মোছার আগে সহায়তায় যোগাযোগ করুন',
@@ -411,6 +414,8 @@ export default function Settings({
     useState<boolean>(readAmbientBreathing);
   const [gentleVibration, setGentleVibrationState] =
     useState<boolean>(readGentleVibration);
+  const [breathingAnnounce, setBreathingAnnounceState] =
+    useState<boolean>(readBreathingAnnounce);
   const [chatProvider, setChatProviderState] = useState<ChatProvider>(() =>
     getChatProvider(),
   );
@@ -2042,6 +2047,27 @@ export default function Settings({
                   setGentleVibration(next);
                 }}
                 label={tr('Gentle vibration', 'মৃদু কম্পন')}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-mist-100">
+                  {tr('Announce breathing phases', 'শ্বাসের ধাপ ঘোষণা করুন')}
+                </p>
+                <p className="text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'Screen readers politely announce breathe in, hold and breathe out. Off by default.',
+                    'স্ক্রিন রিডার ভদ্রভাবে শ্বাস নিন, ধরে রাখুন ও শ্বাস ছাড়ুন ঘোষণা করবে। ডিফল্ট বন্ধ।',
+                  )}
+                </p>
+              </div>
+              <Switch
+                checked={breathingAnnounce}
+                onChange={(next) => {
+                  setBreathingAnnounceState(next);
+                  setBreathingAnnounce(next);
+                }}
+                label={tr('Announce breathing phases', 'শ্বাসের ধাপ ঘোষণা করুন')}
               />
             </div>
           </Card>
