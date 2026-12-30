@@ -610,6 +610,23 @@ describe('crisis page first load: poisoned-cache guard (#542)', () => {
     expect(await good.store.get('/crisis.html')!.text()).toContain('tel:999');
   });
 
+  it('offline navigation with no cached shell serves calm EN/BN fallback (#288)', async () => {
+    const sw = loadCrisisWorker({}, async () => { throw new Error('offline'); });
+    const { responded } = sw.dispatchFetch('/');
+    const response = await responded;
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Content-Type')).toContain('text/html');
+    const text = await response.text();
+    expect(text).toContain('data-offline-fallback');
+    expect(text).toContain('You are offline');
+    expect(text).toContain('আপনি অফলাইনে আছেন');
+    expect(text).toContain('psw_language');
+    expect(text.match(/href="tel:999"/g)).toHaveLength(1);
+    expect(text).toContain('09612-119911');
+    expect(text).toContain('Daily 3pm–3am (not 24 hours)');
+    expect(text).not.toContain('id="root"');
+  });
+
   it('poisoned crisis.js cache is bypassed so the EN/BN toggle works first hit', async () => {
     const script = '/* psw_data_saver */ document.documentElement.dataset.lang = "en";';
     const sw = loadCrisisWorker(
