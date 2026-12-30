@@ -150,7 +150,7 @@ service cloud.firestore {
         'thoughtRecords', 'episodes', 'reflections', 'practiceSessions',
         'favorites', 'faithNotes', 'chatMessages', 'plans', 'copingCards',
         'moodLogs', 'sleepLogs', 'settings', 'exposureSteps', 'dailyCheckins',
-        'routineItems', 'routineLog', 'copingFeedback'
+        'routineItems', 'routineLog', 'copingFeedback', 'consents'
       ];
     }
     function validCreatedAt(data) {
@@ -234,7 +234,7 @@ service cloud.firestore {
           data.keys().hasOnly([
             'id', 'name', 'type', 'times', 'food', 'days',
             'startDate', 'endDate', 'note', 'scheduleMode', 'timeZone',
-            'pausedFrom', 'pausedUntil',
+            'pausedFrom', 'pausedUntil', 'scheduleVersion',
             'enabled', 'createdAt', 'updatedAt'
           ])
           && data.name is string && data.name.size() >= 1
@@ -255,6 +255,10 @@ service cloud.firestore {
           && validStringField(data, 'pausedFrom', 10)
           && validStringField(data, 'pausedUntil', 10)
           && (!('enabled' in data) || data.enabled is bool)
+          && (!('scheduleVersion' in data)
+            || (data.scheduleVersion is int
+              && data.scheduleVersion >= 1
+              && data.scheduleVersion <= 1000000))
           && data.updatedAt is number && data.updatedAt > 0
         ))
         && (collection != 'routineLog' || (
@@ -309,6 +313,28 @@ service cloud.firestore {
         ))
         && data.createdAt is number && data.createdAt > 0
         && data.updatedAt is number && data.updatedAt >= data.createdAt
+      );
+    }
+    // Consent ledger (Blueprint F24): versioned grant/revoke records,
+    // owner-only like every users/{uid} collection, no free text.
+    function validConsent(collection, document, data) {
+      return collection != 'consents' || (
+        data.keys().hasOnly([
+          'id', 'purpose', 'scope', 'policyVersion', 'grantedAt', 'revokedAt'
+        ])
+        && data.keys().hasAll([
+          'id', 'purpose', 'scope', 'policyVersion', 'grantedAt', 'revokedAt'
+        ])
+        && data.id is string && data.id == document
+        && data.id.size() >= 1 && data.id.size() <= 200
+        && data.purpose in [
+          'cloud-sync', 'ai-sharing', 'location', 'reminders', 'share-links'
+        ]
+        && data.scope is string && data.scope.size() <= 200
+        && data.policyVersion is number && data.policyVersion > 0
+        && data.grantedAt is number && data.grantedAt > 0
+        && (data.revokedAt == null
+          || (data.revokedAt is number && data.revokedAt > 0))
       );
     }
     function isValidStatInt(val) {
@@ -490,7 +516,8 @@ service cloud.firestore {
         && validE2eeMetadata(collection, document, request.resource.data)
         && validPilotWrite(userId, collection, request.resource.data)
         && (!('e2ee' in request.resource.data)
-          || validE2eeEnvelope(collection, request.resource.data));
+          || validE2eeEnvelope(collection, request.resource.data))
+        && validConsent(collection, document, request.resource.data);
     }
 
     match /adminUsers/{userId} {

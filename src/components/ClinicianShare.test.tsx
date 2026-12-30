@@ -4,6 +4,7 @@ import ClinicianSharePanel from './ClinicianSharePanel';
 import SharePacketViewer from './SharePacketViewer';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { createSharePacket, revokeSharePacket } from '../lib/sharePacket';
+import { setConsent } from '../lib/consent';
 
 const mockUseAuth = vi.fn<() => { user: { uid: string } | null }>(() => ({
   user: null,
@@ -56,6 +57,14 @@ describe('ClinicianSharePanel & SharePacketViewer (#387)', () => {
     );
 
     expect(screen.getByText(/Guest mode:/i)).toBeInTheDocument();
+    // F24: share links off by default in the Privacy Center.
+    fireEvent.click(
+      screen.getByRole('button', { name: /Create encrypted packet/i }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Share links are off/i,
+    );
+    setConsent('share-links', true, null);
     // Without consent checkbox -> validation alert
     fireEvent.click(
       screen.getByRole('button', { name: /Create encrypted packet/i }),
@@ -161,6 +170,7 @@ describe('ClinicianSharePanel & SharePacketViewer (#387)', () => {
 describe('ClinicianSharePanel clipboard auto-clear (#511)', () => {
   beforeEach(() => {
     localStorage.clear();
+    setConsent('share-links', true, null);
     mockUseAuth.mockReturnValue({ user: null });
   });
 

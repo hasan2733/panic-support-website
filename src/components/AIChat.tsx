@@ -84,6 +84,7 @@ import {
   readLocalTrustedContacts,
 } from '../lib/trustedContacts';
 import { generateLocalCbtReply } from '../lib/localCbtCoach';
+import { isConsentGranted } from '../lib/consent';
 import {
   crisisReplyScrollTop,
   decideScrollAction,
@@ -1825,6 +1826,18 @@ export default function AIChat({
     const isCloudSend = !(
       provider === 'keyless' && chosenOption.backend === 'local'
     );
+    // Consent withdrawal (F24): cloud AI sharing off blocks cloud
+    // sends; the on-device Offline CBT Guide is never blocked.
+    if (isCloudSend && !isConsentGranted('ai-sharing')) {
+      setError(
+        tr(
+          'Cloud AI sharing is off in Settings → Privacy Center, so this was not sent. The Offline CBT Guide replies on this device, or turn AI sharing back on.',
+          'সেটিংস → গোপনীয়তা কেন্দ্রে ক্লাউড AI শেয়ারিং বন্ধ আছে, তাই এটি পাঠানো হয়নি। Offline CBT Guide এই ডিভাইসেই উত্তর দেয়, অথবা AI শেয়ারিং আবার চালু করুন।',
+        ),
+      );
+      restoreDraft();
+      return;
+    }
     if (isCloudSend) {
       try {
         checkRateLimit('chat_send', CHAT_SEND_RULE);

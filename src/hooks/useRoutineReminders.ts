@@ -18,6 +18,7 @@ import {
   getActiveDataScope,
   scopeName,
 } from '../lib/dataStores';
+import { isConsentGranted } from '../lib/consent';
 import {
   ROUTINE_CHANGED_EVENT,
   dueOccurrences,
@@ -26,6 +27,7 @@ import {
   readRoutineItems,
   readRoutineLog,
   routineItemsStorageKey,
+  routineJobId,
   routineLogStorageKey,
   type RoutineOccurrence,
 } from '../lib/routine';
@@ -69,6 +71,9 @@ export function useRoutineReminders(
     if (!active) return;
 
     const check = () => {
+      // Consent withdrawal (F24): no banner/notification fires;
+      // schedules stay saved and due items still show in Routine.
+      if (!isConsentGranted('reminders')) return;
       const now = new Date();
       const nowMs = now.getTime();
       const scope = getActiveDataScope();
@@ -92,11 +97,11 @@ export function useRoutineReminders(
             e.itemId === occurrence.itemId &&
             e.scheduledFor === occurrence.scheduledFor,
         );
-        // Scope in the key: the same occurrence id in the next
-        // account/guest scope is a different person's reminder and
-        // must still fire there. Persisted ledger survives reloads
-        // and backward clock jumps.
-        const fireKey = `${scopeName(scope)}|${occurrence.itemId}|${occurrence.scheduledFor}|${entry?.snoozedUntil ?? ''}`;
+        // Scope + job identity (includes scheduleVersion): the same
+        // occurrence in another scope is a different person's
+        // reminder; editing the schedule retires the old job (F38).
+        // Persisted ledger survives reloads/clock jumps.
+        const fireKey = `${scopeName(scope)}|${routineJobId(occurrence)}|${entry?.snoozedUntil ?? ''}`;
         if (
           firedRef.current.has(fireKey) ||
           hasFiredOccurrence(fireKey, scope, nowMs)

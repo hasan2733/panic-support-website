@@ -377,9 +377,19 @@ const COLLECTION_LABELS: Record<string, ItemLabel> = {
     bn: 'কোপিং ফিডব্যাক',
   },
   settings: { one: 'setting', many: 'settings', bn: 'সেটিং' },
+  consents: {
+    one: 'consent record',
+    many: 'consent records',
+    bn: 'সম্মতির রেকর্ড',
+  },
 };
 
 const LOCAL_STORE_LABELS: Record<string, ItemLabel> = {
+  consents: {
+    one: 'consent record',
+    many: 'consent records',
+    bn: 'সম্মতির রেকর্ড',
+  },
   dailyCheckinsLocal: { one: 'check-in', many: 'check-ins', bn: 'চেক-ইন' },
   checkinLearned: {
     one: 'check-in tip',
