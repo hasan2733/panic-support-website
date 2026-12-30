@@ -1035,9 +1035,16 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Impeccable craft floor: themed browser surfaces + stable numerals. */
+/* Impeccable craft floor: themed browser surfaces + stable numerals.
+   #190: one canonical selection rule — theme glow tint with the
+   theme's strongest text colour (mist-50 is dark on light themes,
+   light on dark themes). contrast.test.ts holds mist-50 on this
+   45% tint at >= 4.5:1 over every surface in all 8 themes x
+   3 accents. This sits before the forced-colors block below, so
+   Highlight/HighlightText still wins there. */
 ::selection {
-  background-color: color-mix(in srgb, var(--color-glow-400) 35%, transparent);
+  background-color: color-mix(in srgb, var(--color-glow-400) 45%, transparent);
+  color: var(--color-mist-50);
 }
 
 input,
@@ -1775,13 +1782,6 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
-/* #190: themed selection with readable text in day and night themes
-   (the earlier ::selection set background only). */
-::selection {
-  background-color: color-mix(in srgb, var(--color-glow-400) 45%, transparent);
-  color: var(--color-mist-50);
-}
-
 /* #157: 200% zoom / large text reflow. At 200% a desktop window is
    ~640 CSS px wide, so layouts must wrap instead of clipping:
    media never exceeds its box, long words wrap, flex/grid children
