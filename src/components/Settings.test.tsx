@@ -46,6 +46,8 @@ const appearanceState = vi.hoisted(() => ({
   setFontSize: vi.fn(),
   setAccent: vi.fn(),
   setReadingSpacing: vi.fn(),
+  lowStimulation: false,
+  setLowStimulation: vi.fn(),
 }));
 
 // Settings gets a controllable appearance; the real provider is
@@ -118,6 +120,8 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     appearanceState.setAccent.mockReset();
     appearanceState.readingSpacing = 'default';
     appearanceState.setReadingSpacing.mockReset();
+    appearanceState.setLowStimulation.mockReset();
+    appearanceState.lowStimulation = false;
     vi.mocked(pushSyncedSettings).mockReset();
     vi.mocked(pushSyncedSettings).mockResolvedValue(undefined as never);
     vi.mocked(setSyncPref).mockClear();
@@ -666,6 +670,10 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Relaxed' }));
     expect(appearanceState.setReadingSpacing).toHaveBeenCalledWith('relaxed');
+    // Low stimulation (#375): exactly one Settings entry, in Appearance.
+    expect(screen.getAllByRole('switch', { name: 'Low stimulation' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('switch', { name: 'Low stimulation' }));
+    expect(appearanceState.setLowStimulation).toHaveBeenCalledWith(true);
   });
 
   it('reading spacing control renders in Bangla (#489)', () => {
@@ -993,6 +1001,7 @@ describe('appearance + language single source of truth', () => {
       fontSize: 'larger',
       accent: 'sage',
       readingSpacing: 'default',
+      lowStimulation: false,
     });
 
     localStorage.setItem(

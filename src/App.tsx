@@ -39,6 +39,8 @@ import {
   type DataScope,
 } from './lib/dataStores';
 import OfflineNotice from './components/OfflineNotice';
+import FeatureUnavailable from './components/FeatureUnavailable';
+import { FeatureFlagsProvider, useFeatureFlags } from './context/FeatureFlagsContext';
 import type { VoiceNavTarget } from './lib/voiceNavigation';
 import { isDataSaverOn, openCrisisPage } from './lib/dataSaver';
 import AppFooter from './components/AppFooter';
@@ -183,6 +185,7 @@ function Shell() {
   useKeyboardViewport();
   const { user, loading, authError, logOut } = useAuth();
   const { t, tr, language } = useLanguage();
+  const featureFlags = useFeatureFlags();
   const [tab, setTab] = useState<TabId>('home');
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreView, setMoreView] = useState<MoreView>(null);
@@ -966,7 +969,18 @@ function Shell() {
           />
         );
       case 'emergency-map':
-        return <EmergencyMap />;
+        // F25 kill switch: map tiles off -> honest unavailable + alternatives.
+        return featureFlags.mapTiles ? (
+          <EmergencyMap />
+        ) : (
+          <FeatureUnavailable
+            titleEn="Hospital map temporarily unavailable"
+            titleBn="হাসপাতালের মানচিত্র সাময়িকভাবে পাওয়া যাচ্ছে না"
+            alternativeEn="You can still call 999 for urgent help, or open Panic Mode below for breathing, grounding and your trusted contacts."
+            alternativeBn="জরুরি সাহায্যের জন্য এখনো 999 নম্বরে কল করতে পারেন, অথবা শ্বাস, গ্রাউন্ডিং ও বিশ্বস্ত যোগাযোগের জন্য নিচে প্যানিক মোড খুলতে পারেন।"
+            onPanic={openPanic}
+          />
+        );
       case 'calm-plan':
         return (
           <CalmSetupScreen
@@ -1030,6 +1044,19 @@ function Shell() {
       case 'learn':
         return <LearningLibrary />;
       case 'chat':
+        // F25 kill switch: cloud AI off -> honest unavailable; offline
+        // tools and Panic Mode are never flaggable.
+        if (!featureFlags.aiChat) {
+          return (
+            <FeatureUnavailable
+              titleEn="AI chat temporarily unavailable"
+              titleBn="AI চ্যাট সাময়িকভাবে পাওয়া যাচ্ছে না"
+              alternativeEn="Breathing, grounding, the offline guide in Panic Mode and your safety plan still work without internet."
+              alternativeBn="শ্বাস, গ্রাউন্ডিং, প্যানিক মোডের অফলাইন গাইড ও আপনার সেফটি প্ল্যান ইন্টারনেট ছাড়াই কাজ করবে।"
+              onPanic={openPanic}
+            />
+          );
+        }
         return (
           <AIChat
             onSettings={() => goMore('settings')}
@@ -1384,7 +1411,9 @@ export default function App() {
       <IslamicComfortProvider>
         <AuthProvider>
           <LanguageProvider>
-            <Shell />
+            <FeatureFlagsProvider>
+              <Shell />
+            </FeatureFlagsProvider>
           </LanguageProvider>
         </AuthProvider>
       </IslamicComfortProvider>

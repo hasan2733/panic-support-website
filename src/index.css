@@ -1505,6 +1505,23 @@ html.screen-transition::view-transition-new(screen) {
   }
 }
 
+/* Low-stimulation display (#375): html[data-low-stimulation] from
+   Appearance. Still motion, no ambient decoration, flat cards.
+   Content and crisis controls are never hidden by this mode. */
+html[data-low-stimulation='true'] *,
+html[data-low-stimulation='true'] *::before,
+html[data-low-stimulation='true'] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+html[data-low-stimulation='true'] .ambient,
+html[data-low-stimulation='true'] .ambient-breathing {
+  display: none;
+}
+html[data-low-stimulation='true'] .card-surface {
+  box-shadow: none;
+}
+
 /* Sensory-safe profile (My calm plan): applied in Panic Mode only. */
 .sensory-large-text { font-size: 118%; }
 .sensory-high-contrast .card-surface { border-color: rgba(255, 255, 255, 0.45); }

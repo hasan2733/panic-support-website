@@ -19,11 +19,8 @@ vi.mock("./context/AuthContext", () => ({
   useAuth: vi.fn(),
 }));
 
-vi.mock("./context/AppearanceContext", () => ({
-  AppearanceProvider: ({ children }: { children: import("react").ReactNode }) =>
-    children,
-  // AppHeader reads the theme for its day/night toggle.
-  useAppearance: () => ({
+vi.mock("./context/AppearanceContext", () => {
+  const appearance = () => ({
     theme: "day",
     fontSize: "normal",
     accent: "sage",
@@ -32,8 +29,21 @@ vi.mock("./context/AppearanceContext", () => ({
     setFontSize: vi.fn(),
     setAccent: vi.fn(),
     setReadingSpacing: vi.fn(),
-  }),
-}));
+    lowStimulation: false,
+    setLowStimulation: vi.fn(),
+  });
+  return {
+    AppearanceProvider: ({
+      children,
+    }: {
+      children: import("react").ReactNode;
+    }) => children,
+    // AppHeader reads the theme for its day/night toggle; PanicMode
+    // reads low-stimulation through the optional hook (#375).
+    useAppearance: appearance,
+    useAppearanceOptional: appearance,
+  };
+});
 
 vi.mock("./components/EpisodeTracker", () => ({ default: () => null }));
 vi.mock("./components/FaithCorner", () => ({ default: () => null }));
@@ -52,6 +62,15 @@ vi.mock("./hooks/useCollection", () => ({
 vi.mock("./hooks/useSiteContent", () => ({
   useSiteContent: () => ({ items: [], loading: false }),
 }));
+// F25 FeatureFlagsProvider lazy-loads Firestore only when signed in;
+// keep that subscription hermetic (never emits, cached/default flags).
+vi.mock("firebase/firestore", () => ({
+  collection: vi.fn(() => ({})),
+  query: vi.fn(() => ({})),
+  where: vi.fn(() => ({})),
+  onSnapshot: vi.fn(() => () => {}),
+}));
+vi.mock("./lib/firestore", () => ({ db: {} }));
 vi.mock("./lib/adminSync", () => ({
   syncOwnDirectorySummary: vi.fn(),
 }));

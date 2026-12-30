@@ -583,3 +583,172 @@ describe('PanicMode breathing phase announcements (#308)', () => {
     expect(screen.getAllByRole('link', { name: /Call 999/ })).toHaveLength(1);
   });
 });
+
+describe('PanicMode resume + low stimulation + tool prefs (#375)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem('psw_language', 'en');
+    mocks.user = null;
+  });
+
+  const seedCheckpoint = async (owner = 'guest') => {
+    const { saveCalmSession } = await import('../lib/calmSession');
+    saveCalmSession({
+      owner,
+      tool: 'ground',
+      step: 2,
+      groundingMode: 'pace',
+      breathPattern: 'calm',
+    });
+  };
+
+  it('offers Resume / Start fresh / Discard and restores tool + step', async () => {
+    await seedCheckpoint();
+    render(<PanicMode guest onClose={() => {}} />);
+    // Crisis numbers stay first and singular above the offer.
+    expect(screen.getAllByRole('link', { name: /Call 999/ })).toHaveLength(1);
+    expect(
+      screen.getByRole('link', { name: /Kaan Pete Roi 09612-119911/ }),
+    ).toHaveAttribute('href', 'tel:09612119911');
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(
+      screen.queryByRole('button', { name: 'Resume' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/Tap 3 sounds you can hear/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '5-4-3-2-1 Grounding' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('Start fresh resets to All and clears the checkpoint', async () => {
+    await seedCheckpoint();
+    render(<PanicMode guest onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start fresh' }));
+    expect(
+      screen.queryByRole('button', { name: 'Resume' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All calm tools' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(sessionStorage.getItem('psw_calm_session_v1')).toBeNull();
+  });
+
+  it('Discard forgets the checkpoint without resetting the view', async () => {
+    await seedCheckpoint();
+    render(<PanicMode guest onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(
+      screen.queryByRole('button', { name: 'Resume' }),
+    ).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('psw_calm_session_v1')).toBeNull();
+    expect(screen.getByRole('link', { name: /Call 999/ })).toBeInTheDocument();
+  });
+
+  it('PIN-lock style guest rendering never offers or clears the owner checkpoint', async () => {
+    mocks.user = { uid: 'owner-1' };
+    await seedCheckpoint('owner-1');
+    const { unmount } = render(<PanicMode guest onClose={() => {}} />);
+    expect(
+      screen.queryByRole('button', { name: 'Resume' }),
+    ).not.toBeInTheDocument();
+    unmount();
+    // Still there for the owner after unlock.
+    expect(sessionStorage.getItem('psw_calm_session_v1')).not.toBeNull();
+    render(<PanicMode allowPersonalCard onClose={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+  });
+
+  it('a guest checkpoint is not offered inside an account', async () => {
+    mocks.user = { uid: 'owner-1' };
+    await seedCheckpoint('guest');
+    render(<PanicMode allowPersonalCard onClose={() => {}} />);
+    expect(
+      screen.queryByRole('button', { name: 'Resume' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('low stimulation: fewer All cards, one column, 999/Kaan stay', async () => {
+    const { AppearanceProvider } = await import(
+      '../context/AppearanceContext'
+    );
+    localStorage.setItem(
+      'psw_appearance',
+      JSON.stringify({ theme: 'day', lowStimulation: true }),
+    );
+    render(
+      <AppearanceProvider>
+        <PanicMode guest onClose={() => {}} />
+      </AppearanceProvider>,
+    );
+    expect(document.documentElement.dataset.lowStimulation).toBe('true');
+    expect(screen.getAllByRole('link', { name: /Call 999/ })).toHaveLength(1);
+    expect(
+      screen.getByRole('link', { name: /Kaan Pete Roi 09612-119911/ }),
+    ).toBeInTheDocument();
+    // Fewer cards in All: no games / coping card / For-me entry…
+    expect(screen.queryByRole('button', { name: 'Last calm tool' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Choose for me' })).not.toBeInTheDocument();
+    // …but the plan and grounding remain, and tabs still reach games.
+    expect(screen.getByRole('heading', { name: 'My calm plan' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Interactive games' }));
+    expect(screen.getByRole('button', { name: 'Last calm tool' })).toBeInTheDocument();
+  });
+
+  it('tool order/tags + show breathing less shape tabs and the All view', () => {
+    localStorage.setItem(
+      'psw_calm_setup',
+      JSON.stringify({
+        plan: ['orient', 'card'],
+        cardMessage: '',
+        preferNonBreathing: false,
+        showBreathingLess: true,
+        toolPrefs: {
+          order: ['ground', 'plan'],
+          helpful: ['card'],
+          notPreferred: ['games'],
+        },
+        sensory: {},
+        discreet: false,
+      }),
+    );
+    render(<PanicMode guest onClose={() => {}} />);
+    const tabs = screen
+      .getAllByRole('button')
+      .map((b) => b.textContent)
+      .filter((label) =>
+        [
+          'All calm tools',
+          'For me now',
+          'My plan',
+          'My Calm Card',
+          'Breathing',
+          'Without breathing',
+          'Interactive games',
+          '5-4-3-2-1 Grounding',
+          'Contacts',
+        ].includes(label ?? ''),
+      );
+    expect(tabs).toEqual([
+      'All calm tools',
+      'For me now',
+      '5-4-3-2-1 Grounding',
+      'My plan',
+      'My Calm Card',
+      'Without breathing',
+      'Breathing',
+      'Contacts',
+      'Interactive games',
+    ]);
+    // Breathing and not-preferred games leave All, tabs stay reachable.
+    expect(
+      screen.queryByRole('button', { name: 'Start breathing guide' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Last calm tool' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Breathing' }));
+    expect(
+      screen.getByRole('button', { name: 'Start breathing guide' }),
+    ).toBeInTheDocument();
+  });
+});

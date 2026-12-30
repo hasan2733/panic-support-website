@@ -36,6 +36,7 @@ import { copySensitiveText } from '../lib/sensitiveClipboard';
 import { Card, Field, GhostButton, PrimaryButton } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import { isConsentGranted } from '../lib/consent';
+import { useFeatureFlags } from '../context/FeatureFlagsContext';
 import { IconClose, IconGround, IconHeart, IconSend } from './icons';
 
 const SYMPTOMS: string[] = [
@@ -64,6 +65,7 @@ type AutoEmailUiState =
   | { status: 'sending' }
   | { status: 'sent'; provider: string }
   | { status: 'activation-needed' }
+  | { status: 'unavailable' }
   | {
       status: 'failed';
       reason: Extract<AutoEmailResult, { status: 'failed' }>['reason'];
@@ -85,6 +87,7 @@ export function EmergencyNotification({
 }) {
   const { user } = useAuth();
   const { tr, language } = useLanguage();
+  const featureFlags = useFeatureFlags();
   const dialogRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   useModalDialog(dialogRef, onClose, titleRef);
@@ -303,6 +306,15 @@ export function EmergencyNotification({
 
   const autoEmailOne = async (contact: TrustedContact) => {
     if (!isValidEmail(contact.email)) return;
+    // F25 kill switch: auto-email off -> do not send; call/message/
+    // mailto paths stay available.
+    if (!featureFlags.autoEmail) {
+      setAutoEmailState((prev) => ({
+        ...prev,
+        [contact.id]: { status: 'unavailable' },
+      }));
+      return;
+    }
     if (autoEmailState[contact.id]?.status === 'sending') return;
     setAutoEmailState((prev) => ({
       ...prev,
@@ -330,6 +342,16 @@ export function EmergencyNotification({
    */
   const runAutoEmail = async (targets: TrustedContact[]) => {
     if (autoEmailAllSending || targets.length === 0) return;
+    if (!featureFlags.autoEmail) {
+      setAutoEmailState((prev) => {
+        const next = { ...prev };
+        for (const contact of targets) {
+          next[contact.id] = { status: 'unavailable' };
+        }
+        return next;
+      });
+      return;
+    }
     setAutoEmailAllSending(true);
     try {
       const byAddress = new Map<string, AutoEmailUiState>();
@@ -365,7 +387,9 @@ export function EmergencyNotification({
   const autoEmailAll = () => runAutoEmail(emailContacts);
 
   const failedEmailContacts = emailContacts.filter(
-    (c) => autoEmailState[c.id]?.status === 'failed',
+    (c) =>
+      autoEmailState[c.id]?.status === 'failed' ||
+      autoEmailState[c.id]?.status === 'unavailable',
   );
   const autoEmailCounts = {
     sent: emailContacts.filter((c) => autoEmailState[c.id]?.status === 'sent')
@@ -398,6 +422,11 @@ export function EmergencyNotification({
         return {
           en: `Not delivered yet: ${contact.name} must open the FormSubmit activation email in their inbox (check Spam/Promotions too) and tap “Activate Form”. After that, tap “Send again” here to be sure — a held copy may also arrive, so a duplicate is possible. If this is urgent, use WhatsApp, SMS or Call now.`,
           bn: `এখনো পৌঁছায়নি: ${contact.name}-কে তাঁর ইনবক্সে (Spam/Promotions-ও দেখুন) FormSubmit-এর সক্রিয়করণ ইমেইল খুলে “Activate Form”-এ ট্যাপ করতে হবে। তারপর নিশ্চিত হতে এখানে “আবার পাঠান” ট্যাপ করুন — আটকে থাকা কপিও পৌঁছাতে পারে, তাই দুটি কপি যাওয়া সম্ভব। জরুরি হলে এখন WhatsApp, SMS বা কল ব্যবহার করুন।`,
+        };
+      case 'unavailable':
+        return {
+          en: `Auto email is temporarily unavailable, so nothing was sent to ${contact.name}. Use WhatsApp, SMS, Call, or the Email app button instead.`,
+          bn: `স্বয়ংক্রিয় ইমেইল সাময়িকভাবে পাওয়া যাচ্ছে না, তাই ${contact.name}-এর কাছে কিছু পাঠানো হয়নি। এর বদলে WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
         };
       case 'failed':
         switch (state.reason) {
