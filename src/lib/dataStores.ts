@@ -819,6 +819,14 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    id: 'breathingAnnounce',
+    kind: 'device-only',
+    key: () => 'psw_breathing_announce',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',

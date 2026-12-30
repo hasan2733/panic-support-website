@@ -35,6 +35,7 @@ import { useCalmSetup } from '../hooks/useCalmSetup';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { BREATH_PATTERNS } from '../lib/breathingPatterns';
 import { gentleHaptic } from '../lib/comfortPrefs';
+import { useBreathingAnnounce } from '../hooks/useBreathingAnnounce';
 import {
   IconClose,
   IconGround,
@@ -79,6 +80,7 @@ function BreathingGuide({
   onCalmFinished?: () => void;
 } = {}) {
   const { t } = useLanguage();
+  const announcePhases = useBreathingAnnounce();
   const [running, setRunning] = useState(false);
   const [patternId, setPatternId] = useState<(typeof BREATH_PATTERNS)[number]['id']>('calm');
   const [phase, setPhase] = useState<Phase>('in');
@@ -217,7 +219,13 @@ function BreathingGuide({
           />
         </div>
       </div>
-      <p aria-live="polite" className="mb-6 font-display text-3xl text-mist-50">
+      {/* #308: phase word is announced only when the user opted in
+          (Settings, default off); polite so it never interrupts. */}
+      <p
+        aria-live={announcePhases ? 'polite' : undefined}
+        aria-atomic={announcePhases ? true : undefined}
+        className="mb-6 font-display text-3xl text-mist-50"
+      >
         {phase === 'in'
           ? `${t('panic.breatheIn')}…`
           : phase === 'hold'

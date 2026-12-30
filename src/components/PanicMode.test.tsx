@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../i18n/LanguageContext';
@@ -536,5 +536,50 @@ describe('PanicMode My Calm Card (#213)', () => {
       emergencyLinks[0].compareDocumentPosition(toggles[0]) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+});
+
+describe('PanicMode breathing phase announcements (#308)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('psw_language', 'en');
+    mocks.user = null;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('off by default: phase word is not a live region', () => {
+    render(<PanicMode guest onClose={() => {}} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Start breathing guide' }),
+    );
+    const word = screen.getByText('Breathe in…');
+    expect(word).not.toHaveAttribute('aria-live');
+  });
+
+  it('opted in: polite live region follows phase changes only', () => {
+    localStorage.setItem('psw_breathing_announce', '1');
+    vi.useFakeTimers();
+    render(<PanicMode guest onClose={() => {}} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Start breathing guide' }),
+    );
+    const word = screen.getByText('Breathe in…');
+    expect(word).toHaveAttribute('aria-live', 'polite');
+    expect(word).toHaveAttribute('aria-atomic', 'true');
+    // Calm 4-6: in (4s) -> out (6s) -> in. No per-second updates.
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText('Breathe out…')).toHaveAttribute(
+      'aria-live',
+      'polite',
+    );
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(screen.getByText('Breathe in…')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Call 999/ })).toHaveLength(1);
   });
 });

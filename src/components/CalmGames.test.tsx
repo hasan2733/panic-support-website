@@ -285,7 +285,8 @@ describe('CalmGames', () => {
     );
   });
 
-  it('Breath Orb announces phase only, never the countdown (#148)', () => {
+  it('Breath Orb announces phase only, never the countdown (#148, opt-in #308)', () => {
+    localStorage.setItem('psw_breathing_announce', '1');
     vi.useFakeTimers();
     try {
       render(<CalmGames initialTab="breath" />);
@@ -305,6 +306,16 @@ describe('CalmGames', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('Breath Orb phase announcements are off by default (#308)', () => {
+    localStorage.removeItem('psw_breathing_announce');
+    render(<CalmGames initialTab="breath" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start guided auto-pace' }));
+    const live = screen
+      .queryAllByRole('status')
+      .find((el) => el.className.includes('sr-only'));
+    expect(live).toBeUndefined();
   });
 
   it('reports ripples, breath, and zen grid once per threshold (#345)', () => {
