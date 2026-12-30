@@ -1072,3 +1072,47 @@ describe('Settings account actions (own sign out / guest sign in)', () => {
     expect(authState.logOut).not.toHaveBeenCalled();
   });
 });
+
+describe('Settings account email mask (#322)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    authState.user = {
+      uid: 'user-1',
+      email: 'test@example.com',
+      displayName: 'Abid',
+    } as User;
+  });
+
+  it('masks the email by default and keeps the full address out of the DOM', () => {
+    const { container } = render(<Settings />);
+    expect(screen.getByText('t***@example.com')).toBeInTheDocument();
+    expect(container.innerHTML).not.toContain('test@example.com');
+    const reveal = screen.getByRole('button', { name: 'Show email address' });
+    expect(reveal).toHaveAttribute('type', 'button');
+    expect(reveal).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('reveals and re-hides via the keyboard-accessible toggle', () => {
+    render(<Settings />);
+    const reveal = screen.getByRole('button', { name: 'Show email address' });
+    reveal.focus();
+    expect(reveal).toHaveFocus();
+    fireEvent.click(reveal);
+    expect(screen.getByText('test@example.com')).toBeInTheDocument();
+    const hide = screen.getByRole('button', { name: 'Hide email address' });
+    expect(hide).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(hide);
+    expect(screen.getByText('t***@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('test@example.com')).not.toBeInTheDocument();
+  });
+
+  it('resets to masked when Settings is left and reopened', () => {
+    const first = render(<Settings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show email address' }));
+    expect(screen.getByText('test@example.com')).toBeInTheDocument();
+    first.unmount();
+    render(<Settings />);
+    expect(screen.getByText('t***@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('test@example.com')).not.toBeInTheDocument();
+  });
+});

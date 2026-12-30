@@ -353,6 +353,19 @@ function CompanionSettingsCard({
   );
 }
 
+/**
+ * Shoulder-surfing mask for the signed-in email (#322): first letter
+ * of the local part plus the domain, e.g. `a***@example.com`. Enough
+ * to recognise which account is signed in, not enough to read or
+ * copy the address. The full email is not rendered at all while
+ * masked, so it is absent from the DOM and from screen-reader output.
+ */
+function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return email ? `${email[0]}***` : email;
+  return `${email[0]}***@${email.slice(at + 1)}`;
+}
+
 export default function Settings({
   onSignIn,
   onOpenCompanion,
@@ -387,6 +400,12 @@ export default function Settings({
   const [sync, setSync] = useState(() => Boolean(uid) && getSyncPref());
   const [syncActionError, setSyncActionError] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
+  // Account email starts masked (#322); component-local state, so
+  // leaving Settings (unmount) or switching account resets it.
+  const [emailRevealed, setEmailRevealed] = useState(false);
+  useEffect(() => {
+    setEmailRevealed(false);
+  }, [uid]);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const handleSignOut = async () => {
@@ -3210,7 +3229,30 @@ export default function Settings({
             {user ? (
               <>
                 <p className="mb-1 text-sm text-mist-400">{tr('Signed in as', 'সাইন ইন করা আছে')}</p>
-                <p className="mb-4 break-all text-sm font-medium text-mist-100">{user.email}</p>
+                <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <p className="break-all text-sm font-medium text-mist-100">
+                    {user.email
+                      ? emailRevealed
+                        ? user.email
+                        : maskEmail(user.email)
+                      : null}
+                  </p>
+                  {user.email && (
+                    <button
+                      type="button"
+                      onClick={() => setEmailRevealed((shown) => !shown)}
+                      aria-pressed={emailRevealed}
+                      aria-label={
+                        emailRevealed
+                          ? tr('Hide email address', 'ইমেইল ঠিকানা লুকান')
+                          : tr('Show email address', 'ইমেইল ঠিকানা দেখান')
+                      }
+                      className="min-h-11 rounded-full px-2 text-sm font-medium text-mist-300 underline decoration-mist-500 underline-offset-4 hover:text-mist-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mist-100"
+                    >
+                      {emailRevealed ? tr('Hide', 'লুকান') : tr('Show', 'দেখান')}
+                    </button>
+                  )}
+                </div>
                 <GhostButton onClick={() => void handleSignOut()} disabled={signingOut}>
                   {signingOut ? tr('Signing out…', 'সাইন আউট হচ্ছে…') : tr('Sign out', 'সাইন আউট করুন')}
                 </GhostButton>
