@@ -584,11 +584,11 @@ export function primeVoices(timeoutMs = 900): Promise<VoiceLike[]> {
   if (now.length > 0) return Promise.resolve(now as VoiceLike[]);
   return new Promise((resolve) => {
     const done = () => {
-      window.clearTimeout(timer);
+      globalThis.clearTimeout(timer);
       synth.removeEventListener?.('voiceschanged', done);
       resolve(synth.getVoices() as VoiceLike[]);
     };
-    const timer = window.setTimeout(done, timeoutMs);
+    const timer = globalThis.setTimeout(done, timeoutMs);
     synth.addEventListener?.('voiceschanged', done);
     synth.getVoices();
   });
@@ -800,7 +800,7 @@ export function startVad(
     source.connect(analyser);
     // Time-domain data is fftSize long (frequencyBinCount is half).
     const data = new Uint8Array(analyser.fftSize);
-    timer = window.setInterval(() => {
+    timer = globalThis.setInterval(() => {
       analyser.getByteTimeDomainData(data);
       let sum = 0;
       for (const v of data) {
@@ -818,7 +818,7 @@ export function startVad(
     active,
     updateOptions: (patch) => detector.updateOptions(patch),
     stop: () => {
-      if (timer !== null) window.clearInterval(timer);
+      if (timer !== null) globalThis.clearInterval(timer);
       timer = null;
       detector.reset();
       stopTracks();
@@ -933,7 +933,7 @@ export async function startLiveMic(
       stopped = true;
       const wasLive = live;
       live = false;
-      if (capTimer !== null) window.clearTimeout(capTimer);
+      if (capTimer !== null) globalThis.clearTimeout(capTimer);
       capTimer = null;
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -1020,7 +1020,7 @@ export async function startLiveMic(
   callbacks.onStateChange?.(true);
   window.addEventListener('pagehide', onPageHide);
   document.addEventListener('visibilitychange', onVisibility);
-  capTimer = window.setTimeout(
+  capTimer = globalThis.setTimeout(
     () => handle.stop('cap'),
     opts.sessionCapMs ?? LIVE_MIC_SESSION_CAP_MS,
   );
@@ -1325,7 +1325,7 @@ export function playAudioUrl(
   };
   const cleanup = () => {
     cancelAnimationFrame(raf);
-    if (rhythmTimer !== null) window.clearInterval(rhythmTimer);
+    if (rhythmTimer !== null) globalThis.clearInterval(rhythmTimer);
     rhythmTimer = null;
     callbacks.onAmplitude?.(0);
     callbacks.onProgress?.(1);
@@ -1351,7 +1351,7 @@ export function playAudioUrl(
 
   const rhythm = () => {
     const t0 = Date.now();
-    rhythmTimer = window.setInterval(() => {
+    rhythmTimer = globalThis.setInterval(() => {
       if (paused || stopped) return;
       const t = (Date.now() - t0) / 1000;
       const env =
@@ -1391,7 +1391,7 @@ export function playAudioUrl(
       if (ctx.state === 'suspended') {
         await Promise.race([
           ctx.resume(),
-          new Promise((resolve) => window.setTimeout(resolve, 350)),
+          new Promise((resolve) => globalThis.setTimeout(resolve, 350)),
         ]);
       }
       if (stopped) return;
@@ -1507,10 +1507,10 @@ export function speakDynamic(
   const announcedRoutes = new Set<SpeechRouteId>();
 
   const clearTimers = () => {
-    if (mouthTimer !== null) window.clearInterval(mouthTimer);
-    if (resumeTimer !== null) window.clearInterval(resumeTimer);
-    if (pauseTimer !== null) window.clearTimeout(pauseTimer);
-    if (watchdogTimer !== null) window.clearTimeout(watchdogTimer);
+    if (mouthTimer !== null) globalThis.clearInterval(mouthTimer);
+    if (resumeTimer !== null) globalThis.clearInterval(resumeTimer);
+    if (pauseTimer !== null) globalThis.clearTimeout(pauseTimer);
+    if (watchdogTimer !== null) globalThis.clearTimeout(watchdogTimer);
     mouthTimer = null;
     resumeTimer = null;
     pauseTimer = null;
@@ -1562,7 +1562,7 @@ export function speakDynamic(
       if (stopped || paused) return;
       paused = true;
       if (pauseTimer !== null) {
-        window.clearTimeout(pauseTimer);
+        globalThis.clearTimeout(pauseTimer);
         pauseTimer = null;
       }
       if (activeInner?.pause) activeInner.pause();
@@ -1640,7 +1640,7 @@ export function speakDynamic(
         pendingPauseNext = next;
         return;
       }
-      pauseTimer = window.setTimeout(() => {
+      pauseTimer = globalThis.setTimeout(() => {
         pauseTimer = null;
         if (paused) {
           pendingPauseNext = next;
@@ -1742,7 +1742,7 @@ export function speakDynamic(
           markStarted(route);
           const t0 = now;
           clearTimers();
-          mouthTimer = window.setInterval(() => {
+          mouthTimer = globalThis.setInterval(() => {
             if (settled || stopped || paused) return;
             const now = Date.now();
             const t = (now - t0) / 1000;
@@ -1764,7 +1764,7 @@ export function speakDynamic(
             }
           }, 50);
           // Chrome silently pauses long synthesis; nudge it awake.
-          resumeTimer = window.setInterval(() => {
+          resumeTimer = globalThis.setInterval(() => {
             if (synth.paused) synth.resume?.();
           }, 5000);
         };
@@ -1798,7 +1798,7 @@ export function speakDynamic(
         // Watchdog: some engines silently never start (or never
         // end) an utterance, which used to wedge "speaking" with
         // no sound and no fallback. Fall to the next route.
-        watchdogTimer = window.setTimeout(
+        watchdogTimer = globalThis.setTimeout(
           () => {
             if (settled || stopped) return;
             settled = true;
@@ -1810,15 +1810,15 @@ export function speakDynamic(
         );
         // Re-arm as an end watchdog once started (generous: a
         // 180-char chunk at panic pace is well under this).
-        const endWatchdog = window.setInterval(() => {
+        const endWatchdog = globalThis.setInterval(() => {
           if (settled || stopped) {
-            window.clearInterval(endWatchdog);
+            globalThis.clearInterval(endWatchdog);
             return;
           }
           if (!startFired) return;
-          window.clearInterval(endWatchdog);
-          if (watchdogTimer !== null) window.clearTimeout(watchdogTimer);
-          watchdogTimer = window.setTimeout(
+          globalThis.clearInterval(endWatchdog);
+          if (watchdogTimer !== null) globalThis.clearTimeout(watchdogTimer);
+          watchdogTimer = globalThis.setTimeout(
             () => {
               if (settled || stopped) return;
               settled = true;
