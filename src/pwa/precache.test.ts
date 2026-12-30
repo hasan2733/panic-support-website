@@ -690,7 +690,7 @@ describe('offline-first gaps: css, audio runtime cache, navigation', () => {
       handlers.get('fetch')!({
         request: {
           method: 'GET', url, mode: 'cors',
-          headers: { has: () => false },
+          headers: { has: () => false, get: () => null },
         },
         respondWith: (p: Promise<unknown>) => { responded = p; },
         waitUntil: (p: Promise<unknown>) => { waits.push(p); },
@@ -795,7 +795,7 @@ describe('companion SW route (SW spec)', () => {
     const sw = buildServiceWorkerSource(assets);
     expect(assets.join(' ')).not.toMatch(/companion/i);
     expect(sw).toContain("const COMPANION_CACHE = 'psw-companion-v1';");
-    const route = sw.slice(sw.indexOf('/companion/'), sw.indexOf("request.headers.has('range')"));
+    const route = sw.slice(sw.indexOf('/companion/'), sw.indexOf('// On-demand audio'));
     expect(route).toContain('ignoreSearch: true');
     expect(route).toContain('Companion file is not available offline yet.');
     // Cache-first only: no stale-while-revalidate spend, and the
@@ -893,5 +893,87 @@ describe('companion SW route (SW spec)', () => {
     expect(fetchStub).not.toHaveBeenCalled();
     const missing = await dispatch('https://example.test/companion/audio/joy-bn-greeting.mp3', 'bytes=0-1');
     expect(missing.status).toBe(503);
+  });
+});
+
+describe('guided audio SW route range serving (#559)', () => {
+  // Guided /audio/*.mp3(.b64) clips are runtime-cached after first
+  // play. A media Range request must not bypass the worker to a dead
+  // network offline: cached clips answer 206 like companion clips,
+  // and an online 206 is never stored as if it were the full clip.
+  it('serves 206 slices of a cached guided clip offline, never caches a 206', async () => {
+    const handlers = new Map<string, (e: never) => void>();
+    const clipUrl = 'https://example.test/audio/bn/techniques/box/01.mp3.b64';
+    const store = new Map<string, Response>([[
+      clipUrl,
+      new Response('0123456789', { headers: { 'Content-Type': 'text/plain' } }),
+    ]]);
+    const put = vi.fn(async (req: { url: string }, res: Response) => { store.set(req.url, res); });
+    const cache = {
+      match: async (req: { url: string }) => store.get(req.url)?.clone(),
+      put,
+      delete: async (req: { url: string }) => store.delete(req.url),
+      keys: async () => [...store.keys()].map((url) => ({ url })),
+      addAll: async () => {},
+    };
+    let online = false;
+    const fetchStub = vi.fn(async () => {
+      if (!online) throw new Error('offline');
+      return new Response('01', {
+        status: 206,
+        headers: { 'Content-Range': 'bytes 0-1/10', 'Content-Type': 'text/plain' },
+      });
+    });
+    const selfStub = {
+      addEventListener: (t: string, h: (e: never) => void) => handlers.set(t, h),
+      skipWaiting: async () => {}, clients: { claim: async () => {} },
+      location: { origin: 'https://example.test' },
+    };
+    new Function('self', 'caches', 'fetch', buildServiceWorkerSource(selectPrecacheAssets(bundle)))(
+      selfStub,
+      { open: async () => cache, keys: async () => [], delete: async () => true },
+      fetchStub,
+    );
+    const dispatch = (url: string, range?: string) => {
+      let responded: Promise<Response> | undefined;
+      const waits: Promise<unknown>[] = [];
+      handlers.get('fetch')!({
+        request: {
+          method: 'GET', url, mode: 'cors',
+          headers: {
+            has: (n: string) => n === 'range' && range !== undefined,
+            get: (n: string) => (n === 'range' ? range ?? null : null),
+          },
+        },
+        respondWith: (p: Promise<Response>) => { responded = p; },
+        waitUntil: (p: Promise<unknown>) => { waits.push(p); },
+      } as never);
+      return { response: responded!, waits };
+    };
+
+    const probe = await dispatch(clipUrl, 'bytes=0-1').response;
+    expect(probe.status).toBe(206);
+    expect(probe.headers.get('Content-Range')).toBe('bytes 0-1/10');
+    expect(await probe.text()).toBe('01');
+    expect(fetchStub).not.toHaveBeenCalled();
+
+    const suffix = await dispatch(clipUrl, 'bytes=-4').response;
+    expect(await suffix.text()).toBe('6789');
+
+    // Uncached + offline: honest 503, captions remain the fallback.
+    const missing = await dispatch(
+      'https://example.test/audio/bn/techniques/box/02.mp3.b64', 'bytes=0-1',
+    ).response;
+    expect(missing.status).toBe(503);
+
+    // Uncached + online range: the 206 passes through but is not
+    // stored, so a later offline play never gets a 2-byte "clip".
+    online = true;
+    const fresh = dispatch(
+      'https://example.test/audio/bn/techniques/box/03.mp3.b64', 'bytes=0-1',
+    );
+    expect((await fresh.response).status).toBe(206);
+    await Promise.all(fresh.waits);
+    expect(put).not.toHaveBeenCalled();
   });
 });
