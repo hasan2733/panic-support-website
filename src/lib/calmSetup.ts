@@ -39,6 +39,37 @@ export const PLAN_STEPS = [
 export type PlanStepId = (typeof PLAN_STEPS)[number];
 export const PLAN_MAX_STEPS = 5;
 
+/** Calm-space tools the user can order/tag (#375 group C, F02 gap). */
+export const CALM_TOOLS = [
+  'plan',
+  'card',
+  'breathe',
+  'non-breathe',
+  'games',
+  'ground',
+  'contacts',
+] as const;
+export type CalmToolId = (typeof CALM_TOOLS)[number];
+
+/**
+ * The user's own tool order + "helpful for me" / "not preferred"
+ * tags. Lives inside this encrypted setup (no second personalPlan
+ * store): guest copies stay in the guest scope and are never
+ * auto-uploaded on sign-in. A preference never hides help entirely:
+ * not-preferred tools leave the All view and move last in the tab
+ * row, but their tab stays reachable.
+ */
+export interface CalmToolPrefs {
+  order: CalmToolId[];
+  helpful: CalmToolId[];
+  notPreferred: CalmToolId[];
+}
+export const DEFAULT_TOOL_PREFS: CalmToolPrefs = {
+  order: [],
+  helpful: [],
+  notPreferred: [],
+};
+
 export interface SensoryProfile {
   reduceMotion: boolean;
   largeText: boolean;
@@ -76,6 +107,14 @@ export interface CalmSetup {
   calmCard: CalmCardData;
   /** Breathing focus feels wrong: lead with non-breathing tools. */
   preferNonBreathing: boolean;
+  /**
+   * Softer comfort preference (#375 F36 gap): show breathing less.
+   * The breathing tab stays reachable; it just leaves the All view
+   * and moves behind the non-breathing tab. `preferNonBreathing`
+   * is the stronger setting and already implies this effect.
+   */
+  showBreathingLess: boolean;
+  toolPrefs: CalmToolPrefs;
   sensory: SensoryProfile;
   /**
    * Accessibility preset last chosen in Settings (F12). The switches
@@ -100,6 +139,8 @@ export const DEFAULT_CALM_SETUP: CalmSetup = {
   cardMessage: '',
   calmCard: structuredClone(DEFAULT_CALM_CARD),
   preferNonBreathing: false,
+  showBreathingLess: false,
+  toolPrefs: structuredClone(DEFAULT_TOOL_PREFS),
   sensory: {
     reduceMotion: false,
     largeText: false,
@@ -173,6 +214,101 @@ export function calmCardTelHref(phone: string): string | null {
   return /^\+?\d{3,15}$/.test(cleaned) ? `tel:${cleaned}` : null;
 }
 
+const isCalmTool = (v: unknown): v is CalmToolId =>
+  typeof v === 'string' && (CALM_TOOLS as readonly string[]).includes(v);
+
+function sanitizeToolList(value: unknown): CalmToolId[] {
+  if (!Array.isArray(value)) return [];
+  const out: CalmToolId[] = [];
+  for (const item of value) {
+    if (isCalmTool(item) && !out.includes(item)) out.push(item);
+  }
+  return out;
+}
+
+export function sanitizeToolPrefs(value: unknown): CalmToolPrefs {
+  if (!value || typeof value !== 'object')
+    return structuredClone(DEFAULT_TOOL_PREFS);
+  const raw = value as Record<string, unknown>;
+  const helpful = sanitizeToolList(raw.helpful);
+  // Helpful wins over not-preferred, so a hand-edited/imported value
+  // can never bury a tool the user also marked helpful.
+  const notPreferred = sanitizeToolList(raw.notPreferred).filter(
+    (id) => !helpful.includes(id),
+  );
+  return {
+    order: sanitizeToolList(raw.order).filter(
+      (id) => !notPreferred.includes(id),
+    ),
+    helpful,
+    notPreferred,
+  };
+}
+
+/**
+ * Tab-row order: the user's order first, then helpful tools, then
+ * the rest of the catalogue, not-preferred last. When breathing is
+ * shown less (either preference), it moves behind non-breathing.
+ */
+export function orderedCalmTools(setup: CalmSetup): CalmToolId[] {
+  const { order, helpful, notPreferred } = setup.toolPrefs;
+  const out: CalmToolId[] = [];
+  for (const id of [...order, ...helpful, ...CALM_TOOLS]) {
+    if (!notPreferred.includes(id) && !out.includes(id)) out.push(id);
+  }
+  if (setup.showBreathingLess || setup.preferNonBreathing) {
+    const at = out.indexOf('breathe');
+    if (at >= 0) {
+      out.splice(at, 1);
+      const after = out.indexOf('non-breathe');
+      out.splice(after >= 0 ? after + 1 : out.length, 0, 'breathe');
+    }
+  }
+  return [...out, ...notPreferred];
+}
+
+/** Tags a tool helpful / not-preferred / neither (mutually exclusive). */
+export function tagCalmTool(
+  prefs: CalmToolPrefs,
+  id: CalmToolId,
+  tag: 'helpful' | 'notPreferred' | null,
+): CalmToolPrefs {
+  return sanitizeToolPrefs({
+    order:
+      tag === 'notPreferred'
+        ? prefs.order.filter((x) => x !== id)
+        : prefs.order,
+    helpful:
+      tag === 'helpful'
+        ? [...prefs.helpful.filter((x) => x !== id), id]
+        : prefs.helpful.filter((x) => x !== id),
+    notPreferred:
+      tag === 'notPreferred'
+        ? [...prefs.notPreferred.filter((x) => x !== id), id]
+        : prefs.notPreferred.filter((x) => x !== id),
+  });
+}
+
+/**
+ * Moves a tool one place in the effective order, materialising the
+ * full order so the move survives reload exactly as shown.
+ */
+export function moveCalmTool(
+  setup: CalmSetup,
+  id: CalmToolId,
+  direction: -1 | 1,
+): CalmToolPrefs {
+  const effective = orderedCalmTools(setup).filter(
+    (tool) => !setup.toolPrefs.notPreferred.includes(tool),
+  );
+  const from = effective.indexOf(id);
+  const to = from + direction;
+  if (from < 0 || to < 0 || to >= effective.length) return setup.toolPrefs;
+  const order = [...effective];
+  [order[from], order[to]] = [order[to], order[from]];
+  return { ...setup.toolPrefs, order };
+}
+
 export function sanitizeCalmSetup(value: unknown): CalmSetup {
   if (!value || typeof value !== 'object') return structuredClone(DEFAULT_CALM_SETUP);
   const raw = value as Record<string, unknown>;
@@ -186,6 +322,8 @@ export function sanitizeCalmSetup(value: unknown): CalmSetup {
       typeof raw.cardMessage === 'string' ? raw.cardMessage.slice(0, 500) : '',
     calmCard: sanitizeCalmCard(raw.calmCard),
     preferNonBreathing: bool(raw.preferNonBreathing),
+    showBreathingLess: bool(raw.showBreathingLess),
+    toolPrefs: sanitizeToolPrefs(raw.toolPrefs),
     sensory: {
       reduceMotion: bool(sensory.reduceMotion),
       largeText: bool(sensory.largeText),
@@ -229,7 +367,12 @@ export function sanitizeRehearsalReflection(
  */
 export function rehearsalSteps(setup: CalmSetup): PlanStepId[] {
   const plan = setup.plan.length >= 2 ? setup.plan : SUGGESTED_PLAN;
-  if (!setup.preferNonBreathing) return [...plan];
+  if (!setup.preferNonBreathing) {
+    if (!setup.showBreathingLess || !plan.includes('breathing'))
+      return [...plan];
+    // Softer preference: keep the breathing step, just later.
+    return [...plan.filter((s) => s !== 'breathing'), 'breathing'];
+  }
   const out: PlanStepId[] = [];
   for (const step of plan) {
     const mapped = step === 'breathing' ? 'non-breathing' : step;
@@ -251,6 +394,10 @@ export const isCalmSetupEmpty = (setup: CalmSetup): boolean =>
   setup.plan.length === 0 &&
   isCalmCardEmpty(setup.calmCard, setup.cardMessage) &&
   !setup.preferNonBreathing &&
+  !setup.showBreathingLess &&
+  setup.toolPrefs.order.length === 0 &&
+  setup.toolPrefs.helpful.length === 0 &&
+  setup.toolPrefs.notPreferred.length === 0 &&
   !setup.discreet &&
   !setup.rehearsalReflection &&
   setup.a11yProfile === 'standard' &&
