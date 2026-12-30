@@ -709,6 +709,16 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Validated public directory overrides cache (#394): public
+    // crisis numbers + provenance, not user data, never exported.
+    id: 'directoryOverridesCache',
+    kind: 'device-only',
+    key: () => 'psw_directory_overrides_v1',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: false,
+  },
+  {
     // Guest motivational-note preferences (components/MotivationalNotes):
     // same guest-only pattern as the safety plan above.
     id: 'guestMotivationalNotes',
