@@ -48,6 +48,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [E2EE_SYNC_DESIGN.md](E2EE_SYNC_DESIGN.md) — status + generalisation design: Phase 1 `dailyCheckins` pilot shipped, phases 2+ design only, maintainer decisions listed.
 - [CRDT_JOURNAL_DESIGN.md](CRDT_JOURNAL_DESIGN.md) — design + isolated merge prototype for #454 multi-device journal editing; not wired into sync, maintainer decisions listed.
 - [ON_DEVICE_PERSONALISATION_SPIKE.md](ON_DEVICE_PERSONALISATION_SPIKE.md) — research spike for #453: existing adaptive ranking / coping feedback / pattern intelligence audit, heuristics vs WASM models, recommendation heuristics-only; no production code.
+- [DP_AGGREGATE_STATS_DESIGN.md](DP_AGGREGATE_STATS_DESIGN.md) — design only for #450: opt-in local-DP aggregate statistics, epsilon/budget, free-tier aggregation, suppression and threat model; recommendation not to build until cohort gate passes, no collection code.
 
 ## Companion (beta, opt-in)
 
