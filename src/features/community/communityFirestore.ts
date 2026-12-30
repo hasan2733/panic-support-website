@@ -1382,7 +1382,7 @@ export async function createCommunityPost(
     if (reportRef && plan.report) tx.set(reportRef, plan.report);
     tx.set(rateRef, {
       uid: viewer.uid,
-      ...planRateLimitUpdate(current, 'post', now, Boolean(plan.report)),
+      ...planRateLimitUpdate(current, 'post', now, Boolean(plan.report && !plan.held)),
     });
   });
   return {
@@ -1443,7 +1443,7 @@ export async function createCommunityComment(
     });
     tx.set(rateRef, {
       uid: viewer.uid,
-      ...planRateLimitUpdate(current, 'comment', now, Boolean(plan.report)),
+      ...planRateLimitUpdate(current, 'comment', now, Boolean(plan.report && !plan.held)),
     });
   });
   return {

@@ -1637,7 +1637,7 @@ service cloud.firestore {
       // `resource == null` lets the owner read an absent vote inside a
       // transaction (needed to compute the counter delta); it exposes no
       // data and does not grant reads of anyone else's existing vote.
-      allow read: if isAuthenticated()
+      allow read: if isVerifiedUser()
         && (resource == null || resource.data.uid == request.auth.uid);
       allow create: if isVerifiedUser()
         && validCommunityVoteCreate(voteId, request.resource.data);
@@ -1791,7 +1791,8 @@ service cloud.firestore {
       // explain it and offer the appeal); moderators/admin read all
       // for triage. Only the admin creates, extends or revokes one:
       // moderators cannot ban, and nobody deletes the record.
-      allow read: if isOwner(uid) || isModerator() || isAdmin();
+      allow read: if (isOwner(uid) && isVerifiedUser())
+        || isModerator() || isAdmin();
       allow create: if isAdmin()
         && isValidCommunityRestriction(uid, request.resource.data)
         && request.resource.data.createdBy == request.auth.uid
@@ -1829,7 +1830,7 @@ service cloud.firestore {
       // One appeal doc per user. A restricted (even banned) verified
       // user may appeal; only the admin reviews. Moderators get no
       // read here: appeals can carry private context.
-      allow read: if isOwner(uid) || isAdmin();
+      allow read: if (isOwner(uid) && isVerifiedUser()) || isAdmin();
       allow create: if isOwner(uid) && isVerifiedUser()
         && isValidCommunityAppeal(uid, request.resource.data)
         && request.resource.data.status == 'pending'
@@ -1886,7 +1887,7 @@ service cloud.firestore {
     match /doctorVerificationRequests/{uid} {
       // Self-service request; approval (badge grant) stays admin-only
       // via doctorBadges above. Moderators cannot read or review.
-      allow read: if isOwner(uid) || isAdmin();
+      allow read: if (isOwner(uid) && isVerifiedUser()) || isAdmin();
       allow create: if isOwner(uid) && isVerifiedUser() && !isBanned()
         && isValidDoctorVerificationRequest(uid, request.resource.data)
         && request.resource.data.status == 'pending'
@@ -1919,7 +1920,7 @@ service cloud.firestore {
       // Owner-only bookmarks. `resource == null` lets the owner check
       // for an absent save inside a transaction (same pattern as
       // votes); it exposes no one else's existing save.
-      allow read: if isAuthenticated()
+      allow read: if isVerifiedUser()
         && (resource == null || resource.data.uid == request.auth.uid);
       allow create: if isVerifiedUser() && !isBanned()
         && request.resource.data.keys().hasOnly(['uid', 'postId', 'createdAt'])
@@ -1936,7 +1937,7 @@ service cloud.firestore {
           || get(communityPostPath(request.resource.data.postId)).data.authorUid
             == request.auth.uid);
       allow update: if false;
-      allow delete: if isAuthenticated() && resource != null
+      allow delete: if isVerifiedUser() && resource != null
         && resource.data.uid == request.auth.uid;
     }
 

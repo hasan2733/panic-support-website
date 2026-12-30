@@ -2383,16 +2383,42 @@ describe('communityPosts rules', () => {
     );
   });
 
-  it('lets the author or admin delete, but not another user or a moderator', async () => {
+  it('hard delete is moderator/admin-only and always audited', async () => {
     await seedModerators(MOD_EMAIL);
     await seedApprovedPost(ALICE, 'p1');
+    // Bare deletes fail for everyone: author, other user, moderator and
+    // admin alike — deletion needs the paired moderation log.
     await assertFails(deleteDoc(doc(verifiedDb(BOB), 'communityPosts', 'p1')));
+    await assertFails(deleteDoc(doc(verifiedDb(ALICE), 'communityPosts', 'p1')));
     await assertFails(deleteDoc(doc(moderatorDb(), 'communityPosts', 'p1')));
-    await assertSucceeds(
-      deleteDoc(doc(verifiedDb(ALICE), 'communityPosts', 'p1')),
+    await assertFails(deleteDoc(doc(adminDb(), 'communityPosts', 'p1')));
+    // Moderator delete succeeds with the deterministic audit log.
+    const modDb = moderatorDb();
+    const modBatch = writeBatch(modDb);
+    modBatch.delete(doc(modDb, 'communityPosts', 'p1'));
+    modBatch.set(
+      doc(modDb, 'moderationLogs', `delete_post_p1_${MOD_UID}`),
+      moderationLog(MOD_UID, 'moderator', {
+        action: 'delete',
+        targetId: 'p1',
+        nextStatus: 'deleted',
+      }),
     );
+    await assertSucceeds(modBatch.commit());
+    // Admin delete likewise, with its own log.
     await seedApprovedPost(ALICE, 'p2');
-    await assertSucceeds(deleteDoc(doc(adminDb(), 'communityPosts', 'p2')));
+    const admDb = adminDb();
+    const admBatch = writeBatch(admDb);
+    admBatch.delete(doc(admDb, 'communityPosts', 'p2'));
+    admBatch.set(
+      doc(admDb, 'moderationLogs', 'delete_post_p2_admin'),
+      moderationLog('admin', 'admin', {
+        action: 'delete',
+        targetId: 'p2',
+        nextStatus: 'deleted',
+      }),
+    );
+    await assertSucceeds(admBatch.commit());
   });
 });
 
@@ -2816,18 +2842,38 @@ describe('community hardening rules', () => {
     );
     let post = await assertSucceeds(getDoc(doc(bobDb, 'communityPosts', 'p1')));
     expect(post.data()).toMatchObject({ commentCount: 1, lastCommentId: 'c1' });
-    // Deleting without decrementing the post is rejected.
+    // Deleting without decrementing the post is rejected, and the
+    // comment author can no longer hard-delete at all (mod/admin only).
     await assertFails(
       deleteDoc(doc(bobDb, 'communityPosts', 'p1', 'comments', 'c1')),
     );
-    // The honest delete decrements it.
-    const batch = writeBatch(bobDb);
-    batch.delete(doc(bobDb, 'communityPosts', 'p1', 'comments', 'c1'));
-    batch.update(doc(bobDb, 'communityPosts', 'p1'), {
+    const authorBatch = writeBatch(bobDb);
+    authorBatch.delete(doc(bobDb, 'communityPosts', 'p1', 'comments', 'c1'));
+    authorBatch.update(doc(bobDb, 'communityPosts', 'p1'), {
       commentCount: 0,
       lastCommentId: 'c1',
       updatedAt: Date.now(),
     });
+    await assertFails(authorBatch.commit());
+    // The honest moderator delete decrements it and writes the audit log.
+    await seedModerators(MOD_EMAIL);
+    const modDb = moderatorDb();
+    const batch = writeBatch(modDb);
+    batch.delete(doc(modDb, 'communityPosts', 'p1', 'comments', 'c1'));
+    batch.update(doc(modDb, 'communityPosts', 'p1'), {
+      commentCount: 0,
+      lastCommentId: 'c1',
+      updatedAt: Date.now(),
+    });
+    batch.set(
+      doc(modDb, 'moderationLogs', `delete_comment_c1_${MOD_UID}`),
+      moderationLog(MOD_UID, 'moderator', {
+        targetType: 'comment',
+        targetId: 'c1',
+        action: 'delete',
+        nextStatus: 'deleted',
+      }),
+    );
     await assertSucceeds(batch.commit());
     post = await assertSucceeds(getDoc(doc(bobDb, 'communityPosts', 'p1')));
     expect(post.data()).toMatchObject({ commentCount: 0 });
