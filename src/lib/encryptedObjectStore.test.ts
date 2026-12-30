@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 import { createEncryptedObjectStore } from './encryptedObjectStore';
+import { getOrCreateEncryptionKey } from './encryptionKeys';
 import type { DataScope } from './dataStores';
 
 interface Box {
@@ -43,11 +44,30 @@ describe('encryptedObjectStore fault injection (#495)', () => {
     await store.flush(null);
     const raw = localStorage.getItem(GUEST_KEY) as string;
     expect(raw).not.toContain('secret-marker');
-    expect(JSON.parse(raw)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw)).toMatchObject({ v: 2 });
     store.clearCache(null);
     await expect(store.readAsync(null)).resolves.toEqual({
       note: 'secret-marker',
     });
+  });
+
+  it('still decrypts a legacy v1 envelope (no AAD) after the v2 switch (#380)', async () => {
+    const keyId = `test-store-legacy-${(counter += 1)}-aes-gcm`;
+    const key = await getOrCreateEncryptionKey(keyId);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      new TextEncoder().encode(JSON.stringify({ note: 'legacy' })),
+    );
+    const b64 = (bytes: Uint8Array) =>
+      btoa(String.fromCharCode(...bytes));
+    localStorage.setItem(
+      GUEST_KEY,
+      JSON.stringify({ v: 1, iv: b64(iv), data: b64(new Uint8Array(ct)) }),
+    );
+    const store = makeStore(keyId);
+    await expect(store.readAsync(null)).resolves.toEqual({ note: 'legacy' });
   });
 
   it('corrupt envelope reads as empty and is left in place, not wiped', async () => {

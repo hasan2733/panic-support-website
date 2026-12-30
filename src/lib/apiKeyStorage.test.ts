@@ -41,7 +41,7 @@ describe('OpenRouter API key encrypted at rest', () => {
     const raw = localStorage.getItem(OPENROUTER_KEY_STORAGE) ?? '';
     expect(raw).not.toContain('sk-or-v1-secret-key');
     const envelope = JSON.parse(raw) as Record<string, unknown>;
-    expect(envelope.v).toBe(1);
+    expect(envelope.v).toBe(2);
     expect(envelope.enc).toBe('aes-gcm');
     expect(envelope.iv).toBeTruthy();
     expect(envelope.data).toBeTruthy();

@@ -13,6 +13,7 @@ import {
   type OneHandSide,
 } from '../lib/oneHand';
 import { gentleHaptic } from '../lib/comfortPrefs';
+import { useBreathingAnnounce } from '../hooks/useBreathingAnnounce';
 
 // Own wording: the walkthrough prompts say "tap each thing", but
 // here there is deliberately nothing to tap except one big Next.
@@ -68,6 +69,7 @@ export default function OneHandPanic({
   onReachSomeone?: () => void;
 }) {
   const { t, tr } = useLanguage();
+  const announcePhases = useBreathingAnnounce();
   const [screen, setScreen] = useState<Screen>('home');
   const [side, setSide] = useState<OneHandSide>(readOneHandSide);
   const [phase, setPhase] = useState<'in' | 'out'>('in');
@@ -257,7 +259,8 @@ export default function OneHandPanic({
               }}
             />
             <p
-              aria-live="polite"
+              aria-live={announcePhases ? 'polite' : undefined}
+              aria-atomic={announcePhases ? true : undefined}
               className="mt-8 font-display text-4xl text-mist-50"
             >
               {phase === 'in'

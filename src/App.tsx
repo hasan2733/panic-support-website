@@ -546,8 +546,14 @@ function Shell() {
     if (!signedInScreen || panicOpen || guestPanicOpen || showEmergencyAlert) return;
     const nameKey =
       screenTitleKey({ about: false, panic: false, tab, moreView }) ?? 'nav.home';
-    setScreenAnnouncement(t(nameKey));
+    // Clear first so returning to a screen with the same name as the
+    // last announcement still re-announces (#339).
+    setScreenAnnouncement('');
+    const announce = window.requestAnimationFrame(() =>
+      setScreenAnnouncement(t(nameKey)),
+    );
     mainRef.current?.focus({ preventScroll: true });
+    return () => window.cancelAnimationFrame(announce);
   }, [screenId, tab, moreView, signedInScreen, panicOpen, guestPanicOpen, showEmergencyAlert, t]);
 
   // The companion entry inside Calm space is offered only from the

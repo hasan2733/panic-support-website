@@ -356,7 +356,7 @@ describe('local export/import', () => {
     // JSON (#377); the decrypted export view has exactly one entry.
     const dramaRaw =
       localStorage.getItem('psw_drama_triangle_reflections_v1:user-a') ?? '';
-    expect(JSON.parse(dramaRaw)).toMatchObject({ v: 1 });
+    expect(JSON.parse(dramaRaw)).toMatchObject({ v: 2 });
     expect(dramaRaw).not.toContain('family-marks');
     const reExported = await exportLocalData('user-a');
     expect(reExported.dramaReflections).toHaveLength(1);
@@ -501,7 +501,7 @@ describe('parallel stores + robustness (area 7 audit)', () => {
       iv?: string;
       data?: string;
     };
-    expect(emergEnvelope.v).toBe(1);
+    expect(emergEnvelope.v).toBe(2);
     expect(emergEnvelope.iv).toBeTruthy();
     expect(emergEnvelope.data).toBeTruthy();
     expect(rawEmerg).not.toContain('"name"');

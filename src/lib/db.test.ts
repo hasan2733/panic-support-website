@@ -5,6 +5,8 @@ import { installFakeIndexedDb } from '../test/fakeIndexedDb';
 const store = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 /** Collection paths whose getDocs should throw permission-denied. */
 const failPaths = vi.hoisted(() => new Set<string>());
+/** Doc paths whose batch delete commit should throw (wipe atomicity). */
+const failBatchPaths = vi.hoisted(() => new Set<string>());
 
 vi.mock('./firestore', () => ({ db: {} }));
 vi.mock('./rateLimit', () => ({
@@ -89,15 +91,23 @@ vi.mock('firebase/firestore', () => {
     },
     writeBatch: () => {
       const ops: (() => void)[] = [];
+      const deletePaths: string[] = [];
       return {
         set: (
           docRef: { path: string },
           data: Record<string, unknown>,
           opts?: { merge?: boolean },
         ) => ops.push(() => mergeInto(docRef.path, data, opts?.merge)),
-        delete: (docRef: { path: string }) =>
-          ops.push(() => store.delete(docRef.path)),
-        commit: async () => ops.forEach((op) => op()),
+        delete: (docRef: { path: string }) => {
+          deletePaths.push(docRef.path);
+          ops.push(() => store.delete(docRef.path));
+        },
+        commit: async () => {
+          if (deletePaths.some((path) => failBatchPaths.has(path))) {
+            throw new Error('batch commit failed');
+          }
+          ops.forEach((op) => op());
+        },
       };
     },
     deleteField: () => ({ __deleteField: true }),
@@ -133,6 +143,7 @@ describe('export v2 / import / wipe', () => {
   beforeAll(() => installFakeIndexedDb());
   beforeEach(() => {
     store.clear();
+    failBatchPaths.clear();
     failPaths.clear();
     localStorage.clear();
     __resetActiveDataScopeForTests();
@@ -256,6 +267,34 @@ describe('export v2 / import / wipe', () => {
     });
     expect(restored.counts.episodes).toBe(1);
     expect(store.has('users/user-a/episodes/e1')).toBe(true);
+  });
+
+  it('wipe failure mid-delete keeps tombstone + local cleared, retry finishes (#380)', async () => {
+    seed('users/user-a/episodes/e1', {
+      symptoms: [],
+      intensity: 5,
+      classification: 'yes',
+      createdAt: 100,
+    });
+    localStorage.setItem('psw_toolbox_user-a', '["chat"]');
+    const backup = await exportUserDataV2('user-a');
+
+    failBatchPaths.add('users/user-a/episodes/e1');
+    await expect(wipeUserData('user-a')).rejects.toThrow();
+    // Tombstone was written BEFORE the failed delete, so the
+    // pre-wipe backup cannot resurrect e1 even though it remains.
+    expect(store.has('users/user-a/settings/dataTombstones')).toBe(true);
+    expect(store.has('users/user-a/episodes/e1')).toBe(true);
+    expect(localStorage.getItem('psw_toolbox_user-a')).toBeNull();
+    const partial = await importUserDataV2('user-a', backup);
+    expect(partial.skippedDeleted).toBeGreaterThan(0);
+
+    failBatchPaths.clear();
+    await wipeUserData('user-a');
+    const remaining = [...store.keys()].filter((k) =>
+      k.startsWith('users/user-a/'),
+    );
+    expect(remaining).toEqual(['users/user-a/settings/dataTombstones']);
   });
 
   it('wipe clears memory caches: trusted contacts/support do not resurrect', async () => {

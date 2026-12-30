@@ -18,10 +18,12 @@
  * screens re-render. Callers must not autosave over a pending read.
  */
 import type { DataScope } from './dataStores';
-import { registerEncryptionKeyReset } from './encryptionKeys';
+import {
+  encryptionAad,
+  getOrCreateEncryptionKey,
+  registerEncryptionKeyReset,
+} from './encryptionKeys';
 
-const KEY_DB_NAME = 'psw-secure-storage';
-const KEY_STORE_NAME = 'keys';
 
 export interface EncryptedObjectStore<T> {
   read: (scope: DataScope) => { value: T; pending: boolean };
@@ -57,31 +59,11 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function openKeyDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(KEY_DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(KEY_STORE_NAME)) {
-        request.result.createObjectStore(KEY_STORE_NAME);
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
 function isEncryptedEnvelope(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
   return (
-    record.v === 1 &&
+    (record.v === 1 || record.v === 2) &&
     typeof record.iv === 'string' &&
     typeof record.data === 'string'
   );
@@ -119,32 +101,7 @@ export function createEncryptedObjectStore<T>(options: {
   });
   function getEncryptionKey(): Promise<CryptoKey> {
     if (!keyPromise) {
-      keyPromise = (async () => {
-        const db = await openKeyDb();
-        try {
-          const existing = await idbRequest<CryptoKey | undefined>(
-            db
-              .transaction(KEY_STORE_NAME, 'readonly')
-              .objectStore(KEY_STORE_NAME)
-              .get(keyId),
-          );
-          if (existing) return existing;
-          const key = await crypto.subtle.generateKey(
-            { name: 'AES-GCM', length: 256 },
-            false,
-            ['encrypt', 'decrypt'],
-          );
-          await idbRequest(
-            db
-              .transaction(KEY_STORE_NAME, 'readwrite')
-              .objectStore(KEY_STORE_NAME)
-              .put(key, keyId),
-          );
-          return key;
-        } finally {
-          db.close();
-        }
-      })();
+      keyPromise = getOrCreateEncryptionKey(keyId);
       keyPromise.catch(() => {
         keyPromise = null;
       });
@@ -156,12 +113,12 @@ export function createEncryptedObjectStore<T>(options: {
     const key = await getEncryptionKey();
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ciphertext = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv },
+      { name: 'AES-GCM', iv, additionalData: encryptionAad(keyId) },
       key,
       new TextEncoder().encode(JSON.stringify(value)),
     );
     return JSON.stringify({
-      v: 1,
+      v: 2,
       iv: bytesToBase64(iv),
       data: bytesToBase64(new Uint8Array(ciphertext)),
     });
@@ -173,12 +130,12 @@ export function createEncryptedObjectStore<T>(options: {
       iv?: string;
       data?: string;
     };
-    if (parsed.v !== 1 || !parsed.iv || !parsed.data) {
+    if ((parsed.v !== 1 && parsed.v !== 2) || !parsed.iv || !parsed.data) {
       throw new Error('unrecognised encrypted cache format');
     }
     const key = await getEncryptionKey();
     const plaintext = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: base64ToBytes(parsed.iv) },
+      { name: 'AES-GCM', iv: base64ToBytes(parsed.iv), ...(parsed.v === 2 ? { additionalData: encryptionAad(keyId) } : {}) },
       key,
       base64ToBytes(parsed.data),
     );

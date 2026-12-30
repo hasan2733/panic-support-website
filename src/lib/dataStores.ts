@@ -819,6 +819,14 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    id: 'breathingAnnounce',
+    kind: 'device-only',
+    key: () => 'psw_breathing_announce',
+    exportable: true,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'pinLock',
     kind: 'secret-never-export',
     key: () => 'psw_pin_lock',
@@ -2417,7 +2425,7 @@ async function isReadable(
       iv?: string;
       data?: string;
     };
-    if (parsed.v !== 1 || !parsed.iv || !parsed.data) return false;
+    if ((parsed.v !== 1 && parsed.v !== 2) || !parsed.iv || !parsed.data) return false;
     await decrypt(raw);
     return true;
   } catch {

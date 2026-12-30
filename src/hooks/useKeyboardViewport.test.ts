@@ -93,7 +93,11 @@ describe('installKeyboardViewport', () => {
     height.value = 460;
     window.dispatchEvent(new Event('resize'));
     expect(document.documentElement.dataset.keyboardOpen).toBe('true');
-    // Rotate to landscape with the keyboard closed again.
+    // Keyboard closes first (viewport grows back), then rotate.
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    height.value = 800;
+    window.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.dataset.keyboardOpen).toBe('false');
     Object.defineProperty(window, 'innerWidth', { value: 844, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 390, configurable: true });
     height.value = 390;
@@ -101,6 +105,35 @@ describe('installKeyboardViewport', () => {
     window.dispatchEvent(new Event('resize'));
     expect(document.documentElement.dataset.keyboardOpen).toBe('false');
     expect(document.documentElement.style.getPropertyValue('--visual-viewport-height')).toBe('390px');
+    cleanup();
+  });
+
+  it('stays open when rotating with the Android keyboard up (#558)', () => {
+    const height = { value: 800 };
+    mockViewport(height);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    const cleanup = installKeyboardViewport();
+    input.focus();
+    // Portrait, keyboard open: layout viewport shrinks to 460.
+    Object.defineProperty(window, 'innerHeight', { value: 460, configurable: true });
+    height.value = 460;
+    window.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.dataset.keyboardOpen).toBe('true');
+    // Rotate to landscape, keyboard still open: 844x200. The old
+    // portrait baseline must not make this read as "closed".
+    Object.defineProperty(window, 'innerWidth', { value: 844, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 200, configurable: true });
+    height.value = 200;
+    window.dispatchEvent(new Event('orientationchange'));
+    window.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.dataset.keyboardOpen).toBe('true');
+    expect(document.documentElement.style.getPropertyValue('--keyboard-height')).toBe('0px');
+    // Keyboard closes in landscape: viewport grows back to 390.
+    Object.defineProperty(window, 'innerHeight', { value: 390, configurable: true });
+    height.value = 390;
+    window.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.dataset.keyboardOpen).toBe('false');
     cleanup();
   });
 

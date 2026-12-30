@@ -27,7 +27,11 @@
  * clear text. A corrupt/undecryptable envelope is left in place (not
  * silently wiped) and reads as "no key" until the user re-enters one.
  */
-import { registerEncryptionKeyReset } from './encryptionKeys';
+import {
+  encryptionAad,
+  getOrCreateEncryptionKey,
+  registerEncryptionKeyReset,
+} from './encryptionKeys';
 import {
   DATA_SCOPE_CHANGED_EVENT,
   alwaysScopedKey,
@@ -40,12 +44,10 @@ export const OPENROUTER_KEY_STORAGE = 'psw_openrouter_key';
 /** Broadcast after any key/model/sync-pref write in this tab. */
 export const SETTINGS_CHANGED_EVENT = 'psw-settings-changed';
 
-const KEY_DB_NAME = 'psw-secure-storage';
-const KEY_STORE_NAME = 'keys';
 const KEY_ID = 'openrouter-key-aes-gcm';
 
 interface KeyEnvelope {
-  v: 1;
+  v: 1 | 2;
   enc: 'aes-gcm';
   iv: string;
   data: string;
@@ -71,7 +73,7 @@ function parseEnvelope(raw: string): KeyEnvelope | null {
   try {
     const parsed = JSON.parse(raw) as Partial<KeyEnvelope>;
     if (
-      parsed.v === 1 &&
+      (parsed.v === 1 || parsed.v === 2) &&
       parsed.enc === 'aes-gcm' &&
       typeof parsed.iv === 'string' &&
       typeof parsed.data === 'string'
@@ -99,26 +101,6 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function openKeyDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(KEY_DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(KEY_STORE_NAME)) {
-        request.result.createObjectStore(KEY_STORE_NAME);
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
 let keyPromise: Promise<CryptoKey> | null = null;
 registerEncryptionKeyReset(KEY_ID, () => {
   keyPromise = null;
@@ -126,32 +108,7 @@ registerEncryptionKeyReset(KEY_ID, () => {
 
 function getEncryptionKey(): Promise<CryptoKey> {
   if (!keyPromise) {
-    keyPromise = (async () => {
-      const db = await openKeyDb();
-      try {
-        const existing = await idbRequest<CryptoKey | undefined>(
-          db
-            .transaction(KEY_STORE_NAME, 'readonly')
-            .objectStore(KEY_STORE_NAME)
-            .get(KEY_ID),
-        );
-        if (existing) return existing;
-        const key = await crypto.subtle.generateKey(
-          { name: 'AES-GCM', length: 256 },
-          false,
-          ['encrypt', 'decrypt'],
-        );
-        await idbRequest(
-          db
-            .transaction(KEY_STORE_NAME, 'readwrite')
-            .objectStore(KEY_STORE_NAME)
-            .put(key, KEY_ID),
-        );
-        return key;
-      } finally {
-        db.close();
-      }
-    })();
+    keyPromise = getOrCreateEncryptionKey(KEY_ID);
     // Allow a later retry if IndexedDB/WebCrypto was temporarily unavailable.
     keyPromise.catch(() => {
       keyPromise = null;
@@ -164,12 +121,12 @@ async function encryptKey(key: string): Promise<string> {
   const deviceKey = await getEncryptionKey();
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
+    { name: 'AES-GCM', iv, additionalData: encryptionAad(KEY_ID) },
     deviceKey,
     new TextEncoder().encode(key),
   );
   const envelope: KeyEnvelope = {
-    v: 1,
+    v: 2,
     enc: 'aes-gcm',
     iv: bytesToBase64(iv),
     data: bytesToBase64(new Uint8Array(ciphertext)),
@@ -180,7 +137,7 @@ async function encryptKey(key: string): Promise<string> {
 async function decryptEnvelope(envelope: KeyEnvelope): Promise<string> {
   const deviceKey = await getEncryptionKey();
   const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(envelope.iv) },
+    { name: 'AES-GCM', iv: base64ToBytes(envelope.iv), ...(envelope.v === 2 ? { additionalData: encryptionAad(KEY_ID) } : {}) },
     deviceKey,
     base64ToBytes(envelope.data),
   );

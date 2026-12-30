@@ -66,8 +66,10 @@ import {
 import { IconCheck } from './icons';
 import {
   readAmbientBreathing,
+  readBreathingAnnounce,
   readGentleVibration,
   setAmbientBreathing,
+  setBreathingAnnounce,
   setGentleVibration,
 } from '../lib/comfortPrefs';
 import IslamicComfortSettings from './IslamicComfortSettings';
@@ -159,6 +161,7 @@ const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
   companionPrefs: ['companion settings', 'সঙ্গীর সেটিংস'],
   ambientBreathing: ['ambient breathing setting', 'পরিবেশগত শ্বাস সেটিং'],
   gentleVibration: ['gentle vibration setting', 'হালকা কম্পন সেটিং'],
+  breathingAnnounce: ['announce breathing phases setting', 'শ্বাসের ধাপ ঘোষণার সেটিং'],
   backupTooLargeToRestore: [
     'a backup this large cannot be restored by the app yet — please keep this file safe and contact support before deleting anything',
     'এত বড় ব্যাকআপ অ্যাপ এখনো ফিরিয়ে আনতে পারে না — ফাইলটি নিরাপদে রাখুন এবং কিছু মোছার আগে সহায়তায় যোগাযোগ করুন',
@@ -353,6 +356,19 @@ function CompanionSettingsCard({
   );
 }
 
+/**
+ * Shoulder-surfing mask for the signed-in email (#322): first letter
+ * of the local part plus the domain, e.g. `a***@example.com`. Enough
+ * to recognise which account is signed in, not enough to read or
+ * copy the address. The full email is not rendered at all while
+ * masked, so it is absent from the DOM and from screen-reader output.
+ */
+function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return email ? `${email[0]}***` : email;
+  return `${email[0]}***@${email.slice(at + 1)}`;
+}
+
 export default function Settings({
   onSignIn,
   onOpenCompanion,
@@ -387,6 +403,12 @@ export default function Settings({
   const [sync, setSync] = useState(() => Boolean(uid) && getSyncPref());
   const [syncActionError, setSyncActionError] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
+  // Account email starts masked (#322); component-local state, so
+  // leaving Settings (unmount) or switching account resets it.
+  const [emailRevealed, setEmailRevealed] = useState(false);
+  useEffect(() => {
+    setEmailRevealed(false);
+  }, [uid]);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const handleSignOut = async () => {
@@ -411,6 +433,8 @@ export default function Settings({
     useState<boolean>(readAmbientBreathing);
   const [gentleVibration, setGentleVibrationState] =
     useState<boolean>(readGentleVibration);
+  const [breathingAnnounce, setBreathingAnnounceState] =
+    useState<boolean>(readBreathingAnnounce);
   const [chatProvider, setChatProviderState] = useState<ChatProvider>(() =>
     getChatProvider(),
   );
@@ -2044,6 +2068,27 @@ export default function Settings({
                 label={tr('Gentle vibration', 'মৃদু কম্পন')}
               />
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-mist-100">
+                  {tr('Announce breathing phases', 'শ্বাসের ধাপ ঘোষণা করুন')}
+                </p>
+                <p className="text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'Screen readers politely announce breathe in, hold and breathe out. Off by default.',
+                    'স্ক্রিন রিডার ভদ্রভাবে শ্বাস নিন, ধরে রাখুন ও শ্বাস ছাড়ুন ঘোষণা করবে। ডিফল্ট বন্ধ।',
+                  )}
+                </p>
+              </div>
+              <Switch
+                checked={breathingAnnounce}
+                onChange={(next) => {
+                  setBreathingAnnounceState(next);
+                  setBreathingAnnounce(next);
+                }}
+                label={tr('Announce breathing phases', 'শ্বাসের ধাপ ঘোষণা করুন')}
+              />
+            </div>
           </Card>
 
           <SettingsSectionHeading
@@ -3210,7 +3255,30 @@ export default function Settings({
             {user ? (
               <>
                 <p className="mb-1 text-sm text-mist-400">{tr('Signed in as', 'সাইন ইন করা আছে')}</p>
-                <p className="mb-4 break-all text-sm font-medium text-mist-100">{user.email}</p>
+                <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <p className="break-all text-sm font-medium text-mist-100">
+                    {user.email
+                      ? emailRevealed
+                        ? user.email
+                        : maskEmail(user.email)
+                      : null}
+                  </p>
+                  {user.email && (
+                    <button
+                      type="button"
+                      onClick={() => setEmailRevealed((shown) => !shown)}
+                      aria-pressed={emailRevealed}
+                      aria-label={
+                        emailRevealed
+                          ? tr('Hide email address', 'ইমেইল ঠিকানা লুকান')
+                          : tr('Show email address', 'ইমেইল ঠিকানা দেখান')
+                      }
+                      className="min-h-11 rounded-full px-2 text-sm font-medium text-mist-300 underline decoration-mist-500 underline-offset-4 hover:text-mist-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mist-100"
+                    >
+                      {emailRevealed ? tr('Hide', 'লুকান') : tr('Show', 'দেখান')}
+                    </button>
+                  )}
+                </div>
                 <GhostButton onClick={() => void handleSignOut()} disabled={signingOut}>
                   {signingOut ? tr('Signing out…', 'সাইন আউট হচ্ছে…') : tr('Sign out', 'সাইন আউট করুন')}
                 </GhostButton>

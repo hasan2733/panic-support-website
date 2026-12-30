@@ -203,6 +203,16 @@ pairs.push({
   bg: '--color-night-850',
   min: 4.5,
 });
+// Text selection (#190): mist-50 on the 45% glow-400 tint, over
+// every surface selected text can sit on.
+for (const under of SURFACES) {
+  pairs.push({
+    label: `selection mist-50 on glow-400/0.45 over ${under}`,
+    fg: '--color-mist-50',
+    bg: ['--color-glow-400', 0.45, under],
+    min: 4.5,
+  });
+}
 
 describe('contrast across themes x accents (#156)', () => {
   it('keeps every category at WCAG AA in all 24 combinations', () => {

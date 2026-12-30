@@ -68,7 +68,7 @@ describe('ThoughtJournal draft scoping', () => {
     await flushJournalDraftWrites('user-a');
     const stored = localStorage.getItem(journalDraftKey('user-a')) as string;
     expect(stored).not.toContain('a draft');
-    expect(JSON.parse(stored)).toMatchObject({ v: 1 });
+    expect(JSON.parse(stored)).toMatchObject({ v: 2 });
     expect(localStorage.getItem('psw_journal_draft')).toBeNull();
     expect(localStorage.getItem(journalDraftKey(null))).toBeNull();
 

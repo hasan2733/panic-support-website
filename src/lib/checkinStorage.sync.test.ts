@@ -58,7 +58,7 @@ describe('pending sync queue', () => {
       iv?: string;
       data?: string;
     };
-    expect(envelope.v).toBe(1);
+    expect(envelope.v).toBe(2);
     expect(envelope.iv).toBeTruthy();
     expect(envelope.data).toBeTruthy();
     expect(Object.keys(envelope).sort()).toEqual(['data', 'iv', 'v']);

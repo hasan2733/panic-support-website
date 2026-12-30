@@ -114,7 +114,7 @@ describe('routine encryption + database sync', () => {
     const raw = localStorage.getItem(routineItemsStorageKey(null)) ?? '';
     expect(raw).not.toContain('SecretTablet');
     expect(raw).not.toContain('private note');
-    expect(JSON.parse(raw)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw)).toMatchObject({ v: 2 });
     // Cold read decrypts.
     clearRoutineCache(null);
     expect(await readRoutineItemsAsync(null)).toHaveLength(1);
@@ -142,7 +142,7 @@ describe('routine encryption + database sync', () => {
     await flushRoutineWrites(null);
     const raw = localStorage.getItem(routineItemsStorageKey(null)) ?? '';
     expect(raw).not.toContain('LegacyTablet');
-    expect(JSON.parse(raw)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw)).toMatchObject({ v: 2 });
   });
 
   it('corrupt stored value reads as empty, never crashes', async () => {

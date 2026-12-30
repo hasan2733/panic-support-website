@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { aggregate, egogramBarsReady, round1 } from './aggregate';
 import { EgogramBars, StackedDays, TrendDots } from './charts';
 import { TIME_MODES, type DailyCheckin, type Lang, type ReportPeriod, type TimeMode } from './types';
@@ -38,7 +38,10 @@ const T = {
     compareTitle: 'Compared with the previous period',
     compareMeasure: 'Measure', comparePrevious: 'Previous period', compareCurrent: 'This period',
     compareCsv: 'CSV export stays this-period only; this comparison is not included in the CSV.',
-    noData: 'No data for this section in this period.' },
+    noData: 'No data for this section in this period.',
+    exportReminderTitle: 'Before you export',
+    exportReminder: (n: number) => `This export includes ${n} of your private notes. Anyone you share the file with will be able to read them. Export only if you are comfortable with that.`,
+    exportCancel: 'Not now', exportConfirmPrint: 'Export with notes', exportConfirmCsv: 'Download with notes' },
   bn: { demo: 'ডেমো — নমুনা তথ্য, প্রকৃত ব্যবহারকারীর নয়', title: 'মানসিক স্বাস্থ্য আত্ম-পর্যবেক্ষণ প্রতিবেদন',
     modes: { withdrawal: 'সরে থাকা', rituals: 'রীতি/অভ্যাস', pastimes: 'হালকা আড্ডা', activities: 'কাজ/লক্ষ্য', games: 'মানসিক চক্র', intimacy: 'আন্তরিক সংযোগ' } as Record<TimeMode, string>,
     ego: { CP: 'সমালোচক অভিভাবক', NP: 'যত্নশীল অভিভাবক', A: 'প্রাপ্তবয়স্ক', FC: 'মুক্ত শিশু', AC: 'মানিয়ে চলা শিশু' },
@@ -59,7 +62,10 @@ const T = {
     compareTitle: 'আগের সময়ের সঙ্গে তুলনা',
     compareMeasure: 'পরিমাপ', comparePrevious: 'আগের সময়', compareCurrent: 'এই সময়',
     compareCsv: 'CSV রপ্তানি শুধু এই সময়ের জন্যই থাকে; এই তুলনা CSV-তে অন্তর্ভুক্ত নয়।',
-    noData: 'এই সময়ে এই অংশের জন্য কোনো তথ্য নেই।' },
+    noData: 'এই সময়ে এই অংশের জন্য কোনো তথ্য নেই।',
+    exportReminderTitle: 'রপ্তানির আগে একবার দেখে নিন',
+    exportReminder: (n: number) => `এই রপ্তানিতে আপনার ${n}টি ব্যক্তিগত নোট থাকবে। যাকে ফাইলটি দেবেন, তিনি সেগুলো পড়তে পারবেন। আপনি স্বস্তি বোধ করলেই রপ্তানি করুন।`,
+    exportCancel: 'এখন নয়', exportConfirmPrint: 'নোটসহ রপ্তানি করুন', exportConfirmCsv: 'নোটসহ ডাউনলোড করুন' },
 };
 
 function Sec({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
@@ -80,6 +86,13 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   const t = T[lang];
   const bn = lang === 'bn';
   const [showComparison, setShowComparison] = useState(false);
+  // #321: pending export awaiting the private-notes reminder.
+  const [pendingExport, setPendingExport] = useState<'print' | 'csv' | null>(null);
+  const cancelExportRef = useRef<HTMLButtonElement>(null);
+  const exportOpenerRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (pendingExport) cancelExportRef.current?.focus();
+  }, [pendingExport]);
   const fd = (iso: string) => formatReportDate(iso, lang);
   // Loading/error: never render (or print) a partial report.
   if (status === 'loading' || status === 'error') {
@@ -105,6 +118,25 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
   }
   const d = aggregate(data, daysInPeriod, win);
   const notes = data.filter((c) => c.note);
+  // Notes that will actually leave the device in this period's export:
+  // CBT/quick/faith/reflection notes plus check-in notes with real text.
+  const exportNoteCount =
+    extra.notes.filter((n) => n.text.trim()).length +
+    notes.filter((c) => c.note?.trim()).length;
+  const runExport = (kind: 'print' | 'csv') => {
+    if (kind === 'print') printReportWithFilename(reportExportBaseName({ period, start, end, lang }));
+    else downloadAllCsv(checkins, extraAll ?? emptyAllData(), { period, endDate, lang });
+  };
+  const requestExport = (kind: 'print' | 'csv', opener: HTMLButtonElement) => {
+    // Summary-only (no notes in period): export straight away, no reminder.
+    if (exportNoteCount === 0) { runExport(kind); return; }
+    exportOpenerRef.current = opener;
+    setPendingExport(kind);
+  };
+  const closeExportReminder = () => {
+    setPendingExport(null);
+    exportOpenerRef.current?.focus();
+  };
   const narrative = buildNarrative({ d, extra, daysInPeriod, checkins: data }, lang);
   const comparison = showComparison
     ? buildPreviousPeriodComparison(checkins, extraAll ?? emptyAllData(), win, lang)
@@ -141,12 +173,44 @@ export function ReportView({ checkins, period, lang, demo = false, endDate, extr
       {status === 'guest' && <p>{t.guestNote}</p>}
       <p className="disclaimer">{t.disclaimer}</p>
       <div className="no-print report-actions">
-        <button type="button" onClick={() => printReportWithFilename(reportExportBaseName({ period, start, end, lang }))}>{t.print}</button>
-        <button type="button" onClick={() => downloadAllCsv(checkins, extraAll ?? emptyAllData(), { period, endDate, lang })}>{t.csv}</button>
+        <button type="button" onClick={(e) => requestExport('print', e.currentTarget)}>{t.print}</button>
+        <button type="button" onClick={(e) => requestExport('csv', e.currentTarget)}>{t.csv}</button>
         <button type="button" aria-pressed={showComparison} onClick={() => setShowComparison((v) => !v)}>{showComparison ? t.compareHide : t.compareShow}</button>
       </div>
     </header>
 
+    {pendingExport && (
+      <div className="no-print report-export-overlay" onClick={(e) => { if (e.target === e.currentTarget) closeExportReminder(); }}>
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="report-export-reminder-title"
+          aria-describedby="report-export-reminder-body"
+          className="report-export-dialog"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') { e.preventDefault(); closeExportReminder(); }
+            if (e.key === 'Tab') {
+              const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('button');
+              const first = buttons[0]; const last = buttons[buttons.length - 1];
+              if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+              else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+            }
+          }}
+        >
+          <h2 id="report-export-reminder-title">{t.exportReminderTitle}</h2>
+          <p id="report-export-reminder-body">{t.exportReminder(exportNoteCount)}</p>
+          <div className="report-export-actions">
+            <button type="button" ref={cancelExportRef} onClick={closeExportReminder}>{t.exportCancel}</button>
+            <button
+              type="button"
+              onClick={() => { const kind = pendingExport; setPendingExport(null); runExport(kind); }}
+            >
+              {pendingExport === 'print' ? t.exportConfirmPrint : t.exportConfirmCsv}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
     <Sec n={1} title={t.s[0]}>{narrative.overview.map((para, i) => <p key={i}>{para}</p>)}</Sec>
     <Sec n={2} title={t.s[1]}>{narrative.patterns.map((para, i) => <p key={i} className="pattern-card">{para}</p>)}</Sec>
     <Sec n={3} title={t.s[2]}>{narrative.gaps.map((para, i) => <p key={i}>{para}</p>)}</Sec>

@@ -132,7 +132,7 @@ describe('learning progress store', () => {
     const raw = localStorage.getItem(learningProgressStorageKey());
     expect(raw).toBeTruthy();
     expect(raw).not.toContain('article:1');
-    expect(JSON.parse(raw as string)).toMatchObject({ v: 1 });
+    expect(JSON.parse(raw as string)).toMatchObject({ v: 2 });
     expect(loadLearningProgress()).toEqual(p);
     clearLearningProgressCache(null);
     expect(await loadLearningProgressAsync()).toEqual(p);

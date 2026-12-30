@@ -6,6 +6,7 @@ import {
   reachedGameThreshold,
 } from '../../lib/gameSessions';
 import type { CalmGameProps } from './shared';
+import { useBreathingAnnounce } from '../../hooks/useBreathingAnnounce';
 
 const BREATH_MODES = [
   { id: 'calm', label: 'Calm 4–6', labelBn: 'শান্ত 4–6', in: 4, hold: 0, out: 6, rest: 0 },
@@ -16,6 +17,7 @@ const BREATH_MODES = [
 
 export default function BreathOrb({ playTone, onSessionComplete }: CalmGameProps) {
   const { tr } = useLanguage();
+  const announcePhases = useBreathingAnnounce();
   // --- 2. Interactive Breath Orb (Hold-to-Inhale OR Guided Auto-Pace) ---
   const [breathModeId, setBreathModeId] = useState<(typeof BREATH_MODES)[number]['id']>('calm');
   const [breathAuto, setBreathAuto] = useState(false);
@@ -137,8 +139,10 @@ export default function BreathOrb({ playTone, onSessionComplete }: CalmGameProps
           >
             {breathInstruction}
           </p>
-          {breathAuto && (
-            <p className="sr-only" role="status" aria-live="polite">
+          {/* #308: auto phase announcements are opt-in (Settings,
+              default off). Manual hold/release feedback above stays. */}
+          {breathAuto && announcePhases && (
+            <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
               {breathPhaseAnnouncement}
             </p>
           )}

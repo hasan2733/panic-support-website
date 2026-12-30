@@ -1,13 +1,15 @@
 /**
  * Device-local comfort preferences (#195 ambient breathing, #197
- * gentle haptics). Both are plain localStorage flags — nothing is
- * sent to a server. Ambient breathing defaults ON; gentle vibration
- * defaults OFF and nothing vibrates until the user enables it in
- * Settings. Haptics are a no-op where unsupported (e.g. iOS Safari).
+ * gentle haptics, #308 breathing phase announcements). All are plain
+ * localStorage flags — nothing is sent to a server. Ambient breathing
+ * defaults ON; gentle vibration and phase announcements default OFF
+ * until the user enables them in Settings. Haptics are a no-op where
+ * unsupported (e.g. iOS Safari).
  */
 
 export const AMBIENT_BREATHING_KEY = 'psw_ambient_breathing';
 export const GENTLE_VIBRATION_KEY = 'psw_gentle_vibration';
+export const BREATHING_ANNOUNCE_KEY = 'psw_breathing_announce';
 export const COMFORT_PREFS_CHANGED_EVENT = 'psw:comfort-prefs-changed';
 
 function readFlag(key: string, fallback: boolean): boolean {
@@ -79,4 +81,13 @@ export function gentleHaptic(kind: HapticKind): void {
   } catch {
     /* haptics are optional */
   }
+}
+
+/** #308: announce breathing phases via aria-live, default OFF. */
+export function readBreathingAnnounce(): boolean {
+  return readFlag(BREATHING_ANNOUNCE_KEY, false);
+}
+
+export function setBreathingAnnounce(on: boolean): void {
+  writeFlag(BREATHING_ANNOUNCE_KEY, on);
 }

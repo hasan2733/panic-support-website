@@ -3,12 +3,14 @@ import {
   HAPTIC_PATTERNS,
   gentleHaptic,
   readAmbientBreathing,
+  readBreathingAnnounce,
   readGentleVibration,
   setAmbientBreathing,
+  setBreathingAnnounce,
   setGentleVibration,
 } from './comfortPrefs';
 
-describe('comfortPrefs (#195, #197)', () => {
+describe('comfortPrefs (#195, #197, #308)', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.removeAttribute('data-ambient-breathing');
@@ -51,5 +53,14 @@ describe('comfortPrefs (#195, #197)', () => {
       [[12]],
     ]);
     expect(HAPTIC_PATTERNS.breathingPhase).toEqual([15]);
+  });
+
+  it('breathing phase announcements default off and persist opt-in', () => {
+    expect(readBreathingAnnounce()).toBe(false);
+    setBreathingAnnounce(true);
+    expect(readBreathingAnnounce()).toBe(true);
+    expect(localStorage.getItem('psw_breathing_announce')).toBe('1');
+    setBreathingAnnounce(false);
+    expect(readBreathingAnnounce()).toBe(false);
   });
 });
