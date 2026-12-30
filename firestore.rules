@@ -811,7 +811,16 @@ service cloud.firestore {
     }
 
     match /directoryOverrides/{entryKey} {
-      allow read: if isAdmin() || isModerator() || isVerifiedUser();
+      // Public read (#394): these are human-approved public crisis
+      // numbers + provenance, and guests must see the same numbers
+      // as signed-in users. Writes stay admin/moderator-only and
+      // paired with an approved review + audit entry below. Client
+      // guards still pin 999 first/never-overridden and Kaan Pete
+      // Roi's number/hours, and invalid docs fall back to the
+      // verified built-in entries. NOTE: this change needs a
+      // maintainer rules publish to take effect; until then guests
+      // simply fall back to the verified built-in numbers.
+      allow read: if true;
       allow create, update: if (isAdmin() || isModerator())
         && isValidDirectoryOverride(request.resource.data)
         && pairedDirectoryOverride(entryKey, request.resource.data);

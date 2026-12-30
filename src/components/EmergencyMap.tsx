@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, PageHeader, PrimaryButton, Screen, NewTabHint } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import { isConsentGranted } from '../lib/consent';
 import { IconGround } from './icons';
 import { HospitalMap } from './HospitalMap';
 import { isProvenanceStale } from '../lib/directoryProvenance';
+import { useDirectoryOverrides } from '../hooks/useDirectoryOverrides';
 import {
   clearLastHospitalSearch,
   loadLastHospitalSearch,
@@ -13,6 +14,7 @@ import {
 } from '../lib/hospitalCache';
 import { formatDateTime } from '../i18n/format';
 import {
+  applyHospitalOverride,
   dedupeHospitals,
   fetchModeRoute,
   formatDurationMin,
@@ -642,6 +644,20 @@ export function EmergencyMap() {
 
   const loading = status === 'locating' || status === 'searching';
 
+  // Approved directory overrides (#394) win over OSM/built-in phones
+  // for matched verified-directory hospitals, provenance shown.
+  const directoryOverrides = useDirectoryOverrides();
+  const displayHospitals = useMemo(
+    () => hospitals.map((h) => applyHospitalOverride(h, directoryOverrides)),
+    [hospitals, directoryOverrides],
+  );
+  const displaySavedHospitals = useMemo(
+    () =>
+      (savedSearch?.hospitals ?? []).map((h) =>
+        applyHospitalOverride(h, directoryOverrides),
+      ),
+    [savedSearch, directoryOverrides],
+  );
   const selectedHospital =
     hospitals.find((h) => h.id === selectedId) ?? hospitals[0] ?? null;
   const selectedLat = selectedHospital?.latitude;
@@ -791,7 +807,7 @@ export function EmergencyMap() {
             {tr('Call 999 (emergency)', '999-এ কল করুন (জরুরি)')}
           </a>
           <div className="mt-2 space-y-3">
-            {savedSearch.hospitals.map((hospital, index) => (
+            {displaySavedHospitals.map((hospital, index) => (
               <div key={hospital.id} className="rounded-2xl border border-night-700/60 p-3.5">
                 <h3 className="font-medium text-mist-100">
                   {index + 1}. {hospital.name === 'Hospital (name unavailable)' ? tr('Hospital (name unavailable)', 'হাসপাতাল (নাম পাওয়া যায়নি)') : hospital.name}
@@ -822,6 +838,19 @@ export function EmergencyMap() {
                 {hospital.phone && hospital.phoneSource === 'directory' && (
                   <p className="text-xs text-mist-500">
                     {tr('Number from official listing', 'অফিসিয়াল তালিকা থেকে নম্বর')}
+                    {hospital.phoneOverrideApplied
+                      ? tr(
+                          ' · updated after human review',
+                          ' · মানব পর্যালোচনার পর হালনাগাদ',
+                        )
+                      : ''}
+                    {hospital.phoneVerifiedOn &&
+                    isProvenanceStale(hospital.phoneVerifiedOn)
+                      ? tr(
+                          ' · This listing may be out of date — call 999 if unreachable',
+                          ' · এই তালিকা পুরনো হতে পারে — না পেলে 999-এ কল করুন',
+                        )
+                      : ''}
                     {hospital.phoneVerifiedOn
                       ? tr(` · last verified ${hospital.phoneVerifiedOn}`, ` · সর্বশেষ যাচাই ${hospital.phoneVerifiedOn}`)
                       : ''}
@@ -1000,7 +1029,7 @@ export function EmergencyMap() {
           <HospitalMap
             key={mapRetryKey}
             location={location}
-            hospitals={hospitals}
+            hospitals={displayHospitals}
             selectedId={selectedHospital?.id ?? null}
             routePath={routePath}
             travelMode={travelMode}
@@ -1132,7 +1161,7 @@ export function EmergencyMap() {
             </Card>
           ) : (
             <div className="space-y-3">
-              {hospitals.map((hospital, index) => (
+              {displayHospitals.map((hospital, index) => (
                 <div
                   key={hospital.id}
                   id={`hospital-card-${hospital.id}`}
@@ -1183,6 +1212,11 @@ export function EmergencyMap() {
                               'Number from official listing',
                               'অফিসিয়াল তালিকা থেকে নম্বর',
                             )}
+                            {hospital.phoneOverrideApplied &&
+                              tr(
+                                ' · updated after human review',
+                                ' · মানব পর্যালোচনার পর হালনাগাদ',
+                              )}
                             {hospital.phoneVerifiedOn
                               ? tr(
                                   ` · last verified ${hospital.phoneVerifiedOn}`,
