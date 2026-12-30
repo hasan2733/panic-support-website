@@ -288,6 +288,31 @@ describe('helpline copy button + directory footer (#423, #424)', () => {
     ).toBeInTheDocument();
   });
 
+  it('open/closed badge (#475): text badge, unknown hours none, closed still callable, 999 never closed', () => {
+    // 04:00 Asia/Dhaka = 22:00Z previous day: Kaan closed, 999 open.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-30T22:00:00Z'));
+    try {
+      const { container } = render(<EmergencyContacts />);
+      expect(
+        screen.getByText(/Closed now — opens 15:00/),
+      ).toBeInTheDocument();
+      // Closed line stays callable.
+      expect(
+        screen.getByRole('link', { name: /Call Kaan Pete Roi/ }),
+      ).toHaveAttribute('href', 'tel:09612119911');
+      // 24h lines show Open now (999, Moner Bondhu, 109, 1098).
+      expect(screen.getAllByText(/Open now/)).toHaveLength(4);
+      // Unknown-hours lines (16263, NIMH) get no badge: 5 badges total.
+      expect(container.querySelectorAll('[data-helpline-status]')).toHaveLength(5);
+      expect(
+        container.querySelectorAll('[data-helpline-status="closed"]'),
+      ).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('directory footer shows the newest last-verified date', () => {
     render(<EmergencyContacts />);
     const newest = [...PREDEFINED_HELPLINES.map((h) => h.verifiedOn)].sort()[PREDEFINED_HELPLINES.length - 1];
