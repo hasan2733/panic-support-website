@@ -26,6 +26,7 @@ import {
   type TechniqueCategory,
 } from '../data/techniques';
 import CalmGames, { type CalmGameSessionResult } from './CalmGames';
+import CalmRehearsal from './CalmRehearsal';
 import WakeLockToggle from './WakeLockToggle';
 import {
   GAME_LABELS,
@@ -1238,6 +1239,7 @@ export default function PracticeStudio({
         )}
       </p>
       <LoadErrorNotice message={loadError} />
+      <CalmRehearsal />
       {!uid && (
         <p className="mb-4 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 text-sm leading-relaxed text-mist-100">
           {tr(

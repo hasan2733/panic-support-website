@@ -52,6 +52,15 @@ vi.mock("./hooks/useCollection", () => ({
 vi.mock("./hooks/useSiteContent", () => ({
   useSiteContent: () => ({ items: [], loading: false }),
 }));
+// F25 FeatureFlagsProvider lazy-loads Firestore only when signed in;
+// keep that subscription hermetic (never emits, cached/default flags).
+vi.mock("firebase/firestore", () => ({
+  collection: vi.fn(() => ({})),
+  query: vi.fn(() => ({})),
+  where: vi.fn(() => ({})),
+  onSnapshot: vi.fn(() => () => {}),
+}));
+vi.mock("./lib/firestore", () => ({ db: {} }));
 vi.mock("./lib/adminSync", () => ({
   syncOwnDirectorySummary: vi.fn(),
 }));
