@@ -1,9 +1,75 @@
-# Audio licensing inventory (#3)
+# Audio licensing inventory (#3, #458)
 
-Status: **provenance not yet documented — do not assume the MIT licence
-in `LICENSE` covers the audio files below.** This file records what is
-known from the repository itself so the maintainer can fill in the
-missing provenance; it does not grant or claim any rights.
+Status: **bundled synthetic audio is documented below but NOT cleared —
+do not assume the MIT licence in `LICENSE` covers any audio file in
+this repository.** The README licence note points here and to
+`ASSETS-LICENCE.md` for companion assets. This file records provenance
+and the open clearance decision; it does not grant or claim any rights.
+Last inventory check: 2026-12-30, main `d0cd689`.
+
+## Bundled pre-generated audio under `public/audio/` (302 files)
+
+All 302 are `.mp3.b64` (base64 MP3, decoded to a `blob:` URL at
+runtime), generated at dev time with the unofficial `edge-tts` client
+(`scripts/generate-bn-audio.py`, `src/data/bnAudio.ts`),
+loudness-normalized:
+
+| Path | Files | Voice |
+| --- | ---: | --- |
+| `public/audio/bn/learning/` | 166 | `bn-BD-NabanitaNeural` -6%/-2Hz |
+| `public/audio/bn/meditations/` | 45 | `bn-BD-NabanitaNeural` -10%/-2Hz |
+| `public/audio/bn/techniques/` | 46 | `bn-BD-NabanitaNeural` -6%/-2Hz |
+| `public/audio/en/meditations/` | 45 | `en-US-JennyNeural` -8%/-2Hz |
+
+Together with the 264 companion files below, the repo bundles **566
+synthetic audio files**.
+
+### Honest licence status (edge-tts output)
+
+The `edge-tts` client's own licence covers that tool's code only; it
+does not grant rights to Microsoft's voices/service or to redistribute
+the generated output. No explicit Microsoft grant for redistributing
+Edge Read Aloud / `edge-tts` output was found (checked 2026-12-28,
+re-checked 2026-12-30). Microsoft's Product Terms grant audio-output
+use rights for prebuilt neural voices to **paid-tier** Azure TTS
+customers only; the free F0 tier does not carry that express grant,
+and upgrading later does not retroactively clear earlier output.
+Microsoft Q&A guidance likewise points to a paid Azure AI Speech (S0)
+resource as the clear route, and to written Microsoft authorization
+for any `edge-tts` workflow:
+
+- https://learn.microsoft.com/en-us/answers/questions/6102333/is-microsoft-edge-tts-permitted-for-commercial-use
+- https://learn.microsoft.com/en-us/answers/questions/6085784/commercial-use-of-azure-ai-speech-free-tier-f0-neu
+- https://learn.microsoft.com/en-us/answers/questions/6053926/where-can-i-obtain-written-licensing-clarification
+
+So: **this audio is not licence-cleared for redistribution today**,
+even though the site itself is free and non-commercial. Do not add
+new bundled audio without a clear licence/source recorded here first.
+
+### Clearance route — maintainer decision pending
+
+No route has been chosen or paid for. Options, with trade-offs:
+
+1. **Written Microsoft permission** for the existing `edge-tts`
+   output. Free if granted; no published route guarantees a reply,
+   and silence is not permission.
+2. **Regenerate through paid Azure AI Speech (S0)** — the expressly
+   licensed route for prebuilt-neural-voice output, including
+   commercial use, with synthetic-voice disclosure. Costs money
+   (maintainer decision; companion regeneration pipeline already
+   exists, see below), keeps the same voices/quality. Record
+   generation records (resource tier, date, voices, character count)
+   here if chosen. F0/free-tier regeneration does **not** clear it.
+3. **Replace with clearly licensed TTS or human recordings** whose
+   licence expressly permits redistribution (check Bangla voice
+   quality first; a licence-clean voice users cannot understand is
+   not a fix).
+4. **Remove bundled audio** and fall back to device speech synthesis
+   / streamed online voice only. Free and clean, but loses offline
+   fixed-line and guided audio quality/consistency.
+
+Until the maintainer picks one, the honest status above stands and
+issue #458 stays open.
 
 ## Removed legacy meditation audio (formerly `src/assets/audio/`)
 
@@ -33,12 +99,27 @@ third-party hosts; no audio is copied into this repository:
 - `audio.qurancdn.com` — `src/data/faith.ts`
 - `cdn.islamic.network` — `src/lib/timedQuotes.ts` (host allow-listed there)
 
-Still needed:
+Terms checked 2026-12-30 against the hosts' own published pages.
+Nothing is bundled, rehosted, or downloaded for offline use; playback
+streams from the host in the user's browser.
 
-- [ ] Confirm each host's terms allow hotlinking/streaming from a public
-      website, and record the source/attribution requirement here.
-- [ ] Keep the CSP `media-src` list in `firebase.json` in sync with the
-      hosts above; do not add a host without recording it here.
+| Host | Published terms (summary) | Attribution |
+| --- | --- | --- |
+| `download.quranicaudio.com`, `audio.qurancdn.com` (Quran Foundation) | Quran Foundation Developer Terms cover recordings streamed/downloaded directly from its audio hosts (explicitly including `download.quranicaudio.com` and `audio.qurancdn.com`) whether or not the API is used: streaming is allowed, do not rehost, downloaded files kept no longer than 1 week outside the offline-listening conditions. https://api-docs.quran.foundation/docs/tutorials/faq/ and https://api-docs.quran.com/legal/developer-terms/ | Credit **Quran Foundation and the reciter** |
+| `cdn.islamic.network` (Islamic Network / AlQuran Cloud) | Terms: recitations remain the reciters' copyright; you may stream, embed and download them for personal and educational use; in a commercial product reciters may ask for removal; no express written authorisation for specific use cases; they ask sites to cache audio on their side. https://alquran.cloud/terms-and-conditions | Credit the reciter; this site is free/non-commercial educational use |
+
+Attribution status in the app: the reciter (Mishari Rashid Alafasy)
+is credited in Faith Corner UI copy. A **Quran Foundation credit is
+not yet shown in the UI** — add one in a reasonably accessible place
+(Faith Corner credits) to meet the Developer Terms, or stop using
+the two Quran Foundation hosts. That UI change is a follow-up, not
+done in this docs update.
+
+CSP sync: verified 2026-12-30 — `firebase.json` `media-src` lists
+exactly `'self' blob: https://translate.google.com` (companion
+online voice, opt-in, see below) plus the three recitation hosts
+above. Do not add a media host without recording it here, and do not
+record a host here without adding it to the CSP.
 
 ## Synthesized sounds
 
