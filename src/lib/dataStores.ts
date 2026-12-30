@@ -208,6 +208,28 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // F14 Calm Rehearsal practice marker (count + last time only,
+    // practice:true — never an episode, excluded from reports).
+    id: 'calmRehearsals',
+    kind: 'json',
+    key: always('psw_calm_rehearsals'),
+    exportable: true,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // F25 feature-flag kill-switch cache (lib/featureFlags.ts):
+    // admin-published booleans only, no user data. Device-only and
+    // never exported; survives wipe/logout so a published kill
+    // switch keeps applying for guests on this device.
+    id: 'featureFlagsCache',
+    kind: 'device-only',
+    key: () => 'psw_feature_flags_cache_v1',
+    exportable: false,
+    clearOnWipe: false,
+    clearOnLogout: false,
+  },
+  {
     id: 'checkinLearned',
     kind: 'boolean',
     key: always('psw_checkin_learned'),
@@ -879,6 +901,19 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     id: 'staleChunkReload',
     kind: 'session-only',
     key: () => 'psw_stale_chunk_reload_at',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
+    // Calm-session resume checkpoint (lib/calmSession.ts, #375):
+    // sessionStorage tool+step only, owner-tagged, two-hour TTL.
+    // Transient UI state, never exported or imported (a backup must
+    // not reopen a half-finished exercise), cleared on wipe/logout
+    // so sign-out or delete-all leaves no trace of the session.
+    id: 'calmSession',
+    kind: 'session-only',
+    key: () => 'psw_calm_session_v1',
     exportable: false,
     clearOnWipe: true,
     clearOnLogout: true,

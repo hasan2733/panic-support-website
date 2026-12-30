@@ -351,3 +351,138 @@ describe('rehearsal steps + reflection (#508)', () => {
     });
   });
 });
+
+describe('tool prefs + show breathing less (#375)', () => {
+  it('sanitizes tags: helpful wins, not-preferred leaves the order', async () => {
+    const { sanitizeCalmSetup } = await import('./calmSetup');
+    const setup = sanitizeCalmSetup({
+      showBreathingLess: true,
+      toolPrefs: {
+        order: ['games', 'games', 'nope', 'ground'],
+        helpful: ['ground', 'card'],
+        notPreferred: ['ground', 'games'],
+      },
+    });
+    expect(setup.showBreathingLess).toBe(true);
+    expect(setup.toolPrefs).toEqual({
+      order: ['ground'],
+      helpful: ['ground', 'card'],
+      notPreferred: ['games'],
+    });
+    // Old stored setups without the new fields load as defaults.
+    const legacy = sanitizeCalmSetup({ plan: ['orient', 'card'] });
+    expect(legacy.showBreathingLess).toBe(false);
+    expect(legacy.toolPrefs).toEqual({
+      order: [],
+      helpful: [],
+      notPreferred: [],
+    });
+  });
+
+  it('orders tabs: user order, helpful, catalogue, not-preferred last', async () => {
+    const { orderedCalmTools } = await import('./calmSetup');
+    const setup = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      toolPrefs: {
+        order: ['ground', 'plan'] as const,
+        helpful: ['card'] as const,
+        notPreferred: ['games'] as const,
+      },
+    };
+    expect(
+      orderedCalmTools({
+        ...setup,
+        toolPrefs: {
+          order: [...setup.toolPrefs.order],
+          helpful: [...setup.toolPrefs.helpful],
+          notPreferred: [...setup.toolPrefs.notPreferred],
+        },
+      }),
+    ).toEqual([
+      'ground',
+      'plan',
+      'card',
+      'breathe',
+      'non-breathe',
+      'contacts',
+      'games',
+    ]);
+  });
+
+  it('show breathing less moves breathing behind non-breathing, still reachable', async () => {
+    const { orderedCalmTools, rehearsalSteps } = await import('./calmSetup');
+    const softer = {
+      ...structuredClone(DEFAULT_CALM_SETUP),
+      showBreathingLess: true,
+      plan: ['orient', 'breathing', 'contact'] as const,
+    };
+    const tools = orderedCalmTools({ ...softer, plan: [...softer.plan] });
+    expect(tools.indexOf('breathe')).toBeGreaterThan(
+      tools.indexOf('non-breathe'),
+    );
+    expect(tools).toContain('breathe');
+    // Rehearsal keeps the breathing step, just later (softer than
+    // preferNonBreathing, which replaces it entirely).
+    expect(rehearsalSteps({ ...softer, plan: [...softer.plan] })).toEqual([
+      'orient',
+      'contact',
+      'breathing',
+    ]);
+    expect(
+      rehearsalSteps({
+        ...softer,
+        plan: [...softer.plan],
+        preferNonBreathing: true,
+      }),
+    ).toEqual(['orient', 'non-breathing', 'contact']);
+  });
+
+  it('tags are mutually exclusive and moves materialise the order', async () => {
+    const { moveCalmTool, orderedCalmTools, tagCalmTool } =
+      await import('./calmSetup');
+    let prefs = tagCalmTool(
+      structuredClone(DEFAULT_CALM_SETUP).toolPrefs,
+      'games',
+      'helpful',
+    );
+    prefs = tagCalmTool(prefs, 'games', 'notPreferred');
+    expect(prefs.helpful).toEqual([]);
+    expect(prefs.notPreferred).toEqual(['games']);
+    prefs = tagCalmTool(prefs, 'games', null);
+    expect(prefs.notPreferred).toEqual([]);
+
+    const setup = structuredClone(DEFAULT_CALM_SETUP);
+    const moved = moveCalmTool(setup, 'card', -1);
+    expect(orderedCalmTools({ ...setup, toolPrefs: moved }).slice(0, 2)).toEqual(
+      ['card', 'plan'],
+    );
+    // Moving past the ends is a no-op.
+    expect(moveCalmTool(setup, 'plan', -1)).toEqual(setup.toolPrefs);
+  });
+
+  it('guest tool prefs stay in the guest scope, never auto-uploaded', async () => {
+    saveCalmSetup(
+      {
+        ...structuredClone(DEFAULT_CALM_SETUP),
+        showBreathingLess: true,
+        toolPrefs: { order: ['ground'], helpful: ['card'], notPreferred: [] },
+      },
+      null,
+    );
+    await flushCalmSetupWrites(null);
+    // Encrypted at rest, and the account scope stays empty.
+    expect(localStorage.getItem(calmSetupStorageKey(null))).not.toContain(
+      'toolPrefs',
+    );
+    expect(localStorage.getItem(calmSetupStorageKey('uid-1'))).toBeNull();
+    clearCalmSetupCache(null);
+    const guest = await readCalmSetupAsync(null);
+    expect(guest.showBreathingLess).toBe(true);
+    expect(guest.toolPrefs.order).toEqual(['ground']);
+    const exported = await exportLocalData(null);
+    expect(exported.calmSetup).toMatchObject({
+      showBreathingLess: true,
+      toolPrefs: { order: ['ground'], helpful: ['card'] },
+    });
+  });
+});

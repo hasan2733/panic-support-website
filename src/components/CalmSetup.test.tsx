@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider, ensureRomanResolver } from '../i18n/LanguageContext';
 import { AuthProvider } from '../context/AuthContext';
@@ -337,5 +337,34 @@ describe('PlanRehearsal (#508)', () => {
     expect(document.querySelectorAll('a[href="tel:09612119911"]')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Stop here' }));
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+  });
+});
+
+describe('CalmSetupScreen tool prefs + show breathing less (#375)', () => {
+  it('persists tags, order and the softer breathing preference', () => {
+    wrap(<CalmSetupScreen onQuickExit={vi.fn()} />);
+    expect(screen.getByText('Your tools')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Show breathing less' }));
+    const rowFor = (label: string) =>
+      within(screen.getByText(label).closest('li') as HTMLElement);
+    fireEvent.click(
+      rowFor('Grounding').getByRole('button', { name: 'Helpful for me' }),
+    );
+    fireEvent.click(
+      rowFor('Calm games').getByRole('button', { name: 'Not preferred' }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move My Calm Card earlier' }),
+    );
+    const saved = readCalmSetup(null).setup;
+    expect(saved.showBreathingLess).toBe(true);
+    expect(saved.toolPrefs.helpful).toEqual(['ground']);
+    expect(saved.toolPrefs.notPreferred).toEqual(['games']);
+    expect(saved.toolPrefs.order.slice(0, 3)).toEqual(['ground', 'card', 'plan']);
+    // Exactly one tel:999 on this screen, Kaan pill present.
+    expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
+    expect(
+      document.querySelectorAll('a[href="tel:09612119911"]'),
+    ).toHaveLength(1);
   });
 });

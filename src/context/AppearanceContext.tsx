@@ -22,6 +22,11 @@ export type FontSize = 'normal' | 'large' | 'larger';
     html[data-reading-spacing] in index.css. 'default' is pixel-
     identical to the pre-setting layout. */
 export type ReadingSpacing = 'default' | 'relaxed';
+/** Low-stimulation display (#375 F13 gap): persisted with the rest
+    of Appearance, applied as html[data-low-stimulation] so CSS can
+    still animation/ambient decoration app-wide, and read by Panic
+    Mode to show fewer cards in one column. One Settings entry
+    (Appearance card) owns it; crisis numbers are never hidden. */
 /** Accent colour family (#199): swaps primary-role CSS variables
     under html[data-accent], independent of the theme. */
 export type Accent = 'sage' | 'ocean' | 'clay';
@@ -56,15 +61,17 @@ interface Appearance {
   fontSize: FontSize;
   accent: Accent;
   readingSpacing: ReadingSpacing;
+  lowStimulation: boolean;
   setTheme: (theme: Theme) => void;
   setFontSize: (fontSize: FontSize) => void;
   setAccent: (accent: Accent) => void;
   setReadingSpacing: (readingSpacing: ReadingSpacing) => void;
+  setLowStimulation: (lowStimulation: boolean) => void;
 }
 
 type AppearanceState = Pick<
   Appearance,
-  'theme' | 'fontSize' | 'accent' | 'readingSpacing'
+  'theme' | 'fontSize' | 'accent' | 'readingSpacing' | 'lowStimulation'
 >;
 
 export const APPEARANCE_STORAGE_KEY = 'psw_appearance';
@@ -88,6 +95,7 @@ function parseAppearance(raw: string | null): AppearanceState | null {
       fontSize?: string;
       accent?: string;
       readingSpacing?: string;
+      lowStimulation?: boolean;
     };
     if (!value || typeof value !== 'object') return null;
     return {
@@ -101,6 +109,8 @@ function parseAppearance(raw: string | null): AppearanceState | null {
       // 'default', as does any unknown value.
       readingSpacing:
         value.readingSpacing === 'relaxed' ? 'relaxed' : 'default',
+      // Older saved values have no lowStimulation: they load as off.
+      lowStimulation: value.lowStimulation === true,
     };
   } catch {
     return null;
@@ -125,6 +135,7 @@ function readAppearance(): AppearanceState {
     fontSize: 'normal',
     accent: 'sage',
     readingSpacing: 'default',
+    lowStimulation: false,
   };
 }
 
@@ -141,6 +152,9 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.accent = appearance.accent;
     document.documentElement.dataset.readingSpacing =
       appearance.readingSpacing;
+    document.documentElement.dataset.lowStimulation = String(
+      appearance.lowStimulation,
+    );
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', THEME_META_COLOR[appearance.theme]);
@@ -163,7 +177,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
         current.theme === next.theme &&
           current.fontSize === next.fontSize &&
           current.accent === next.accent &&
-          current.readingSpacing === next.readingSpacing
+          current.readingSpacing === next.readingSpacing &&
+          current.lowStimulation === next.lowStimulation
           ? current
           : next,
       );
@@ -189,7 +204,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
           next.theme === current.theme &&
           next.fontSize === current.fontSize &&
           next.accent === current.accent &&
-          next.readingSpacing === current.readingSpacing
+          next.readingSpacing === current.readingSpacing &&
+          next.lowStimulation === current.lowStimulation
         ) {
           return current;
         }
@@ -216,6 +232,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     setFontSize: (fontSize) => update({ fontSize }),
     setAccent: (accent) => update({ accent }),
     setReadingSpacing: (readingSpacing) => update({ readingSpacing }),
+    setLowStimulation: (lowStimulation) => update({ lowStimulation }),
   };
 
   return (
@@ -231,4 +248,27 @@ export function useAppearance(): Appearance {
     throw new Error('useAppearance must be used inside <AppearanceProvider>');
   }
   return value;
+}
+
+const OPTIONAL_DEFAULTS: Appearance = {
+  theme: 'day',
+  fontSize: 'normal',
+  accent: 'sage',
+  readingSpacing: 'default',
+  lowStimulation: false,
+  setTheme: () => {},
+  setFontSize: () => {},
+  setAccent: () => {},
+  setReadingSpacing: () => {},
+  setLowStimulation: () => {},
+};
+
+/**
+ * Appearance for surfaces that must also render without the
+ * provider (Panic Mode on PIN-lock / guest-help paths and in
+ * isolation): defaults instead of throwing, so low-stimulation
+ * simply reads as off there.
+ */
+export function useAppearanceOptional(): Appearance {
+  return useContext(AppearanceContext) ?? OPTIONAL_DEFAULTS;
 }
