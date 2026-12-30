@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyDirectory,
+  applyHospitalOverride,
   cleanPhone,
   fetchDrivingRoutes,
   fetchModeRoute,
@@ -451,5 +452,48 @@ describe('travel modes', () => {
     expect(formatDurationMin(65, tr)).toBe('≈ 1 h 5 min');
     expect(formatDurationMin(120, tr)).toBe('≈ 2 h');
     expect(formatDurationMin(0.2, trBn)).toBe('≈ 1 মিনিট');
+  });
+});
+
+
+describe('hospital directory overrides (#394)', () => {
+  const override = {
+    entryKind: 'hospital' as const,
+    entryId: 'evercare-dhaka',
+    phone: '10699',
+    sourceName: 'Evercare Hospital Dhaka',
+    sourceUrl: 'https://www.evercarebd.com/en/dhaka',
+    verifiedOn: '2026-12-29',
+    verifiedBy: 'maintainer-manual-check',
+    verificationMethod: 'official-website' as const,
+    updatedAt: 1000,
+    updatedBy: 'admin-uid',
+  };
+
+  it('approved override wins over OSM and built-in directory phone', async () => {
+    const { buildOverrideMap } = await import('./directoryProvenance');
+    const map = buildOverrideMap([override]);
+    const osm = applyDirectory(
+      hospital({
+        name: 'Evercare Hospital Dhaka',
+        phone: '02-1111111',
+        phoneSource: 'osm',
+      }),
+    );
+    const out = applyHospitalOverride(osm, map);
+    expect(out.phone).toBe('10699');
+    expect(out.phoneSource).toBe('directory');
+    expect(out.phoneVerifiedOn).toBe('2026-12-29');
+    expect(out.phoneOverrideApplied).toBe(true);
+  });
+
+  it('no override / unmatched hospital stays exactly as verified/OSM', async () => {
+    const { buildOverrideMap } = await import('./directoryProvenance');
+    const map = buildOverrideMap([override]);
+    const other = hospital({ name: 'General Hospital', phone: '02-2222222', phoneSource: 'osm' });
+    expect(applyHospitalOverride(other, map)).toEqual(other);
+    const matched = applyDirectory(hospital({ name: 'Evercare Hospital Dhaka' }));
+    expect(applyHospitalOverride(matched, new Map())).toEqual(matched);
+    expect(matched.phone).toBe('10678');
   });
 });

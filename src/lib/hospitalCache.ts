@@ -29,6 +29,7 @@ export interface SavedHospital {
   phoneSource?: 'osm' | 'directory';
   phoneSourceDetail?: string;
   phoneVerifiedOn?: string;
+  phoneOverrideApplied?: boolean;
   emergency?: boolean;
   tertiary?: boolean;
   specialized?: boolean;
