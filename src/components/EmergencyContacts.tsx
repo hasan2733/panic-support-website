@@ -36,6 +36,7 @@ import {
   type EmergencyContactError,
   type EmergencyContactsState,
 } from '../lib/emergencyContacts';
+import { helplineStatus } from '../lib/helplineHours';
 import { Card, Field, GhostButton, PrimaryButton, SectionTitle, NewTabHint } from './ui';
 import { useDirectoryOverrides } from '../hooks/useDirectoryOverrides';
 import { applyHelplineOverrides } from '../lib/directoryProvenance';
@@ -113,13 +114,52 @@ function CopyNumberButton({ phone, name }: { phone: string; name: string }) {
   );
 }
 
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+function bnDigits(value: string): string {
+  return value.replace(/\d/g, (d) => BN_DIGITS[Number(d)]);
+}
+
+/**
+ * Open/closed badge (#475): text first, never colour-only. Shown
+ * only for verified structured hours; unknown hours get no badge.
+ * A closed line stays visible and callable — the Call link below
+ * is never disabled by this badge. 999 is 24h, so it never shows
+ * a closed state.
+ */
+function HelplineHoursBadge({ helpline, now }: { helpline: Helpline; now: Date }) {
+  const { tr } = useLanguage();
+  const status = helplineStatus(helpline.structuredHours, now);
+  if (!status) return null;
+  const open = status.state === 'open';
+  return (
+    <span
+      data-helpline-status={status.state}
+      className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+        open
+          ? 'border-glow-400/50 text-glow-300'
+          : 'border-rosesoft-300/40 text-rosesoft-300'
+      }`}
+    >
+      <span aria-hidden="true">{open ? '●' : '○'}</span>
+      {open
+        ? tr('Open now', 'এখন খোলা আছে')
+        : tr(
+            `Closed now — opens ${status.opensAt}`,
+            `এখন বন্ধ — ${bnDigits(status.opensAt)}-এ খুলবে`,
+          )}
+    </span>
+  );
+}
+
 function HelplineRow({
   helpline,
   compact,
+  now,
   onHide,
 }: {
   helpline: Helpline;
   compact: boolean;
+  now: Date;
   onHide?: (id: string) => void;
 }) {
   const { language, tr } = useLanguage();
@@ -132,6 +172,7 @@ function HelplineRow({
           <p className="mt-0.5 text-lg font-semibold tracking-wide text-mist-100">
             {helpline.phone}
           </p>
+          <HelplineHoursBadge helpline={helpline} now={now} />
           {!compact && (
             <>
               <p className="mt-1 text-sm leading-relaxed text-mist-400">
@@ -353,6 +394,12 @@ export default function EmergencyContacts({
     visiblePredefinedHelplines(state),
     directoryOverrides,
   );
+  // Recompute open/closed badges every minute (#475).
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const visible = compact
     ? visibleAll
     : filterHelplinesByCategory(visibleAll, categoryFilter);
@@ -516,6 +563,7 @@ export default function EmergencyContacts({
                   key={helpline.id}
                   helpline={helpline}
                   compact={compact}
+                  now={now}
                   onHide={compact ? undefined : hidePredefinedHelpline}
                 />
               ))}

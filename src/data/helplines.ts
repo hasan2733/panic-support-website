@@ -29,6 +29,16 @@ export interface LocalizedText {
   bn: string;
 }
 
+/**
+ * Machine-readable opening hours (#475), Asia/Dhaka. Present ONLY
+ * where the entry's source states the hours (same verification as
+ * the human-readable `hours` text). Absent = unknown/unverified:
+ * the UI shows no open/closed badge rather than guessing.
+ */
+export type HelplineHours =
+  | { kind: '24h' }
+  | { kind: 'daily'; open: string; close: string };
+
 export interface Helpline {
   /** Stable id; also used in the hidden-predefined list. Never reuse. */
   id: string;
@@ -41,6 +51,8 @@ export interface Helpline {
   /** What this line is for, in one plain sentence. */
   description: LocalizedText;
   hours: LocalizedText;
+  /** Structured hours for the open/closed badge; absent = unknown. */
+  structuredHours?: HelplineHours;
   /** Honest cost label; never claim "free" without a source. */
   cost: LocalizedText;
   sourceUrl: string;
@@ -82,6 +94,7 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       bn: 'পুলিশ, ফায়ার সার্ভিস ও অ্যাম্বুলেন্স। জীবন ঝুঁকিতে থাকলে, অনিরাপদ বোধ করলে বা শারীরিক লক্ষণে দুশ্চিন্তা হলে প্রথমে এখানে কল করুন।',
     },
     hours: { en: '24 hours, every day', bn: 'প্রতিদিন ২৪ ঘণ্টা' },
+    structuredHours: { kind: '24h' },
     cost: { en: 'Free (toll-free)', bn: 'ফ্রি (টোল-ফ্রি)' },
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
@@ -113,6 +126,7 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       en: 'Daily 3pm–3am (not 24 hours)',
       bn: 'প্রতিদিন বিকেল ৩টা–রাত ৩টা (২৪ ঘণ্টা নয়)',
     },
+    structuredHours: { kind: 'daily', open: '15:00', close: '03:00' },
     cost: {
       en: 'Your operator may charge its normal call rate',
       bn: 'আপনার অপারেটর স্বাভাবিক কল রেট নিতে পারে',
@@ -146,6 +160,7 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       en: '24/7 hotline, per their website',
       bn: 'তাদের ওয়েবসাইট অনুযায়ী ২৪/৭ হটলাইন',
     },
+    structuredHours: { kind: '24h' },
     cost: {
       en: 'Fees are not listed on their website — ask before booking; normal call charges may apply',
       bn: 'তাদের ওয়েবসাইটে ফি উল্লেখ নেই — বুক করার আগে জেনে নিন; স্বাভাবিক কল চার্জ প্রযোজ্য হতে পারে',
@@ -210,6 +225,7 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       bn: 'নির্যাতনের শিকার নারী ও শিশুদের জন্য, এবং পরিবার বা প্রতিবেশীর জানানোর জন্য।',
     },
     hours: { en: '24 hours, every day', bn: 'প্রতিদিন ২৪ ঘণ্টা' },
+    structuredHours: { kind: '24h' },
     cost: { en: 'Free (toll-free)', bn: 'ফ্রি (টোল-ফ্রি)' },
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
@@ -236,6 +252,7 @@ export const PREDEFINED_HELPLINES: readonly Helpline[] = [
       bn: 'বিপদে বা কষ্টে থাকা শিশুদের জন্য, এবং কোনো শিশুকে নিয়ে দুশ্চিন্তায় থাকা যে কারো জন্য।',
     },
     hours: { en: '24 hours, every day', bn: 'প্রতিদিন ২৪ ঘণ্টা' },
+    structuredHours: { kind: '24h' },
     cost: { en: 'Free (toll-free)', bn: 'ফ্রি (টোল-ফ্রি)' },
     sourceUrl:
       'https://jaintiapur.sylhet.gov.bd/pages/static-pages/6a358d2850a67beec2126b1b',
