@@ -236,6 +236,7 @@ function DailyCheckInScope() {
     items: cloudItems,
     loading: cloudLoading,
     error: cloudError,
+    hasPendingWrites: cloudPendingWrites,
   } = useCollection<CheckIn>(uid, 'dailyCheckins');
   // All existing user data for the report (account-scoped via uid
   // collections; uid is null for guests, so nothing subscribes then).
@@ -1228,6 +1229,15 @@ function DailyCheckInScope() {
           'জেগে থাকা সময় ভাগ করুন, ৫টি ছোট প্রশ্নের উত্তর দিন, মেজাজ ও প্যানিক লিখুন। আত্ম-পর্যবেক্ষণ মাত্র — রোগনির্ণয় নয়।',
         )}
       />
+      {cloudPendingWrites && (
+        <p role="status" className="mb-4 text-xs leading-relaxed text-mist-500">
+          {L(
+            lang,
+            'Saved on this device — it will sync when you are back online.',
+            'এই ডিভাইসে সংরক্ষিত আছে — অনলাইনে ফিরলেই সিঙ্ক হবে।',
+          )}
+        </p>
+      )}
       <div className="mb-5 flex flex-wrap items-center gap-2" role="tablist">
         {(
           [

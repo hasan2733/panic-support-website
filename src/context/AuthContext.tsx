@@ -463,6 +463,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         activateDataScope(null);
         setUser(null);
+        // #330: wipe the Firestore IndexedDB cache so the next person
+        // on a shared device cannot read this account's documents.
+        // Terminate is final for this page load, so reload into a
+        // clean guest session with a fresh Firestore instance.
+        if (uid) {
+          try {
+            const { clearFirestorePersistence } = await import(
+              '../lib/firestore'
+            );
+            await clearFirestorePersistence();
+          } catch {
+            /* sign-out already succeeded */
+          }
+          window.location.reload();
+        }
       }),
     resetPassword: (email) => wrap(() => sendPasswordResetEmail(auth, email)),
     deleteAccount: (password, opts) =>
@@ -490,6 +505,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         activateDataScope(null);
         setUser(null);
+        // #330: same cache wipe as sign-out (see logOut).
+        try {
+          const { clearFirestorePersistence } = await import(
+            '../lib/firestore'
+          );
+          await clearFirestorePersistence();
+        } catch {
+          /* account deletion already succeeded */
+        }
+        window.location.reload();
       }),
     updateNickname: (nickname) =>
       wrap(async () => {
