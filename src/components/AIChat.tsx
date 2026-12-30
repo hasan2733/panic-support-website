@@ -747,7 +747,7 @@ export default function AIChat({
   onOpenCompanion?: () => void;
 }) {
   const { user } = useAuth();
-  const { t, tr, language } = useLanguage();
+  const { t, tr, language, roman } = useLanguage();
   const { faithChoice } = useIslamicComfort();
   const uid = user?.uid ?? null;
   const {
@@ -1478,17 +1478,20 @@ export default function AIChat({
       transitionVoice({ type: 'STOP' });
   }, [transitionVoice]);
 
-  // Voice follows the UI language: Bangla UI reads with a Bangla voice
-  // (bn-BD), English UI with an English voice. If the device has no
-  // Bangla voice, say so plainly instead of silently misreading.
-  const voiceLang = language === 'bn' ? 'bn-BD' : 'en-US';
+  // Voice follows the words being read: Bangla script always reads
+  // with a Bangla voice (bn-BD) — including in Roman Bangla mode,
+  // whose base language is English for numbers/dates — and other text
+  // with an English voice. If the device has no Bangla voice, say so
+  // plainly and skip Bangla sentences instead of misreading them.
+  const banglaUi = language === 'bn' || roman;
+  const voiceLang = banglaUi ? 'bn-BD' : 'en-US';
   const checkVoice = useCallback((): SpeechSynthesisVoice | null => {
     const voices =
       typeof window.speechSynthesis.getVoices === 'function'
         ? window.speechSynthesis.getVoices()
         : [];
     const voice = pickVoice(voices, voiceLang);
-    if (language === 'bn' && !voice) {
+    if (banglaUi && !voice) {
       // Refuse rather than read Bangla in the wrong voice, including
       // when the voice list has not loaded yet (empty list).
       setVoiceNotice(
@@ -1501,13 +1504,14 @@ export default function AIChat({
       setVoiceNotice('');
     }
     return voice;
-  }, [language, tr, voiceLang]);
+  }, [banglaUi, tr, voiceLang]);
 
   const speak = useCallback(
     (text: string, id: string) => {
       if (!speechSupported) return;
       const voice = checkVoice();
-      if (language === 'bn' && !voice) {
+      const hasBanglaScript = /[\u0980-\u09FF]/.test(text);
+      if (hasBanglaScript && language === 'bn' && !voice) {
         if (voiceStateRef.current.phase === 'thinking')
           transitionVoice({ type: 'STOP' });
         return;
@@ -1537,11 +1541,31 @@ export default function AIChat({
       // One utterance per sentence, so the first is heard right away. The
       // browser plays them in order, and cancel() (stop, a new message, or
       // leaving chat) drops the rest of the queue.
+      const voices =
+        typeof window.speechSynthesis.getVoices === 'function'
+          ? window.speechSynthesis.getVoices()
+          : [];
       const queued = speakInSentences(
         window.speechSynthesis,
         (sentence) => new SpeechSynthesisUtterance(sentence),
         text,
-        { lang: voiceLang, voice, onEnd: done },
+        {
+          lang: voiceLang,
+          voice,
+          voiceForSentence: (sentence) => {
+            if (/[\u0980-\u09FF]/.test(sentence)) {
+              const bnVoice = pickVoice(voices, 'bn-BD');
+              // No Bangla voice: skip, never read Bangla as English.
+              return bnVoice ? { lang: 'bn-BD', voice: bnVoice } : null;
+            }
+            // Bangla UI keeps its Bangla voice for every sentence;
+            // English/Roman UI reads non-Bangla text in English.
+            return language === 'bn'
+              ? { lang: 'bn-BD', voice: pickVoice(voices, 'bn-BD') }
+              : { lang: 'en-US', voice: pickVoice(voices, 'en-US') };
+          },
+          onEnd: done,
+        },
       );
       if (queued === 0) {
         done();
@@ -1609,7 +1633,10 @@ export default function AIChat({
     const recognition = new Ctor();
     // App language by default, user override wins; never a silent
     // fallback to the other language.
-    recognition.lang = resolveRecognitionLang(voiceLangOverride, language);
+    recognition.lang = resolveRecognitionLang(
+      voiceLangOverride,
+      roman ? 'bn' : language,
+    );
     recognition.interimResults = true;
     recognition.continuous = false;
     voiceBaseRef.current = inputRef.current.trim();
@@ -1714,7 +1741,7 @@ export default function AIChat({
         ),
       );
     }
-  }, [inputRef, language, stopSpeaking, tr, transitionVoice, voiceLangOverride]);
+  }, [inputRef, language, roman, stopSpeaking, tr, transitionVoice, voiceLangOverride]);
   startListeningRef.current = startListening;
 
   const toggleListening = () => {

@@ -54,7 +54,12 @@ describe('AIChat voice replies', () => {
       .mockReset()
       .mockImplementation((u: FakeUtterance) => spoken.push(u));
     synth.cancel.mockReset();
-    synth.getVoices.mockReset().mockReturnValue([]);
+    synth.getVoices
+      .mockReset()
+      .mockReturnValue([
+        { lang: 'en-US', name: 'English', default: true, localService: true },
+        { lang: 'bn-BD', name: 'Bangla', default: false, localService: true },
+      ]);
     vi.stubGlobal('speechSynthesis', synth);
     vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
     localStorage.clear();
@@ -151,11 +156,45 @@ describe('AIChat voice replies', () => {
     render(<AIChat onSettings={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: /Voice replies off/ }));
     await send('hello');
-    expect(spoken.length).toBeGreaterThan(0);
-    expect(spoken.every((u) => u.lang === 'en-US' && u.voice === enVoice)).toBe(
-      true,
-    );
+    // English sentences read in English; the Bangla sentence in the
+    // same reply reads with the Bangla voice, never as English.
+    expect(spoken.map((u) => u.lang)).toEqual(['en-US', 'en-US', 'bn-BD']);
+    expect(spoken[0].voice).toBe(enVoice);
+    expect(spoken[2].voice).toMatchObject({ lang: 'bn-BD' });
     expect(screen.queryByTestId('voice-notice')).toBeNull();
+  });
+
+  it('reads Bangla sentences with a Bangla voice in Roman Bangla mode', async () => {
+    localStorage.setItem('psw_language', 'bn-Latn');
+    const bnVoice = {
+      lang: 'bn-BD',
+      name: 'Bangla',
+      default: false,
+      localService: true,
+    };
+    const enVoice = {
+      lang: 'en-US',
+      name: 'English',
+      default: true,
+      localService: true,
+    };
+    synth.getVoices.mockReturnValue([enVoice, bnVoice]);
+    render(<AIChat onSettings={() => undefined} />);
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /voice uttor bondho|ভয়েস উত্তর বন্ধ/,
+      }),
+    );
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'hello' },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: /pathan|পাঠান|Send/ }),
+      );
+    });
+    expect(spoken.map((u) => u.lang)).toEqual(['en-US', 'en-US', 'bn-BD']);
+    expect(spoken[2].voice).toBe(bnVoice);
   });
 
   it('reads Bangla UI replies with a Bangla voice (bn-BD)', async () => {

@@ -21,15 +21,44 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from '../context/AuthContext';
+import {
+  ensureRomanResolver,
+  hasRomanResolver,
+  romanInline,
+  romanKey,
+  setRomanBanglaActive,
+} from './romanRuntime';
+
+export { ensureRomanResolver, hasRomanResolver };
 import { formatMessage } from './icu';
 // NOTE: lib/db (Firestore) is imported dynamically below, only when
 // signed in, so it stays out of the first-screen entry chunk (#123).
 
+/** Base rendering language. Roman Bangla renders from the Bangla source. */
 export type Language = 'en' | 'bn';
 
-/** Ready for future RTL locales; current supported locales (en, bn) are LTR. */
-export const directionForLanguage = (language: Language): 'ltr' | 'rtl' =>
-  language === 'en' || language === 'bn' ? 'ltr' : 'rtl';
+/** The three explicit choices offered to the user. */
+export type LanguageChoice = Language | 'bn-Latn';
+
+/** Everything supported today (en, bn, bn-Latn) is LTR. */
+export const directionForLanguage = (language: LanguageChoice): 'ltr' | 'rtl' =>
+  language === 'en' || language === 'bn' || language === 'bn-Latn'
+    ? 'ltr'
+    : 'rtl';
+
+const SUPPORTED_LANGUAGES: readonly LanguageChoice[] = ['en', 'bn', 'bn-Latn'];
+
+const isSupportedLanguage = (value: unknown): value is LanguageChoice =>
+  typeof value === 'string' &&
+  (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
+
+/**
+ * The base rendering language for a choice. Roman Bangla uses English
+ * numbers/dates (Latin digits) while its text comes from the Bangla
+ * dictionary via the lazy resolver below.
+ */
+const baseLanguage = (choice: LanguageChoice): Language =>
+  choice === 'bn' ? 'bn' : 'en';
 
 export const LANGUAGE_STORAGE_KEY = 'psw_language';
 
@@ -1039,18 +1068,31 @@ const STRINGS: Record<Language, Partial<Record<StringKey, string>>> = {
 };
 
 export function translate(
-  language: Language,
+  language: LanguageChoice,
   key: StringKey,
   vars?: Record<string, string | number>,
 ): string {
+  // Roman Bangla: curated key → Roman, then Bangla script, then English,
+  // never a raw key. Out-of-scope keys stay in Bangla script on purpose.
+  // Latin digits are used (base 'en') so no Bengali-script digits leak.
+  if (language === 'bn-Latn') {
+    const roman = romanKey(key, bn[key] ?? '', en[key] ?? '');
+    const text = roman ?? bn[key] ?? en[key] ?? key;
+    return formatMessage(text, vars, 'en');
+  }
   // Untranslated strings fall back to English, never to a raw key.
   const text = STRINGS[language][key] ?? en[key] ?? key;
   return formatMessage(text, vars, language);
 }
 
 interface LanguageValue {
+  /** Base rendering language (English for Roman Bangla — Latin digits). */
   language: Language;
-  setLanguage: (language: Language) => void;
+  /** The full choice the user made: 'en' | 'bn' | 'bn-Latn'. */
+  languageChoice: LanguageChoice;
+  /** True when Roman Bangla is selected. */
+  roman: boolean;
+  setLanguage: (choice: LanguageChoice) => void;
   t: (key: StringKey, vars?: Record<string, string | number>) => string;
   /** Inline pair for strings outside the core dictionary: tr('Save', 'সংরক্ষণ করুন'). */
   tr: (en: string, bn: string) => string;
@@ -1058,17 +1100,23 @@ interface LanguageValue {
 
 const LanguageContext = createContext<LanguageValue | null>(null);
 
-export function readStoredLanguage(): Language {
+export function readStoredChoice(): LanguageChoice {
   try {
-    return localStorage.getItem(LANGUAGE_STORAGE_KEY) === 'bn' ? 'bn' : 'en';
+    const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    return isSupportedLanguage(stored) ? stored : 'en';
   } catch {
     return 'en';
   }
 }
 
-function storeLanguage(language: Language) {
+/** Base language from the stored choice (Roman Bangla → 'en'). */
+export function readStoredLanguage(): Language {
+  return baseLanguage(readStoredChoice());
+}
+
+function storeLanguage(choice: LanguageChoice) {
   try {
-    localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, choice);
   } catch {
     // Storage unavailable: the in-memory choice still applies this session.
   }
@@ -1077,27 +1125,49 @@ function storeLanguage(language: Language) {
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
-  const [language, setLanguageState] = useState<Language>(readStoredLanguage);
-  const languageRef = useRef(language);
-  languageRef.current = language;
+  const [choice, setChoiceState] = useState<LanguageChoice>(readStoredChoice);
+  const language = baseLanguage(choice);
+  const roman = choice === 'bn-Latn';
+  setRomanBanglaActive(roman);
+  const choiceRef = useRef(choice);
+  choiceRef.current = choice;
+  // Bumped after the lazy Roman Bangla module finishes loading so every
+  // consumer re-renders with Roman text instead of the script fallback.
+  const [romanVersion, setRomanVersion] = useState(0);
   // Bumped on every explicit local pick. The account pull below must
   // never overwrite a choice the user just made while it was loading.
   const localChoiceRef = useRef(0);
 
   useEffect(() => {
-    document.documentElement.lang = language === 'bn' ? 'bn' : 'en';
-    document.documentElement.dir = directionForLanguage(language);
-    document.documentElement.dataset.language = language;
-  }, [language]);
+    document.documentElement.lang = choice === 'bn-Latn' ? 'bn-Latn' : language;
+    document.documentElement.dir = directionForLanguage(choice);
+    document.documentElement.dataset.language = choice;
+  }, [choice, language]);
+
+  // Lazy-load the Roman Bangla chunk only when that language is active.
+  useEffect(() => {
+    if (choice !== 'bn-Latn' || hasRomanResolver()) return;
+    let active = true;
+    void ensureRomanResolver()
+      .then(() => {
+        if (active) setRomanVersion((version) => version + 1);
+      })
+      .catch(() => {
+        // Load failed (offline first visit): keep the Bangla-script fallback.
+      });
+    return () => {
+      active = false;
+    };
+  }, [choice]);
 
   // Cross-tab sync: a language change in another tab applies here
   // immediately (the other tab already handled account sync, so this
-  // only mirrors the stored choice — canonical 'en' | 'bn').
+  // only mirrors the stored choice — 'en' | 'bn' | 'bn-Latn').
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== null && event.key !== LANGUAGE_STORAGE_KEY) return;
       localChoiceRef.current += 1;
-      setLanguageState(readStoredLanguage());
+      setChoiceState(readStoredChoice());
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -1114,9 +1184,10 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       )
       .then((doc) => {
         if (!active || localChoiceRef.current !== choiceAtStart) return;
-        if (doc?.language === 'bn' || doc?.language === 'en') {
-          storeLanguage(doc.language);
-          setLanguageState(doc.language);
+        const stored = doc?.language;
+        if (isSupportedLanguage(stored)) {
+          storeLanguage(stored);
+          setChoiceState(stored);
         }
       })
       .catch(() => {
@@ -1128,10 +1199,10 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, [uid]);
 
   const setLanguage = useCallback(
-    (next: Language) => {
+    (next: LanguageChoice) => {
       localChoiceRef.current += 1;
       storeLanguage(next);
-      setLanguageState(next);
+      setChoiceState(next);
       if (uid) {
         void import('../lib/db')
           .then(({ setUserDoc }) =>
@@ -1147,19 +1218,28 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   const t = useCallback(
     (key: StringKey, vars?: Record<string, string | number>) =>
-      translate(languageRef.current, key, vars),
-    // Re-create when language changes so consumers re-render with new text.
+      translate(choiceRef.current, key, vars),
+    // Re-create when the choice (or the lazy Roman chunk) changes so
+    // consumers re-render with new text.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [language],
+    [choice, romanVersion],
   );
 
   const tr = useCallback(
-    (enText: string, bnText: string) => (language === 'bn' ? bnText : enText),
-    [language],
+    (enText: string, bnText: string) => {
+      if (roman) {
+        return romanInline(enText, bnText);
+      }
+      return language === 'bn' ? bnText : enText;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [roman, language, romanVersion],
   );
 
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t, tr }}>
+    <LanguageContext.Provider
+      value={{ language, languageChoice: choice, roman, setLanguage, t, tr }}
+    >
       {children}
     </LanguageContext.Provider>
   );
@@ -1170,11 +1250,21 @@ export function useLanguage(): LanguageValue {
   if (value) return value;
   // Safe fallback for isolated renders/tests: English, with the device
   // choice still recorded if changed.
-  const language = readStoredLanguage();
+  const choice = readStoredChoice();
+  const language = baseLanguage(choice);
+  const roman = choice === 'bn-Latn';
+  setRomanBanglaActive(roman);
   return {
     language,
+    languageChoice: choice,
+    roman,
     setLanguage: storeLanguage,
-    t: (key, vars) => translate(language, key, vars),
-    tr: (enText, bnText) => (language === 'bn' ? bnText : enText),
+    t: (key, vars) => translate(choice, key, vars),
+    tr: (enText, bnText) => {
+      if (roman) {
+        return romanInline(enText, bnText);
+      }
+      return language === 'bn' ? bnText : enText;
+    },
   };
 }
