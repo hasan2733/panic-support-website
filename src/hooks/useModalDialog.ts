@@ -4,7 +4,10 @@
  * Wrap rule: whenever focus is not in the tabbable list (heading, container,
  * body, or behind the overlay) it is a boundary in both directions — this
  * fixes the Shift+Tab escape in held PR #96 and the missing trap in #135.
- * Dialogs using this hook only mount while open and never stack.
+ * Dialogs only mount while open. They CAN stack (panic over chat,
+ * emergency over panic): only the topmost dialog handles Escape/Tab,
+ * body scroll unlocks when the last one closes, and focus returns to
+ * the opener, else the dialog below, else <main> — never <body> (#339).
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
@@ -21,6 +24,9 @@ if (typeof document !== 'undefined') {
   document.addEventListener('click', remember, true);
   document.addEventListener('focusin', remember, true);
 }
+
+// Stack of open dialogs, topmost last.
+const modalStack: symbol[] = [];
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
@@ -55,11 +61,16 @@ export function useModalDialog(
       openerRef.current = lastTrigger;
     }
     const opener = openerRef.current;
+    const dialogEl = dialogRef.current;
+    const stackId = Symbol('modal');
     const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (modalStack.length === 0) document.body.style.overflow = 'hidden';
+    modalStack.push(stackId);
+    const isTop = () => modalStack[modalStack.length - 1] === stackId;
     (initialFocusRef?.current ?? dialogRef.current)?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!isTop()) return;
       if (event.key === 'Escape') {
         if (!event.defaultPrevented) {
           event.preventDefault();
@@ -90,8 +101,25 @@ export function useModalDialog(
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      const idx = modalStack.indexOf(stackId);
+      if (idx >= 0) modalStack.splice(idx, 1);
+      if (modalStack.length === 0) {
+        document.body.style.overflow = previousOverflow;
+      }
+      // Focus must never fall to <body>: opener first, then a dialog
+      // still open below, then the main landmark.
+      if (opener?.isConnected && !dialogEl?.contains(opener)) {
+        opener.focus({ preventScroll: true });
+      } else {
+        const below = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            '[role="dialog"][aria-modal="true"]',
+          ),
+        ).find((el) => el !== dialogEl && el.isConnected);
+        (below ?? document.getElementById('main-content'))?.focus({
+          preventScroll: true,
+        });
+      }
     };
     // Mount-only: dialogs using this hook only mount while open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
