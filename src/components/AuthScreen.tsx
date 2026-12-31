@@ -116,7 +116,7 @@ export default function AuthScreen({
           <button
             type="button"
             onClick={onGuestHelp}
-            className="mb-3 w-full rounded-2xl border border-glow-400/30 bg-glow-400/10 px-4 py-3.5 text-sm font-medium text-glow-300 transition hover:bg-glow-400/20"
+            className="mb-3 w-full text-balance rounded-2xl border border-glow-400/30 bg-glow-400/10 px-4 py-3.5 text-sm font-medium text-glow-300 transition hover:bg-glow-400/20"
           >
             {t('auth.guestHelp')}
           </button>
@@ -127,7 +127,7 @@ export default function AuthScreen({
             <button
               type="button"
               onClick={onContinueAsGuest}
-              className="mb-2 w-full rounded-2xl border border-night-700/70 bg-night-900/60 px-4 py-3.5 text-sm font-medium text-mist-100 transition hover:bg-night-850"
+              className="mb-2 w-full text-balance rounded-2xl border border-night-700/70 bg-night-900/60 px-4 py-3.5 text-sm font-medium text-mist-100 transition hover:bg-night-850"
             >
               {tr(
                 'Continue as guest — no account needed',

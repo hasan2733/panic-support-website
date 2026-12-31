@@ -1941,8 +1941,17 @@ export default function Settings({
                         : 'border border-night-600/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
                     }`}
                   >
-                    <span className="shrink-0 text-xs font-medium text-mist-400">
-                      {f === 'normal' ? tr('Normal', 'সাধারণ') : f === 'large' ? tr('Large', 'বড়') : 'XL'}
+                    <span
+                      aria-hidden="true"
+                      className={`shrink-0 font-display font-semibold text-mist-300 ${
+                        f === 'normal'
+                          ? 'text-sm'
+                          : f === 'large'
+                            ? 'text-base'
+                            : 'text-lg'
+                      }`}
+                    >
+                      Aa
                     </span>
                     <span className="flex-1 text-sm font-medium text-mist-100">
                       {f === 'normal'

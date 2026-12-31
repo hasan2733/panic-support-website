@@ -2426,7 +2426,7 @@ export default function CommunityHost({
                       </button>
                     )}
                   </div>
-                  <div className="inline-flex rounded-full border border-night-700/70 bg-night-950 p-0.5">
+                  <div className="inline-flex items-center gap-1 rounded-full border border-night-700/70 bg-night-950 p-1">
                     <button
                       type="button"
                       onClick={() => setSort('recent')}
@@ -2489,7 +2489,7 @@ export default function CommunityHost({
 
                 {/* Flair filter chips (scrollable single row on narrow mobile, wrapped on sm+) */}
                 <div
-                  className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+                  className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 pr-4 [mask-image:linear-gradient(to_right,black_90%,transparent_100%)] sm:flex-wrap sm:overflow-visible sm:pb-0 sm:pr-0 sm:[mask-image:none]"
                   role="group"
                   aria-label={tr('Filter by topic', 'বিষয় অনুযায়ী দেখুন')}
                 >
