@@ -24,7 +24,7 @@
 
 **⭐ If this helps you or someone you love, please [star the repo](https://github.com/hasan2733/panic-support-website) — it helps people in panic find it.**
 
-[Features](#features) · [Screenshots](#screenshots) · [Companion](#meet-joya--joy-the-companion) · [Community](#community) · [Safety](#safety-first-always) · [Architecture](#architecture) · [Run locally](#run-locally) · [Contribute](#contribute)
+[Features](#features) · [Screenshots](#screenshots) · [Companion](#meet-joya-and-joy-the-companion) · [Community](#community) · [Safety](#safety-first-always) · [Architecture](#architecture) · [Run locally](#run-locally) · [Contribute](#contribute)
 
 </div>
 
@@ -94,7 +94,7 @@ Real screens from the [live app](https://anotherpanicattack.web.app/) in guest m
 - **Offline CBT Guide** — English/Bangla/Roman Bangla, works with no connection, not AI, stores nothing.
 - **Your choice of model** — keyless free AI or your own OpenRouter key, which stays on your device unless you explicitly turn on sync.
 
-## Meet Joya & Joy, the companion
+## Meet Joya and Joy, the companion
 
 <table>
   <tr>
