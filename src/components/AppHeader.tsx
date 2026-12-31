@@ -30,7 +30,7 @@ import { LogoMark } from './ui';
 /** Remembers the last light/dark pair for the day/night toggle. */
 const HEADER_THEME_PAIR_KEY = 'psw_header_theme_pair';
 
-const DARK_THEMES: readonly Theme[] = ['night', 'midnight'];
+const DARK_THEMES: readonly Theme[] = ['night', 'midnight', 'moss', 'dusk'];
 
 function isDarkTheme(theme: Theme): boolean {
   return DARK_THEMES.includes(theme);

@@ -268,4 +268,45 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     expect(calm.mouthSmileLeft).not.toBe(calm.mouthSmileRight);
     expect(calm.cheekSquintLeft).not.toBe(calm.cheekSquintRight);
   });
+
+  it('supports speaking-guide, offline-error, and paused states identically to 2D', () => {
+    expect(
+      faceModeOf({
+        expression: 'concerned',
+        speaking: true,
+        expressionState: 'speaking-guide',
+      }),
+    ).toBe('speaking-guide');
+    expect(
+      faceModeOf({
+        expression: 'smile',
+        speaking: true,
+        expressionState: 'crisis',
+      }),
+    ).toBe('concerned');
+    expect(
+      faceModeOf({
+        expression: 'smile',
+        expressionState: 'offline-error',
+      }),
+    ).toBe('offline-error');
+    expect(
+      expressionMorphWeights('neutral', false, 'speaking-guide').mouthSmile ?? 0,
+    ).toBe(0);
+    expect(
+      expressionMorphWeights('neutral', false, 'offline-error').mouthSmile ?? 0,
+    ).toBe(0);
+
+    const { container } = render(
+      <Avatar3D
+        {...baseProps}
+        state="speaking"
+        paused
+        expressionState="speaking-guide"
+      />,
+    );
+    const root = container.querySelector('[data-avatar3d]');
+    expect(root?.getAttribute('data-avatar-state')).toBe('paused');
+    expect(root?.getAttribute('data-expression-state')).toBe('speaking-guide');
+  });
 });

@@ -371,6 +371,11 @@ html[lang="bn"] .cp-caption-card.cp-caption-large .cp-caption-text,html[lang="bn
 .cp-phrase{opacity:.74;transition:opacity 120ms ease}
 .cp-phrase-active{opacity:1;background:rgba(167,219,185,.28);color:#fff;border-radius:6px;padding:0 3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .cp-calm .cp-phrase,.cp-calm .cp-phrase-active{transition:none}
+@keyframes cp-breath-wave{0%{transform:scale(.82);opacity:.65}40%{transform:scale(1.18);opacity:1}100%{transform:scale(.82);opacity:.65}}
+.cp-breath-cue{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:9999px;background:var(--cp-glass-strong);border:1px solid rgba(167,219,185,.35);color:#eef5ee;font-size:12px;font-weight:600}
+.cp-breath-dot{width:12px;height:12px;border-radius:9999px;background:#a8d8bc;animation:cp-breath-wave 10s ease-in-out infinite}
+.cp-calm .cp-breath-dot{animation:none}
+@media (prefers-reduced-motion:reduce){.cp-breath-dot{animation:none}}
 /* Short phones: plate/sheet trade height. */
 @media (max-width:767px) and (max-height:700px){
 .companion-root{--cp-sheet-h:calc(var(--visual-viewport-height,100dvh)*.38)}
@@ -579,6 +584,37 @@ function speechKey(text: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
+
+const COMPANION_PRACTICE_SESSIONS: readonly {
+  id: 'breathing' | 'grounding' | 'release';
+  title: { en: string; bn: string };
+  script: { en: string; bn: string };
+}[] = [
+  {
+    id: 'breathing',
+    title: { en: '4–6 calm breathing', bn: '৪–৬ শান্ত শ্বাস অনুশীলন' },
+    script: {
+      en: 'Let us take one quiet minute together. Breathe in gently through your nose for four counts. Now breathe out slowly through your mouth for six counts. Again, inhale softly, letting your chest rise. Exhale slowly and let your shoulders settle. You do not need to force anything.',
+      bn: 'চলুন এক মিনিট শান্তভাবে একসাথে থাকি। নাক দিয়ে ধীরে চার গুনতে গুনতে শ্বাস নিন। এবার মুখ দিয়ে ধীরে ছয় গুনতে গুনতে শ্বাস ছাড়ুন। আবার নরমভাবে শ্বাস নিন, বুকটা আলতো উঠতে দিন। ধীরে শ্বাস ছাড়ুন এবং কাঁধ দুটি নামতে দিন। কোনো কিছু জোর করার দরকার নেই।',
+    },
+  },
+  {
+    id: 'grounding',
+    title: { en: '5–4–3–2–1 grounding', bn: '৫–৪–৩–২–১ গ্রাউন্ডিং' },
+    script: {
+      en: 'Look around softly and notice five things you can see right now. Feel four things touching your skin, like your feet on the floor or fabric. Listen for three quiet sounds near or far. Notice two gentle scents if you can. Take one slow breath out and feel the support beneath you.',
+      bn: 'চারপাশে আলতো করে তাকান এবং এখন দেখতে পাচ্ছেন এমন পাঁচটি জিনিস লক্ষ্য করুন। আপনার ত্বকে স্পর্শ করছে এমন চারটি জিনিস অনুভব করুন, যেমন মেঝেতে পায়ের পাতা। কাছের বা দূরের তিনটি মৃদু শব্দ শুনুন। সম্ভব হলে দুটি হালকা গন্ধ লক্ষ্য করুন। এবার ধীরে একটি শ্বাস ছাড়ুন এবং নিচের অবলম্বনটি অনুভব করুন।',
+    },
+  },
+  {
+    id: 'release',
+    title: { en: 'Shoulder & jaw release', bn: 'কাঁধ ও চোয়াল শিথিলকরণ' },
+    script: {
+      en: 'Rest your hands loosely in your lap. Gently unclench your jaw and let your tongue drop softly away from the roof of your mouth. Lift your shoulders a tiny bit as you breathe in, then let them melt down as you breathe out. Notice the small difference between tight and relaxed.',
+      bn: 'হাত দুটি আলতো করে কোলে রাখুন। ধীরে চোয়ালের চাপ ছেড়ে দিন এবং জিভটা মুখের তালু থেকে নরমভাবে নামতে দিন। শ্বাস নেওয়ার সময় কাঁধ দুটি সামান্য তুলুন, আর শ্বাস ছাড়ার সময় নরমভাবে নিচে নামতে দিন। টানটান আর শিথিল অবস্থার ছোট পার্থক্যটা লক্ষ্য করুন।',
+    },
+  },
+];
 
 function StreamingCaption({
   fallbackText,
@@ -1401,11 +1437,13 @@ export default function CompanionPrototype({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [language]);
 
-  // Night/midnight detection for portrait dim (Avatar2D darkTheme).
+  // Dark-theme detection for portrait dim (Avatar2D/Avatar3D darkTheme).
   useEffect(() => {
     const read = () => {
       const t = document.documentElement.dataset.theme;
-      setDarkTheme(t === 'night' || t === 'midnight');
+      setDarkTheme(
+        t === 'night' || t === 'midnight' || t === 'moss' || t === 'dusk',
+      );
     };
     read();
     const obs = new MutationObserver(read);
@@ -3609,6 +3647,8 @@ export default function CompanionPrototype({
                   offline={!online}
                   darkTheme={darkTheme}
                   guideMode={crisisActive || guideMode}
+                  paused={speechPaused}
+                  expressionState={activeExpressionState}
                   listening={listening}
                   fit="cover"
                   thinking={thinking}
@@ -3752,6 +3792,44 @@ export default function CompanionPrototype({
               <div className="pt-3">
                 <AiDisclosure tr={tr} dark />
               </div>
+
+              <section className="cp-group" aria-labelledby="cp-g-practice">
+                <h3 id="cp-g-practice">
+                  {tr('Guided practice', 'একসাথে অনুশীলন')}
+                </h3>
+                <div className="cp-group-rows">
+                  {COMPANION_PRACTICE_SESSIONS.map((session) => (
+                    <button
+                      key={session.id}
+                      type="button"
+                      className="cp-action w-full justify-start text-left"
+                      onClick={() => {
+                        setShowControls(false);
+                        setGuideMode(true);
+                        setEmotion('calm-guide');
+                        setExpression('concerned');
+                        const text = session.script[language];
+                        const practiceId = ++turnIdRef.current;
+                        setMessages((prev) => [
+                          ...prev,
+                          {
+                            uid: nextUid(),
+                            id: practiceId,
+                            role: 'assistant',
+                            text,
+                            source: 'local',
+                            mode: 'panic-guide',
+                            excludeFromProvider: true,
+                          },
+                        ]);
+                        speakText(text, 'panic-guide', text, 'calm-guide');
+                      }}
+                    >
+                      {session.title[language]}
+                    </button>
+                  ))}
+                </div>
+              </section>
 
               <section className="cp-group" aria-labelledby="cp-g-voice">
                 <h3 id="cp-g-voice">{tr('Voice', 'কণ্ঠ')}</h3>
@@ -4647,6 +4725,17 @@ export default function CompanionPrototype({
                   </p>
                 </div>
               )}
+              {speaking &&
+                !speechPaused &&
+                !crisisActive &&
+                activeExpressionState === 'speaking-guide' && (
+                  <div className="cp-breath-cue" role="status">
+                    <span aria-hidden className="cp-breath-dot" />
+                    <span>
+                      {tr('In 4 · out 6 · follow softly', '৪ গুনুন · ছাড়ুন ৬ · ধীরে চলুন')}
+                    </span>
+                  </div>
+                )}
               {(speaking || thinking) && (
                 <div className="cp-barge-in pointer-events-auto flex items-center justify-center gap-2">
                   {speaking && (
@@ -4782,7 +4871,25 @@ export default function CompanionPrototype({
                               `You're now with ${COMPANIONS[m.companion].name.en}`,
                               `আপনি এখন ${m.companion === 'joy' ? 'জয়ের' : 'জয়ার'} সঙ্গে আছেন`,
                             )
-                          : m.text}
+                          : speaking &&
+                              transcriptOpen &&
+                              !crisisActive &&
+                              prefs.captionHighlight &&
+                              m.role === 'assistant' &&
+                              m.uid ===
+                                [...messages]
+                                  .reverse()
+                                  .find((item) => item.role === 'assistant')
+                                  ?.uid
+                            ? (
+                                <StreamingCaption
+                                  fallbackText={m.text}
+                                  clockRef={timelineClockRef}
+                                  highlightOn={prefs.captionHighlight}
+                                  reducedMotion={prefs.reducedMotion}
+                                />
+                              )
+                            : m.text}
                     </p>
                     {m.kind === 'greeting' && (
                       <p className="mt-1.5 text-[13px] text-[var(--cp-muted)]">

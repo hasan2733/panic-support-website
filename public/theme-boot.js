@@ -7,10 +7,14 @@
     night: '#101713',
     read: '#f4efe2',
     ocean: '#eef5f5',
+    harbor: '#edf3f5',
     sage: '#f2f6ee',
+    sand: '#f6f1ea',
     lavender: '#f4f1f9',
     rose: '#faf2f1',
     midnight: '#0c1424',
+    moss: '#111a16',
+    dusk: '#17131e',
   };
   var root = document.documentElement;
   var theme = null;
@@ -28,7 +32,12 @@
         if (parsed.fontSize === 'large' || parsed.fontSize === 'larger') {
           fontSize = parsed.fontSize;
         }
-        if (parsed.accent === 'ocean' || parsed.accent === 'clay') {
+        if (
+          parsed.accent === 'ocean' ||
+          parsed.accent === 'clay' ||
+          parsed.accent === 'teal' ||
+          parsed.accent === 'lavender'
+        ) {
           accent = parsed.accent;
         }
       }

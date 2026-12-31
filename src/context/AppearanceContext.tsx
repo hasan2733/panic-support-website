@@ -12,10 +12,14 @@ export type Theme =
   | 'night'
   | 'read'
   | 'ocean'
+  | 'harbor'
   | 'sage'
+  | 'sand'
   | 'lavender'
   | 'rose'
-  | 'midnight';
+  | 'midnight'
+  | 'moss'
+  | 'dusk';
 export type FontSize = 'normal' | 'large' | 'larger';
 /** Reading-spacing comfort (#489): 'relaxed' loosens line/word (and,
     outside Bangla, letter) spacing for body/reading text via
@@ -29,19 +33,23 @@ export type ReadingSpacing = 'default' | 'relaxed';
     (Appearance card) owns it; crisis numbers are never hidden. */
 /** Accent colour family (#199): swaps primary-role CSS variables
     under html[data-accent], independent of the theme. */
-export type Accent = 'sage' | 'ocean' | 'clay';
-export const ACCENTS: readonly Accent[] = ['sage', 'ocean', 'clay'];
+export type Accent = 'sage' | 'teal' | 'ocean' | 'lavender' | 'clay';
+export const ACCENTS: readonly Accent[] = ['sage', 'teal', 'ocean', 'lavender', 'clay'];
 
-/** Every selectable theme, in picker order. */
+/** Every selectable theme, in picker order (light calm styles, then quiet dark styles). */
 export const THEMES: readonly Theme[] = [
   'day',
-  'ocean',
   'sage',
+  'ocean',
+  'harbor',
+  'sand',
   'lavender',
   'rose',
   'read',
   'night',
+  'moss',
   'midnight',
+  'dusk',
 ];
 
 /** Browser chrome colour per theme (matches --color-night-950 in index.css). */
@@ -50,10 +58,14 @@ export const THEME_META_COLOR: Record<Theme, string> = {
   night: '#101713',
   read: '#f4efe2',
   ocean: '#eef5f5',
+  harbor: '#edf3f5',
   sage: '#f2f6ee',
+  sand: '#f6f1ea',
   lavender: '#f4f1f9',
   rose: '#faf2f1',
   midnight: '#0c1424',
+  moss: '#111a16',
+  dusk: '#17131e',
 };
 
 interface Appearance {
