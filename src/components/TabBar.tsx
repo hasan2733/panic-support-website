@@ -358,10 +358,10 @@ export default function TabBar({
 
       <nav
         aria-label={tr('Mobile navigation', 'মোবাইল নেভিগেশন')}
-        className={`mobile-tabbar fixed inset-x-3 z-40 lg:hidden ${compact ? 'bottom-2 [@media(max-height:600px)]:hidden' : 'bottom-3'}`}
+        className={`mobile-tabbar fixed inset-x-2 z-40 lg:hidden ${compact ? 'bottom-2 [@media(max-height:600px)]:hidden' : 'bottom-3'}`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className={`mx-auto max-w-5xl card-surface rounded-dock px-1.5 ${compact ? 'py-0' : 'py-1.5'}`}>
+        <div className={`mx-auto max-w-5xl card-surface rounded-dock px-1 ${compact ? 'py-0' : 'py-1.5'}`}>
           <div className="grid grid-cols-6">
             {TABS.map((item) => {
               const active = item.id === 'more'

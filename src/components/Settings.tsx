@@ -133,23 +133,32 @@ import {
 const emergencyContactsStorageKey = (uid: string | null) =>
   `psw_emergency_contacts_${uid ?? 'guest'}`;
 
-/** Accent families (#199): swatch dot previews the family colour;
-    picking applies at once (live preview) via html[data-accent]. */
+/** Accent families (#199 + calm teal/lavender): swatch dot previews
+    the family colour; picking applies at once via html[data-accent]. */
 const ACCENT_SWATCH: Record<Accent, { dot: string; label: [string, string] }> = {
-  sage: { dot: '#3f7659', label: ['Sage — calm green (default)', 'সেজ — শান্ত সবুজ (ডিফল্ট)'] },
+  sage: { dot: '#3f7659', label: ['Sage — calm green', 'সেজ — শান্ত সবুজ'] },
+  teal: { dot: '#25736b', label: ['Teal — cool clarity', 'টিল — শীতল স্বচ্ছতা'] },
   ocean: { dot: '#466d86', label: ['Ocean — deep blue', 'ওশান — গভীর নীল'] },
+  lavender: { dot: '#68519c', label: ['Lavender — soft violet', 'ল্যাভেন্ডার — মৃদু বেগুনি'] },
   clay: { dot: '#846337', label: ['Clay — warm earth', 'ক্লে — উষ্ণ মাটির রঙ'] },
 };
 
-const THEME_SWATCH: Record<Theme, { bg: string; accent: string; labelKey: StringKey }> = {
-  day: { bg: '#f7f8f4', accent: '#3f7659', labelKey: 'theme.day' },
-  ocean: { bg: '#eef5f5', accent: '#257a72', labelKey: 'theme.ocean' },
-  sage: { bg: '#f2f6ee', accent: '#4a7a41', labelKey: 'theme.sage' },
-  lavender: { bg: '#f4f1f9', accent: '#6f5aa3', labelKey: 'theme.lavender' },
-  rose: { bg: '#faf2f1', accent: '#a05260', labelKey: 'theme.rose' },
-  read: { bg: '#f4efe2', accent: '#526a46', labelKey: 'theme.read' },
-  night: { bg: '#101713', accent: '#8bc39e', labelKey: 'theme.night' },
-  midnight: { bg: '#0c1424', accent: '#7fb0dd', labelKey: 'theme.midnight' },
+const THEME_SWATCH: Record<
+  Theme,
+  { bg: string; card: string; accent: string; dark?: boolean; labelKey: StringKey }
+> = {
+  day: { bg: '#f7f8f4', card: '#fbfdfb', accent: '#3f7659', labelKey: 'theme.day' },
+  sage: { bg: '#f2f6ee', card: '#f8fbf5', accent: '#4a7a41', labelKey: 'theme.sage' },
+  ocean: { bg: '#eef5f5', card: '#f8fcfc', accent: '#257a72', labelKey: 'theme.ocean' },
+  harbor: { bg: '#edf3f5', card: '#f7fbfc', accent: '#316e80', labelKey: 'theme.harbor' },
+  sand: { bg: '#f6f1ea', card: '#fbf8f3', accent: '#7e5b3a', labelKey: 'theme.sand' },
+  lavender: { bg: '#f4f1f9', card: '#faf8fd', accent: '#6f5aa3', labelKey: 'theme.lavender' },
+  rose: { bg: '#faf2f1', card: '#fff9f8', accent: '#a05260', labelKey: 'theme.rose' },
+  read: { bg: '#f4efe2', card: '#faf6eb', accent: '#526a46', labelKey: 'theme.read' },
+  night: { bg: '#101713', card: '#1b2920', accent: '#8bc39e', dark: true, labelKey: 'theme.night' },
+  moss: { bg: '#111a16', card: '#1b2a23', accent: '#87c0a8', dark: true, labelKey: 'theme.moss' },
+  midnight: { bg: '#0c1424', card: '#15263f', accent: '#7fb0dd', dark: true, labelKey: 'theme.midnight' },
+  dusk: { bg: '#17131e', card: '#241d2f', accent: '#b29ad8', dark: true, labelKey: 'theme.dusk' },
 };
 
 /** Friendly names for on-device stores an export can fail to read (PR #372). */
@@ -1786,10 +1795,10 @@ export default function Settings({
         title={tr('Settings', 'সেটিংস')}
       />
 
-      {/* Quick jump: one tap to each group, no long scroll-hunting. */}
+      {/* Quick jump: sticky calm bar on laptop/desktop, no long scroll-hunting. */}
       <nav
         aria-label={tr('Settings sections', 'সেটিংসের অংশসমূহ')}
-        className="mb-6 flex flex-wrap gap-2"
+        className="mb-6 flex flex-wrap gap-2 lg:sticky lg:top-[3.75rem] lg:z-20 lg:-mx-2 lg:rounded-2xl lg:bg-night-950/90 lg:px-2 lg:py-2.5 lg:backdrop-blur-md"
       >
         {(
           [
@@ -1829,7 +1838,7 @@ export default function Settings({
             </h3>
             <fieldset className="mb-5">
               <legend className="mb-2 text-sm font-medium text-mist-300">{t('theme.legend')}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                 {THEMES.map((option) => {
                   const swatch = THEME_SWATCH[option];
                   const selected = theme === option;
@@ -1839,7 +1848,7 @@ export default function Settings({
                       type="button"
                       onClick={() => setTheme(option)}
                       aria-pressed={selected}
-                      className={`flex min-h-14 items-center gap-3 rounded-2xl p-3 text-left transition-colors ${
+                      className={`flex min-h-16 items-center gap-3 rounded-2xl p-3 text-left transition-colors ${
                         selected
                           ? 'border-2 border-glow-400 bg-glow-500/12'
                           : 'border border-night-600/70 bg-night-950/50 hover:border-glow-400/40 hover:bg-night-900/70'
@@ -1847,16 +1856,33 @@ export default function Settings({
                     >
                       <span
                         aria-hidden="true"
-                        className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-night-600/60"
+                        className="relative flex h-11 w-14 shrink-0 flex-col justify-between overflow-hidden rounded-xl border border-night-600/60 p-1.5"
                         style={{ background: swatch.bg }}
                       >
                         <span
-                          className="h-5 w-5 rounded-full border-2"
-                          style={{ borderColor: swatch.accent, background: `${swatch.accent}33` }}
+                          className="h-3 w-full rounded-md"
+                          style={{ background: swatch.card, border: `1px solid ${swatch.accent}55` }}
                         />
+                        <span className="flex items-center gap-1">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ background: swatch.accent }}
+                          />
+                          <span
+                            className="h-1.5 flex-1 rounded-full"
+                            style={{ background: `${swatch.accent}55` }}
+                          />
+                        </span>
                       </span>
-                      <span className="flex-1 text-sm font-medium leading-snug text-mist-100">
-                        {t(swatch.labelKey)}
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium leading-snug text-mist-100">
+                          {t(swatch.labelKey)}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] font-medium text-mist-500">
+                          {swatch.dark
+                            ? tr('Dark · low light', 'ডার্ক · কম আলো')
+                            : tr('Light · calm day', 'লাইট · শান্ত দিন')}
+                        </span>
                       </span>
                       {selected && <IconCheck className="h-4 w-4 shrink-0 text-glow-300" />}
                     </button>
@@ -1868,7 +1894,7 @@ export default function Settings({
               <legend className="mb-2 text-sm font-medium text-mist-300">
                 {tr('Accent colour', 'অ্যাকসেন্ট রঙ')}
               </legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 {ACCENTS.map((option) => {
                   const swatch = ACCENT_SWATCH[option];
                   const selected = accent === option;
@@ -1915,8 +1941,17 @@ export default function Settings({
                         : 'border border-night-600/60 bg-night-950/60 hover:border-glow-400/30 hover:bg-night-900/80'
                     }`}
                   >
-                    <span className="shrink-0 text-xs font-medium text-mist-400">
-                      {f === 'normal' ? tr('Normal', 'সাধারণ') : f === 'large' ? tr('Large', 'বড়') : 'XL'}
+                    <span
+                      aria-hidden="true"
+                      className={`shrink-0 font-display font-semibold text-mist-300 ${
+                        f === 'normal'
+                          ? 'text-sm'
+                          : f === 'large'
+                            ? 'text-base'
+                            : 'text-lg'
+                      }`}
+                    >
+                      Aa
                     </span>
                     <span className="flex-1 text-sm font-medium text-mist-100">
                       {f === 'normal'

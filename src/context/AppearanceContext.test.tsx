@@ -31,13 +31,17 @@ describe('AppearanceContext themes', () => {
   it('offers day/night/read plus the five new calm themes', () => {
     expect(THEMES).toEqual([
       'day',
-      'ocean',
       'sage',
+      'ocean',
+      'harbor',
+      'sand',
       'lavender',
       'rose',
       'read',
       'night',
+      'moss',
       'midnight',
+      'dusk',
     ]);
   });
 
@@ -109,7 +113,7 @@ describe('AppearanceContext accents (#199)', () => {
   });
 
   it('offers sage/ocean/clay, defaulting to sage', () => {
-    expect(ACCENTS).toEqual(['sage', 'ocean', 'clay']);
+    expect(ACCENTS).toEqual(['sage', 'teal', 'ocean', 'lavender', 'clay']);
     render(
       <AppearanceProvider>
         <AccentProbe />

@@ -79,10 +79,14 @@ describe('design tokens (#192)', () => {
       'night',
       'read',
       'ocean',
+      'harbor',
       'sage',
+      'sand',
       'lavender',
       'rose',
       'midnight',
+      'moss',
+      'dusk',
     ]) {
       const block = themeBlock(theme);
       const card = block.match(/--card-shadow: ([^;]+);/)?.[1];

@@ -587,6 +587,240 @@ html[data-theme="midnight"] {
   --chart-axis-line: #3d5c86;
 }
 
+/* Harbor Slate — soft coastal slate-blue, low visual glare. */
+html[data-theme="harbor"] {
+  color-scheme: light;
+  --color-night-950: #edf3f5;
+  --color-night-900: #e2ecef;
+  --color-night-850: #d6e4e8;
+  --color-night-800: #c8dae0;
+  --color-night-700: #abc5ce;
+  --color-night-600: #87aab6;
+  --color-night-500: #668e9c;
+  --color-glow-200: #ddecef;
+  --color-glow-300: #285d6c;
+  --color-glow-400: #316e80;
+  --color-glow-500: #578fa0;
+  --color-glow-700: #204c59;
+  --color-mist-50: #142a32;
+  --color-mist-100: #203c46;
+  --color-mist-300: #3b5862;
+  --color-mist-400: #3d5a64;
+  --color-on-accent: #ffffff;
+  --color-mist-500: #425e68;
+  --color-mist-600: #435f69;
+  --color-softblue-300: #335c7a;
+  --color-warm-300: #755830;
+  --color-rosesoft-300: #7d3b48;
+  --color-primary-500: #578fa0;
+  --color-primary-400: #316e80;
+  --color-primary-600: #316e80;
+  --color-primary-700: #204c59;
+  --color-secondary-500: #285d6c;
+  --color-accent-500: #3b728c;
+  --color-warning-400: #854b2f;
+  --color-muted-foreground: #425e68;
+  --surface-white: #fafdfd;
+  --card-surface: #f7fbfc;
+  --card-border: rgba(40, 93, 108, 0.16);
+  --card-shadow: 0 8px 28px rgba(24, 62, 74, 0.08);
+  --shadow-card: 0 8px 28px rgba(24, 62, 74, 0.08);
+  --ambient-a: rgba(87, 143, 160, 0.13);
+  --ambient-b: rgba(59, 114, 140, 0.09);
+  --ambient-from: #f1f7f8;
+  --ambient-to: #e4eef1;
+  --glass-bg: rgba(250, 253, 253, 0.86);
+  --dock-bg: rgba(250, 253, 253, 0.94);
+  --dock-shadow: 0 12px 36px rgba(24, 62, 74, 0.12);
+  --shadow-float: 0 12px 36px rgba(24, 62, 74, 0.12);
+  --input-border: #5e7982;
+  --text-softblue: #2f5874;
+  --text-warm: #654c29;
+  --text-accent: #2c5b71;
+  --text-glow: #21515e;
+  --text-rosesoft: #723642;
+}
+
+/* Warm Sand — quiet stone linen, gentle daylight warmth. */
+html[data-theme="sand"] {
+  color-scheme: light;
+  --color-night-950: #f6f1ea;
+  --color-night-900: #eee6db;
+  --color-night-850: #e5dbcc;
+  --color-night-800: #dacdb9;
+  --color-night-700: #c7b49b;
+  --color-night-600: #ad9679;
+  --color-night-500: #91795c;
+  --color-glow-200: #f1e8dc;
+  --color-glow-300: #6e4e31;
+  --color-glow-400: #7e5b3a;
+  --color-glow-500: #a27f5c;
+  --color-glow-700: #5a3f27;
+  --color-mist-50: #2b2219;
+  --color-mist-100: #3d3126;
+  --color-mist-300: #5d4d3e;
+  --color-mist-400: #5b4c3d;
+  --color-on-accent: #ffffff;
+  --color-mist-500: #615141;
+  --color-mist-600: #605040;
+  --color-softblue-300: #3e5e74;
+  --color-warm-300: #73532d;
+  --color-rosesoft-300: #7e3d47;
+  --color-primary-500: #a27f5c;
+  --color-primary-400: #7e5b3a;
+  --color-primary-600: #7e5b3a;
+  --color-primary-700: #5a3f27;
+  --color-secondary-500: #6e4e31;
+  --color-accent-500: #6d6150;
+  --color-warning-400: #80482a;
+  --color-muted-foreground: #615141;
+  --surface-white: #fdfbf8;
+  --card-surface: #fbf8f3;
+  --card-border: rgba(110, 78, 49, 0.16);
+  --card-shadow: 0 8px 28px rgba(72, 54, 34, 0.08);
+  --shadow-card: 0 8px 28px rgba(72, 54, 34, 0.08);
+  --ambient-a: rgba(162, 127, 92, 0.13);
+  --ambient-b: rgba(109, 97, 80, 0.08);
+  --ambient-from: #faf6f0;
+  --ambient-to: #f0e8dc;
+  --glass-bg: rgba(253, 251, 248, 0.86);
+  --dock-bg: rgba(253, 251, 248, 0.94);
+  --dock-shadow: 0 12px 36px rgba(72, 54, 34, 0.12);
+  --shadow-float: 0 12px 36px rgba(72, 54, 34, 0.12);
+  --input-border: #766553;
+  --text-softblue: #34546a;
+  --text-warm: #624624;
+  --text-accent: #5a4b39;
+  --text-glow: #604328;
+  --text-rosesoft: #71353e;
+}
+
+/* Moss Night — soft deep pine dark mode, low contrast glare. */
+html[data-theme="moss"] {
+  color-scheme: dark;
+  --color-night-950: #111a16;
+  --color-night-900: #18251f;
+  --color-night-850: #1e2f27;
+  --color-night-800: #263930;
+  --color-night-700: #354e42;
+  --color-night-600: #4c6c5d;
+  --color-night-500: #6b8e7e;
+  --color-glow-200: #d9efe6;
+  --color-glow-300: #b3dccb;
+  --color-glow-400: #87c0a8;
+  --color-glow-500: #659c85;
+  --color-glow-700: #a4cfc0;
+  --color-mist-50: #f3f9f5;
+  --color-mist-100: #d9e7e0;
+  --color-mist-300: #b8cdc3;
+  --color-mist-400: #acc3b8;
+  --color-on-accent: #10211a;
+  --color-mist-500: #9eb6aa;
+  --color-mist-600: #90a99d;
+  --color-softblue-300: #a7c9db;
+  --color-warm-300: #ddba8c;
+  --color-rosesoft-300: #e9a8b5;
+  --color-primary-500: #659c85;
+  --color-primary-400: #87c0a8;
+  --color-primary-600: #5c907b;
+  --color-primary-700: #3d6d5a;
+  --color-secondary-500: #b3dccb;
+  --color-accent-500: #87c0a8;
+  --color-warning-400: #d69c7c;
+  --color-muted-foreground: #9eb6aa;
+  --surface-white: #1b2a23;
+  --card-surface: #1b2a23;
+  --card-border: rgba(179, 220, 203, 0.15);
+  --card-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.28);
+  --ambient-a: rgba(101, 156, 133, 0.13);
+  --ambient-b: rgba(135, 192, 168, 0.08);
+  --ambient-from: #111a16;
+  --ambient-to: #14221d;
+  --glass-bg: rgba(27, 42, 35, 0.88);
+  --dock-bg: rgba(27, 42, 35, 0.94);
+  --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.32);
+  --input-border: #688578;
+  --text-softblue: #a7c9db;
+  --text-warm: #ddba8c;
+  --text-accent: #90bfc7;
+  --text-glow: #b3dccb;
+  --text-rosesoft: #eaadb9;
+  --role-victim: #7eb8db;
+  --role-persecutor: #e79ca0;
+  --role-rescuer: #8ed1ad;
+  --role-adult: #f1d18a;
+  --role-marker-stroke: #111a16;
+  --chart-pattern-bar: #6ec0aa;
+  --chart-pattern-bar-soft: #90c9de;
+  --chart-pattern-track: rgba(144, 201, 222, 0.22);
+  --chart-axis-line: #4c6c5d;
+}
+
+/* Quiet Dusk — dusty plum evening, minimal blue light before sleep. */
+html[data-theme="dusk"] {
+  color-scheme: dark;
+  --color-night-950: #17131e;
+  --color-night-900: #201a2a;
+  --color-night-850: #282135;
+  --color-night-800: #322941;
+  --color-night-700: #463a59;
+  --color-night-600: #605278;
+  --color-night-500: #7f6f99;
+  --color-glow-200: #ebe4f7;
+  --color-glow-300: #cfbee9;
+  --color-glow-400: #b29ad8;
+  --color-glow-500: #8e74b8;
+  --color-glow-700: #c3b0e0;
+  --color-mist-50: #f3eff8;
+  --color-mist-100: #e3dceb;
+  --color-mist-300: #c6bcd4;
+  --color-mist-400: #bbb0cb;
+  --color-on-accent: #1d1429;
+  --color-mist-500: #afa3c1;
+  --color-mist-600: #a295b5;
+  --color-softblue-300: #aec5e3;
+  --color-warm-300: #e0bf94;
+  --color-rosesoft-300: #ebaab7;
+  --color-primary-500: #8e74b8;
+  --color-primary-400: #b29ad8;
+  --color-primary-600: #7e64a8;
+  --color-primary-700: #5d4782;
+  --color-secondary-500: #cfbee9;
+  --color-accent-500: #b29ad8;
+  --color-warning-400: #e0a37d;
+  --color-muted-foreground: #afa3c1;
+  --surface-white: #241d2f;
+  --card-surface: #241d2f;
+  --card-border: rgba(207, 190, 233, 0.16);
+  --card-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.3);
+  --ambient-a: rgba(142, 116, 184, 0.14);
+  --ambient-b: rgba(178, 154, 216, 0.08);
+  --ambient-from: #17131e;
+  --ambient-to: #1b1624;
+  --glass-bg: rgba(36, 29, 47, 0.88);
+  --dock-bg: rgba(36, 29, 47, 0.94);
+  --dock-shadow: 0 12px 36px rgba(0, 0, 0, 0.34);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.34);
+  --input-border: #8b7ca4;
+  --text-softblue: #aec5e3;
+  --text-warm: #e0bf94;
+  --text-accent: #c3b0e0;
+  --text-glow: #cfbee9;
+  --text-rosesoft: #ebb0bc;
+  --role-victim: #8ab4dc;
+  --role-persecutor: #e9a1a8;
+  --role-rescuer: #94cca7;
+  --role-adult: #f0cf8e;
+  --role-marker-stroke: #17131e;
+  --chart-pattern-bar: #9e88ca;
+  --chart-pattern-bar-soft: #b6bce6;
+  --chart-pattern-track: rgba(182, 188, 230, 0.22);
+  --chart-axis-line: #605278;
+}
+
 /* Accent colour families (#199): primary-role variables swapped under
    html[data-accent], independent of theme. Light values apply to the
    six light themes; night/midnight get lightened variants below.
@@ -649,8 +883,46 @@ html[data-accent="clay"] {
   --card-border: rgba(95, 70, 38, 0.17);
   --ambient-a: rgba(168, 135, 90, 0.14);
 }
+html[data-accent="teal"] {
+  --color-glow-200: #dff0ee;
+  --color-glow-300: #1e6660;
+  --color-glow-400: #25736b;
+  --color-glow-500: #4d9a92;
+  --color-glow-700: #1a5751;
+  --color-on-accent: #ffffff;
+  --color-primary-500: #4d9a92;
+  --color-primary-400: #25736b;
+  --color-primary-600: #25736b;
+  --color-primary-700: #1a5751;
+  --color-secondary-500: #17524c;
+  --color-accent-500: #25736b;
+  --text-glow: #1a5852;
+  --text-accent: #1a5852;
+  --card-border: rgba(30, 102, 96, 0.16);
+  --ambient-a: rgba(77, 154, 146, 0.13);
+}
+html[data-accent="lavender"] {
+  --color-glow-200: #ece6f6;
+  --color-glow-300: #5c468c;
+  --color-glow-400: #68519c;
+  --color-glow-500: #8e78ba;
+  --color-glow-700: #4a3773;
+  --color-on-accent: #ffffff;
+  --color-primary-500: #8e78ba;
+  --color-primary-400: #68519c;
+  --color-primary-600: #68519c;
+  --color-primary-700: #4a3773;
+  --color-secondary-500: #5c468c;
+  --color-accent-500: #68519c;
+  --text-glow: #503d7b;
+  --text-accent: #503d7b;
+  --card-border: rgba(92, 70, 140, 0.17);
+  --ambient-a: rgba(142, 120, 186, 0.13);
+}
 html[data-theme="night"][data-accent="sage"],
-html[data-theme="midnight"][data-accent="sage"] {
+html[data-theme="midnight"][data-accent="sage"],
+html[data-theme="moss"][data-accent="sage"],
+html[data-theme="dusk"][data-accent="sage"] {
   --color-glow-200: #d8eddf;
   --color-glow-300: #b8dcc5;
   --color-glow-400: #8bc39e;
@@ -668,8 +940,31 @@ html[data-theme="midnight"][data-accent="sage"] {
   --card-border: rgba(184, 220, 197, 0.15);
   --ambient-a: rgba(109, 159, 128, 0.13);
 }
+html[data-theme="night"][data-accent="teal"],
+html[data-theme="midnight"][data-accent="teal"],
+html[data-theme="moss"][data-accent="teal"],
+html[data-theme="dusk"][data-accent="teal"] {
+  --color-glow-200: #d6edea;
+  --color-glow-300: #a8d6cf;
+  --color-glow-400: #7ebcb4;
+  --color-glow-500: #589c94;
+  --color-glow-700: #bce0da;
+  --color-on-accent: #0c211f;
+  --color-primary-500: #589c94;
+  --color-primary-400: #7ebcb4;
+  --color-primary-600: #6aa9a1;
+  --color-primary-700: #bce0da;
+  --color-secondary-500: #a8d6cf;
+  --color-accent-500: #7ebcb4;
+  --text-glow: #a8d6cf;
+  --text-accent: #a8d6cf;
+  --card-border: rgba(168, 214, 207, 0.15);
+  --ambient-a: rgba(88, 156, 148, 0.13);
+}
 html[data-theme="night"][data-accent="ocean"],
-html[data-theme="midnight"][data-accent="ocean"] {
+html[data-theme="midnight"][data-accent="ocean"],
+html[data-theme="moss"][data-accent="ocean"],
+html[data-theme="dusk"][data-accent="ocean"] {
   --color-glow-200: #d9e9f2;
   --color-glow-300: #b3d2e4;
   --color-glow-400: #93bcd4;
@@ -687,8 +982,31 @@ html[data-theme="midnight"][data-accent="ocean"] {
   --card-border: rgba(179, 210, 228, 0.16);
   --ambient-a: rgba(111, 157, 184, 0.13);
 }
+html[data-theme="night"][data-accent="lavender"],
+html[data-theme="midnight"][data-accent="lavender"],
+html[data-theme="moss"][data-accent="lavender"],
+html[data-theme="dusk"][data-accent="lavender"] {
+  --color-glow-200: #ebe4f7;
+  --color-glow-300: #cfbee9;
+  --color-glow-400: #b29ad8;
+  --color-glow-500: #8e74b8;
+  --color-glow-700: #dfd2f2;
+  --color-on-accent: #1d1429;
+  --color-primary-500: #8e74b8;
+  --color-primary-400: #b29ad8;
+  --color-primary-600: #9f86c8;
+  --color-primary-700: #dfd2f2;
+  --color-secondary-500: #cfbee9;
+  --color-accent-500: #b29ad8;
+  --text-glow: #cfbee9;
+  --text-accent: #cfbee9;
+  --card-border: rgba(207, 190, 233, 0.16);
+  --ambient-a: rgba(142, 116, 184, 0.13);
+}
 html[data-theme="night"][data-accent="clay"],
-html[data-theme="midnight"][data-accent="clay"] {
+html[data-theme="midnight"][data-accent="clay"],
+html[data-theme="moss"][data-accent="clay"],
+html[data-theme="dusk"][data-accent="clay"] {
   --color-glow-200: #f5e8d2;
   --color-glow-300: #e8cb9e;
   --color-glow-400: #d9b47f;
@@ -1918,7 +2236,9 @@ html[data-contrast="high"] {
   --card-border: rgba(29, 43, 36, 0.45);
 }
 html[data-contrast="high"][data-theme="night"],
-html[data-contrast="high"][data-theme="midnight"] {
+html[data-contrast="high"][data-theme="midnight"],
+html[data-contrast="high"][data-theme="moss"],
+html[data-contrast="high"][data-theme="dusk"] {
   --color-mist-300: #e6f0e8;
   --color-mist-400: #d8e6db;
   --color-mist-500: #c9dbce;

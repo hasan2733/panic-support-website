@@ -24,12 +24,16 @@ const THEMES = [
   'night',
   'read',
   'ocean',
+  'harbor',
   'sage',
+  'sand',
   'lavender',
   'rose',
   'midnight',
+  'moss',
+  'dusk',
 ] as const;
-const ACCENTS = ['sage', 'ocean', 'clay'] as const;
+const ACCENTS = ['sage', 'teal', 'ocean', 'lavender', 'clay'] as const;
 const SURFACES = [
   '--color-night-950',
   '--color-night-900',
@@ -68,13 +72,20 @@ function resolveVars(theme: string, accent: string): Vars {
     vars,
     blockOf(new RegExp(`html\\[data-accent="${accent}"\\] \\{([^}]*)\\}`)),
   );
-  if (theme === 'night' || theme === 'midnight') {
+  if (
+    theme === 'night' ||
+    theme === 'midnight' ||
+    theme === 'moss' ||
+    theme === 'dusk'
+  ) {
     Object.assign(
       vars,
       blockOf(
         new RegExp(
           `html\\[data-theme="night"\\]\\[data-accent="${accent}"\\],\\s*` +
-            `html\\[data-theme="midnight"\\]\\[data-accent="${accent}"\\] \\{([^}]*)\\}`,
+            `html\\[data-theme="midnight"\\]\\[data-accent="${accent}"\\],\\s*` +
+            `html\\[data-theme="moss"\\]\\[data-accent="${accent}"\\],\\s*` +
+            `html\\[data-theme="dusk"\\]\\[data-accent="${accent}"\\] \\{([^}]*)\\}`,
         ),
       ),
     );
@@ -215,7 +226,7 @@ for (const under of SURFACES) {
 }
 
 describe('contrast across themes x accents (#156)', () => {
-  it('keeps every category at WCAG AA in all 24 combinations', () => {
+  it('keeps every category at WCAG AA in all 60 combinations', () => {
     const failures: string[] = [];
     for (const theme of THEMES) {
       for (const accent of ACCENTS) {

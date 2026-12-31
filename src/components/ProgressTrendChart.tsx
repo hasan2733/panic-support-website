@@ -15,9 +15,7 @@ import { localeForLanguage } from '../i18n/format';
 
 const TREND_DAYS = 30;
 const TREND_WIDTH = 600;
-// Compact: at 260 the chart stretched to ~430px tall on desktop and
-// dominated the dashboard. 180 + the max-width wrapper below keeps it
-// readable without taking over the card.
+// Compact (#416): 600×180 keeps desktop cards balanced without dominating.
 const TREND_HEIGHT = 180;
 const MOBILE_TREND_WIDTH = 360;
 const MOBILE_TREND_HEIGHT = 200;
@@ -278,6 +276,13 @@ export default function ProgressTrendChart({
     if (last && last[last.length - 1].index === index - 1) last.push(point);
     else moodSegments.push([point]);
   });
+  const areaPath = (points: Point[]) => {
+    if (points.length < 2) return '';
+    const line = smoothPath(points);
+    const first = points[0];
+    const last = points[points.length - 1];
+    return `${line} L ${last.px.toFixed(1)} ${chartBottom.toFixed(1)} L ${first.px.toFixed(1)} ${chartBottom.toFixed(1)} Z`;
+  };
   // 7-day trailing average of recorded scores (needs 3+ in window).
   const rollingPoints: Point[] = [];
   buckets.forEach((bucket, index) => {
@@ -356,9 +361,9 @@ export default function ProgressTrendChart({
             [tr('Episodes · 15d', 'এপিসোড · 15 দিন'), String(latestFifteenEpisodeCount)],
             [tr('Recorded days', 'লেখা দিন'), `${recordedDays} / 30`],
           ].map(([label, value]) => (
-            <div key={label} className="rounded-xl border border-night-700/70 bg-night-900/40 px-2 py-2">
-              <dd className="font-display text-base text-mist-50">{value}</dd>
-              <dt className="mt-0.5 text-[11px] leading-tight text-mist-500">{label}</dt>
+            <div key={label} className="rounded-2xl border border-night-700/60 bg-night-900/45 px-3 py-2.5">
+              <dd className="font-display text-lg tabular-nums text-mist-50">{value}</dd>
+              <dt className="mt-0.5 text-xs leading-tight text-mist-400">{label}</dt>
             </div>
           ))}
         </dl>
@@ -501,10 +506,10 @@ export default function ProgressTrendChart({
         </section>
       )}
 
-      <div className="relative mx-auto w-full max-w-[760px]">
+      <div className="relative mx-auto w-full max-w-[880px] rounded-2xl border border-night-700/40 bg-night-950/25 p-2 sm:p-3">
         <svg
           viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-          className="h-auto w-full"
+          className="h-auto w-full rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow-400"
           role="img"
           aria-label={tr('30-day trend chart', '30 দিনের ধারার চার্ট')}
           aria-describedby="trend-summary"
@@ -546,6 +551,12 @@ export default function ProgressTrendChart({
           }}
           onPointerLeave={() => setHoveredDay(null)}
         >
+          <defs>
+            <linearGradient id="trend-mood-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--color-glow-400)" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="var(--color-glow-400)" stopOpacity="0.01" />
+            </linearGradient>
+          </defs>
           {yTicks.map((tickValue) => {
             const yPosition = y(tickValue);
             return (
@@ -595,6 +606,16 @@ export default function ProgressTrendChart({
             ) : null,
           )}
 
+          {showMoods && moodSegments.map((segment) =>
+            segment.length > 1 ? (
+              <path
+                key={`area-${segment[0].index}`}
+                d={areaPath(segment)}
+                fill="url(#trend-mood-area)"
+                aria-hidden="true"
+              />
+            ) : null,
+          )}
           {showMoods && moodSegments.flatMap((segment) =>
             segment.length === 1
               ? [<path key={`link-${segment[0].index}`} d={smoothPath(segment)} fill="none" className="stroke-glow-400" strokeWidth="3" strokeLinecap="round" />]
@@ -678,7 +699,7 @@ export default function ProgressTrendChart({
           </div>
         )}
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-mist-500" aria-hidden="true">
+      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-mist-400" aria-hidden="true">
         {showMoods && <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 rounded bg-glow-400" />{tr('Mood score', 'মেজাজের স্কোর')}</span>}
         {showMoods && rollingPoints.length > 1 && <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0 w-4 border-t border-dashed border-glow-300" />{tr('7-day average', '7 দিনের গড়')}</span>}
         {showEpisodes && <span className="inline-flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-softblue-300" />{tr('Episodes (darker = stronger)', 'এপিসোড (গাঢ় = বেশি তীব্র)')}</span>}

@@ -60,6 +60,8 @@ const frameStateOf = (props: Avatar3DProps): Avatar3DFrameState => ({
   thinking: props.thinking,
   interrupted: props.interrupted,
   guideMode: props.guideMode,
+  paused: props.paused,
+  expressionState: props.expressionState,
   darkTheme: props.darkTheme,
   reducedMotion: props.reducedMotion,
 });
@@ -138,7 +140,8 @@ export default function Avatar3D(props: Avatar3DProps) {
     <div
       ref={wrapperRef}
       data-avatar3d={use3D ? (ready ? 'ready' : 'loading') : 'fallback-2d'}
-      data-avatar-state={props.state}
+      data-avatar-state={props.paused ? 'paused' : props.state}
+      data-expression-state={props.expressionState ?? props.expression}
       data-mouth-shape="closed"
       // Class-based sizing (like Avatar2D), NOT inline width/height:
       // inline 100%×100% overrode the companion stage geometry
