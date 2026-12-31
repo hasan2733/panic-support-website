@@ -29,7 +29,7 @@ function HowToRead({ lang, en, bn }: { lang: Lang; en: string; bn: string }) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="text-xs font-semibold text-glow-300 underline-offset-2 hover:underline"
+        className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-glow-300 underline-offset-2 hover:underline"
         aria-expanded={open}
       >
         {L(lang, 'How to read this', 'এটা কীভাবে পড়বেন')} {open ? '−' : '+'}
@@ -98,11 +98,11 @@ export function TimeStackedBars({
           const c = byDate.get(date);
           const total = c ? timeTotal(c.time) : 0;
           return (
-            <div key={date} className={`flex items-center gap-2 rounded-lg px-1 py-0.5 ${date === today ? 'bg-glow-500/10 ring-1 ring-glow-400/30' : ''}`}>
-              <span className="w-16 shrink-0 text-[11px] text-mist-500">{date === today ? L(lang, 'Today', 'আজ') : date.slice(5)}</span>
+            <div key={date} className={`flex items-center gap-2.5 rounded-xl px-1.5 py-1 transition-colors ${date === today ? 'bg-glow-500/12 ring-1 ring-glow-400/35' : 'hover:bg-night-900/40'}`}>
+              <span className="w-16 shrink-0 text-xs font-medium tabular-nums text-mist-400">{date === today ? L(lang, 'Today', 'আজ') : date.slice(5)}</span>
               {c && total > 0 ? (
                 <div
-                  className="flex h-5 flex-1 overflow-hidden rounded-md"
+                  className="flex h-6 flex-1 overflow-hidden rounded-lg bg-night-800/40"
                   role="img"
                   aria-label={`${date}: ${TIME_CATEGORIES.map(
                     (cat) =>
@@ -134,11 +134,11 @@ export function TimeStackedBars({
                   )}
                 </div>
               ) : (
-                <div className="flex h-5 flex-1 items-center rounded-md bg-night-800/60 px-2 text-xs text-mist-600">
+                <div className="flex h-6 flex-1 items-center rounded-lg bg-night-800/50 px-2.5 text-xs text-mist-500">
                   {L(lang, 'no check-in', 'চেক-ইন নেই')}
                 </div>
               )}
-              <span className="w-12 shrink-0 text-right text-[11px] text-mist-500">
+              <span className="w-12 shrink-0 text-right text-xs font-medium tabular-nums text-mist-400">
                 {c ? L(lang, `${total}h`, `${total}ঘ`) : ''}
               </span>
             </div>
@@ -207,18 +207,18 @@ export function EgogramChart({
           {EGO_STATES.map((s) => {
             const v = rolling.means[s.id];
             return (
-              <div key={s.id} className="flex items-center gap-2">
+              <div key={s.id} className="flex items-center gap-2.5">
                 <span className="w-28 shrink-0 text-xs font-semibold text-mist-300">
                   {s.id} · {s.name[lang].replace(/\s*\(.*\)/, '')}
                 </span>
-                <div className="relative h-6 flex-1 rounded-md bg-night-800/60">
+                <div className="relative h-7 flex-1 overflow-hidden rounded-lg bg-night-800/55">
                   {[1, 2, 3].map((g) => (
-                    <span key={g} aria-hidden="true" className="absolute inset-y-0 w-px bg-mist-500/25" style={{ left: `${g * 25}%` }} />
+                    <span key={g} aria-hidden="true" className="absolute inset-y-0 w-px bg-mist-500/20" style={{ left: `${g * 25}%` }} />
                   ))}
                   {typeof v === 'number' && (
                     <div
-                      className="flex h-full items-center justify-end rounded-md pr-2 text-[11px] font-bold text-[var(--chart-bar-ink)]"
-                      style={{ width: `${Math.max(8, (v / 4) * 100)}%`, background: s.color }}
+                      className="flex h-full items-center justify-end rounded-lg pr-2.5 text-xs font-bold tabular-nums text-[var(--chart-bar-ink)] transition-[width] duration-300"
+                      style={{ width: `${Math.max(10, (v / 4) * 100)}%`, background: s.color }}
                     >
                       {v.toFixed(1)}
                     </div>

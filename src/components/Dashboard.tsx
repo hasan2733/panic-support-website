@@ -530,9 +530,9 @@ export default function Dashboard({
           under reduced motion / Settings toggle off / hidden tab. */}
       <div className="ambient ambient-breathing" aria-hidden="true" />
       <div className="mx-auto max-w-3xl space-y-8 lg:max-w-5xl xl:max-w-6xl 2xl:max-w-[88rem]">
-        {/* Hero: greeting + crisis actions + mood, full width. */}
+        {/* Hero: greeting + crisis actions + mood, split calmly on laptop & desktop. */}
         <header className="card-surface rise-in rounded-[2rem] bg-glow-500/10 p-6 sm:p-8">
-          <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,1fr)] xl:gap-10">
+          <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(20rem,0.92fr)] lg:gap-8 xl:gap-10">
           <div>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
@@ -851,7 +851,7 @@ export default function Dashboard({
                         key={m.label}
                         className="!rounded-2xl !p-3.5 text-center sm:!p-4"
                       >
-                        <div className="font-display text-2xl text-glow-300">
+                        <div className="font-display text-2xl tabular-nums text-glow-300">
                           {loadError ? '—' : m.value}
                         </div>
                         <div className="mt-1 text-xs leading-tight text-mist-300">
@@ -932,24 +932,32 @@ export default function Dashboard({
                       </li>
                     </ul>
                   </Card>
-                  {(moods.length > 0 || episodes.length > 0) && (
-                    <ProgressTrendChart
-                      moods={moods}
-                      episodes={episodes}
-                      checkins={checkins}
-                      loading={episodesLoading || moodsLoading}
-                    />
-                  )}
+                  <div
+                    className={
+                      moods.length > 0 || episodes.length > 0
+                        ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)]'
+                        : ''
+                    }
+                  >
+                    {(moods.length > 0 || episodes.length > 0) && (
+                      <ProgressTrendChart
+                        moods={moods}
+                        episodes={episodes}
+                        checkins={checkins}
+                        loading={episodesLoading || moodsLoading}
+                      />
+                    )}
+                    <div ref={sleepRef} className="scroll-mt-6">
+                      <SleepLogCard
+                        uid={uid}
+                        moods={moods}
+                        sleepLogs={sleepLogs}
+                        loading={sleepLoading}
+                      />
+                    </div>
+                  </div>
                 </>
               )}
-              <div ref={sleepRef} className="scroll-mt-6">
-                <SleepLogCard
-                  uid={uid}
-                  moods={moods}
-                  sleepLogs={sleepLogs}
-                  loading={sleepLoading}
-                />
-              </div>
             </div>
           )}
         </section>
@@ -1023,7 +1031,7 @@ export default function Dashboard({
                     ? timedMotivation.labelBn
                     : timedMotivation.label}
                 </p>
-                <p className="font-display text-lg leading-relaxed text-mist-50">
+                <p className="max-w-[68ch] font-display text-lg leading-relaxed text-mist-50">
                   “
                   {language === 'bn' && timedMotivation.textBn
                     ? timedMotivation.textBn

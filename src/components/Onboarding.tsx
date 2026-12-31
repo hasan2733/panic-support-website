@@ -33,18 +33,24 @@ import {
 
 const THEME_LABELS: Record<Theme, [string, string]> = {
   day: ['Day', 'দিন'],
-  ocean: ['Ocean', 'সাগর'],
   sage: ['Sage', 'সেজ'],
+  ocean: ['Ocean', 'সাগর'],
+  harbor: ['Harbor', 'হারবার'],
+  sand: ['Sand', 'বালি'],
   lavender: ['Lavender', 'ল্যাভেন্ডার'],
   rose: ['Rose', 'গোলাপি'],
   read: ['Read', 'পড়া'],
   night: ['Night', 'রাত'],
+  moss: ['Moss', 'মস'],
   midnight: ['Midnight', 'মাঝরাত'],
+  dusk: ['Dusk', 'সন্ধ্যা'],
 };
 
 const ACCENT_LABELS: Record<Accent, [string, string]> = {
   sage: ['Sage', 'সেজ'],
+  teal: ['Teal', 'টিল'],
   ocean: ['Ocean', 'সাগর'],
+  lavender: ['Lavender', 'ল্যাভেন্ডার'],
   clay: ['Clay', 'মাটি'],
 };
 

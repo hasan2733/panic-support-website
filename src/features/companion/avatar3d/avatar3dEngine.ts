@@ -68,6 +68,10 @@ export interface Avatar3DFrameState {
   thinking?: boolean;
   interrupted?: boolean;
   guideMode?: boolean;
+  /** True while playback is paused: mouth closes strictly immediately. */
+  paused?: boolean;
+  /** Rich expression state from speechTimeline.ts (matches Avatar2D). */
+  expressionState?: string;
   darkTheme?: boolean;
   reducedMotion: boolean;
 }
@@ -157,7 +161,15 @@ export function visemeMorphWeights(
 
 /** Distinct face modes; concerned/guide always wins over the rest. */
 export type FaceMode =
-  'idle' | 'listening' | 'thinking' | 'speaking' | 'interrupted' | 'concerned' | 'calm';
+  | 'idle'
+  | 'listening'
+  | 'thinking'
+  | 'speaking'
+  | 'speaking-guide'
+  | 'interrupted'
+  | 'concerned'
+  | 'offline-error'
+  | 'calm';
 
 export function faceModeOf(state: {
   expression: AvatarExpression;
@@ -166,7 +178,14 @@ export function faceModeOf(state: {
   listening?: boolean;
   thinking?: boolean;
   interrupted?: boolean;
+  expressionState?: string;
 }): FaceMode {
+  if (state.expressionState === 'crisis') return 'concerned';
+  if (state.expressionState === 'concerned') return 'concerned';
+  if (state.expressionState === 'speaking-guide' && state.speaking) {
+    return 'speaking-guide';
+  }
+  if (state.expressionState === 'offline-error') return 'offline-error';
   if (state.guideMode || state.expression === 'concerned') return 'concerned';
   if (state.speaking) return 'speaking';
   if (state.thinking) return 'thinking';
@@ -229,6 +248,18 @@ export function expressionMorphWeights(
         browInnerUp: 0.16,
         viseme_PP: 0.24,
       };
+    case 'speaking-guide':
+      // Calm, reassuring guided practice/grounding face: gentle brow,
+      // soft warmth, zero grin, never startled.
+      return {
+        browInnerUp: 0.3,
+        browDownLeft: 0.05,
+        browDownRight: 0.04,
+        eyeSquintLeft: 0.06,
+        eyeSquintRight: 0.05,
+        browOuterUpLeft: 0.04,
+        browOuterUpRight: 0.04,
+      };
     case 'speaking':
       // Restrained speaking warmth so vowels never read as a grin.
       return {
@@ -238,6 +269,13 @@ export function expressionMorphWeights(
         mouthSmileRight: 0.1,
         cheekSquintLeft: 0.08,
         cheekSquintRight: 0.07,
+      };
+    case 'offline-error':
+      // Soft calm neutral while offline/error — never grinning.
+      return {
+        browInnerUp: 0.1,
+        mouthFrownLeft: 0.04,
+        mouthFrownRight: 0.04,
       };
     case 'calm':
       return {
@@ -385,8 +423,11 @@ export function gazeGoalFor(
       return { x: (random() - 0.5) * 0.18, y: (random() - 0.5) * 0.12 };
     case 'interrupted':
       return { x: (random() - 0.5) * 0.14, y: (random() - 0.5) * 0.08 };
+    case 'speaking-guide':
     case 'concerned':
-      return { x: (random() - 0.5) * 0.24, y: 0.04 + (random() - 0.5) * 0.12 };
+      return { x: (random() - 0.5) * 0.2, y: 0.02 + (random() - 0.5) * 0.1 };
+    case 'offline-error':
+      return { x: (random() - 0.5) * 0.22, y: (random() - 0.5) * 0.1 };
     case 'speaking':
       return { x: (random() - 0.5) * 0.4, y: (random() - 0.5) * 0.2 };
     default:
@@ -757,6 +798,8 @@ uniform float uNight;      // 0 day .. 1 night dimming
 uniform vec3 uCamPos;
 uniform float uFocusY;     // face focus height (world) for grounding AO
 uniform float uFrameH;
+uniform float uIsTorso;    // 1.0 on bare torso mesh (for modest shoulder/sleeve coverage)
+uniform float uIsJoya;     // 1.0 for Joya (teal kurti sleeves), 0.0 for Joy (green polo)
 out vec4 outColor;
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -776,90 +819,133 @@ void main() {
   if (base.a < uAlphaCutoff) discard;
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
-  // Morph targets ship position deltas only (no normal deltas), so
-  // expression/lip movement shaded flat. Blend a derivative face
-  // normal in: mouth/brow/cheek morphs gain visible form shading
-  // without turning the low-poly bust fully faceted.
+  // Morph targets ship position deltas only (no normal deltas). Keep skin
+  // strictly smooth (0.0) so forehead/cheeks/arms never look faceted;
+  // blend a gentle derivative normal only on cloth/other.
   vec3 faceN = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)));
   if (dot(faceN, N) < 0.0) faceN = -faceN;
-  N = normalize(mix(N, faceN, uKind == 1 ? 0.2 : 0.32));
+  N = normalize(mix(N, faceN, uKind == 1 ? 0.0 : uKind == 4 ? 0.14 : 0.2));
   vec3 V = normalize(uCamPos - vWorldPos);
   bool skin = uKind == 1, eye = uKind == 2, hair = uKind == 3;
   bool cloth = uKind == 4, teeth = uKind == 5;
 
-  // Procedural micro-variation so flat textures stop reading as
-  // plastic / flat cloth: skin pore mottle, cloth weave + fold tone,
-  // hair strand streaks. All cheap value noise, no extra textures.
+  // Modest shoulder & upper-arm garment coverage directly on the torso mesh:
+  // - Joya: converts the sleeveless kurti straps into full modest teal kurti
+  //   shoulders/sleeves with a calm scoop neckline and woven cotton texture.
+  // - Joy: fills clean rounded forest-green polo shoulders where the broken
+  //   triangular sleeve fins are omitted.
+  float coveredCloth = 0.0;
+  if (skin && uIsTorso > 0.5) {
+    float neckHalfW = uIsJoya > 0.5 ? 0.068 : 0.072;
+    float neckBaseY = uIsJoya > 0.5 ? (uFocusY - 0.148) : (uFocusY - 0.132);
+    float scoopY = neckBaseY + (vWorldPos.x * vWorldPos.x) * (uIsJoya > 0.5 ? 5.2 : 4.2);
+    float shoulderMask = smoothstep(neckHalfW - 0.012, neckHalfW + 0.008, abs(vWorldPos.x));
+    float belowNeckMask = smoothstep(scoopY + 0.012, scoopY - 0.008, vWorldPos.y);
+    coveredCloth = clamp(max(shoulderMask * smoothstep(neckBaseY + 0.055, neckBaseY + 0.015, vWorldPos.y), belowNeckMask), 0.0, 1.0);
+    if (coveredCloth > 0.01) {
+      // Linear-space colours calibrated to match the shipped emerald-teal
+      // kurti (Joya) and forest-green polo (Joy) after ACES + gamma.
+      vec3 kurtiCol = vec3(0.008, 0.068, 0.056);
+      vec3 poloCol = vec3(0.018, 0.145, 0.068);
+      vec3 garCol = uIsJoya > 0.5 ? kurtiCol : poloCol;
+      float wv = sin(vWorldPos.x * 460.0) * sin(vWorldPos.y * 460.0);
+      float foldG = vnoise(vec2(vWorldPos.x * 24.0, vWorldPos.y * 10.0));
+      garCol *= 0.88 + foldG * 0.2 + wv * 0.025;
+      // Soft stitched collar seam where sleeve/neckline meets skin.
+      float seamEdge = smoothstep(0.05, 0.35, coveredCloth) * (1.0 - smoothstep(0.35, 0.85, coveredCloth));
+      garCol *= 1.0 - seamEdge * 0.26;
+      base.rgb = mix(base.rgb, garCol, coveredCloth);
+    }
+  }
+  bool treatAsCloth = cloth || coveredCloth > 0.5;
+
+  // Procedural micro-variation: keep skin smooth & warm (no blotchy noise),
+  // soften harsh dark lipstick on Joya, add woven depth on cloth & silky
+  // strand sheen on hair.
   float rough = uRoughness;
-  if (skin) {
-    float mottle = vnoise(vWorldPos.xy * 160.0) * 0.6
-                 + vnoise(vWorldPos.xz * 90.0) * 0.4;
-    base.rgb *= 0.98 + mottle * 0.04;
-    // Painted skin textures run orange under the warm key; pull
-    // saturation down so skin reads skin, not spray-tan.
-    base.rgb = mix(base.rgb, vec3(dot(base.rgb, vec3(0.299, 0.587, 0.114))), 0.22);
-    rough = clamp(rough + (mottle - 0.5) * 0.22, 0.3, 0.9);
-  } else if (cloth) {
-    vec2 weaveUv = vUv * vec2(300.0, 300.0);
+  if (skin && !treatAsCloth) {
+    float mottle = vnoise(vWorldPos.xy * 120.0) * 0.6
+                 + vnoise(vWorldPos.xz * 70.0) * 0.4;
+    base.rgb *= 0.992 + mottle * 0.016;
+    float luma = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+    // Keep natural calm South Asian skin tone without turning orange or grey.
+    base.rgb = mix(base.rgb, vec3(luma), 0.14);
+    // Soften overly dark brown lipstick painted onto Joya's lower face texture.
+    if (uIsJoya > 0.5) {
+      float lipZone = smoothstep(0.042, 0.018, abs(vWorldPos.x))
+                    * smoothstep(0.032, 0.012, abs(vWorldPos.y - (uFocusY - 0.056)))
+                    * smoothstep(0.06, 0.1, vWorldPos.z);
+      float darkLip = smoothstep(0.18, 0.05, luma) * smoothstep(1.15, 1.45, base.r / max(base.b, 0.02));
+      base.rgb = mix(base.rgb, vec3(0.36, 0.19, 0.185), lipZone * darkLip * 0.68);
+    } else {
+      // Repair near-black seam pixels along Joy's upper neck / jawline overlap.
+      float neckZone = smoothstep(0.072, 0.048, abs(vWorldPos.x))
+                     * smoothstep(0.042, 0.018, abs(vWorldPos.y - (uFocusY - 0.105)))
+                     * smoothstep(0.02, 0.08, vWorldPos.z);
+      float darkSeam = smoothstep(0.09, 0.025, luma);
+      base.rgb = mix(base.rgb, vec3(0.42, 0.25, 0.18), neckZone * darkSeam * 0.92);
+    }
+    rough = clamp(rough + (mottle - 0.5) * 0.14, 0.42, 0.86);
+  } else if (treatAsCloth) {
+    vec2 weaveUv = vUv * vec2(260.0, 260.0);
     float weave = sin(weaveUv.x) * sin(weaveUv.y);
-    float fold = vnoise(vec2(vWorldPos.x * 26.0, vWorldPos.y * 9.0));
-    base.rgb *= 0.92 + fold * 0.13 + weave * 0.015;
-    rough = clamp(rough + (fold - 0.5) * 0.18, 0.55, 1.0);
+    float fold = vnoise(vec2(vWorldPos.x * 24.0, vWorldPos.y * 9.0));
+    base.rgb *= 0.93 + fold * 0.12 + weave * 0.015;
+    rough = clamp(rough + (fold - 0.5) * 0.14, 0.6, 1.0);
     vec3 tangent = normalize(cross(N, vec3(0.0, 1.0, 0.0)) + vec3(0.001));
-    N = normalize(N + tangent * weave * 0.025);
+    N = normalize(N + tangent * weave * 0.02);
   } else if (teeth) {
-    // Teeth/tongue sit inside a dark mouth; at 0.8 they glowed as a
-    // white grid whenever the jaw opened. Keep them dim and warm.
-    base.rgb *= vec3(0.5, 0.44, 0.4);
+    // Teeth/tongue sit inside a dark mouth; keep them dim and warm.
+    base.rgb *= vec3(0.54, 0.47, 0.43);
   } else if (eye) {
-    base.rgb *= 1.05; // iris/sclera read without glowing white
+    base.rgb *= 1.12; // calm, alive iris/sclera clarity without glowing
   } else if (hair) {
-    float strand = vnoise(vec2(vUv.x * 220.0, vUv.y * 14.0));
-    base.rgb *= 0.94 + strand * 0.28;
-    rough = clamp(rough + (strand - 0.5) * 0.25, 0.35, 0.95);
+    float strand = vnoise(vec2(vUv.x * 200.0, vUv.y * 16.0));
+    base.rgb = base.rgb * (0.94 + strand * 0.22);
+    rough = clamp(rough + (strand - 0.5) * 0.18, 0.38, 0.92);
   }
 
-  // Calm three-point studio: warm key, cool fill, rim from behind.
-  // Ambient is deliberately low and the key directional, so form
-  // (cheek, shoulder) shades instead of washing flat.
-  vec3 keyDir = normalize(vec3(0.55, 0.72, 0.85));
-  vec3 fillDir = normalize(vec3(-0.7, 0.12, 0.62));
-  vec3 rimDir = normalize(vec3(-0.45, 0.55, -0.85));
-  float wrap = skin ? 0.5 : 0.08;
+  // Calm studio three-point lighting: soft warm key, gentle cool fill,
+  // subtle sage rim light separating hair/shoulders cleanly.
+  vec3 keyDir = normalize(vec3(0.45, 0.65, 0.92));
+  vec3 fillDir = normalize(vec3(-0.72, 0.2, 0.68));
+  vec3 rimDir = normalize(vec3(-0.4, 0.6, -0.82));
+  float wrap = (skin && !treatAsCloth) ? 0.56 : 0.16;
   float ndl = dot(N, keyDir);
-  float key = pow(clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0), 1.35);
+  float key = pow(clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0), 1.25);
   float fill = clamp(dot(N, fillDir) * 0.5 + 0.5, 0.0, 1.0);
   float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  float rim = pow(clamp(dot(N, rimDir) * 0.5 + 0.5, 0.0, 1.0), 3.0)
-            * (0.3 + 0.7 * fresnel);
-  // Night is a colour rebalance, not just dimming: key goes warmer
-  // and softer (lamp light), fill/hemi go cool blue, rim lifts so
-  // hair/shoulders still separate from the dark stage.
-  vec3 hemiDay = mix(vec3(0.13, 0.12, 0.11), vec3(0.3, 0.33, 0.31), N.y * 0.5 + 0.5);
-  vec3 hemiNight = mix(vec3(0.05, 0.06, 0.09), vec3(0.14, 0.17, 0.22), N.y * 0.5 + 0.5);
+  float rim = pow(clamp(dot(N, rimDir) * 0.5 + 0.5, 0.0, 1.0), 2.6)
+            * (0.35 + 0.65 * fresnel);
+  // Distinct calm Day vs Night lighting balance (warm soft studio vs moonlight).
+  vec3 hemiDay = mix(vec3(0.2, 0.19, 0.18), vec3(0.38, 0.41, 0.39), N.y * 0.5 + 0.5);
+  vec3 hemiNight = mix(vec3(0.07, 0.09, 0.12), vec3(0.16, 0.2, 0.24), N.y * 0.5 + 0.5);
   vec3 hemi = mix(hemiDay, hemiNight, uNight);
-  vec3 keyCol = mix(vec3(1.0, 0.95, 0.88), vec3(0.92, 0.76, 0.58), uNight);
-  vec3 fillCol = mix(vec3(0.15, 0.19, 0.23), vec3(0.1, 0.15, 0.24), uNight);
-  vec3 rimCol = mix(vec3(0.34, 0.42, 0.44), vec3(0.3, 0.42, 0.55), uNight)
+  vec3 keyCol = mix(vec3(1.0, 0.96, 0.91), vec3(0.92, 0.78, 0.62), uNight);
+  vec3 fillCol = mix(vec3(0.2, 0.25, 0.28), vec3(0.11, 0.17, 0.25), uNight);
+  vec3 rimCol = mix(vec3(0.42, 0.52, 0.49), vec3(0.32, 0.46, 0.56), uNight)
               * mix(1.0, 1.35, uNight);
 
-  // Specular per family: skin gets a broad sheen + small tight lobe
-  // (never one plastic streak), cloth almost none plus fresnel sheen,
-  // hair a streaky highlight, eyes two hard catchlights.
+  // Specular per family: soft broad skin glow, lush silk hair band,
+  // twin natural window catchlights in eyes, matte woven cloth.
   vec3 H = normalize(keyDir + V);
   float ndh = max(dot(N, H), 0.0);
   vec3 spec = vec3(0.0);
-  if (skin) {
-    spec = vec3(1.0, 0.94, 0.88) * (pow(ndh, 26.0) * 0.025 + pow(ndh, 130.0) * 0.035);
+  if (skin && !treatAsCloth) {
+    spec = vec3(1.0, 0.95, 0.9) * (pow(ndh, 22.0) * 0.03 + pow(ndh, 110.0) * 0.025);
   } else if (eye) {
-    vec3 H2 = normalize(normalize(vec3(-0.35, 0.5, 0.8)) + V);
-    spec = vec3(1.0) * (pow(ndh, 150.0) * 0.75
-           + pow(max(dot(N, H2), 0.0), 140.0) * 0.3)
-         + fresnel * vec3(0.05, 0.07, 0.09);
+    vec3 H2 = normalize(normalize(vec3(-0.35, 0.52, 0.8)) + V);
+    spec = vec3(1.0) * (pow(ndh, 64.0) * 0.38
+           + pow(ndh, 175.0) * 0.58
+           + pow(max(dot(N, H2), 0.0), 120.0) * 0.26)
+         + fresnel * vec3(0.06, 0.08, 0.1);
   } else if (hair) {
-    spec = vec3(1.0, 0.95, 0.9) * pow(ndh, mix(42.0, 14.0, rough)) * 0.03;
-  } else if (cloth) {
-    spec = vec3(0.9, 0.95, 0.92) * (pow(ndh, 16.0) * 0.02 + fresnel * 0.04);
+    // Rich dark silk sheen only — keeps black hair and brows rich dark,
+    // never washing them silvery-grey after ACES + gamma.
+    spec = vec3(0.92, 0.88, 0.84) * pow(ndh, mix(54.0, 26.0, rough)) * 0.035
+         + fresnel * rimCol * 0.035;
+  } else if (treatAsCloth) {
+    spec = vec3(0.9, 0.95, 0.93) * (pow(ndh, 16.0) * 0.02 + fresnel * 0.05);
   } else if (teeth) {
     spec = vec3(1.0) * pow(ndh, 90.0) * 0.03;
   } else {
@@ -867,38 +953,40 @@ void main() {
          * pow(ndh, mix(90.0, 14.0, rough)) * mix(0.3, 0.05, rough);
   }
 
-  // Skin subsurface-ish: warm back-scatter at silhouettes and a
-  // reddened terminator band where the key light wraps away.
+  // Skin subsurface-ish: soft warm peach glow at cheekbones & silhouettes.
   vec3 sss = vec3(0.0);
-  if (skin) {
+  if (skin && !treatAsCloth) {
     float back = pow(clamp(dot(V, -keyDir) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-    float terminator = smoothstep(0.35, 0.0, abs(ndl + 0.08));
-    sss = vec3(0.2, 0.07, 0.04) * (fresnel * back * 0.8 + terminator * 0.16);
+    float terminator = smoothstep(0.4, 0.0, abs(ndl + 0.06));
+    sss = vec3(0.26, 0.11, 0.07) * (fresnel * back * 0.7 + terminator * 0.2);
   }
 
-  // Grounding AO: soft shadow under the chin / collar and a gentle
-  // falloff toward the bottom of frame, so the bust sits in the
-  // stage instead of floating as a flat cut-out.
+  // Grounding AO: gentle shadow under chin/collar; never crushes neck seams black.
   float chinY = uFocusY - uFrameH * 0.34;
   float chinBand = exp(-pow((vWorldPos.y - chinY) / (uFrameH * 0.13), 2.0));
   float front = clamp(dot(N, vec3(0.0, 0.0, 1.0)), 0.0, 1.0);
   float ao = 1.0 - chinBand * front * (skin || cloth ? 0.06 : 0.03);
-  ao *= mix(0.8, 1.0, smoothstep(uFocusY - uFrameH * 0.66, uFocusY, vWorldPos.y));
-  ao *= 0.86 + 0.14 * (N.y * 0.5 + 0.5);
+  ao *= mix(0.86, 1.0, smoothstep(uFocusY - uFrameH * 0.66, uFocusY, vWorldPos.y));
+  ao *= 0.9 + 0.1 * (N.y * 0.5 + 0.5);
 
   vec3 col = base.rgb * ao
     * (hemi + key * keyCol + fill * fill * fillCol);
-  col += base.rgb * rim * rimCol * (hair ? 0.9 : 1.0);
-  col += (spec + sss) * mix(1.0, 0.8, uNight);
-  // Exposure before ACES: day slightly lifted so skin does not sit
-  // muddy against the bright stage, night calmer but not grey.
-  col *= mix(1.07, 0.88, uNight);
+  col += base.rgb * rim * rimCol * (hair ? 1.15 : 1.0);
+  col += (spec + sss) * mix(1.0, 0.85, uNight);
+  // Exposure before ACES: bright serene studio in Day, calm low-light Night.
+  col *= mix(1.06, 0.82, uNight);
   col = aces(col);
   col = pow(col, vec3(1.0 / 2.2));
-  outColor = vec4(col, base.a);
+  // Softly fade lower torso & outer upper arms/hands so the portrait frames
+  // cleanly around the head and covered shoulders without awkward T-pose arms.
+  float bottomFade = smoothstep(uFocusY - uFrameH * 0.66, uFocusY - uFrameH * 0.42, vWorldPos.y);
+  float sideFade = smoothstep(0.245, 0.175, abs(vWorldPos.x));
+  float alpha = base.a * (uIsTorso > 0.5 || treatAsCloth ? bottomFade * sideFade : 1.0);
+  if (alpha < 0.01) discard;
+  outColor = vec4(col, alpha);
 }`;
 
-/* Soft contact-shadow / halo quad drawn behind the bust (clip space). */
+/* Soft luminous studio backdrop halo drawn behind the bust (clip space). */
 const SHADOW_VERT = `#version 300 es
 layout(location=0) in vec2 aPos;
 out vec2 vP;
@@ -907,14 +995,19 @@ const SHADOW_FRAG = `#version 300 es
 precision highp float;
 in vec2 vP;
 uniform float uAspect;
+uniform float uNight;
 out vec4 outColor;
 void main() {
   vec2 p = vec2(vP.x * uAspect, vP.y);
-  float halo = exp(-dot(p - vec2(0.0, 0.22), p - vec2(0.0, 0.22)) * 3.2);
-  vec2 q = (p - vec2(0.0, -0.78)) / vec2(0.62, 0.2);
-  float contact = exp(-dot(q, q) * 1.6);
-  float a = halo * 0.16 + contact * 0.3;
-  outColor = vec4(vec3(0.01, 0.05, 0.04), a);
+  float halo = exp(-dot(p - vec2(0.0, 0.18), p - vec2(0.0, 0.18)) * 2.1);
+  vec2 q = (p - vec2(0.0, -0.78)) / vec2(0.65, 0.22);
+  float contact = exp(-dot(q, q) * 1.4);
+  vec3 dayHalo = vec3(0.46, 0.62, 0.54);
+  vec3 nightHalo = vec3(0.14, 0.25, 0.26);
+  vec3 col = mix(dayHalo, nightHalo, uNight);
+  float a = halo * mix(0.28, 0.22, uNight);
+  vec3 outRgb = mix(col, vec3(0.01, 0.04, 0.04), contact * 0.45);
+  outColor = vec4(outRgb, max(a, contact * 0.26));
 }`;
 
 /* ------------------------------------------------------------------ */
@@ -1021,6 +1114,8 @@ export async function createAvatar3DEngine(
     uCamPos = uni('uCamPos');
   const uFocusY = uni('uFocusY'),
     uFrameH = uni('uFrameH');
+  const uIsTorso = uni('uIsTorso'),
+    uIsJoya = uni('uIsJoya');
   const uIsEye = uni('uIsEye'),
     uGaze = uni('uGaze');
   const uEyeCenterL = uni('uEyeCenterL'),
@@ -1032,6 +1127,7 @@ export async function createAvatar3DEngine(
   gl.attachShader(shadowProgram, compile(gl.FRAGMENT_SHADER, SHADOW_FRAG));
   gl.linkProgram(shadowProgram);
   const uShadowAspect = gl.getUniformLocation(shadowProgram, 'uAspect');
+  const uShadowNight = gl.getUniformLocation(shadowProgram, 'uNight');
   const shadowVao = gl.createVertexArray()!;
   glVaos.push(shadowVao);
   gl.bindVertexArray(shadowVao);
@@ -1152,8 +1248,12 @@ export async function createAvatar3DEngine(
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
+  const isJoyaModel = options.modelUrl.toLowerCase().includes('joya');
   const visit = async (nodeIndex: number, parent: Mat4): Promise<void> => {
     const node = gltf.nodes[nodeIndex];
+    // Omit Joy's broken triangular sleeve cap fins; the torso shader fills
+    // smooth rounded polo shoulders in matching forest-green cotton.
+    if (node.name === 'joy-sleeve-L' || node.name === 'joy-sleeve-R') return;
     const local = node.matrix
       ? new Float32Array(node.matrix)
       : matTRS(
@@ -1353,9 +1453,9 @@ export async function createAvatar3DEngine(
   const frameSpec = gltf.extras?.companionFrame;
   const specHeight = frameSpec?.height ?? Math.min(modelHeight * 0.72, 0.6);
   const focusY = frameSpec?.focusY ?? bounds.max[1] - specHeight * 0.36;
-  // Slightly tighter than the authored frame: at the shipped crop the
-  // face (and lip-sync) was small and the boxy shoulders dominated.
-  const frameHeight = specHeight * 0.82;
+  // Closer portrait framing keeps face, hair, and covered shoulders calm
+  // and balanced on both phone and desktop without exposing wide T-pose arms.
+  const frameHeight = specHeight * 0.72;
   const centerX = (bounds.min[0] + bounds.max[0]) / 2;
   const centerZ = (bounds.min[2] + bounds.max[2]) / 2;
 
@@ -1476,6 +1576,7 @@ export async function createAvatar3DEngine(
     gl.depthMask(false);
     gl.useProgram(shadowProgram);
     gl.uniform1f(uShadowAspect, w / h);
+    gl.uniform1f(uShadowNight, nightLevel);
     gl.bindVertexArray(shadowVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
@@ -1487,34 +1588,51 @@ export async function createAvatar3DEngine(
     const mode = faceModeOf({
       expression: frame.expression,
       guideMode: frame.guideMode,
-      speaking: frame.state === 'speaking',
+      speaking: frame.state === 'speaking' && !frame.paused,
       listening: frame.listening,
       thinking: frame.thinking,
       interrupted: frame.interrupted,
+      expressionState: frame.expressionState,
     });
-    const breathe = still ? 0 : Math.sin(t * ((2 * Math.PI) / 5.2));
+    // Guided practice uses a slow calm 4-in / 6-out breath cycle (10s);
+    // idle/speaking uses a natural 5.2s resting breath.
+    const breathPeriod = mode === 'speaking-guide' ? 10.0 : 5.2;
+    const breathPhase = (t % breathPeriod) / breathPeriod;
+    const breathe = still
+      ? 0
+      : mode === 'speaking-guide'
+        ? breathPhase < 0.4
+          ? -Math.cos((breathPhase / 0.4) * Math.PI)
+          : Math.cos(((breathPhase - 0.4) / 0.6) * Math.PI)
+        : Math.sin(t * ((2 * Math.PI) / 5.2));
     // Chest rises slightly ahead of the head (natural wave, not a rigid block).
     const chestBreathe = still
       ? 0
-      : Math.sin((t + 0.35) * ((2 * Math.PI) / 5.2));
+      : mode === 'speaking-guide'
+        ? Math.sin(((t + 0.45) / 10.0) * Math.PI * 2) * 1.15
+        : Math.sin((t + 0.35) * ((2 * Math.PI) / 5.2));
     const listenNod =
       !still && mode === 'listening'
-        ? Math.max(0, Math.sin(t * 1.7)) * 0.014
+        ? Math.max(0, Math.sin(t * 1.7)) * 0.016
         : 0;
     // Small emphasis nod driven by the live mouth envelope, so head
     // motion is tied to the voice instead of a free-running timer.
     const speakNod =
-      !still && mode === 'speaking'
-        ? smoothedAmount * 0.012 * (0.5 + 0.5 * Math.sin(t * 6.3))
+      !still && (mode === 'speaking' || mode === 'speaking-guide') && !frame.paused
+        ? smoothedAmount *
+          (mode === 'speaking-guide' ? 0.009 : 0.013) *
+          (0.5 + 0.5 * Math.sin(t * 5.8))
         : 0;
     const tilt =
-      mode === 'concerned'
-        ? 0.045
+      mode === 'concerned' || mode === 'speaking-guide'
+        ? 0.04
         : mode === 'listening'
-          ? 0.03
+          ? 0.032
           : mode === 'thinking'
             ? -0.035
-            : 0.012;
+            : mode === 'offline-error'
+              ? 0.015
+              : 0.012;
     const headRotY = still ? 0 : gaze.x * 0.15 + Math.sin(t * 0.37) * 0.013;
     const headRotX = still
       ? 0
@@ -1561,8 +1679,10 @@ export async function createAvatar3DEngine(
     gl.uniform1f(uNight, nightLevel);
     gl.uniform1f(uFocusY, focusY);
     gl.uniform1f(uFrameH, frameHeight);
+    gl.uniform1f(uIsJoya, isJoyaModel ? 1 : 0);
 
     for (const item of items) {
+      gl.uniform1f(uIsTorso, item.nodeName.toLowerCase().includes('torso') ? 1 : 0);
       let model = matMul(group, item.nodeMatrix);
       if (item.kind === 'teeth') {
         const jaw = currentWeights.get('jawOpen') ?? 0;
@@ -1577,6 +1697,10 @@ export async function createAvatar3DEngine(
         // Shoulders/chest rise ahead of the head with the breath,
         // instead of the whole bust bobbing as one rigid block.
         model = matMul(matTranslate(0, chestBreathe * 0.0028, 0), model);
+      }
+      if (item.nodeName.toLowerCase().includes('torso')) {
+        // Tuck torso up 3mm and slightly back to close the head/neck seam.
+        model = matMul(matTranslate(0, 0.003, -0.001), model);
       }
       // Gaze rotates each eyeball in the vertex shader (see uIsEye).
       gl.uniform1f(uIsEye, item.isEye && !still ? 1 : 0);
@@ -1649,9 +1773,11 @@ export async function createAvatar3DEngine(
       amplitudeSeen = false;
       lastProgressValue = null;
     }
-    if (frame.state !== 'speaking') amplitudeSeen = false;
-    const speaking = frame.state === 'speaking';
-    const { shape, audioActive } = mouthForFrame(now);
+    if (frame.state !== 'speaking' || frame.paused) amplitudeSeen = false;
+    const speaking = frame.state === 'speaking' && !frame.paused;
+    const { shape, audioActive } = frame.paused
+      ? { shape: 'closed' as MouthShape, audioActive: false }
+      : mouthForFrame(now);
     if (shape !== currentShape) {
       currentShape = shape;
       canvas.dataset.currentShape = shape;
@@ -1670,6 +1796,7 @@ export async function createAvatar3DEngine(
       listening: frame.listening,
       thinking: frame.thinking,
       interrupted: frame.interrupted,
+      expressionState: frame.expressionState,
     });
     const targets = new Map<string, number>(
       Object.entries(
