@@ -154,7 +154,7 @@ flowchart TD
     C --> I[Never sent online<br/>never replayed]
 ```
 
-- **999 is free and 24 hours.** Kaan Pete Roi is daily 3pm–3am and may cost your normal call rate — the app never calls it free or 24/7.
+- **999 is free and 24 hours.** Kaan Pete Roi is daily 3pm–3am; a normal call charge may apply.
 - **No diagnosis or treatment claims** anywhere in code, copy, docs or tests.
 - **Emergency guidance is never personalised away** — adaptive suggestions, personalisation and chat all yield to red-flag symptoms.
 - **Helpline data is verified and dated**, with approved directory overrides shown with provenance; 999 can never be overridden.
