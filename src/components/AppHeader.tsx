@@ -117,7 +117,7 @@ export default function AppHeader({
       <div
         role="group"
         aria-label={t('header.language')}
-        className="hidden shrink-0 items-center rounded-full border border-night-700/70 bg-night-900/60 p-0.5 sm:flex"
+        className="hidden shrink-0 items-center gap-0.5 rounded-full border border-night-700/70 bg-night-900/60 p-1 sm:flex"
       >
         {languageOptions.map((option) => (
           <button
@@ -126,7 +126,7 @@ export default function AppHeader({
             aria-label={option.ariaName}
             aria-pressed={languageChoice === option.value}
             onClick={() => setLanguage(option.value)}
-            className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-3 text-xs font-semibold transition-colors ${
+            className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-3 text-xs font-semibold shadow-none transition-colors ${
               option.value === 'bn' ? 'font-bengali ' : ''
             }${
               languageChoice === option.value

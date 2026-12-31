@@ -829,10 +829,10 @@ export default function PanicMode({
             </a>
             <a
               href="tel:09612119911"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700/70 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
+              className="inline-flex min-h-11 items-start gap-2 rounded-2xl border border-night-700/70 px-4 py-2.5 text-left text-sm font-semibold leading-snug text-mist-100 hover:bg-night-850"
             >
-              <IconHeart className="h-4 w-4 shrink-0" />
-              {t('panic.callKaan')}
+              <IconHeart className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('panic.callKaan')}</span>
             </a>
             {onReachSomeone && (
               <button

@@ -2767,7 +2767,7 @@ export default function AIChat({
           >
             <div className="mx-auto flex w-full max-w-[56rem] flex-wrap items-center gap-1.5">
               <div
-                className="inline-flex shrink-0 rounded-full border border-night-700 bg-night-950/60 p-0"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-night-700 bg-night-950/60 p-1"
                 role="group"
                 aria-label={tr('Choose AI provider', 'AI প্রোভাইডার বেছে নিন')}
               >
@@ -2777,7 +2777,7 @@ export default function AIChat({
                   aria-pressed={provider === 'keyless'}
                   aria-label={tr('Keyless AI', 'Keyless — কী-লেস AI')}
                   title={tr('Keyless AI', 'কী-লেস AI')}
-                  className={`min-h-11 rounded-full px-2 text-[13px] font-semibold transition-colors ${
+                  className={`min-h-11 rounded-full px-2.5 text-[13px] font-semibold transition-colors ${
                     provider === 'keyless'
                       ? 'bg-glow-400 text-on-accent shadow-sm'
                       : 'text-mist-500 hover:text-mist-100'
@@ -2791,7 +2791,7 @@ export default function AIChat({
                   aria-pressed={provider === 'own-key'}
                   aria-label={tr('My key (my API key)', 'আমার কী (আমার API কী)')}
                   title={tr('My API key', 'আমার API কী')}
-                  className={`min-h-11 rounded-full px-2 text-[13px] font-semibold transition-colors ${
+                  className={`min-h-11 rounded-full px-2.5 text-[13px] font-semibold transition-colors ${
                     provider === 'own-key'
                       ? 'bg-glow-400 text-on-accent shadow-sm'
                       : 'text-mist-500 hover:text-mist-100'
