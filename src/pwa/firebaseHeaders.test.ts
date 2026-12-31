@@ -20,6 +20,19 @@ describe('firebase hosting headers (companion)', () => {
     expect(cc).not.toContain('immutable');
     expect(cc).not.toContain('31536000');
   });
+  it('companion audio is no-store, after the broader companion rule (#559 O6)', () => {
+    // Purge/delete-all clears Cache Storage only; an HTTP-cached
+    // clip would survive it. Nested persona/lang paths need **,
+    // and the audio rule must come after /companion/** so it wins
+    // for the same Cache-Control key.
+    const audioIdx = all.findIndex((h) => h.source === '/companion/audio/**');
+    const companionIdx = all.findIndex((h) => h.source === '/companion/**');
+    expect(audioIdx).toBeGreaterThan(companionIdx);
+    const cc = all[audioIdx].headers.find(
+      (h) => h.key === 'Cache-Control',
+    )!.value;
+    expect(cc).toBe('no-store');
+  });
   it('CSP allows keyless LLM hosts and blob media', () => {
     const csp = get('Content-Security-Policy');
     expect(csp).toContain('https://api.llm7.io');

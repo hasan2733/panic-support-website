@@ -1004,3 +1004,106 @@ describe('guided audio SW route range serving (#559)', () => {
     expect(put).not.toHaveBeenCalled();
   });
 });
+
+describe('companion audio HTTP-cache purge guard (#559 O6)', () => {
+  // Purge/delete-all clears Cache Storage only. If a companion clip
+  // also lived in the browser HTTP cache (public/max-age hosting
+  // header + plain fetch), it would survive purge and still play
+  // offline. Every audio answer must be no-store and the network
+  // fetch must bypass the HTTP cache; non-audio companion files
+  // keep their existing behaviour.
+  it('answers cached/range/network/503 audio no-store, fetches no-store', async () => {
+    const handlers = new Map<string, (e: never) => void>();
+    const clipUrl = 'https://example.test/companion/audio/joya/en/crisis.mp3';
+    const corpusUrl = 'https://example.test/companion/corpus.json';
+    const publicCc = { 'Cache-Control': 'public, max-age=86400' };
+    const store = new Map<string, Response>([
+      [clipUrl, new Response('0123456789', {
+        headers: { 'Content-Type': 'audio/mpeg', ...publicCc },
+      })],
+      [corpusUrl, new Response('{}', {
+        headers: { 'Content-Type': 'application/json', ...publicCc },
+      })],
+    ]);
+    const cache = {
+      match: async (req: { url: string }) => store.get(req.url)?.clone(),
+      put: async () => {},
+      delete: async (req: { url: string }) => store.delete(req.url),
+      keys: async () => [...store.keys()].map((url) => ({ url })),
+      addAll: async () => {},
+    };
+    let offline = false;
+    const fetchStub = vi.fn(async () => {
+      if (offline) throw new Error('offline');
+      return new Response('fresh-clip', {
+        headers: { 'Content-Type': 'audio/mpeg', ...publicCc },
+      });
+    });
+    const selfStub = {
+      addEventListener: (t: string, h: (e: never) => void) => handlers.set(t, h),
+      skipWaiting: async () => {}, clients: { claim: async () => {} },
+      location: { origin: 'https://example.test' },
+    };
+    new Function('self', 'caches', 'fetch', buildServiceWorkerSource(selectPrecacheAssets(bundle)))(
+      selfStub,
+      { open: async () => cache, keys: async () => [], delete: async () => true },
+      fetchStub,
+    );
+    const dispatch = (url: string, range?: string) => {
+      let responded: Promise<Response> | undefined;
+      handlers.get('fetch')!({
+        request: {
+          method: 'GET', url, mode: 'cors',
+          headers: {
+            has: (n: string) => n === 'range' && range !== undefined,
+            get: (n: string) => (n === 'range' ? range ?? null : null),
+          },
+        },
+        respondWith: (p: Promise<Response>) => { responded = p; },
+        waitUntil: () => {},
+      } as never);
+      return responded!;
+    };
+
+    // Cached full body and 206 slice: public header overridden.
+    const full = await dispatch(clipUrl);
+    expect(full.status).toBe(200);
+    expect(full.headers.get('Cache-Control')).toBe('no-store');
+    expect(await full.text()).toBe('0123456789');
+    const slice = await dispatch(clipUrl, 'bytes=2-5');
+    expect(slice.status).toBe(206);
+    expect(slice.headers.get('Content-Range')).toBe('bytes 2-5/10');
+    expect(slice.headers.get('Cache-Control')).toBe('no-store');
+    expect(await slice.text()).toBe('2345');
+    const unsatisfiable = await dispatch(clipUrl, 'bytes=99-');
+    expect(unsatisfiable.status).toBe(416);
+    expect(unsatisfiable.headers.get('Cache-Control')).toBe('no-store');
+    expect(fetchStub).not.toHaveBeenCalled();
+
+    // Scope: non-audio companion files are served as stored.
+    const corpus = await dispatch(corpusUrl);
+    expect(corpus.headers.get('Cache-Control')).toBe('public, max-age=86400');
+
+    // Uncached online: fetch bypasses HTTP cache (Range preserved
+    // via headers) and the public network answer is re-wrapped.
+    const freshUrl = 'https://example.test/companion/audio/joy/bn/greeting.mp3';
+    const fresh = await dispatch(freshUrl, 'bytes=0-1');
+    expect(fresh.status).toBe(200);
+    expect(fresh.headers.get('Cache-Control')).toBe('no-store');
+    expect(await fresh.text()).toBe('fresh-clip');
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    const [fetchInput, fetchInit] = fetchStub.mock.calls[0] as unknown as [
+      string, { cache?: string; credentials?: string },
+    ];
+    expect(fetchInput).toBe(freshUrl);
+    expect(fetchInit.cache).toBe('no-store');
+    expect(fetchInit.credentials).toBe('same-origin');
+
+    // Uncached offline (e.g. after purge): honest 503, also
+    // no-store, never a surviving HTTP-cached clip.
+    offline = true;
+    const missing = await dispatch(freshUrl, 'bytes=0-1');
+    expect(missing.status).toBe(503);
+    expect(missing.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
