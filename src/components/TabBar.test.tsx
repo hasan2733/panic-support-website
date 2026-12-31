@@ -147,7 +147,7 @@ describe('TabBar overlap layout (#139)', () => {
     render(<Harness />);
     const nav = screen.getByRole('navigation', { name: 'Mobile navigation' });
     expect(nav.className).toContain('fixed');
-    expect(nav.className).toContain('inset-x-3');
+    expect(nav.className).toContain('inset-x-2');
     expect(nav.className).toContain('lg:hidden');
     expect(nav.className).toContain('bottom-3');
     expect(nav.style.paddingBottom).toBe('env(safe-area-inset-bottom)');
