@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-labelledby="title desc">
+  <title id="title">Panic Support — My Recovery Space</title>
+  <desc id="desc">A calm, free, open-source companion for panic and anxiety support in English, Bangla and Roman Bangla.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f4f8f1"/><stop offset=".55" stop-color="#e7f2e4"/><stop offset="1" stop-color="#d9ecdf"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#14532d"/><stop offset=".55" stop-color="#2f7d4f"/><stop offset="1" stop-color="#8fce9b"/>
+    </linearGradient>
+    <linearGradient id="leaf2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#bfe3c6"/><stop offset="1" stop-color="#4c9a68"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="420" rx="36" fill="url(#bg)"/>
+  <circle cx="1120" cy="40" r="190" fill="#ffffff" opacity=".35"/>
+  <circle cx="90" cy="390" r="150" fill="#ffffff" opacity=".28"/>
+  <g transform="translate(92 58)">
+    <path d="M150 8 C70 55 22 128 30 205 C36 262 82 302 138 302 C205 302 252 238 252 150 C252 92 214 34 150 8 Z" fill="url(#leaf)"/>
+    <path d="M150 8 C118 92 92 190 58 286" fill="none" stroke="#eaf7ec" stroke-width="7" stroke-linecap="round" opacity=".9"/>
+    <path d="M132 74 C104 82 82 100 68 126 M120 128 C92 138 70 158 58 184 M106 184 C82 194 64 212 54 234" fill="none" stroke="#dff3e2" stroke-width="5" stroke-linecap="round" opacity=".65"/>
+    <path d="M58 286 C44 312 38 330 42 344" fill="none" stroke="#2f7d4f" stroke-width="10" stroke-linecap="round"/>
+    <path d="M238 238 C268 214 300 212 322 232 C300 262 266 268 238 238 Z" fill="url(#leaf2)" opacity=".9"/>
+  </g>
+  <text x="470" y="128" font-family="Georgia, 'Times New Roman', serif" font-size="72" font-weight="700" fill="#123d27">Panic Support</text>
+  <text x="474" y="178" font-family="Verdana, Geneva, sans-serif" font-size="31" letter-spacing="3" fill="#2f7d4f">MY RECOVERY SPACE</text>
+  <text x="474" y="228" font-family="Verdana, Geneva, sans-serif" font-size="25" fill="#3d5c48">A calm space for the panic moment — breathing,</text>
+  <text x="474" y="264" font-family="Verdana, Geneva, sans-serif" font-size="25" fill="#3d5c48">grounding, community and a gentle companion.</text>
+  <g font-family="Verdana, Geneva, sans-serif" font-size="19" font-weight="700">
+    <rect x="474" y="298" width="118" height="42" rx="21" fill="#14532d"/><text x="533" y="326" text-anchor="middle" fill="#ffffff">FREE</text>
+    <rect x="606" y="298" width="150" height="42" rx="21" fill="#ffffff" opacity=".85"/><text x="681" y="326" text-anchor="middle" fill="#14532d">GUEST-FIRST</text>
+    <rect x="770" y="298" width="142" height="42" rx="21" fill="#ffffff" opacity=".85"/><text x="841" y="326" text-anchor="middle" fill="#14532d">OFFLINE PWA</text>
+    <rect x="926" y="298" width="226" height="42" rx="21" fill="#ffffff" opacity=".85"/><text x="1039" y="326" text-anchor="middle" fill="#14532d">EN · বাংলা · ROMAN</text>
+  </g>
+</svg>
