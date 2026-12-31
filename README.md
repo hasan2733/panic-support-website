@@ -1,209 +1,290 @@
 <div align="center">
 
-# 🌿 Panic Support
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme-banner-dark.svg">
+  <img alt="Panic Support — My Recovery Space. A calm space for the panic moment: breathing, grounding, community and a gentle companion. Free, guest-first, offline PWA, in English, Bangla and Roman Bangla." src="docs/readme-banner-light.svg" width="100%">
+</picture>
 
-**A calm, free, open-source space for panic and anxiety support — breathing, grounding, gentle games, journaling, and an AI reflection chat. No account needed to get help.**
+**A calm, free, open-source space for panic and anxiety support — breathing, grounding, gentle games, journaling, community, and a voice companion. No account needed to get help.**
 
 [![CI](https://github.com/hasan2733/panic-support-website/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hasan2733/panic-support-website/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Visual regression](https://github.com/hasan2733/panic-support-website/actions/workflows/visual-regression.yml/badge.svg?branch=main)](https://github.com/hasan2733/panic-support-website/actions/workflows/visual-regression.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2f7d4f.svg)](LICENSE)
+[![Live app](https://img.shields.io/badge/live-anotherpanicattack.web.app-14532d?logo=firebase&logoColor=white)](https://anotherpanicattack.web.app/)
+[![PWA](https://img.shields.io/badge/PWA-installable%20%26%20offline-5a67d8)](https://anotherpanicattack.web.app/)
+[![Languages](https://img.shields.io/badge/languages-EN%20%C2%B7%20%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE%20%C2%B7%20Roman%20Bangla-2f7d4f)](#languages)
 [![GitHub stars](https://img.shields.io/github/stars/hasan2733/panic-support-website?style=social)](https://github.com/hasan2733/panic-support-website/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/hasan2733/panic-support-website?style=social)](https://github.com/hasan2733/panic-support-website/network/members)
 [![Good first issues](https://img.shields.io/github/issues/hasan2733/panic-support-website/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[![Last commit](https://img.shields.io/github/last-commit/hasan2733/panic-support-website?color=2f7d4f)](https://github.com/hasan2733/panic-support-website/commits/main)
 
-### [▶ Try the live app — anotherpanicattack.web.app](https://anotherpanicattack.web.app/)
+### [▶ Open the live app — anotherpanicattack.web.app](https://anotherpanicattack.web.app/)
 
-*Guest mode opens instantly — panic tools, games, helplines, hospitals, learning, chat, check-in and reminders without an account. Journal and episode history need sign-in so they stay private across devices.*
-
-[![Panic Support logo](public/social-preview.png)](https://anotherpanicattack.web.app/)
+*Guest mode opens instantly — panic tools, games, helplines, hospitals, learning, chat, community reading, check-in and reminders without an account. Journal, episode history and sync need sign-in so they stay private across devices.*
 
 **⭐ If this helps you or someone you love, please [star the repo](https://github.com/hasan2733/panic-support-website) — it helps people in panic find it.**
 
+[Features](#features) · [Screenshots](#screenshots) · [Companion](#meet-joya-and-joy-the-companion) · [Community](#community) · [Safety](#safety-first-always) · [Architecture](#architecture) · [Run locally](#run-locally) · [Contribute](#contribute)
+
 </div>
 
-> **Safety note:** This app is a support tool, not medical advice, not a diagnosis, and not a replacement for professional treatment. If you are in crisis, please contact local emergency services or a trusted person. In Bangladesh: call **999** first in immediate danger (free, 24/7). To talk to someone, **Kaan Pete Roi 09612-119911** (daily 3pm–3am, not 24/7; your operator may charge its normal rate).
+> [!WARNING]
+> **Safety note:** This app is a support tool, not medical advice, not a diagnosis, and not a replacement for professional treatment. If you are in crisis, contact local emergency services or a trusted person. In Bangladesh: call **999** first in immediate danger (free, 24 hours). To talk to someone, **Kaan Pete Roi 09612-119911** (daily 3pm–3am, not 24/7; your operator may charge its normal rate).
 
-## Screenshots
-
-Real screens from the [live app](https://anotherpanicattack.web.app/) in guest mode, captured 28 December 2026 with no personal data:
-
-![Panic Support guest dashboard showing the I need calm now button, mood check-in, and Today cards](docs/screenshots/dashboard.jpg)
-
-*Dashboard — guest home with one-tap calm help, mood check-in, and today's cards.*
-
-![Panic Mode calm space showing 999 emergency and Kaan Pete Roi helpline entries with calm tool options](docs/screenshots/panic-mode.jpg)
-
-*Panic Mode — 999 first, helplines, and calm tools for the panic moment.*
-
-![Practice Studio guided meditations with a calm breathing transcript open beside the audio controls](docs/screenshots/practice-studio.jpg)
-
-*Practice Studio — guided meditation audio with a synced transcript.*
+---
 
 ## Why this exists
 
-Panic attacks are terrifying, and in that moment a complicated app is useless. Panic Support is built to be opened with shaking hands: one tap to a calm space, slow breathing guidance, grounding steps, and gentle tools that never punish, score, or rush you. It is free, works in English and Bangla, and is developed in the open so anyone can improve it.
+Panic attacks are terrifying, and in that moment a complicated app is useless. Panic Support is built to be opened with shaking hands:
+
+- **One tap** to a calm space — no sign-up wall, no paywall, no scores, no streaks that punish you.
+- **Slow breathing, grounding and gentle tools** that never rush you.
+- **English, Bangla (আপনি register) and Roman Bangla**, because comfort should speak your language.
+- **Free and open source**, developed in the open so anyone can improve it.
+
+## Screenshots
+
+Real screens from the [live app](https://anotherpanicattack.web.app/) in guest mode, captured 28 December 2026 with no personal data (see [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md)):
+
+<table>
+  <tr>
+    <td width="50%"><img alt="Panic Support guest dashboard showing the I need calm now button, mood check-in, and Today cards" src="docs/screenshots/dashboard.jpg"></td>
+    <td width="50%"><img alt="Panic Mode calm space showing 999 emergency and Kaan Pete Roi helpline entries with calm tool options" src="docs/screenshots/panic-mode.jpg"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Dashboard</b> — guest home with one-tap calm help, mood check-in and today's cards.</sub></td>
+    <td align="center"><sub><b>Panic Mode</b> — 999 first, helplines, and calm tools for the panic moment.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img alt="Practice Studio guided meditations with a calm breathing transcript open beside the audio controls" src="docs/screenshots/practice-studio.jpg"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub><b>Practice Studio</b> — guided meditation audio with a synced transcript.</sub></td>
+  </tr>
+</table>
 
 ## Features
 
-- **🆘 I need calm now** — one-tap guided reset, plus a full Panic Mode with breathing pacer and 5-4-3-2-1 grounding
-- **🧭 For me now (adaptive suggestions)** — in Calm space, tap how this moment feels (and optionally body feelings, strength, place, style) and transparent on-device rules rank the existing calm tools for you, each with a plain "Why:" line. No AI, no diagnosis or treatment; chest pain / trouble breathing pauses suggestions and puts **Call 999** first. "Helped / didn't help" taps are kept only as counts on this device to order future suggestions
-- **🛡️ Safety-aware chat** — every chat turn is classified on-device (distress / panic / self-harm / immediate danger, plus physical symptoms). Crisis replies always lead with **999 first**, then Kaan Pete Roi with its real hours (daily 3pm–3am, not 24/7, normal call charge may apply); model text is guarded so invented numbers, diagnosis/medication advice and false reassurance are removed, raw streamed text is never shown unguarded, and if the cloud fails a deterministic on-device reply is given instead of only an error. Chat is not professional care — that line is always visible in the chat
-- **📴 Offline-first Calm space** — the installed app has a "Calm space now" shortcut (`/?panic=1`) that opens breathing, grounding, games and helplines immediately, before sign-in resolves and with no connection; an offline notice inside Calm space says what still works, played audio is cached on-device for offline replay, and a slow connection falls back to the cached shell instead of a blank page
-- **🎮 Calm games** — Sound Garden, One-Minute Reset, Worry Balloon, Calm Ripples, Breath Orb, Memory Match, Zen Grid (no scores, no fail states)
-- **💬 AI reflection chat** — supportive chat with voice replies sentence by sentence; keyless free AI or your own OpenRouter key; slow-reply notice with retry; plus an on-device Offline CBT Guide (English/Bangla/Roman Bangla, works with no connection, not AI, stores nothing)
-- **💊 Medicine & routine reminders** — medicine/exercise/breathing reminders with taken/skipped log; signed-in reminders sync privately to your account, guests keep them on this device only
-- **✉️ Reach someone** — call, WhatsApp, SMS or auto-email a trusted person; signed-in auto-email can use a free Brevo-backed Worker when the deployer configures it, otherwise FormSubmit is used and the first email to each person is an activation link they must tap once (use call/WhatsApp if urgent)
-- **🧰 My Toolbox** — pin the coping tools that work for you
-- **📓 Notes & thought records** (sign-in) — CBT-style journaling and reflection
-- **📈 Episode tracker** (sign-in) — log episodes and see patterns over time
-- **📚 Learning library** — curated coping resources and research articles with source links
-- **🗺️ Emergency map & contacts** — nearby hospitals and one-tap outreach to trusted people
-- **🌙 Optional Faith Corner** — motivational reflections for anyone, with a neutral chooser: Islam, Hinduism, Christianity, or secular/agnostic. Nothing is pre-selected, you can change or clear your choice in Settings, and it is never inferred from your name, language, or location
-- **♿ Accessible by design** — guest mode without an account, large tap targets, reduced-motion support, text-size settings, Bangla + English
+### 🆘 In the panic moment
 
-### Daily Check-in, Egogram & Reports
+| Feature | What it does |
+|---|---|
+| **I need calm now** | One-tap guided reset, plus a full Panic Mode with breathing pacer and 5-4-3-2-1 grounding. |
+| **For me now (adaptive suggestions)** | Tap how this moment feels; transparent on-device rules rank existing calm tools, each with a plain "Why:" line. No AI, no diagnosis. Chest pain / trouble breathing pauses suggestions and puts **Call 999** first. |
+| **Offline-first Calm space** | The installed app has a "Calm space now" shortcut (`/?panic=1`) that opens breathing, grounding, games and helplines immediately — before sign-in resolves and with no connection. |
+| **Calm games** | Sound Garden, One-Minute Reset, Worry Balloon, Calm Ripples, Breath Orb, Memory Match, Zen Grid — no scores, no fail states. |
+| **Reach someone** | Call, WhatsApp, SMS or auto-email a trusted person (see [Deployment](#deployment) for the free email paths). |
+| **Emergency map & contacts** | Nearby hospitals and one-tap outreach; verified helplines with honest hours badges — closed lines stay visible and callable, **999 is always first and never closed**. |
 
-- **📝 Daily Check-in** — log sleep, how you spent your waking hours, mood, anxiety and any panic episodes
-- **📊 Egogram** — reflect on five “inner voices” with a short question for each. The chart shows daily answers as dots and weekly averages as bars once you’ve answered on at least 5 of the last 7 days
-- **📅 Reports** — review weekly, monthly or yearly patterns in your check-ins, notes and logs. Missing days don’t count as zero, and patterns alone can’t tell you what caused a change
+### 🌱 Every day
 
-Use **Print / Save as PDF** or **Download CSV** for the selected period — both exports cover the same weekly, monthly or yearly window shown on screen, and both may contain personal notes, so treat the downloaded file as private.
+- **📝 Daily Check-in** — sleep, waking hours, mood, anxiety and panic episodes, with an ambient breathing dashboard.
+- **📓 Notes & thought records** (sign-in) — CBT-style journaling and reflection.
+- **📈 Episode tracker** (sign-in) — log episodes and see patterns over time, with sample sizes and uncertainty shown, never medical conclusions.
+- **📊 Egogram & Reports** — weekly/monthly/yearly patterns, Print / Save as PDF and Download CSV for the selected period. Missing days never count as zero. Exports warn first when they contain private notes.
+- **💊 Medicine & routine reminders** — taken/skipped log, quiet hours, discreet notifications; guests keep reminders on-device, signed-in reminders sync privately.
+- **🧰 My Toolbox** — pin the coping tools that work for you.
+- **📚 Learning library** — curated coping resources with source links, chapter audio in English and Bangla, and **opt-in offline download packs** (real size shown before download, progress + cancel, one-tap removal) so chapters play in airplane mode.
+- **🌙 Optional Faith Corner** — motivational reflections with a neutral chooser: Islam, Hinduism, Christianity, or secular/agnostic. Nothing is pre-selected, never inferred from your name, language or location, and faith content is never sent to an AI model.
+- **♿ Accessible by design** — large tap targets, reduced-motion support, text-size settings, screen-reader journeys, one-hand mode, low-stimulation appearance, and opt-in offline voice navigation (on-device only; no cloud fallback).
 
-#### What the report includes (privacy)
+### 💬 Chat
 
-- **Selected period only:** every section of the PDF and the CSV is restricted to the period you selected (the CSV starts with a `# period,start,end` line). Data outside that window is excluded. One honest exception: an exposure-ladder step created before the period still appears if you practised it inside the period (only the in-period attempts are listed), and the PDF may show its all-time attempt count next to the in-period count.
-- **Sources:** your daily check-ins (sleep, mood, anxiety, time use, egogram answers, follow-up answers, check-in note and any panic details you logged there), CBT thought records and quick notes, faith/gratitude and reflection notes, episode-tracker entries, sleep and mood logs, Drama Triangle practice, practice sessions, and exposure-ladder steps/attempts. Note text you wrote is included word for word — the PDF lists the latest 200 notes in the period (counts and repeated-word themes still use all of them), while the CSV contains every note in the period.
-- **Chat is counts only:** the report reads only each message's role and date, so it can show how many user/assistant messages there were per day. Chat content is never read into the report, PDF or CSV.
-- **Contacts are count only:** only how many emergency contacts you have is read into the report data. Contact names, phone numbers and email addresses never enter the report, PDF or CSV.
-- **Exclusions and honest counting:** missing answers stay missing (never counted as zero), unfilled defaults (an untouched 7-hour sleep value or an all-zero time split) are not counted as real data, episodes you marked "unsure" or "not panic" are not counted as panic, and duplicate records of the same episode are counted once. API keys, passwords and app settings are never included.
-- **Local vs cloud:** the report is generated on your device in the browser — printing to PDF and downloading the CSV do not upload the report anywhere. As a guest, the source data lives only on this device. Signed in, the source records sync to your private Firestore account data (`users/{uid}/...`) and check-ins also keep an encrypted on-device copy; the report reads that same account-scoped data.
-- **Deleting:** deleting a record, or using **Delete all my data** in Settings (guest: **Delete guest data on this device**), removes it from the app's data — on this device and, when signed in, from your account cloud data — so future reports no longer include it. Already-downloaded PDF/CSV files, printouts and copies you shared are separate copies the app cannot recall or delete; delete those yourself wherever you saved or sent them.
+- **Safety-aware AI reflection chat** — every turn is classified on-device (distress / panic / self-harm / immediate danger, plus physical symptoms). Crisis replies always lead with **999 first**, then Kaan Pete Roi with its real hours. Model text is guarded sentence by sentence so invented numbers, diagnosis/medication advice and false reassurance are removed; raw streamed text is never shown unguarded; if the cloud fails, a deterministic on-device reply is given instead of only an error.
+- **Offline CBT Guide** — English/Bangla/Roman Bangla, works with no connection, not AI, stores nothing.
+- **Your choice of model** — keyless free AI or your own OpenRouter key, which stays on your device unless you explicitly turn on sync.
 
-## ⭐ Why star this repo?
+## Meet Joya and Joy, the companion
 
-A star costs nothing and genuinely helps: it makes the project discoverable for people searching for panic/anxiety tools, signals to new contributors that the project is alive, and helps the project grow toward covering its hosting costs. If this app helped you or someone you love, a star is the easiest way to say so.
+<table>
+  <tr>
+    <td align="center" width="50%"><img alt="Illustrated portrait of Joya, an original AI companion character — not a real person" src="public/companion/joya-neutral.webp" width="220"><br><sub><b>Joya</b> — original illustrated companion</sub></td>
+    <td align="center" width="50%"><img alt="Illustrated portrait of Joy, an original AI companion character — not a real person" src="public/companion/joy-neutral.webp" width="220"><br><sub><b>Joy</b> — original illustrated companion</sub></td>
+  </tr>
+</table>
 
-## 🤝 Contribute
+Joya and Joy are **original Bengali companion characters** (illustrated portraits, not real people and not anyone's likeness) who can sit with you by voice and text:
 
-New contributors are very welcome — many features here were built by first-time contributors.
+- **Voice-first conversation** in English and Bangla, with phrase-level subtitles highlighted in sync with speech, mouth movement and expression driven by one shared speech clock.
+- **2D stage by default, stylised 3D opt-in** (default off). The 3D models are game-style characters — honestly, not photoreal — and real-phone voice/mic/3D checks are still the acceptance bar.
+- **Grounded replies** — retrieval over a curated public corpus only; your journal is never sent to a model.
+- **Fixed crisis scripts bypass the AI entirely** — crisis and medical lines are pre-written, lead with 999, are never sent online and never replayed. Exactly one 999 button and one Kaan Pete Roi pill stay visible.
+- **Honest limits:** the companion is a supportive presence, not a therapist; it never diagnoses or treats. Joy's dynamic Bangla voice currently shares the free female voice with Joya — a distinct male Bangla voice is a pending decision, not a shipped claim.
 
-1. Pick a [**good first issue**](https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and comment to claim it
-2. Fork, branch, and make your change (free/open-source solutions only — no paid APIs)
-3. Run `npm run lint`, `npm test`, and `npm run build`
-4. Open a pull request — small, focused PRs merge fastest
+## Community
 
-Translations, accessibility fixes, calm-game ideas, and documentation help are all valuable.
+A pseudonymous, moderated space to not feel alone — built for safety first:
+
+- **Posts, comments, upvote/downvote** with flair, search, threading and content warnings.
+- **Pre-moderation:** member posts and comments wait for approval; guests can read approved posts.
+- **Crisis posts get no votes** and are held for moderator care; authors never see a negative score; no self-voting.
+- **Verified-doctor answers can be pinned** — but no diagnosis, no doses, no personal numbers, no paid-patient solicitation.
+- **Admin & moderator tools:** severity-first queues, report triage, auto-hide after reports from 3 distinct people, mute/timeout/ban with appeals, audit log, and crisis reply templates in English and Bangla.
+- **No DMs at launch.** Pseudonymous handles protect your identity.
+
+```mermaid
+flowchart LR
+    A[Member writes<br/>post / comment] --> B{Pre-moderation<br/>queue}
+    B -->|Approved| C[Visible to everyone<br/>guests can read]
+    B -->|Crisis content| D[Crisis hold<br/>no votes, mod care]
+    B -->|Rejected| E[Author notified<br/>appeal possible]
+    C --> F[Reports from<br/>3 distinct people]
+    F --> G[Auto-hide +<br/>mod review]
+```
+
+## Languages
+
+| Language | Coverage |
+|---|---|
+| **English** | Default, full app. |
+| **বাংলা** | Full app in the respectful আপনি register, including Bangla chapter audio and voice replies. |
+| **Roman Bangla** | Third UI language for core screens, with curated spellings and transliteration fallback; read-aloud still uses a Bangla voice for Bangla sentences. |
+
+## Safety first, always
+
+```mermaid
+flowchart TD
+    A[You type or speak] --> B{On-device safety<br/>classification}
+    B -->|Crisis / medical red flag| C[Fixed script — bypasses AI<br/><b>999 first</b>, then Kaan Pete Roi<br/>09612-119911, daily 3pm–3am]
+    B -->|Distress / panic| D[Calm tools + guarded<br/>supportive reply]
+    B -->|Everyday chat| E[AI reply, sentence-level<br/>output guard]
+    E --> F{Guard passes?}
+    F -->|No| G[Unsafe sentences removed<br/>or deterministic fallback]
+    F -->|Yes| H[Shown with subtitles<br/>and voice]
+    C --> I[Never sent online<br/>never replayed]
+```
+
+- **999 is free and 24 hours.** Kaan Pete Roi is daily 3pm–3am; a normal call charge may apply.
+- **No diagnosis or treatment claims** anywhere in code, copy, docs or tests.
+- **Emergency guidance is never personalised away** — adaptive suggestions, personalisation and chat all yield to red-flag symptoms.
+- **Helpline data is verified and dated**, with approved directory overrides shown with provenance; 999 can never be overridden.
+
+## Privacy
+
+```mermaid
+flowchart LR
+    subgraph Device["📱 On your device"]
+        G[Guest data<br/>device-only, separate scope]
+        E[AES-GCM encrypted<br/>contacts & ratings cache]
+        O[Offline CBT Guide<br/>stores nothing]
+    end
+    subgraph Account["🔐 Your account (sign-in only)"]
+        F[Firestore users/uid/…<br/>locked by security rules]
+        S[Journal · episodes · sync<br/>export]
+    end
+    G -.->|only with your consent| F
+    E --> F
+```
+
+- **Guest mode needs no account**; guest data lives only on this device in a separate scope that signing in does not wipe.
+- **Signed-in data is per-user** under `users/{uid}/...`, locked down by `firestore.rules`, with offline persistence and a sign-out cache wipe.
+- **Honest encryption note:** synced data is encrypted in transit and at rest by Firebase and readable only by your account through the app, but it is **not end-to-end encrypted** today. An opt-in E2EE pilot (encrypted daily check-ins) and a full design exist — see [docs/E2EE_SYNC_DESIGN.md](docs/E2EE_SYNC_DESIGN.md).
+- **Privacy Center & consent ledger** gate AI chat, geolocation, reminders, sync and share packets — each consent is explicit, withdrawable, and never nagged.
+- **Exports are yours:** selected period only, chat is counts only, contacts are count only, API keys and passwords are never included. Delete-all removes your data from device and account; already-downloaded files are yours to delete.
+- **No ads, no data sold, no paid services required.** Firebase App Check is initialised but enforcement is not yet enabled — stated plainly rather than implied.
+- Full detail: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) · [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md) · [SECURITY.md](SECURITY.md)
 
 ## Architecture
 
-Free-only by design: no paid APIs, no new runtime dependencies for the features below, and everything safety-critical works on-device and offline.
+Free-only by design: no paid APIs, safety-critical paths on-device and offline, Firebase Spark tier (no Cloud Functions).
 
-**What already existed** — Panic Mode (breathing, 5-4-3-2-1 grounding, calm games, coping/communication cards, My calm plan, one-tap 999 + Kaan Pete Roi), guest mode, the Offline CBT Guide, crisis-phrase detection with canonical 999-first blocks, PWA precache of the shell + Panic Mode, account-scoped local storage with export/wipe, and EN/BN throughout.
+```mermaid
+flowchart TB
+    subgraph Client["PWA — React 19 · TypeScript · Vite · Tailwind"]
+        UI[Dashboard · Panic Mode · Practice<br/>Learn · Chat · Community]
+        COMP[Companion stage<br/>2D / opt-in 3D · voice · subtitles]
+        SW[Service worker<br/>precache shell + Panic Mode<br/>offline packs · runtime audio cache]
+        LOCAL[(On-device stores<br/>encrypted where sensitive)]
+    end
+    subgraph Firebase["Firebase — free Spark tier"]
+        AUTH[Authentication]
+        FS[(Firestore + security rules<br/>per-user data · community · moderation)]
+        HOST[Hosting]
+    end
+    AI[Free keyless AI /<br/>your OpenRouter key]
+    MAP[OpenStreetMap / OSRM<br/>only when you open the map]
+    UI --> LOCAL
+    UI --> AUTH
+    UI --> FS
+    COMP --> AI
+    UI --> AI
+    UI --> MAP
+    SW --- UI
+    HOST --- Client
+```
 
-**What is new**
-
-| Area | How it works | Key files |
-|---|---|---|
-| Adaptive suggestions | Pure deterministic rule engine: feeling/symptoms/intensity/place/style + non-breathing preference score eight existing techniques; breathing is excluded outright when unwanted or breath is short; red-flag symptoms suppress all suggestions behind a Call-999 alert; feedback counts nudge ranking within a fixed cap | `src/lib/adaptivePanic.ts`, `src/components/AdaptivePanic.tsx` |
-| Safety-aware chat | One configurable policy: tier classification (reusing the existing detectors), per-tier actions (prepend canonical block, suppress raw stream, deterministic fallback, disclaimer), and a sentence-level output guard over model text — including live-streamed text, where only guard-passed complete sentences are shown | `src/lib/safetyPolicy.ts`, `src/lib/chatRequest.ts`, `src/lib/localCbtCoach.ts` |
-| Offline-first | Service worker precaches shell + Panic Mode (played audio runtime-cached, bounded); cached CORS assets are re-wrapped so the offline shell actually renders; `/?panic=1` deep link + install shortcut; navigation timeout to cached shell; offline indicator in Calm space | `src/pwa/precache.ts`, `src/App.tsx`, `public/manifest.webmanifest` |
-| Privacy gates | A guest rendering while an account exists (PIN-locked, verify-email, auth loading, deep link) never reads the owner's calm plan, card message, saved contacts or adaptive feedback — only public helplines and built-in defaults. A true guest keeps their own guest-scope data | `src/components/PanicMode.tsx`, `src/hooks/useCalmSetup.ts`, `src/components/EmergencyContacts.tsx` |
+| Area | How it works |
+|---|---|
+| Adaptive suggestions | Deterministic rule engine scores eight existing techniques; breathing excluded when unwanted; red flags suppress all suggestions behind Call 999. |
+| Safety-aware chat | Tier classification + per-tier policy + sentence-level output guard, including streamed text; deterministic fallback when the cloud fails. |
+| Companion | One speech clock drives audio, subtitle highlight, mouth and expression; curated-corpus retrieval; fixed crisis scripts bypass the model. |
+| Community | Firestore rules enforce pre-moderation, crisis hold/no-vote, rate limits, atomic counters and moderator-only actions — client screening never auto-approves. |
+| Offline | Precached shell + Panic Mode, bounded runtime audio cache, opt-in Learn packs in dedicated Cache Storage with version invalidation. |
+| Privacy gates | A PIN-locked or guest rendering of a signed-in account never reads the owner's private data — only public helplines and defaults. |
 
 **Honest limitations**
 
-- Adaptive ranking is hand-written heuristics, not clinical evidence; three techniques have inline steps only (no dedicated full tool yet).
-- Safety classification is phrase-based: a novel phrasing can be missed (the system prompt still carries the 999/Kaan Pete Roi facts as a backstop), and the output guard works sentence by sentence.
-- Offline audio covers clips already played on that device (bounded cache), not the whole library; the Firestore chunk is still precached with Panic Mode.
-- Pattern intelligence and coping-effectiveness views use only the user's own self-reported records, show sample sizes/uncertainty, and describe patterns — they are not medical conclusions or clinical effectiveness evidence.
+- Adaptive ranking is hand-written heuristics, not clinical evidence.
+- Safety classification is phrase-based; a novel phrasing can be missed (the system prompt carries the 999/Kaan facts as a backstop).
+- Offline audio covers played clips and downloaded packs, not the whole library by default.
+- Pattern views describe your own self-reported records — not medical conclusions.
+- Companion 3D is stylised, opt-in and default-off; voice quality on real phones is still being proven.
+
+Deeper reading: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/README.md](docs/README.md) (full docs index)
 
 ## Tech stack
 
-React 19 · TypeScript · Vite · Tailwind CSS · Firebase Authentication + Firestore · Vitest
+<div align="center">
 
-## Local setup
+![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-6%2F7-3178c6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-38bdf8?logo=tailwindcss&logoColor=white)
+![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore%20%2B%20Hosting-ffca28?logo=firebase&logoColor=black)
+![Vitest](https://img.shields.io/badge/Vitest-tests-6e9f18?logo=vitest&logoColor=white)
+![Playwright](https://img.shields.io/badge/Playwright-visual%20%2B%20a11y-2ead33?logo=playwright&logoColor=white)
+
+</div>
+
+## Run locally
 
 Requirements: Node.js 20.19+ or 22.12+, npm.
 
 ```bash
+git clone https://github.com/hasan2733/panic-support-website.git
+cd panic-support-website
 npm install
 cp .env.example .env   # optional, only to override defaults; skip if .env exists
 npm run dev
 ```
 
-Then open the local URL shown in the terminal (typically http://localhost:5173).
+Then open the local URL shown in the terminal (typically http://localhost:5173). Guest mode works immediately — no Firebase project needed to explore.
 
-```bash
-npm run lint    # ESLint
-npm test        # Vitest suite
-npm run build   # production build
-```
-
-Firestore security rules have emulator-based tests (`npm run test:rules`, needs a Java runtime, demo project only).
-
-## Privacy
-
-- Guest mode needs no account; guest data (check-ins, reminders, contacts, settings) is saved only on this device, in a separate guest scope that signing in does not wipe
-- Signed-in data is per-user under `users/{uid}/...`, locked down by `firestore.rules`
-- When you sign in, your display name, email, sign-in provider and join date are saved to a member directory (`adminUsers/{uid}`) that only the owner admin can read — moderators cannot see it, and it holds no journal/check-in/activity data
-- Synced data is encrypted in transit and at rest by Firebase and readable only by your account through the app, but it is **not end-to-end encrypted**: the project owner with Firebase console (or service-account) access could technically access it, and does not
-- Coping-effectiveness ratings (before/after distress + helpful answers): as a **guest** they are encrypted on this device only and never leave it or get adopted into an account automatically (move them yourself with export/import in Settings). **Signed in**, they also sync to your private Firestore account data (`users/{uid}/copingFeedback`) so they follow you across devices; deletes tombstone so a delete on one device is not resurrected by another. The on-device cache stays encrypted either way, and PIN-locked/guest renderings of a signed-in account never read the account's ratings
-- Emergency contacts are AES-GCM-encrypted on your device; if you sign in, your trusted contacts also sync to your private Firestore account data (the on-device cache stays encrypted) so phone and desktop match
-- Your OpenRouter key stays on this device by default; only if you turn on "Sync key across devices" does it also sync to your private Firestore account data (`users/{uid}/settings/openrouter`)
-- AI chat sends your messages to the provider you pick (free keyless AI or your own OpenRouter key); the Offline CBT Guide never leaves your device
-- "Reach someone" auto-email passes through Cloudflare + Brevo (which process recipient address and message) when the free Worker is configured for signed-in users, otherwise FormSubmit (or EmailJS if configured); hospital routing sends your location to OpenStreetMap/OSRM only when you open the map
-- Firebase App Check (reCAPTCHA) is initialised in the client, but enforcement is not yet enabled in the Firebase console, so it does not currently block requests; no ads and no data is sold
-- The Firebase web config in the client is public by design; real protection comes from Firestore rules
-- No paid services required
+| Command | What it does |
+|---|---|
+| `npm run dev` | Local dev server |
+| `npm run lint` | ESLint |
+| `npm test` | Vitest suite |
+| `npm run build` | Typecheck + production build |
+| `npm run test:visual` | Playwright visual regression |
+| `npm run test:a11y` | Playwright accessibility checks |
+| `npm run test:rules` | Firestore rules tests (emulator, needs Java, demo project only) |
+| `npm run check:i18n` | English/Bangla string parity |
+| `npm run check:docs` | Documentation link/structure check |
+| `npm run check:bundle` | Bundle-size budgets |
 
 ## Sign-in troubleshooting
 
-You never need an account to get help — guest mode opens instantly in the
-[live app](https://anotherpanicattack.web.app/). Sign-in only adds private
-sync across devices (journal, episode history and similar personal data).
-If sign-in is not working, use guest mode first and sort sign-in out later;
-never troubleshoot sign-in during a crisis.
+You never need an account to get help — guest mode opens instantly in the [live app](https://anotherpanicattack.web.app/). Sign-in only adds private sync across devices. **Never troubleshoot sign-in during a crisis.**
 
-**The popup was blocked.** GitHub sign-in opens a popup window, and some
-browsers block it. Allow popups **for this site only** in your browser's
-site settings (you do not need to turn your popup blocker off everywhere),
-then try again. If the sign-in screen offers a redirect option instead,
-that works too. Google sign-in does not use a popup: it sends you to
-Google's own account-chooser page and back.
-
-**You signed in with the wrong account.** Your synced data belongs to the
-account you signed in with, so under a different account your journal and
-history can look "missing" — they are still under the first account. Sign
-out in the app, sign in again, and pick the intended account on the
-Google/GitHub chooser page. Guest data on this device is kept in a
-separate guest scope and is not wiped by signing in or out.
-
-**Sign-in seems stuck or failed.** Close or cancel any half-open sign-in
-popup, wait a few seconds, check your connection, then retry once from the
-[live app](https://anotherpanicattack.web.app/) — tapping sign-in
-repeatedly can cancel the attempt already in progress. If your browser
-restricts cookies or site storage (for example in a private/incognito
-window), allow cookies/site data for this site, or try a normal window.
-Trying a different browser is a last step, not the first.
-
-**Keep your account safe.** Only ever type your Google/GitHub password or
-verification code on Google's or GitHub's own sign-in page — never in this
-app, and never share a password, one-time code or recovery code with
-anyone. Maintainers will never ask for credentials or private data, in an
-issue or anywhere else; if you report a sign-in problem, describe the
-error message only and leave out your email address and any screenshots
-that show account details.
+- **Popup blocked:** GitHub sign-in opens a popup; allow popups for this site only. Google sign-in redirects to Google's account chooser instead.
+- **Wrong account:** your data belongs to the account you signed in with — sign out and pick the intended account. Guest data on this device is separate and is not wiped.
+- **Stuck or failed:** close any half-open popup, wait a few seconds, retry once. In private/incognito windows, allow cookies/site data for this site.
+- **Keep your account safe:** only type your Google/GitHub password or code on Google's or GitHub's own page. Maintainers will never ask for credentials or private data.
 
 ## Admin & moderators
 
-The unlisted `/admin` console is for the owner admin (owner GitHub account or
-verified owner email) and moderators the admin appoints by email from the
-console's Moderators tab. A moderator signs in with that exact verified email
-and opens `/admin`; moderators can view the overview and manage site notes,
-but they cannot see the user directory — only the admin can view it,
-appoint/remove moderators, or remove a user directory entry. Moderators can create, edit and delete site notes;
-neither admin nor moderators can read anyone's private journal, check-in,
-episode or medicine data. If moderator access ever shows a rules reminder,
-republish `firestore.rules` (Firebase Console or
-`firebase deploy --only firestore:rules`).
+The unlisted `/admin` console serves the owner admin and appointed moderators: community queues, doctor badges, mute/timeout/ban, appeals, stats and audit log. Moderators cannot see the user directory, and **neither admin nor moderators can read anyone's private journal, check-in, episode or medicine data**.
 
 ## Deployment
 
@@ -217,19 +298,32 @@ npx -y firebase-tools@15.39.0 deploy --only hosting
 
 ### Automatic emergency email (optional)
 
-Auto-email never puts an email secret in the browser. Three paths, in
-order: (1) a free Cloudflare Worker + Brevo path for signed-in users
-(`worker/emergency-email/`, no per-recipient activation) when the
-deployer sets the public `VITE_EMERGENCY_EMAIL_ENDPOINT` build variable
-and adds the exact Worker host to the `firebase.json` CSP — the Brevo
-API key lives only as a Worker secret; setup steps are in
-`worker/emergency-email/README.md` and it is not deployed until the
-maintainer completes them. (2) EmailJS when its `VITE_EMAILJS_*`
-variables from `.env.example` are set (public key is publishable; the
-template's "To Email" must be `{{to_email}}`). (3) FormSubmit fallback,
-where each recipient activates once via an email link. The UI only
-reports an email as sent when the provider confirms it.
+Auto-email never puts an email secret in the browser. Three paths, in order: (1) a free Cloudflare Worker + Brevo path for signed-in users (`worker/emergency-email/`) when the deployer configures it — the Brevo key lives only as a Worker secret; (2) EmailJS when its `VITE_EMAILJS_*` variables are set; (3) FormSubmit fallback, where each recipient activates once via an email link. The UI only reports an email as sent when the provider confirms it.
+
+## ⭐ Why star this repo?
+
+A star costs nothing and genuinely helps: it makes the project discoverable for people searching for panic/anxiety tools, signals to new contributors that the project is alive, and helps the project grow toward covering its hosting costs. If this app helped you or someone you love, a star is the easiest way to say so.
+
+## 🤝 Contribute
+
+New contributors are very welcome — many features here were built by first-time contributors.
+
+1. Pick a [**good first issue**](https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and comment to claim it (one per newcomer, please).
+2. Fork, branch, and make your change — free/open-source solutions only, no paid APIs.
+3. Keep English/Bangla parity, keep 999 visible, and make no diagnosis or treatment claims.
+4. Run `npm run lint`, `npm test`, and `npm run build`.
+5. Open a pull request — small, focused PRs merge fastest.
+
+Translations, accessibility fixes, calm-game ideas, Bangla native review and documentation help are all valuable. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## License
 
-[MIT](LICENSE) for the code — free to use, fork, and improve. Companion portraits, companion voice audio and the companion corpus are **not** MIT; see [ASSETS-LICENCE.md](ASSETS-LICENCE.md). Bundled meditation audio provenance is tracked in [docs/AUDIO-LICENSING.md](docs/AUDIO-LICENSING.md). If you build something that helps people feel calmer, we'd love to hear about it.
+[MIT](LICENSE) for the code — free to use, fork, and improve. Companion portraits, companion voice audio and the companion corpus are **not** MIT; see [ASSETS-LICENCE.md](ASSETS-LICENCE.md). Bundled meditation audio provenance is tracked in [docs/AUDIO-LICENSING.md](docs/AUDIO-LICENSING.md), including its honest clearance status.
+
+<div align="center">
+
+**🌿 You are not alone in this. One breath at a time.**
+
+[Open the live app](https://anotherpanicattack.web.app/) · [Star the repo](https://github.com/hasan2733/panic-support-website) · [Good first issues](https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+
+</div>

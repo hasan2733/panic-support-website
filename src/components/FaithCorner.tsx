@@ -57,9 +57,41 @@ import { CrisisPillStrip } from './CrisisPills';
 import DhikrCounter from './DhikrCounter';
 import FaithChooser from './FaithChooser';
 import FaithPathSection from './FaithPathSection';
+import { recitationCreditForAudioUrl } from '../lib/recitationCredit';
 
 const BN_TRANSLATION_NOTE =
   'বাংলা অনুবাদ এখনো যোগ করা হয়নি; নিচে ইংরেজি অনুবাদ দেওয়া আছে।';
+
+const ASH_SHARH_AUDIO_URL =
+  'https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/94.mp3';
+
+/**
+ * Host-derived recitation credit (#458): Quran Foundation + reciter for
+ * Quran Foundation hosts, Islamic Network (AlQuran Cloud) + reciter for
+ * cdn.islamic.network. Unknown hosts render nothing rather than a guessed
+ * provider. Attribution only — not a licensing-clearance claim.
+ */
+function RecitationCreditLine({
+  audioUrl,
+  className = 'text-xs text-mist-500',
+  suffixEn,
+  suffixBn,
+}: {
+  audioUrl: string;
+  className?: string;
+  suffixEn?: string;
+  suffixBn?: string;
+}) {
+  const { tr } = useLanguage();
+  const credit = recitationCreditForAudioUrl(audioUrl);
+  if (!credit) return null;
+  return (
+    <p className={className}>
+      {tr(credit.en, credit.bn)}
+      {suffixEn && suffixBn ? ` ${tr(suffixEn, suffixBn)}` : ''}
+    </p>
+  );
+}
 
 function QuranCard({
   title,
@@ -110,11 +142,13 @@ function QuranCard({
           'আপনার ব্রাউজার অডিও চালানো সমর্থন করে না।',
         )}
       </audio>
+      <RecitationCreditLine
+        audioUrl={audioUrl}
+        className="mb-1 text-xs text-mist-500"
+        suffixEn="English translation: Sahih International."
+        suffixBn="ইংরেজি অনুবাদ: সহিহ ইন্টারন্যাশনাল।"
+      />
       <p className="text-xs text-mist-500">
-        {tr(
-          'Arabic recitation by Mishari Alafasy. English translation: Sahih International.',
-          'আরবি তিলাওয়াত: মিশারি আলাফাসি। ইংরেজি অনুবাদ: সহিহ ইন্টারন্যাশনাল।',
-        )}{' '}
         <a
           href={sourceUrl}
           target="_blank"
@@ -385,16 +419,22 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
             “{timedQuran.english}”
           </p>
           {timedQuran.audioUrl && (
-            <audio
-              className="audio-player mb-2 w-full"
-              controls
-              preload="none"
-              aria-label={tr(
-                `Listen to ${timedQuran.reference}`,
-                `${timedQuran.reference} শুনুন`,
-              )}
-              src={timedQuran.audioUrl}
-            />
+            <>
+              <audio
+                className="audio-player mb-2 w-full"
+                controls
+                preload="none"
+                aria-label={tr(
+                  `Listen to ${timedQuran.reference}`,
+                  `${timedQuran.reference} শুনুন`,
+                )}
+                src={timedQuran.audioUrl}
+              />
+              <RecitationCreditLine
+                audioUrl={timedQuran.audioUrl}
+                className="mb-2 text-xs text-mist-500"
+              />
+            </>
           )}
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-mist-500">
             <span>
@@ -518,10 +558,14 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
           controls
           preload="none"
           aria-label={tr('Listen to Surah Ash-Sharh', 'সূরা আশ-শারহ শুনুন')}
-          src="https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/94.mp3"
+          src={ASH_SHARH_AUDIO_URL}
         >
           {tr('Your browser does not support audio playback.', 'আপনার ব্রাউজার অডিও চালানো সমর্থন করে না.')}
         </audio>
+        <RecitationCreditLine
+          audioUrl={ASH_SHARH_AUDIO_URL}
+          className="mb-1 text-xs text-mist-500"
+        />
         <a
           href={VERSE.sourceUrl}
           target="_blank"
@@ -590,11 +634,13 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         >
           {tr('Your browser does not support audio playback.', 'আপনার ব্রাউজার অডিও চালানো সমর্থন করে না.')}
         </audio>
+        <RecitationCreditLine
+          audioUrl={DUA_YUNUS_AUDIO}
+          className="mb-1 text-xs text-mist-500"
+          suffixEn="English translation: Sahih International."
+          suffixBn="ইংরেজি অনুবাদ: সহিহ ইন্টারন্যাশনাল।"
+        />
         <p className="text-xs text-mist-500">
-{tr(
-            'Arabic recitation by Mishari Alafasy. English translation: Sahih International.',
-            'আরবি তিলাওয়াত: মিশারি আলাফাসি। ইংরেজি অনুবাদ: সহিহ ইন্টারন্যাশনাল।',
-          )}{' '}
           <a
             href="https://quran.com/21/87"
             target="_blank"
@@ -654,12 +700,10 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
                 >
                   {tr('Your browser does not support audio playback.', 'আপনার ব্রাউজার অডিও চালানো সমর্থন করে না.')}
                 </audio>
-                <p className="mb-2 text-xs text-mist-500">
-                  {tr(
-                    'Arabic Qur’an recitation by Mishari Alafasy.',
-                    'আরবি কুরআন তিলাওয়াত: মিশারি আলাফাসি।',
-                  )}
-                </p>
+                <RecitationCreditLine
+                  audioUrl={dua.audioUrl}
+                  className="mb-2 text-xs text-mist-500"
+                />
               </>
             ) : (
               <p className="mb-3 text-sm leading-relaxed text-mist-500">

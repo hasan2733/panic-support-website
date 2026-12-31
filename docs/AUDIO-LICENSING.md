@@ -105,15 +105,21 @@ streams from the host in the user's browser.
 
 | Host | Published terms (summary) | Attribution |
 | --- | --- | --- |
-| `download.quranicaudio.com`, `audio.qurancdn.com` (Quran Foundation) | Quran Foundation Developer Terms cover recordings streamed/downloaded directly from its audio hosts (explicitly including `download.quranicaudio.com` and `audio.qurancdn.com`) whether or not the API is used: streaming is allowed, do not rehost, downloaded files kept no longer than 1 week outside the offline-listening conditions. https://api-docs.quran.foundation/docs/tutorials/faq/ and https://api-docs.quran.com/legal/developer-terms/ | Credit **Quran Foundation and the reciter** |
-| `cdn.islamic.network` (Islamic Network / AlQuran Cloud) | Terms: recitations remain the reciters' copyright; you may stream, embed and download them for personal and educational use; in a commercial product reciters may ask for removal; no express written authorisation for specific use cases; they ask sites to cache audio on their side. https://alquran.cloud/terms-and-conditions | Credit the reciter; this site is free/non-commercial educational use |
+| `download.quranicaudio.com`, `audio.qurancdn.com` (Quran Foundation) | Quran Foundation Developer Terms cover recordings streamed/downloaded directly from its audio hosts (explicitly including `download.quranicaudio.com` and `audio.qurancdn.com`) whether or not the API is used: streaming is allowed, do not rehost, downloaded files kept no longer than 1 week outside the offline-listening conditions. https://api-docs.quran.foundation/docs/tutorials/faq/ and https://api-docs.quran.com/legal/developer-terms/ | Credit **Quran Foundation and the reciter** (shown in the UI, see below) |
+| `cdn.islamic.network` (Islamic Network / AlQuran Cloud) | Terms: recitations remain the reciters' copyright; you may stream, embed and download them for personal and educational use; in a commercial product reciters may ask for removal; no express written authorisation for specific use cases; they ask sites to cache audio on their side. https://alquran.cloud/terms-and-conditions | UI credits Islamic Network (AlQuran Cloud) and the reciter; this site is free/non-commercial educational use |
 
-Attribution status in the app: the reciter (Mishari Rashid Alafasy)
-is credited in Faith Corner UI copy. A **Quran Foundation credit is
-not yet shown in the UI** — add one in a reasonably accessible place
-(Faith Corner credits) to meet the Developer Terms, or stop using
-the two Quran Foundation hosts. That UI change is a follow-up, not
-done in this docs update.
+Attribution status in the app: every streamed-recitation player in
+Faith Corner — the QuranCard readings, the timed spotlight, Ash-Sharh,
+Dua Yunus, and Ism-e-Azam — shows a host-derived credit line in English
+and Bangla (`src/lib/recitationCredit.ts`, exact-hostname matching):
+**Quran Foundation and Mishari Alafasy** for
+`download.quranicaudio.com` / `audio.qurancdn.com`, and **Islamic
+Network (AlQuran Cloud) and Mishari Alafasy** for
+`cdn.islamic.network`, which is never credited to Quran Foundation.
+An unknown host gets no provider credit rather than a guessed one.
+This closes the UI attribution gap only; it does not claim licensing
+clearance for the bundled audio above, or beyond the hosts' published
+terms recorded here.
 
 CSP sync: verified 2026-12-30 — `firebase.json` `media-src` lists
 exactly `'self' blob: https://translate.google.com` (companion

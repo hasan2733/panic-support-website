@@ -66,14 +66,42 @@ export async function packIsComplete(
   return urls.length > 0;
 }
 
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
 /** Stage every URL first; only swap into the pack cache on full success. */
 export async function downloadPack(
   urls: string[],
   storage: CacheStorageLike = caches,
+  fetchFn: FetchLike = (input, init) => fetch(input, init),
 ): Promise<void> {
   const staging = await storage.open(STAGING_CACHE);
   try {
-    await staging.addAll(urls);
+    // no-store (#559 O6): cache.addAll would read/write the browser
+    // HTTP cache, so a clip could survive a later purge/delete-all
+    // (which clears Cache Storage only) and still play offline.
+    // Fetch bypassing HTTP cache and store a no-store copy, so the
+    // explicit pack cache is the only offline copy.
+    await Promise.all(
+      urls.map(async (url) => {
+        const response = await fetchFn(url, {
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        if (!response.ok) {
+          throw new Error(`pack download failed: ${url} (${response.status})`);
+        }
+        const headers = new Headers(response.headers);
+        headers.set('Cache-Control', 'no-store');
+        await staging.put(
+          url,
+          new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+          }),
+        );
+      }),
+    );
     const pack = await storage.open(OFFLINE_CACHE);
     for (const url of urls) {
       const hit = await staging.match(url, { ignoreSearch: true });
