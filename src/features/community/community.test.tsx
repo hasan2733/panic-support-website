@@ -744,6 +744,15 @@ describe('CommunityHost UI fixes (slice A)', () => {
     ).toBeTruthy();
   });
 
+  it('saved empty state offers a keyboard-reachable way back to all posts', () => {
+    renderHost();
+    fireEvent.click(screen.getByRole('button', { name: /Saved \(0\)/i }));
+    expect(screen.getByText(/No saved posts yet/i)).toBeInTheDocument();
+    const showAll = screen.getByRole('button', { name: 'Show all posts' });
+    fireEvent.click(showAll);
+    expect(screen.getByText(/Holding something cold helped/i)).toBeInTheDocument();
+  });
+
   it('content-warning post blurs until revealed; save + copy link work', async () => {
     const initial = createInitialCommunityState();
     const cw = mkPost({
