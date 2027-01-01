@@ -1,0 +1,49 @@
+name: Translation or language offer
+description: Suggest or contribute a safe EN, Bangla or Roman Bangla wording change
+title: "[Translation] "
+labels: [translation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not paste journal text, phone numbers, personal stories, API keys or other private content. Keep emergency wording 999-first and avoid diagnosis or treatment claims.
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options: [Bangla, Roman Bangla, English, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Panic tools, Community, Companion, Settings, Learning, Safety and helplines, Documentation, Other]
+    validations:
+      required: true
+  - type: input
+    id: path
+    attributes:
+      label: File or screen
+      placeholder: "src/i18n/... or Settings"
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current wording
+    validations:
+      required: true
+  - type: textarea
+    id: proposed
+    attributes:
+      label: Proposed wording
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety review
+      options:
+        - label: The wording is respectful, non-diagnostic and keeps emergency routing 999-first.
+          required: true
