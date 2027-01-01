@@ -729,6 +729,16 @@ describe('CommunityHost UI fixes (slice A)', () => {
     localStorage.setItem('psw_community_prototype_v1', JSON.stringify(state));
   }
 
+  it('keeps community guidelines available on mobile behind an accessible toggle', () => {
+    renderHost();
+    const toggle = screen.getByRole('button', { name: 'Community guidelines' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByText('Use a calm, respectful tone.')).toHaveLength(2);
+    expect(screen.getAllByText('If unsafe, use the Call 999 button in the header.')).toHaveLength(2);
+  });
+
   it('guest UI is honestly labelled not-live and offers Hot/Top/Saved, no DMs', () => {
     renderHost();
     expect(screen.getByText(/Guest · local prototype, not live/i)).toBeInTheDocument();
