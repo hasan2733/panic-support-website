@@ -252,6 +252,19 @@ export const LOCAL_STORES: readonly LocalStore[] = [
     clearOnLogout: false,
   },
   {
+    // Pending role-signup intent (roleProfile.ts): chosen role +
+    // specialty/qualification held device-locally until email
+    // verification lets the roleProfiles doc be created. Never
+    // exported; cleared on wipe/logout so another account on this
+    // device cannot inherit the intent.
+    id: 'pendingRoleSignup',
+    kind: 'json',
+    key: () => 'psw_pending_role_signup',
+    exportable: false,
+    clearOnWipe: true,
+    clearOnLogout: true,
+  },
+  {
     id: 'dramaReflections',
     kind: 'encrypted-drama-reflections',
     // AES-GCM encrypted envelope (#377) under the historical key:

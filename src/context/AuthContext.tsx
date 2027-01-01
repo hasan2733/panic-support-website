@@ -26,8 +26,10 @@ import {
 } from 'firebase/auth';
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -41,6 +43,21 @@ import {
   clearLocalData,
   localOnlyStoresPresent,
 } from '../lib/dataStores';
+import {
+  buildRoleProfile,
+  clearPendingRoleIntent,
+  createRoleProfileIfAbsent,
+  fetchRoleProfile,
+  readPendingRoleIntent,
+  updateRoleProfileFields,
+  writePendingRoleIntent,
+  type RoleProfile,
+  type RoleProfileEditableFields,
+  type RoleSignupChoice,
+  type UserRole,
+} from '../lib/roleProfile';
+
+export type { RoleProfile, UserRole };
 
 export interface SignInOptions {
   /**
@@ -51,24 +68,56 @@ export interface SignInOptions {
   rememberMe?: boolean;
 }
 
+/**
+ * Role picked on the sign-up form. Only meaningful when creating an
+ * account: a doctor/psychologist choice creates a `pending`
+ * roleProfiles document (never self-verified); omitting it means the
+ * patient default. Passing it to an OAuth sign-in stores it as the
+ * pending sign-up intent for the redirect/popup round-trip.
+ */
+export interface RoleSignupOptions {
+  role?: UserRole;
+  specialty?: string;
+  qualification?: string;
+}
+
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   authError: string | null;
+  /**
+   * The signed-in account's role profile (`roleProfiles/{uid}`), or
+   * null when signed out / not loaded yet. Existing accounts without
+   * a document resolve to the patient default; a failed offline
+   * read/write resolves to an in-memory profile so sign-in is never
+   * blocked by it.
+   */
+  // Optional in the type so existing test doubles for useAuth stay
+  // valid; AuthProvider always supplies all three.
+  roleProfile?: RoleProfile | null;
+  /** True while the role profile for the current user is loading. */
+  roleLoading?: boolean;
+  /**
+   * Edit own displayName/specialty/qualification. Role and
+   * verification status can never be changed through here.
+   */
+  updateRoleProfile?: (fields: RoleProfileEditableFields) => Promise<void>;
   signUp: (
     email: string,
     password: string,
     nickname: string,
-    opts?: SignInOptions,
+    opts?: SignInOptions & RoleSignupOptions,
   ) => Promise<void>;
   signIn: (
     email: string,
     password: string,
     opts?: SignInOptions,
   ) => Promise<void>;
-  signInWithGithub: (opts?: SignInOptions) => Promise<void>;
-  signInWithGoogle: (opts?: SignInOptions) => Promise<void>;
-  signInWithGithubRedirect: (opts?: SignInOptions) => Promise<void>;
+  signInWithGithub: (opts?: SignInOptions & RoleSignupOptions) => Promise<void>;
+  signInWithGoogle: (opts?: SignInOptions & RoleSignupOptions) => Promise<void>;
+  signInWithGithubRedirect: (
+    opts?: SignInOptions & RoleSignupOptions,
+  ) => Promise<void>;
   sendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<void>;
   logOut: () => Promise<void>;
@@ -205,6 +254,125 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setProfileVersion] = useState(0);
+  const [roleProfile, setRoleProfile] = useState<RoleProfile | null>(null);
+  const [roleLoading, setRoleLoading] = useState(false);
+  // Uid whose role profile is currently wanted; late async results
+  // for a previous account (sign-out / account switch) are dropped.
+  const roleUidRef = useRef<string | null>(null);
+  // One in-flight load/create per uid: the auth-state effect, signUp
+  // and OAuth handlers all join the same promise instead of racing
+  // to create the document.
+  const roleEnsureRef = useRef(new Map<string, Promise<RoleProfile>>());
+
+  /**
+   * Load `roleProfiles/{uid}`, creating it when absent: from the
+   * explicit sign-up choice, else the pending OAuth intent, else
+   * the patient default (existing accounts). Never rejects and
+   * never blocks sign-in: a failed read/write (offline, rules not
+   * deployed yet) resolves to an in-memory profile, and the intent
+   * is kept so the next sign-in retries the create.
+   */
+  const ensureRoleProfile = useCallback(
+    (account: User, explicit?: RoleSignupChoice): Promise<RoleProfile> => {
+      const uid = account.uid;
+      const inFlight = roleEnsureRef.current.get(uid);
+      if (inFlight) return inFlight;
+      roleUidRef.current = uid;
+      setRoleLoading(true);
+      const fallbackChoice = (): RoleSignupChoice => {
+        const choice = explicit ??
+          readPendingRoleIntent() ?? { role: 'patient' as const };
+        return {
+          ...choice,
+          displayName: choice.displayName?.trim()
+            ? choice.displayName
+            : (account.displayName ?? ''),
+        };
+      };
+      let stored = false;
+      const load = (async (): Promise<RoleProfile> => {
+        try {
+          const existing = await fetchRoleProfile(uid);
+          if (existing) {
+            stored = true;
+            // A stored profile wins over any sign-up intent: signing
+            // in again can never change an account's role.
+            clearPendingRoleIntent();
+            return existing;
+          }
+        } catch {
+          /* unreadable right now: fall through to create/default */
+        }
+        const choice = fallbackChoice();
+        try {
+          const created = await createRoleProfileIfAbsent(uid, choice);
+          stored = true;
+          clearPendingRoleIntent();
+          return created;
+        } catch {
+          return buildRoleProfile(uid, choice);
+        }
+      })();
+      // A hung Firestore read must not leave the home screen
+      // spinning: resolve with the in-memory profile after a wait,
+      // while the real load still updates state if it lands later.
+      const timed = Promise.race([
+        load,
+        new Promise<RoleProfile>((resolve) => {
+          window.setTimeout(
+            () => resolve(buildRoleProfile(uid, fallbackChoice())),
+            8_000,
+          );
+        }),
+      ]);
+      roleEnsureRef.current.set(uid, timed);
+      void load.then((profile) => {
+        if (roleUidRef.current === uid) {
+          setRoleProfile(profile);
+          setRoleLoading(false);
+        }
+        // Only a stored profile is cached for the session; an
+        // in-memory fallback may retry on the next explicit ensure.
+        if (!stored) roleEnsureRef.current.delete(uid);
+      });
+      void timed.then((profile) => {
+        if (roleUidRef.current === uid) {
+          setRoleProfile((current) =>
+            current?.uid === uid ? current : profile,
+          );
+          setRoleLoading(false);
+        }
+      });
+      return timed;
+    },
+    [],
+  );
+
+  const clearRoleState = useCallback(() => {
+    roleUidRef.current = null;
+    roleEnsureRef.current.clear();
+    clearPendingRoleIntent();
+    setRoleProfile(null);
+    setRoleLoading(false);
+  }, []);
+
+  // Resolve the role profile whenever the signed-in account changes.
+  // Note the pending OAuth intent is deliberately NOT cleared on a
+  // null auth state: after a redirect return, auth can report null
+  // before the redirect result lands, and the chosen role must
+  // survive that. Explicit sign-out/account deletion clear it.
+  const userUid = user?.uid ?? null;
+  useEffect(() => {
+    if (!userUid) {
+      roleUidRef.current = null;
+      setRoleProfile(null);
+      setRoleLoading(false);
+      return;
+    }
+    if (auth.currentUser?.uid === userUid) {
+      void ensureRoleProfile(auth.currentUser);
+    }
+  }, [userUid, ensureRoleProfile]);
 
   useEffect(() => {
     let initialized = false;
@@ -252,6 +420,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           activateDataScope(result.user.uid);
           setUser(result.user);
           setProfileVersion((version) => version + 1);
+          // Returning from Google/GitHub redirect: create the role
+          // profile from the pending sign-up intent if this is a
+          // new account (existing profile wins; never blocks).
+          void ensureRoleProfile(result.user);
         }
       })
       .catch((error: unknown) => {
@@ -266,7 +438,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timeout);
       unsub();
     };
-  }, []);
+  }, [ensureRoleProfile]);
 
   const wrap = async (fn: () => Promise<unknown>) => {
     try {
@@ -347,13 +519,84 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  /**
+   * Record (sign-up mode) or clear (sign-in mode) the pending role
+   * intent before an OAuth round-trip. Sign-in mode has no role
+   * choice, so a stale intent from an abandoned sign-up must not
+   * turn a plain sign-in into a professional account.
+   */
+  const prepareRoleIntent = (
+    opts?: RoleSignupOptions,
+    displayName = '',
+  ): RoleSignupChoice | undefined => {
+    if (!opts?.role) {
+      clearPendingRoleIntent();
+      return undefined;
+    }
+    const choice: RoleSignupChoice = {
+      role: opts.role,
+      displayName,
+      specialty: opts.specialty ?? '',
+      qualification: opts.qualification ?? '',
+    };
+    writePendingRoleIntent(choice);
+    return choice;
+  };
+
   const value: AuthContextValue = {
     user,
     loading,
     authError,
+    roleProfile,
+    roleLoading,
+    updateRoleProfile: (fields) =>
+      wrap(async () => {
+        const current = auth.currentUser;
+        if (!current || !roleProfile || roleProfile.uid !== current.uid) {
+          throw new Error(
+            authTr('You are not signed in.', 'আপনি সাইন ইন করা নেই।'),
+          );
+        }
+        try {
+          const patch = await updateRoleProfileFields(current.uid, fields);
+          setRoleProfile((profile) =>
+            profile?.uid === current.uid ? { ...profile, ...patch } : profile,
+          );
+        } catch (error) {
+          // Profile only exists in memory (its create failed earlier,
+          // e.g. offline): create the document now with the edited
+          // fields. Only for pending/not_required — recreating a
+          // verified/rejected profile would reset its status.
+          if (
+            roleProfile.verificationStatus !== 'pending' &&
+            roleProfile.verificationStatus !== 'not_required'
+          ) {
+            throw error;
+          }
+          const created = await createRoleProfileIfAbsent(current.uid, {
+            role: roleProfile.role,
+            displayName: fields.displayName ?? roleProfile.displayName,
+            specialty: fields.specialty ?? roleProfile.specialty,
+            qualification: fields.qualification ?? roleProfile.qualification,
+          });
+          clearPendingRoleIntent();
+          setRoleProfile(created);
+        }
+      }),
     signUp: (email, password, nickname, opts) =>
       wrap(async () => {
         await applyPersistence(opts);
+        // Write the intent before account creation: the auth-state
+        // effect fires as soon as the account exists and joins the
+        // same ensure, so the document is created with this role.
+        const choice = prepareRoleIntent(
+          {
+            role: opts?.role ?? 'patient',
+            specialty: opts?.specialty,
+            qualification: opts?.qualification,
+          },
+          nickname.trim(),
+        );
         const userCredential = await createUserWithEmailAndPassword(
           auth,
           email,
@@ -376,16 +619,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         activateDataScope(auth.currentUser?.uid ?? null);
         setUser(auth.currentUser);
         setProfileVersion((version) => version + 1);
+        // Create roleProfiles/{uid} (pending for doctor/psychologist,
+        // not_required for patient). Never blocks sign-up: a failed
+        // write leaves an in-memory profile + kept intent to retry.
+        await ensureRoleProfile(userCredential.user, choice);
         return userCredential;
       }),
     signIn: (email, password, opts) =>
       wrap(async () => {
         await applyPersistence(opts);
+        // Sign-in has no role choice: drop any abandoned sign-up
+        // intent so it cannot re-role an existing account.
+        clearPendingRoleIntent();
         return signInWithEmailAndPassword(auth, email, password);
       }),
     signInWithGithub: (opts) =>
       wrap(async () => {
         await applyPersistence(opts);
+        const choice = prepareRoleIntent(opts);
         const provider = new GithubAuthProvider();
         provider.addScope('user:email');
         provider.setCustomParameters({ allow_signup: 'true' });
@@ -393,11 +644,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         activateDataScope(result.user.uid);
         setUser(result.user);
         setProfileVersion((version) => version + 1);
+        // New GitHub account + chosen role -> pending profile;
+        // existing account keeps its stored role. Never blocks.
+        await ensureRoleProfile(result.user, choice);
         return result;
       }),
     signInWithGoogle: (opts) =>
       wrap(async () => {
         await applyPersistence(opts);
+        // Chosen sign-up role rides in sessionStorage across the
+        // redirect; getRedirectResult/auth effect creates the
+        // profile on return. Sign-in mode clears any stale intent.
+        prepareRoleIntent(opts);
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
         // Redirect (like GitHub): popup flow fails with auth/internal-error
@@ -407,6 +665,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signInWithGithubRedirect: (opts) =>
       wrap(async () => {
         await applyPersistence(opts);
+        prepareRoleIntent(opts);
         const provider = new GithubAuthProvider();
         provider.addScope('user:email');
         provider.setCustomParameters({ allow_signup: 'true' });
@@ -427,6 +686,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await auth.currentUser.getIdToken(true);
           setUser(auth.currentUser);
           setProfileVersion((version) => version + 1);
+          // Email sign-up creates the role profile before the
+          // address is verified, which Firestore rules may deny;
+          // retry now that verification may have landed (a stored
+          // profile returns from cache, never re-created).
+          void ensureRoleProfile(auth.currentUser);
         }
       }),
     logOut: () =>
@@ -463,15 +727,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         activateDataScope(null);
         setUser(null);
+        clearRoleState();
         // #330: wipe the Firestore IndexedDB cache so the next person
         // on a shared device cannot read this account's documents.
         // Terminate is final for this page load, so reload into a
         // clean guest session with a fresh Firestore instance.
         if (uid) {
           try {
-            const { clearFirestorePersistence } = await import(
-              '../lib/firestore'
-            );
+            const { clearFirestorePersistence } =
+              await import('../lib/firestore');
             await clearFirestorePersistence();
           } catch {
             /* sign-out already succeeded */
@@ -505,11 +769,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         activateDataScope(null);
         setUser(null);
+        clearRoleState();
         // #330: same cache wipe as sign-out (see logOut).
         try {
-          const { clearFirestorePersistence } = await import(
-            '../lib/firestore'
-          );
+          const { clearFirestorePersistence } =
+            await import('../lib/firestore');
           await clearFirestorePersistence();
         } catch {
           /* account deletion already succeeded */
@@ -524,6 +788,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setAuthError(null);
           setUser(auth.currentUser);
           setProfileVersion((version) => version + 1);
+          // Keep the role profile's display name in step (best
+          // effort: the auth profile above is the source of truth
+          // for the nickname itself).
+          setRoleProfile((profile) =>
+            profile?.uid === user.uid
+              ? { ...profile, displayName: nickname.trim() }
+              : profile,
+          );
+          try {
+            await updateRoleProfileFields(user.uid, {
+              displayName: nickname.trim(),
+            });
+          } catch {
+            /* role profile may not be stored yet; next ensure syncs */
+          }
         }
       }),
   };

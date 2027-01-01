@@ -52,6 +52,25 @@ rules_version = '2';
 //    deterministic one-per-user votes, server-owned aggregates, and
 //    the moderation status matrix).
 //
+// 6. Role profile: roleProfiles/{uid}  (role sign-in, 2027-01-01)
+//    Fields: uid (string, == document id), role
+//            (patient|doctor|psychologist), verificationStatus
+//            (not_required|pending|verified|rejected), displayName,
+//            specialty, qualification (strings), createdAt/updatedAt
+//            (epoch-ms numbers), optional verifiedBy (string),
+//            verifiedAt (epoch-ms number), rejectionNote (string).
+//    Self-selected role at sign-in: patient => not_required,
+//    doctor/psychologist => pending only — nobody self-verifies.
+//    Owner reads own doc and may edit only displayName/specialty/
+//    qualification/updatedAt; role and verificationStatus are
+//    immutable for the owner (no escalation, no rejected->pending
+//    self-reset, and no owner delete, which would bypass that by
+//    recreating the doc). Only `isAdmin()` reads the whole queue,
+//    verifies/rejects (stamping verifiedBy/verifiedAt), corrects
+//    role, or deletes. Moderators and other users get nothing, and
+//    a verified doctor/psychologist gains NO read access to any
+//    patient's users/{uid}/** private tree (still owner-only).
+//
 // Permissions matrix (beyond the owner-only users/{uid}/** tree, which
 // neither admin nor moderator can read):
 //   collection    action          owner*  admin  moderator  other verified
@@ -533,6 +552,131 @@ service cloud.firestore {
       allow delete: if (isOwner(userId) && isVerifiedUser()) || isAdmin();
     }
 
+    // --- Role profiles (role sign-in) -----------------------------
+    // One doc per user, id == uid. Shape + role/status pairing +
+    // review-stamp consistency are checked on every write, whoever
+    // writes: a patient is always not_required; a doctor/
+    // psychologist is pending, verified or rejected; the review
+    // stamp (verifiedBy/verifiedAt, plus rejectionNote on rejection)
+    // exists exactly when an admin has decided (verified/rejected)
+    // and never on a self-selected pending/not_required profile, so
+    // a forged stamp cannot ride along at create time. Timestamps
+    // are epoch-ms numbers (the convention everywhere else in this
+    // file), ordered, and not implausibly in the future (1 day of
+    // client clock skew allowed).
+    function isValidRoleProfile(uid, data) {
+      return data.keys().hasOnly([
+          'uid', 'role', 'verificationStatus', 'displayName',
+          'specialty', 'qualification', 'createdAt', 'updatedAt',
+          'verifiedBy', 'verifiedAt', 'rejectionNote'
+        ])
+        && data.keys().hasAll([
+          'uid', 'role', 'verificationStatus', 'displayName',
+          'specialty', 'qualification', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid
+        && data.role in ['patient', 'doctor', 'psychologist']
+        && data.verificationStatus in [
+          'not_required', 'pending', 'verified', 'rejected'
+        ]
+        && ((data.role == 'patient'
+            && data.verificationStatus == 'not_required')
+          || (data.role in ['doctor', 'psychologist']
+            && data.verificationStatus in ['pending', 'verified', 'rejected']))
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.specialty is string && data.specialty.size() <= 120
+        && data.qualification is string
+        && data.qualification.size() <= 300
+        && data.createdAt is number && data.createdAt > 0
+        && data.createdAt <= request.time.toMillis() + 86400000
+        && data.updatedAt is number
+        && data.updatedAt >= data.createdAt
+        && data.updatedAt <= request.time.toMillis() + 86400000
+        && ((data.verificationStatus in ['not_required', 'pending']
+            && !('verifiedBy' in data)
+            && !('verifiedAt' in data)
+            // '' allowed: the admin approve payload clears an earlier
+            // rejection note by writing '', so a verified profile
+            // corrected back to patient/pending may still carry it.
+            && (!('rejectionNote' in data) || data.rejectionNote == ''))
+          || (data.verificationStatus in ['verified', 'rejected']
+            && 'verifiedBy' in data
+            && data.verifiedBy is string
+            && data.verifiedBy.size() >= 1
+            && data.verifiedBy.size() <= 128
+            && 'verifiedAt' in data
+            && data.verifiedAt is number && data.verifiedAt > 0
+            && data.verifiedAt <= request.time.toMillis() + 86400000
+            && (data.verificationStatus == 'rejected'
+              ? (!('rejectionNote' in data)
+                || (data.rejectionNote is string
+                  && data.rejectionNote.size() <= 500))
+              // Verified: no note, or '' — the admin approve payload
+              // clears an earlier rejection note by writing ''.
+              : (!('rejectionNote' in data) || data.rejectionNote == ''))));
+    }
+    // Owner edits profile text only. The diff check is what makes
+    // role/verificationStatus/uid/createdAt and the review stamp
+    // immutable for the owner: no self-verify, no patient->doctor
+    // escalation, no rejected->pending self-reset, no stamp removal.
+    function roleProfileOwnerUpdate(uid) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return isOwner(uid) && isVerifiedUser()
+        && isValidRoleProfile(uid, request.resource.data)
+        && changed.hasOnly([
+          'displayName', 'specialty', 'qualification', 'updatedAt'
+        ])
+        && request.resource.data.updatedAt >= resource.data.updatedAt;
+    }
+    // Admin decides verification and may correct the role (the
+    // shape check forces the paired status: correcting to patient
+    // lands not_required with the stamp cleared, correcting to
+    // doctor/psychologist lands pending unless the admin verifies
+    // in the same write). A write that sets/changes the decision
+    // must stamp verifiedBy with the deciding admin's own uid; a
+    // role-only correction on an already-decided profile keeps the
+    // original stamp. Resetting to pending requires clearing the
+    // stamp (shape check), so no stale verifiedBy survives.
+    function roleProfileAdminUpdate(uid) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return isAdmin()
+        && isValidRoleProfile(uid, request.resource.data)
+        && changed.hasOnly([
+          'role', 'verificationStatus', 'verifiedBy', 'verifiedAt',
+          'rejectionNote', 'updatedAt'
+        ])
+        && request.resource.data.updatedAt >= resource.data.updatedAt
+        && (!changed.hasAny(['verificationStatus', 'verifiedBy'])
+          || !(request.resource.data.verificationStatus
+            in ['verified', 'rejected'])
+          || request.resource.data.verifiedBy == request.auth.uid);
+    }
+
+    match /roleProfiles/{uid} {
+      // Owner reads own profile (absent doc reads as absent, so the
+      // client can offer role selection); admin reads all for the
+      // verification queue. No public/other-user/moderator read: a
+      // pending or rejected professional's details are not public,
+      // and a verified one is published via doctorBadges, not here.
+      allow read: if (isOwner(uid) && isVerifiedUser()) || isAdmin();
+      // Self-selected role only: patient => not_required, doctor/
+      // psychologist => pending. Creating directly as verified (or
+      // with any review stamp) is denied by the status check plus
+      // the shape check above.
+      allow create: if isOwner(uid) && isVerifiedUser()
+        && isValidRoleProfile(uid, request.resource.data)
+        && ((request.resource.data.role == 'patient'
+            && request.resource.data.verificationStatus == 'not_required')
+          || (request.resource.data.role in ['doctor', 'psychologist']
+            && request.resource.data.verificationStatus == 'pending'));
+      allow update: if roleProfileOwnerUpdate(uid)
+        || roleProfileAdminUpdate(uid);
+      // Admin-only delete (cleanup / allow a fresh registration).
+      // Owner delete is denied on purpose: delete + recreate would
+      // let a rejected professional self-reset to pending and let
+      // anyone shed a verification decision.
+      allow delete: if isAdmin();
+    }
 
     // --- Paired audit+version enforcement (#395) -------------------
     // Deterministic audit ids let rules prove, via getAfter(), that a
