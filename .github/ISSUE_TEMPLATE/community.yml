@@ -1,0 +1,39 @@
+name: Community content or moderation report
+description: Report a public community-content problem without sharing private data.
+title: "[Community] "
+labels: [community]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste private messages, phone numbers, email addresses, journal content or medical details.
+        For immediate danger, call 999 first. This form cannot provide medical advice.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy and safety
+      options:
+        - label: I removed private data and will share only a public post or comment link.
+          required: true
+        - label: I understand moderators cannot provide diagnosis or treatment advice.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Community area
+      options: [Post, Comment, Content warning, Search or sorting, Moderation or report flow, Accessibility]
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Public post or comment link
+      description: Use a public URL only. Leave blank if this is a general flow issue.
+      placeholder: https://...
+  - type: textarea
+    id: details
+    attributes:
+      label: What should be changed?
+      description: Describe the public behavior without quoting private content.
+    validations:
+      required: true

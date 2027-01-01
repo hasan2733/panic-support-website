@@ -1,0 +1,43 @@
+name: Translation or language improvement
+description: Report a missing, unclear or incorrect English, Bangla or Roman Bangla string.
+title: "[Translation] "
+labels: [i18n]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include private text or contact details. Emergency wording must keep 999 first.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy and safety
+      options:
+        - label: I have not included personal data, journal text, phone numbers or credentials.
+          required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options: [English, বাংলা, Roman Bangla]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [UI copy, Accessibility label, Safety copy, Learning content, README or docs]
+    validations:
+      required: true
+  - type: textarea
+    id: location
+    attributes:
+      label: Location and current wording
+      placeholder: Give a screen, route or source file and quote only public wording.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested wording
+    validations:
+      required: true

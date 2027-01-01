@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a reproducible problem without sharing personal data.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This app is not medical advice or emergency care. In immediate danger, call 999 first.
+        Never include journal text, trusted-contact details, phone numbers, API keys or exports.
+        Good first issues are reserved for first-time contributors, one per person.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy and safety
+      options:
+        - label: I removed personal data, credentials, exports and journal or episode content.
+          required: true
+        - label: This report does not request diagnosis or treatment advice.
+          required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: App language
+      options: [English, বাংলা, Roman Bangla, Not applicable]
+    validations:
+      required: true
+  - type: dropdown
+    id: theme
+    attributes:
+      label: Appearance or accessibility mode
+      options: [Default, Dark, Low stimulation, Large text, Reduced motion, Not applicable]
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Browser and device
+      options: [Desktop browser, Android browser, iOS browser, Installed PWA, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: Tell us the smallest sequence that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version or commit
+      placeholder: For example, v1.1.0 or a short commit SHA
