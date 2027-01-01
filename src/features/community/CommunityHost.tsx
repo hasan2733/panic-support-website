@@ -867,6 +867,7 @@ export default function CommunityHost({
   const [localState, setLocalState] = useState<CommunityState>(() => loadCommunityState(scope));
   const [localRole, setLocalRole] = useState<CommunityRole>('member');
   const [activeTab, setActiveTab] = useState<CommunityTab>('feed');
+  const [mobileGuidelinesOpen, setMobileGuidelinesOpen] = useState(false);
   const [topicFilter, setTopicFilter] = useState<CommunityTopic | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<CommunitySort>('recent');
@@ -2393,6 +2394,26 @@ export default function CommunityHost({
         </div>
 
         {activeTab === 'feed' && (
+          <>
+          <section className="rounded-3xl border border-night-700/70 bg-night-900 lg:hidden">
+            <button
+              type="button"
+              aria-expanded={mobileGuidelinesOpen}
+              onClick={() => setMobileGuidelinesOpen((open) => !open)}
+              className={`flex min-h-11 w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-mist-50 ${FOCUS_RING}`}
+            >
+              {tr('Community guidelines', 'কমিউনিটির নিয়মাবলি')}
+              <span aria-hidden="true">{mobileGuidelinesOpen ? '−' : '+'}</span>
+            </button>
+            {mobileGuidelinesOpen && (
+              <ul className="border-t border-night-700/70 px-7 py-3 text-xs leading-relaxed text-mist-300">
+                <li>{tr('Use a calm, respectful tone.', 'শান্ত ও সম্মানজনক ভাষা ব্যবহার করুন।')}</li>
+                <li>{tr('No medication doses, prescriptions, or diagnosis.', 'ওষুধের মাত্রা, প্রেসক্রিপশন বা রোগ নির্ণয় দেবেন না।')}</li>
+                <li>{tr('Protect privacy — avoid phone numbers or emails.', 'গোপনীয়তা রক্ষা করুন — ফোন নম্বর বা ইমেইল দেবেন না।')}</li>
+                <li>{tr('If unsafe, use the Call 999 button in the header.', 'অনিরাপদ লাগলে উপরের 999-এ কল বাটন ব্যবহার করুন।')}</li>
+              </ul>
+            )}
+          </section>
           <section className="flex flex-col gap-5 lg:flex-row lg:items-start">
             <div className="min-w-0 flex-1 space-y-4">
               {/* Search + sort + New post toolbar */}
@@ -3207,6 +3228,7 @@ export default function CommunityHost({
               </div>
             </aside>
           </section>
+          </>
         )}
 
         {activeTab === 'moderation' && (
