@@ -126,6 +126,12 @@ export const FIRESTORE_COLLECTIONS = [
   // the account database; guests keep encrypted local copies only.
   'routineItems',
   'routineLog',
+  // Prescription vault (lib/prescriptionSync.ts): signed-in verified
+  // users sync records + patient profile to their own private tree;
+  // guests keep the local IndexedDB vault only. Listed here so
+  // export/delete-all cover the cloud rows.
+  'prescriptions',
+  'prescriptionProfile',
   // Coping feedback ratings (lib/copingFeedback.ts): signed-in sync
   // to the account database; guests keep encrypted local copies
   // only. Listed here so export/delete-all cover the cloud rows.
@@ -1055,9 +1061,14 @@ export async function clearMemoryCaches(
     import('./dramaReflectionStore').then((m) =>
       m.clearDramaReflectionCache(scope),
     ),
-    // Coping feedback is retained on logout (clearOnLogout: false);
-    // clearing its cache then would bump the write generation and
-    // could drop an in-flight encrypted write. Wipe only.
+    // Coping feedback is retained on logout (account-scoped, unsynced
+    // ratings survive); wipe removes it. The prescription vault local
+    // cache is cleared on BOTH logout and wipe: signed-in records live
+    // in the account's private Firestore tree and re-sync on sign-in,
+    // so no prescription data stays on a shared device after sign-out
+    // or an account switch. (A large attachment that only exists
+    // locally is disclosed in the vault UI as device-only.)
+    import('./prescriptions').then((m) => m.clearPrescriptionVault(scope)),
     ...(reason === 'wipe'
       ? [
           import('./copingFeedback').then((m) =>

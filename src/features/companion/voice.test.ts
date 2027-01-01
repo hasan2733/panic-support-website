@@ -1380,7 +1380,7 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
       onAmplitude: (a) => amps.push(a),
     });
     expect(utterances).toHaveLength(1);
-    utterances[0].onstart?.();
+    (utterances[0] as { onstart?: () => void }).onstart?.();
     vi.advanceTimersByTime(500);
     // ~12 chars/sec at normal pace over a 21-char chunk.
     expect(progress.length).toBeGreaterThan(1);
@@ -1517,7 +1517,7 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
       onEnd,
     });
     expect(utterances).toHaveLength(1);
-    utterances[0].onstart?.();
+    (utterances[0] as { onstart?: () => void }).onstart?.();
     vi.advanceTimersByTime(800);
     expect(progress[progress.length - 1]).toBeGreaterThan(0);
     expect(progress[progress.length - 1]).toBeLessThan(0.5);
@@ -1563,7 +1563,7 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
       onProgress: (p) => progress.push(p),
     });
     expect(utterances).toHaveLength(1);
-    utterances[0].onstart?.();
+    (utterances[0] as { onstart?: () => void }).onstart?.();
     vi.advanceTimersByTime(1000);
     expect(progress[progress.length - 1]).toBeGreaterThan(0.15);
     expect(progress[progress.length - 1]).toBeLessThan(0.5);
@@ -1598,6 +1598,7 @@ import {
   playAudioUrl,
   sharedAudioElement,
   unlockVoice,
+  voiceUnlocked,
 } from './voice';
 
 describe('Zone A voice production fix (2027-01-01)', () => {
@@ -1957,5 +1958,49 @@ describe('Zone A voice production fix (2027-01-01)', () => {
     playAudioUrl('/companion/audio/joya/bn/greeting.mp3');
     expect(FakeAudio3.instances.length).toBe(before);
     expect((shared as unknown as FakeAudio3).src).toContain('joya/bn/greeting');
+  });
+
+  it('same-gesture real playback marks sharedAudioUnlocked true when unlock clip is superseded', async () => {
+    stubZoneA([]);
+    let resolveReal!: () => void;
+    let calls = 0;
+    FakeAudio3.playImpl = () => {
+      calls += 1;
+      if (calls === 1) return Promise.reject(new Error('aborted by src swap'));
+      return new Promise<void>((resolve) => {
+        resolveReal = resolve;
+      });
+    };
+    unlockVoice();
+    playAudioUrl('/companion/audio/joya/bn/greeting.mp3');
+    expect(voiceUnlocked()).toBe(false);
+    resolveReal();
+    await vi.waitFor(() => expect(voiceUnlocked()).toBe(true));
+  });
+
+  it('stopping or failing a greeting clears intro dedupe so immediate retry plays', async () => {
+    stubZoneA([]);
+    const plays = vi.fn(() => Promise.resolve());
+    FakeAudio3.playImpl = plays;
+    const h1 = playFixedLine('joya', 'en', 'greeting');
+    const callsAfter1 = plays.mock.calls.length;
+    h1.stop();
+    playFixedLine('joya', 'en', 'greeting');
+    expect(plays.mock.calls.length).toBe(callsAfter1 + 1);
+  });
+
+  it('pausing device TTS defers endWatchdog instead of canceling the utterance', () => {
+    vi.useFakeTimers();
+    const utterances = stubZoneA([
+      { name: 'Zira', lang: 'en-US', localService: true },
+    ]);
+    const { handle } = speakDynamic('Breathe in slowly.', 'joya', 'en');
+    expect(utterances).toHaveLength(1);
+    (utterances[0] as { onstart?: () => void }).onstart?.();
+    vi.advanceTimersByTime(600); // arm endWatchdog
+    handle.pause?.();
+    vi.advanceTimersByTime(20_000); // well past normal end watchdog
+    // Still paused, never forcibly canceled by watchdog.
+    expect(window.speechSynthesis.cancel).not.toHaveBeenCalled();
   });
 });

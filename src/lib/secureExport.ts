@@ -376,6 +376,16 @@ const COLLECTION_LABELS: Record<string, ItemLabel> = {
     many: 'coping feedback rows',
     bn: 'কোপিং ফিডব্যাক',
   },
+  prescriptions: {
+    one: 'prescription record',
+    many: 'prescription records',
+    bn: 'প্রেসক্রিপশনের রেকর্ড',
+  },
+  prescriptionProfile: {
+    one: 'patient profile',
+    many: 'patient profiles',
+    bn: 'রোগীর প্রোফাইল',
+  },
   settings: { one: 'setting', many: 'settings', bn: 'সেটিং' },
   consents: {
     one: 'consent record',

@@ -751,4 +751,27 @@ describe('PanicMode resume + low stimulation + tool prefs (#375)', () => {
       screen.getByRole('button', { name: 'Start breathing guide' }),
     ).toBeInTheDocument();
   });
+
+  it('counts seconds live inside the breathing guide orb', () => {
+    vi.useFakeTimers();
+    try {
+      render(<PanicMode guest onClose={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Calm 4–6' }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Start breathing guide' }),
+      );
+      expect(screen.getByTestId('breathing-count')).toHaveTextContent('1');
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.getByTestId('breathing-count')).toHaveTextContent('3');
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      // Out-breath phase restarts count at 1.
+      expect(screen.getByTestId('breathing-count')).toHaveTextContent('1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

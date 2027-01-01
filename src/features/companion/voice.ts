@@ -1435,6 +1435,10 @@ function dedupeIntro<T>(key: string, start: () => T): T {
   return result;
 }
 
+function clearIntroDedupeKey(key: string): void {
+  if (lastIntro?.key === key) lastIntro = null;
+}
+
 /**
  * Play one approved MP3 URL (fetched by the browser on this call —
  * that is the lazy, per-line download). Returns a handle whose
@@ -1479,6 +1483,7 @@ export function playAudioUrl(
     audio.src = src;
   }
   audio.preload = 'auto';
+  audio.muted = false;
   audio.volume = 1;
   audio.playbackRate = options.playbackRate ?? 1;
   if (options.preservePitch !== undefined) {
@@ -1559,7 +1564,9 @@ export function playAudioUrl(
         lastAdvanceAt = now;
       } else if (
         !audio.paused &&
-        now - lastAdvanceAt > 4000 &&
+        // Slow mobile networks buffering audio (readyState < 3) get a
+        // longer grace window before failing over.
+        now - lastAdvanceAt > (audio.readyState < 3 ? 7000 : 4000) &&
         !(
           Number.isFinite(audio.duration) &&
           audio.currentTime >= audio.duration - 0.05
@@ -1573,12 +1580,12 @@ export function playAudioUrl(
       const advancing = now - lastAdvanceAt < 600;
       const t = (now - t0) / 1000;
       const env = advancing
-        ? 0.12 +
-        0.74 *
-          Math.pow(
+        ? 0.04 +
+          0.84 *
+            Math.pow(
               Math.abs(Math.sin(t * 6.4)) *
-                (0.45 + 0.55 * Math.abs(Math.sin(t * 2.1))),
-            0.85,
+                (0.35 + 0.65 * Math.abs(Math.sin(t * 2.1))),
+              1.1,
             )
         : 0;
       callbacks.onAmplitude?.(Math.min(1, env));
@@ -1589,6 +1596,10 @@ export function playAudioUrl(
   const begin = () => {
     if (stopped || started) return;
     started = true;
+    // Same-gesture unlock: if a real line immediately replaced the
+    // silent unlock clip on sharedAudio, its play() success proves
+    // the shared element is unlocked.
+    if (usingShared) sharedAudioUnlocked = true;
     if (startWatchdog !== null) globalThis.clearTimeout(startWatchdog);
     startWatchdog = null;
     callbacks.onStart?.();
@@ -1701,6 +1712,7 @@ export function speakDynamic(
   let preloaded: { chunkIdx: number; audio: HTMLAudioElement } | null = null;
   let activeInner: SpeechHandle | null = null;
   let watchdogTimer: number | null = null;
+  let endWatchdogTimer: number | null = null;
   const announcedRoutes = new Set<SpeechRouteId>();
 
   const clearTimers = () => {
@@ -1708,10 +1720,12 @@ export function speakDynamic(
     if (resumeTimer !== null) globalThis.clearInterval(resumeTimer);
     if (pauseTimer !== null) globalThis.clearTimeout(pauseTimer);
     if (watchdogTimer !== null) globalThis.clearTimeout(watchdogTimer);
+    if (endWatchdogTimer !== null) globalThis.clearInterval(endWatchdogTimer);
     mouthTimer = null;
     resumeTimer = null;
     pauseTimer = null;
     watchdogTimer = null;
+    endWatchdogTimer = null;
   };
   const finishAll = (error: boolean) => {
     if (stopped) return;
@@ -1947,14 +1961,14 @@ export function speakDynamic(
             const now = Date.now();
             const t = (now - t0) / 1000;
             const rhythm =
-              0.12 +
-              0.72 *
+              0.04 +
+              0.84 *
                 Math.pow(
                   Math.abs(Math.sin(t * 6.2)) *
-                    (0.45 + 0.55 * Math.abs(Math.sin(t * 2.3))),
-                  0.8,
+                    (0.35 + 0.65 * Math.abs(Math.sin(t * 2.3))),
+                  1.05,
                 );
-            mouth = Math.max(mouth * 0.55, rhythm);
+            mouth = Math.max(mouth * 0.45, rhythm);
             callbacks.onAmplitude?.(mouth);
             if (anchorAt !== null && chunk.length > 0) {
               emitFraction(
@@ -2002,13 +2016,23 @@ export function speakDynamic(
         announceRoute(route);
         // Never speak in the same tick as a cancel(): Chrome drops
         // that utterance silently. Wait out the cooldown instead.
+        const speakNow = () => {
+          if (settled || stopped) return;
+          try {
+            synth.resume?.();
+            synth.speak(utterance);
+          } catch {
+            if (settled || stopped) return;
+            settled = true;
+            clearTimers();
+            nextProviderOrFail();
+          }
+        };
         const cooldown = speechCancelCooldownMs();
         if (cooldown > 0) {
-          globalThis.setTimeout(() => {
-            if (!settled && !stopped) synth.speak(utterance);
-          }, cooldown);
+          globalThis.setTimeout(speakNow, cooldown);
         } else {
-        synth.speak(utterance);
+          speakNow();
         }
         // Watchdog: some engines silently never start (or never
         // end) an utterance, which used to wedge "speaking" with
@@ -2021,28 +2045,43 @@ export function speakDynamic(
             cancelSpeechSynthesisSafely();
             nextProviderOrFail();
           },
-          startFired ? 0 : 3000,
+          startFired ? 0 : 3000 + cooldown,
         );
         // Re-arm as an end watchdog once started (generous: a
-        // 180-char chunk at panic pace is well under this).
-        const endWatchdog = globalThis.setInterval(() => {
-          if (settled || stopped) {
-            globalThis.clearInterval(endWatchdog);
-            return;
-          }
-          if (!startFired) return;
-          globalThis.clearInterval(endWatchdog);
+        // 180-char chunk at panic pace is well under this). Pause
+        // defers expiry so pausing a line never cancels it.
+        const armEndWatchdog = () => {
+          if (settled || stopped) return;
           if (watchdogTimer !== null) globalThis.clearTimeout(watchdogTimer);
           watchdogTimer = globalThis.setTimeout(
             () => {
               if (settled || stopped) return;
+              if (paused) {
+                armEndWatchdog();
+                return;
+              }
               settled = true;
               clearTimers();
-              synth.cancel();
+              cancelSpeechSynthesisSafely(true);
               nextProviderOrFail();
             },
             8000 + chunk.length * 250,
           );
+        };
+        endWatchdogTimer = globalThis.setInterval(() => {
+          if (settled || stopped) {
+            if (endWatchdogTimer !== null) {
+              globalThis.clearInterval(endWatchdogTimer);
+              endWatchdogTimer = null;
+            }
+            return;
+          }
+          if (!startFired) return;
+          if (endWatchdogTimer !== null) {
+            globalThis.clearInterval(endWatchdogTimer);
+            endWatchdogTimer = null;
+          }
+          armEndWatchdog();
         }, 500);
         return;
       }
@@ -2430,6 +2469,7 @@ export function playFixedLine(
   callbacks: SpeechCallbacks = {},
   opts: { allowOnlineVoice?: boolean } = {},
 ): SpeechHandle {
+  const dedupeKey = `fixed:greeting:${companion}:${lang}`;
   const start = (): SpeechHandle => {
     let stopped = false;
     let fellBack = false;
@@ -2446,6 +2486,7 @@ export function playFixedLine(
       },
       onError: () => {
         if (stopped) return;
+        if (kind === 'greeting') clearIntroDedupeKey(dedupeKey);
         // The greeting/crisis line must never depend on one MP3
         // fetch or one autoplay decision: speak the exact fixed
         // words with the device voice (crisis/panic pace, online
@@ -2485,6 +2526,7 @@ export function playFixedLine(
     return {
       stop: () => {
         stopped = true;
+        if (kind === 'greeting') clearIntroDedupeKey(dedupeKey);
         active?.stop();
       },
       pause: () => active?.pause?.(),
@@ -2494,9 +2536,7 @@ export function playFixedLine(
   };
   // Greeting dedupe only: a double pick/effect must not speak
   // two intros. Crisis/panic-guide always play when asked.
-  return kind === 'greeting'
-    ? dedupeIntro(`fixed:greeting:${companion}:${lang}`, start)
-    : start();
+  return kind === 'greeting' ? dedupeIntro(dedupeKey, start) : start();
 }
 
 /** Lazy classification of the fixed-audio pack (reporting only). */
@@ -2644,6 +2684,9 @@ export function playScriptLine(
   callbacks: SpeechCallbacks = {},
   opts: { lowData?: boolean; allowOnlineVoice?: boolean } = {},
 ): { outcome: ScriptSpeechOutcome; handle: SpeechHandle } {
+  const audioId = line.audioId ?? '';
+  const isIntro = audioId.startsWith('switch_') || audioId.startsWith('greet_');
+  const dedupeKey = `script:${audioId}:${companion}:${lang}`;
   const start = (): { outcome: ScriptSpeechOutcome; handle: SpeechHandle } => {
     const url = opts.lowData ? null : lineAudioUrl(companion, lang, line);
     const pace: SpeechPace =
@@ -2680,6 +2723,7 @@ export function playScriptLine(
       },
       onError: () => {
         if (stopped) return;
+        if (isIntro) clearIntroDedupeKey(dedupeKey);
         fellBack = true;
         const fallback = speakDynamic(
           lineText(line, lang, companion),
@@ -2706,6 +2750,7 @@ export function playScriptLine(
       handle: {
         stop: () => {
           stopped = true;
+          if (isIntro) clearIntroDedupeKey(dedupeKey);
           active?.stop();
         },
         pause: () => active?.pause?.(),
@@ -2717,9 +2762,7 @@ export function playScriptLine(
   // Duplicate switch/greeting speech is dropped at the engine:
   // same intro line + companion + language within 1.5s returns
   // the already-playing handle. Crisis/medical never dedupe.
-  const audioId = line.audioId ?? '';
-  const isIntro = audioId.startsWith('switch_') || audioId.startsWith('greet_');
   return isIntro && line.category !== 'crisis' && line.category !== 'medical'
-    ? dedupeIntro(`script:${audioId}:${companion}:${lang}`, start)
+    ? dedupeIntro(dedupeKey, start)
     : start();
 }

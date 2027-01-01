@@ -1,5 +1,5 @@
 /** ZenGrid — split from CalmGames (#347); behaviour, copy (EN/BN via tr) and test ids preserved. Timers/effects are owned here and cleaned up on tab switch/unmount. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import {
   GAME_SESSION_THRESHOLDS,
@@ -13,6 +13,14 @@ export default function ZenGrid({ playTone, reportGame }: CalmGameProps) {
   const [gridActive, setGridActive] = useState<boolean[]>(() => Array(16).fill(false));
   const [gridEcho, setGridEcho] = useState<boolean[]>(() => Array(16).fill(false));
   const [gridTaps, setGridTaps] = useState(0);
+  const echoTimers = useRef<number[]>([]);
+  useEffect(
+    () => () => {
+      echoTimers.current.forEach((id) => window.clearTimeout(id));
+      echoTimers.current = [];
+    },
+    [],
+  );
 
   const tapZenTile = (idx: number) => {
     const freq = PENTATONIC_HZ[idx % PENTATONIC_HZ.length];
@@ -38,11 +46,13 @@ export default function ZenGrid({ playTone, reportGame }: CalmGameProps) {
     ].filter((n) => n >= 0);
 
     setGridEcho((prev) => prev.map((v, i) => (neighbors.includes(i) ? true : v)));
-    window.setTimeout(() => {
-      setGridEcho((prev) =>
-        prev.map((v, i) => (neighbors.includes(i) ? false : v)),
-      );
-    }, 360);
+    echoTimers.current.push(
+      window.setTimeout(() => {
+        setGridEcho((prev) =>
+          prev.map((v, i) => (neighbors.includes(i) ? false : v)),
+        );
+      }, 360),
+    );
   };
 
   const litCount = gridActive.filter(Boolean).length;
