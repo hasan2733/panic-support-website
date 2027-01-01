@@ -70,6 +70,16 @@
       "file": "src/components/LanguageSettings.tsx",
       "text": "Language · ভাষা",
       "reason": "Bilingual label by design"
+    },
+    {
+      "file": "src/components/AIChat.tsx",
+      "text": "new Map",
+      "reason": "Code fragment rendered in a developer-facing example, not user-facing copy"
+    },
+    {
+      "file": "src/components/OneMinuteReset.tsx",
+      "text": "goTo(stepIndex",
+      "reason": "Code fragment rendered in a developer-facing example, not user-facing copy"
     }
   ]
 }
