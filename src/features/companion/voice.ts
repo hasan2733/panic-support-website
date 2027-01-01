@@ -10,10 +10,16 @@
  * groups below (core/calm/friend/system) are a classification for
  * reporting/prioritisation only; nothing downloads a whole group.
  * Dynamic replies route through the provider chain in
- * planDynamicRoute(): device TTS first (on Microsoft Edge the
- * device voices ARE the approved neural Aria/Andrew/Nabanita/
- * Pradeep — see detectVoiceCapability), then a configured cloud
- * neural proxy, then Google Translate TTS. A Bangla reply is only
+ * planDynamicRoute(): fixed/script MP3 first (playScriptLine /
+ * playFixedLine), then a quality-gated device voice (on Microsoft
+ * Edge the device voices ARE the approved neural Aria/Andrew/
+ * Nabanita/Pradeep — see detectVoiceCapability; a poor local voice
+ * does not block a better consented route), then an opt-in
+ * downloaded Piper-local voice when one is actually installed,
+ * then a configured cloud neural proxy, then Google Translate TTS
+ * as a disclosed last resort. Google has one female voice per
+ * language, so it is NEVER used for Joy (either language) and
+ * never at crisis pace. A Bangla reply is only
  * ever spoken by a Bangla-capable route — never faked with an
  * English voice; if no route can speak it, the caption + a notice
  * remain the source of truth.
@@ -37,11 +43,15 @@
  *   (verified: 200 audio/mpeg for bn+en). It is an unofficial
  *   endpoint — no published licence/SLA for app use, can break or
  *   rate-limit without notice — and it has ONE female voice per
- *   language, so Joy's dynamic Bangla sounds like Joya's, not
- *   Pradeep (never pitch-lowered: that muffled consonants).
+ *   language. It used to speak Joy's dynamic Bangla in that
+ *   female voice; that identity break is now blocked in
+ *   planDynamicRoute/speakDynamic (Joy = MP3, device, Piper-local
+ *   or caption, never Google, never pitch-lowered).
  *   Privacy: the reply text is sent to Google. It is
- *   used only when the device has no voice for the language,
- *   never for crisis-pace lines, and can be disabled with
+ *   used only with explicit online-voice consent when the device
+ *   has no usable voice for the language (or only a poor one for
+ *   Joya), never for Joy, never for crisis-pace lines, and can be
+ *   disabled with
  *   configureVoiceProviders({allowGoogleTranslate:false}).
  *   CSP wiring (essential): firebase.json media-src must include
  *   https://translate.google.com or production blocks playback.
@@ -248,6 +258,7 @@ export function utteranceLang(lang: CompanionLang): string {
  */
 export type VoiceProviderId =
   | 'device'
+  | 'piper-local'
   | 'edge-proxy'
   | 'azure-proxy'
   | 'google-translate'
@@ -278,12 +289,30 @@ export interface VoiceProviderConfig {
   azureProxyUrl: string | null;
   /** Keyless Google Translate TTS fallback (text goes to Google). */
   allowGoogleTranslate: boolean;
+  /**
+   * Opt-in downloaded Piper voice (bn_BD-google-medium speakers /
+   * licence-clean EN), synthesised on-device by a worker the host
+   * installs ONLY after the user explicitly downloads the model.
+   * The BN model alone is ~74 MB plus ONNX-runtime/phonemiser
+   * WASM, far too heavy to auto-bundle or auto-download on mobile
+   * data, so this stays null in production today: the route is
+   * planned only when a real synthesiser is installed, never
+   * promised from a flag alone. Text never leaves the device.
+   */
+  piperSynthesize?:
+    | ((
+        text: string,
+        companion: CompanionId,
+        lang: CompanionLang,
+      ) => Promise<Blob | string>)
+    | null;
 }
 
 let providerConfig: VoiceProviderConfig = {
   edgeProxyUrl: null,
   azureProxyUrl: null,
   allowGoogleTranslate: false,
+  piperSynthesize: null,
 };
 
 export function configureVoiceProviders(
@@ -297,16 +326,49 @@ export function getVoiceProviderConfig(): VoiceProviderConfig {
   return providerConfig;
 }
 
+export type DeviceVoiceQuality = 'approved' | 'good' | 'poor';
+
 /**
- * Ordered fallback chain for one dynamic reply. Device first
- * (private, lowest latency; on Edge it is the approved neural
- * voice itself), then configured exact-voice proxies, then the
- * keyless Google route. Crisis pace never leaves the device:
- * fixed crisis MP3 / device voice / caption only, no cloud text.
+ * Quality gate for the picked device voice. 'poor' = a voice that
+ * exists but is likely unintelligible or the wrong persona: wrong
+ * or unknown gender, or (Bangla) a local voice with no approved /
+ * natural marker. A poor voice must not block a better consented
+ * route — that was the "sound plays but cannot be understood"
+ * trap. It stays in the chain as a last fallback.
+ */
+export function assessDeviceVoiceQuality(
+  voice: VoiceLike | null,
+  companion: CompanionId,
+  lang: CompanionLang,
+): DeviceVoiceQuality | null {
+  if (!voice) return null;
+  if (isApprovedNeuralVoice(voice, companion, lang)) return 'approved';
+  const want = companion === 'joya' ? 'female' : 'male';
+  const gender = voiceGender(voice);
+  if (gender !== want) return 'poor';
+  const t = voiceTokens(voice.name);
+  const approvedName = APPROVED_VOICES[companion][lang].some((n) => t.has(n));
+  const natural = /natural|neural|online|premium|enhanced/i.test(voice.name);
+  if (lang === 'bn' && voice.localService === true && !approvedName && !natural)
+    return 'poor';
+  return 'good';
+}
+
+/**
+ * Ordered fallback chain for one dynamic reply:
+ * quality-gated device voice -> opt-in Piper-local (only when a
+ * synthesiser is really installed) -> configured exact-voice
+ * proxies -> disclosed Google last resort. A poor device voice is
+ * demoted behind Piper/Google instead of blocking them. Google's
+ * single female voice is never planned for Joy. Crisis pace never
+ * leaves the device: fixed crisis MP3 / device voice / Piper-local
+ * / caption only, no cloud text.
  */
 export function planDynamicRoute(input: {
   lang: CompanionLang;
   hasDeviceVoice: boolean;
+  companion?: CompanionId;
+  deviceVoiceQuality?: DeviceVoiceQuality | null;
   online?: boolean;
   pace?: SpeechPace;
   config?: VoiceProviderConfig;
@@ -314,16 +376,22 @@ export function planDynamicRoute(input: {
 }): VoiceProviderId[] {
   const config = input.config ?? providerConfig;
   const plan: VoiceProviderId[] = [];
-  if (input.hasDeviceVoice) plan.push('device');
-  if (
-    input.pace !== 'crisis' &&
-    input.online !== false &&
-    !(input as { lowData?: boolean }).lowData
-  ) {
-    if (config.edgeProxyUrl) plan.push('edge-proxy');
-    if (config.azureProxyUrl) plan.push('azure-proxy');
-    if (config.allowGoogleTranslate) plan.push('google-translate');
+  const poorDevice =
+    input.hasDeviceVoice && input.deviceVoiceQuality === 'poor';
+  const onlineRoutes: VoiceProviderId[] = [];
+  if (input.pace !== 'crisis' && input.online !== false && !input.lowData) {
+    if (config.edgeProxyUrl) onlineRoutes.push('edge-proxy');
+    if (config.azureProxyUrl) onlineRoutes.push('azure-proxy');
+    // One female Google voice per language: never Joy, either lang.
+    if (config.allowGoogleTranslate && input.companion !== 'joy')
+      onlineRoutes.push('google-translate');
   }
+  const piper: VoiceProviderId[] = config.piperSynthesize
+    ? ['piper-local']
+    : []; // already-downloaded, on-device
+  if (input.hasDeviceVoice && !poorDevice) plan.push('device');
+  plan.push(...piper, ...onlineRoutes);
+  if (poorDevice) plan.push('device');
   if (plan.length === 0) plan.push('none');
   return plan;
 }
@@ -391,7 +459,13 @@ export function detectVoiceCapability(
     edgeBrowser: isEdgeBrowser(opts.userAgent),
     plan: planDynamicRoute({
       lang,
+      companion,
       hasDeviceVoice: deviceVoice !== null,
+      deviceVoiceQuality: assessDeviceVoiceQuality(
+        deviceVoice,
+        companion,
+        lang,
+      ),
       online: opts.online,
       pace: opts.pace,
       lowData: opts.lowData,
@@ -400,6 +474,10 @@ export function detectVoiceCapability(
         azureProxyUrl: onlineOk ? providerConfig.azureProxyUrl : null,
         allowGoogleTranslate:
           onlineOk && providerConfig.allowGoogleTranslate === true,
+        // On-device: no online consent needed, still low-data gated
+        // inside planDynamicRoute (model download already happened
+        // by explicit opt-in before this can be non-null).
+        piperSynthesize: providerConfig.piperSynthesize,
       },
     }),
   };
@@ -525,38 +603,103 @@ let unlockInstalled = false;
  * arrives seconds later can speak without a fresh gesture
  * (iOS Safari and Chrome autoplay policies). Safe to call often.
  */
-let unlockedAudio: HTMLAudioElement | null = null;
+let sharedAudio: HTMLAudioElement | null = null;
+let sharedAudioGeneration = 0;
+let sharedAudioUnlocked = false;
+let sharedContext: AudioContext | null = null;
+
+/**
+ * The one gesture-unlocked element every line plays through.
+ * Autoplay policies unlock per element: the old code unlocked a
+ * throwaway silent element, then created a NEW Audio() for the
+ * reply seconds later outside any gesture, so iOS/strict Chrome
+ * rejected play() and the reply was silent. Now unlockVoice()
+ * creates + plays this element inside the gesture and
+ * playAudioUrl() swaps its src for every MP3/Google/proxy line.
+ * Returns null until unlockVoice() has run in a gesture.
+ */
+export function sharedAudioElement(): HTMLAudioElement | null {
+  return sharedAudio;
+}
+
+/** True once the shared element has actually played in a gesture. */
+export function voiceUnlocked(): boolean {
+  return sharedAudioUnlocked;
+}
+
 export function unlockVoice(): void {
   try {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.resume?.();
       window.speechSynthesis.getVoices();
     }
-    // iOS: unlock an audio element + AudioContext in the gesture too.
-    if (!unlockedAudio && typeof Audio !== 'undefined') {
-      unlockedAudio = new Audio(
-        'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=',
-      );
-      unlockedAudio.volume = 0;
-      void unlockedAudio
+    if (typeof Audio !== 'undefined') {
+      if (!sharedAudio) {
+        sharedAudio = new Audio();
+        sharedAudio.preload = 'auto';
+      }
+      if (!sharedAudioUnlocked) {
+        const el = sharedAudio;
+        el.src =
+          'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+        el.volume = 0;
+        void el
         .play()
-        .then(() => unlockedAudio?.pause())
-        .catch(() => undefined);
+          ?.then(() => {
+            sharedAudioUnlocked = true;
+            // Only pause the silent unlock clip; if a real line has
+            // already taken over the element, never interrupt it.
+            if (el.src.startsWith('data:')) el.pause();
+            el.volume = 1;
+          })
+          .catch(() => {
+            el.volume = 1;
+          });
     }
+    }
+    // One shared context, created/resumed in the gesture and kept
+    // (the old code closed a throwaway context, unlocking nothing).
     const AC =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
         .webkitAudioContext;
     if (AC) {
-      const ctx = new AC();
-      void ctx
-        .resume()
-        .then(() => ctx.close())
-        .catch(() => undefined);
+      if (!sharedContext || sharedContext.state === 'closed')
+        sharedContext = new AC();
+      if (sharedContext.state === 'suspended')
+        void sharedContext.resume().catch(() => undefined);
     }
   } catch {
     /* voice is best-effort; captions remain */
   }
+}
+
+/**
+ * Cancel device TTS only when something is actually speaking or
+ * queued, and remember when. Calling cancel() while idle and then
+ * speak() in the same tick is a known Chrome race that silently
+ * drops the new utterance; speakDynamic delays its first utterance
+ * briefly after a real cancel instead of racing it.
+ */
+export function cancelSpeechSynthesisSafely(force = false): boolean {
+  try {
+    if (!('speechSynthesis' in window)) return false;
+    const synth = window.speechSynthesis;
+    // Idle cancel is the race; force is for stopping a known
+    // active utterance (its handle), where cancel must happen
+    // even if the engine's speaking flag lags.
+    if (!force && !synth.speaking && !synth.pending) return false;
+    synth.cancel();
+    lastSpeechCancelAt = Date.now();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Ms to wait before speak() so it cannot race a recent cancel(). */
+export function speechCancelCooldownMs(now: number = Date.now()): number {
+  return Math.max(0, 90 - (now - lastSpeechCancelAt));
 }
 
 /**
@@ -1258,10 +1401,24 @@ export function createSpeechOwner(): SpeechOwner {
  * deduped. clearSpeechDedupe() on choice-clear/logout.
  */
 const INTRO_DEDUPE_MS = 1500;
+let lastSpeechCancelAt = 0;
 let lastIntro: { key: string; at: number; result: unknown } | null = null;
 
 export function clearSpeechDedupe(): void {
   lastIntro = null;
+  lastSpeechCancelAt = 0;
+  // Drop the unlocked element/context too (choice-clear/logout):
+  // the next pick gesture re-unlocks a fresh element.
+  try {
+    sharedAudio?.pause();
+  } catch {
+    /* already stopped */
+  }
+  sharedAudio = null;
+  sharedAudioUnlocked = false;
+  if (sharedContext && sharedContext.state !== 'closed')
+    void sharedContext.close().catch(() => undefined);
+  sharedContext = null;
 }
 
 function dedupeIntro<T>(key: string, start: () => T): T {
@@ -1276,6 +1433,10 @@ function dedupeIntro<T>(key: string, start: () => T): T {
   const result = start();
   lastIntro = { key, at: now, result };
   return result;
+}
+
+function clearIntroDedupeKey(key: string): void {
+  if (lastIntro?.key === key) lastIntro = null;
 }
 
 /**
@@ -1302,18 +1463,40 @@ export function playAudioUrl(
   callbacks: SpeechCallbacks = {},
   options: PlayAudioOptions = {},
 ): SpeechHandle {
-  const audio = options.audioElement ?? new Audio(src);
+  // Prefer the gesture-unlocked shared element (autoplay-safe for
+  // replies that arrive seconds after the tap). A caller-supplied
+  // preloaded element is used only when no shared element exists.
+  const shared = sharedAudio;
+  const audio = shared ?? options.audioElement ?? new Audio(src);
+  const usingShared = audio === shared;
+  // A new line on the shared element supersedes the previous
+  // handle: its timers/stop must never pause or fail the new line.
+  const myGeneration = usingShared ? ++sharedAudioGeneration : 0;
+  const superseded = () =>
+    usingShared && myGeneration !== sharedAudioGeneration;
+  if (usingShared || options.audioElement) {
+    try {
+      audio.pause();
+    } catch {
+      /* not playing yet */
+    }
+    audio.src = src;
+  }
   audio.preload = 'auto';
-  if (options.playbackRate) audio.playbackRate = options.playbackRate;
+  audio.muted = false;
+  audio.volume = 1;
+  audio.playbackRate = options.playbackRate ?? 1;
   if (options.preservePitch !== undefined) {
     (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch =
       options.preservePitch;
   }
   let stopped = false;
   let paused = false;
-  let raf = 0;
-  let ctx: AudioContext | null = null;
+  let started = false;
   let rhythmTimer: number | null = null;
+  let startWatchdog: number | null = null;
+  let lastCurrentTime = 0;
+  let lastAdvanceAt = Date.now();
 
   const reportAudioProgress = () => {
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -1324,23 +1507,27 @@ export function playAudioUrl(
     }
   };
   const cleanup = () => {
-    cancelAnimationFrame(raf);
     if (rhythmTimer !== null) globalThis.clearInterval(rhythmTimer);
+    if (startWatchdog !== null) globalThis.clearTimeout(startWatchdog);
     rhythmTimer = null;
+    startWatchdog = null;
     callbacks.onAmplitude?.(0);
     callbacks.onProgress?.(1);
-    if (ctx) void ctx.close().catch(() => undefined);
-    ctx = null;
   };
   const finish = () => {
-    if (stopped) return;
+    if (stopped || superseded()) return;
     stopped = true;
     cleanup();
     callbacks.onEnd?.();
   };
   const fail = () => {
-    if (stopped) return;
+    if (stopped || superseded()) return;
     stopped = true;
+    try {
+      audio.pause();
+    } catch {
+      /* already stopped */
+    }
     cleanup();
     callbacks.onError?.();
     callbacks.onEnd?.();
@@ -1349,97 +1536,117 @@ export function playAudioUrl(
   audio.onended = finish;
   audio.onerror = fail;
 
-  const rhythm = () => {
+  // Mouth amplitude is rhythm theatre, but it is gated on REAL
+  // playback: it starts only after play() resolves, and it closes
+  // (then fails over) if currentTime stops advancing. The old code
+  // fired onStart + amplitude before play() settled, so the UI
+  // showed "speaking" with a moving mouth over silence.
+  // No AnalyserNode routing: routing the shared element through a
+  // context that later suspends silences it, and a tainted
+  // cross-origin source outputs silence. Audible + honest progress
+  // (currentTime/duration) beats a real-waveform mouth that can
+  // mute the line.
+  const startRhythm = () => {
+    if (rhythmTimer !== null) return;
     const t0 = Date.now();
+    lastCurrentTime = audio.currentTime;
+    lastAdvanceAt = Date.now();
     rhythmTimer = globalThis.setInterval(() => {
+      if (superseded()) {
+        if (rhythmTimer !== null) globalThis.clearInterval(rhythmTimer);
+        rhythmTimer = null;
+        return;
+      }
       if (paused || stopped) return;
-      const t = (Date.now() - t0) / 1000;
-      const env =
-        0.12 +
-        0.74 *
-          Math.pow(
-            Math.abs(Math.sin(t * 6.4)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 2.1))),
-            0.85,
-          );
+      const now = Date.now();
+      if (audio.currentTime > lastCurrentTime + 0.01) {
+        lastCurrentTime = audio.currentTime;
+        lastAdvanceAt = now;
+      } else if (
+        !audio.paused &&
+        // Slow mobile networks buffering audio (readyState < 3) get a
+        // longer grace window before failing over.
+        now - lastAdvanceAt > (audio.readyState < 3 ? 7000 : 4000) &&
+        !(
+          Number.isFinite(audio.duration) &&
+          audio.currentTime >= audio.duration - 0.05
+        )
+      ) {
+        // Playing but frozen (stalled network / silent route):
+        // fail so the caller falls back instead of fake-speaking.
+        fail();
+        return;
+      }
+      const advancing = now - lastAdvanceAt < 600;
+      const t = (now - t0) / 1000;
+      const env = advancing
+        ? 0.04 +
+          0.84 *
+            Math.pow(
+              Math.abs(Math.sin(t * 6.4)) *
+                (0.35 + 0.65 * Math.abs(Math.sin(t * 2.1))),
+              1.1,
+            )
+        : 0;
       callbacks.onAmplitude?.(Math.min(1, env));
       reportAudioProgress();
     }, 60);
   };
-  const startPlayback = () => {
-    if (stopped) return;
+
+  const begin = () => {
+    if (stopped || started) return;
+    started = true;
+    // Same-gesture unlock: if a real line immediately replaced the
+    // silent unlock clip on sharedAudio, its play() success proves
+    // the shared element is unlocked.
+    if (usingShared) sharedAudioUnlocked = true;
+    if (startWatchdog !== null) globalThis.clearTimeout(startWatchdog);
+    startWatchdog = null;
     callbacks.onStart?.();
-    void audio.play()?.catch(fail);
+    reportAudioProgress();
+    startRhythm();
   };
-  // Amplitude from the real waveform when WebAudio is actually
-  // running. A suspended AudioContext (async turn, no fresh user
-  // gesture) would silence an element routed through it, so resume
-  // BEFORE connecting the graph; if it stays suspended, play the
-  // plain element (audible) with a rhythm-driven mouth instead.
-  void (async () => {
-    if (options.analyse === false) {
-      rhythm();
-      startPlayback();
-      return;
-    }
+
+  // If play() neither resolves nor rejects (autoplay limbo /
+  // stalled fetch), fail over instead of showing speaking forever.
+  startWatchdog = globalThis.setTimeout(() => {
+    if (!started) fail();
+  }, 8000);
+
     try {
-      const AC =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AC) throw new Error('no webaudio');
-      ctx = new AC();
-      if (ctx.state === 'suspended') {
-        await Promise.race([
-          ctx.resume(),
-          new Promise((resolve) => globalThis.setTimeout(resolve, 350)),
-        ]);
-      }
-      if (stopped) return;
-      if (!ctx || ctx.state !== 'running') {
-        if (ctx) void ctx.close().catch(() => undefined);
-        ctx = null;
-        rhythm();
-        startPlayback();
-        return;
-      }
-      const source = ctx.createMediaElementSource(audio);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      source.connect(analyser);
-      analyser.connect(ctx.destination);
-      const data = new Uint8Array(analyser.fftSize);
-      const tick = () => {
-        if (stopped) return;
-        if (!paused) {
-          analyser.getByteTimeDomainData(data);
-          let sum = 0;
-          for (const v of data) {
-            const d = (v - 128) / 128;
-            sum += d * d;
-          }
-          const rms = Math.sqrt(sum / data.length);
-          callbacks.onAmplitude?.(Math.min(1, Math.max(0, (rms - 0.015) * 9)));
-          reportAudioProgress();
-        }
-        raf = requestAnimationFrame(tick);
+    const played = audio.play();
+    if (played && typeof played.then === 'function') {
+      void played.then(begin).catch(fail);
+    } else {
+      // Legacy engines with no play() promise: the 'playing' event
+      // is the real start signal.
+      const prev = audio.onplaying;
+      audio.onplaying = (e) => {
+        prev?.call(audio, e);
+        begin();
       };
-      tick();
-      startPlayback();
-    } catch {
-      if (stopped) return;
-      ctx = null;
-      rhythm();
-      startPlayback();
     }
-  })();
+    } catch {
+    fail();
+    }
 
   return {
     stop: () => {
       if (stopped) return;
       stopped = true;
       paused = false;
+      if (superseded()) {
+        cleanup();
+        return;
+      }
+      try {
       audio.pause();
-      audio.removeAttribute('src');
+      } catch {
+        /* already stopped */
+      }
+      // Never strip the shared element's src: it must stay the
+      // unlocked element for the next line (src is swapped then).
+      if (!usingShared) audio.removeAttribute('src');
       cleanup();
     },
     pause: () => {
@@ -1451,6 +1658,7 @@ export function playAudioUrl(
     resume: () => {
       if (stopped || !paused) return;
       paused = false;
+      lastAdvanceAt = Date.now();
       void audio.play()?.catch(fail);
     },
     setVolume: (volume) => {
@@ -1504,6 +1712,7 @@ export function speakDynamic(
   let preloaded: { chunkIdx: number; audio: HTMLAudioElement } | null = null;
   let activeInner: SpeechHandle | null = null;
   let watchdogTimer: number | null = null;
+  let endWatchdogTimer: number | null = null;
   const announcedRoutes = new Set<SpeechRouteId>();
 
   const clearTimers = () => {
@@ -1511,10 +1720,12 @@ export function speakDynamic(
     if (resumeTimer !== null) globalThis.clearInterval(resumeTimer);
     if (pauseTimer !== null) globalThis.clearTimeout(pauseTimer);
     if (watchdogTimer !== null) globalThis.clearTimeout(watchdogTimer);
+    if (endWatchdogTimer !== null) globalThis.clearInterval(endWatchdogTimer);
     mouthTimer = null;
     resumeTimer = null;
     pauseTimer = null;
     watchdogTimer = null;
+    endWatchdogTimer = null;
   };
   const finishAll = (error: boolean) => {
     if (stopped) return;
@@ -1554,7 +1765,7 @@ export function speakDynamic(
         preloaded = null;
       }
       activeStop?.();
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      cancelSpeechSynthesisSafely();
       callbacks.onAmplitude?.(0);
       callbacks.onProgress?.(1);
     },
@@ -1607,6 +1818,8 @@ export function speakDynamic(
     // the online-voice feature itself is enabled.
     allowGoogleTranslate:
       onlineOk && getVoiceProviderConfig().allowGoogleTranslate === true,
+    // On-device synthesis: no online consent, no text leaves.
+    piperSynthesize: getVoiceProviderConfig().piperSynthesize,
   });
 
   const runPlan = (plan: VoiceProviderId[], voice: VoiceLike | null) => {
@@ -1704,6 +1917,7 @@ export function speakDynamic(
         };
         utterance.onboundary = (e) => {
           if (settled || stopped) return;
+          startFired = true; // a boundary proves playback started
           mouth = 0.85;
           if (!Number.isFinite(e?.charIndex) || chunk.length === 0) return;
           const now = Date.now();
@@ -1747,14 +1961,14 @@ export function speakDynamic(
             const now = Date.now();
             const t = (now - t0) / 1000;
             const rhythm =
-              0.12 +
-              0.72 *
+              0.04 +
+              0.84 *
                 Math.pow(
                   Math.abs(Math.sin(t * 6.2)) *
-                    (0.45 + 0.55 * Math.abs(Math.sin(t * 2.3))),
-                  0.8,
+                    (0.35 + 0.65 * Math.abs(Math.sin(t * 2.3))),
+                  1.05,
                 );
-            mouth = Math.max(mouth * 0.55, rhythm);
+            mouth = Math.max(mouth * 0.45, rhythm);
             callbacks.onAmplitude?.(mouth);
             if (anchorAt !== null && chunk.length > 0) {
               emitFraction(
@@ -1781,20 +1995,45 @@ export function speakDynamic(
           }
           chunkDone();
         };
-        utterance.onerror = (e) => {
+        utterance.onerror = () => {
           if (settled) return;
           settled = true;
           clearTimers();
           if (stopped) return;
-          const kind = (e as SpeechSynthesisErrorEvent).error;
-          if (kind === 'interrupted' || kind === 'canceled') return;
+          // 'canceled'/'interrupted' used to return silently: if
+          // the NEW utterance was the one Chrome dropped after a
+          // cancel(), the queue wedged in "speaking" with no sound
+          // and no fallback. Advance to the next route instead.
+          // (Our own stop() sets stopped first, so barge-in/mute
+          // never resurrects speech through this path.)
           nextProviderOrFail();
         };
-        activeStop = () => synth.cancel();
+        // Force only once this utterance really started (engine
+        // speaking flag can lag); an idle cancel is the race itself.
+        activeStop = () => cancelSpeechSynthesisSafely(startFired);
         activeInner = null; // device TTS cannot duck
         // Disclosure before the text is handed to an online voice.
         announceRoute(route);
-        synth.speak(utterance);
+        // Never speak in the same tick as a cancel(): Chrome drops
+        // that utterance silently. Wait out the cooldown instead.
+        const speakNow = () => {
+          if (settled || stopped) return;
+          try {
+            synth.resume?.();
+            synth.speak(utterance);
+          } catch {
+            if (settled || stopped) return;
+            settled = true;
+            clearTimers();
+            nextProviderOrFail();
+          }
+        };
+        const cooldown = speechCancelCooldownMs();
+        if (cooldown > 0) {
+          globalThis.setTimeout(speakNow, cooldown);
+        } else {
+          speakNow();
+        }
         // Watchdog: some engines silently never start (or never
         // end) an utterance, which used to wedge "speaking" with
         // no sound and no fallback. Fall to the next route.
@@ -1803,31 +2042,46 @@ export function speakDynamic(
             if (settled || stopped) return;
             settled = true;
             clearTimers();
-            synth.cancel();
+            cancelSpeechSynthesisSafely();
             nextProviderOrFail();
           },
-          startFired ? 0 : 3000,
+          startFired ? 0 : 3000 + cooldown,
         );
         // Re-arm as an end watchdog once started (generous: a
-        // 180-char chunk at panic pace is well under this).
-        const endWatchdog = globalThis.setInterval(() => {
-          if (settled || stopped) {
-            globalThis.clearInterval(endWatchdog);
-            return;
-          }
-          if (!startFired) return;
-          globalThis.clearInterval(endWatchdog);
+        // 180-char chunk at panic pace is well under this). Pause
+        // defers expiry so pausing a line never cancels it.
+        const armEndWatchdog = () => {
+          if (settled || stopped) return;
           if (watchdogTimer !== null) globalThis.clearTimeout(watchdogTimer);
           watchdogTimer = globalThis.setTimeout(
             () => {
               if (settled || stopped) return;
+              if (paused) {
+                armEndWatchdog();
+                return;
+              }
               settled = true;
               clearTimers();
-              synth.cancel();
+              cancelSpeechSynthesisSafely(true);
               nextProviderOrFail();
             },
             8000 + chunk.length * 250,
           );
+        };
+        endWatchdogTimer = globalThis.setInterval(() => {
+          if (settled || stopped) {
+            if (endWatchdogTimer !== null) {
+              globalThis.clearInterval(endWatchdogTimer);
+              endWatchdogTimer = null;
+            }
+            return;
+          }
+          if (!startFired) return;
+          if (endWatchdogTimer !== null) {
+            globalThis.clearInterval(endWatchdogTimer);
+            endWatchdogTimer = null;
+          }
+          armEndWatchdog();
         }, 500);
         return;
       }
@@ -1839,12 +2093,16 @@ export function speakDynamic(
         // Reuse the element preloaded during the previous chunk
         // (its text was already sent once; never send it twice).
         const reuse =
-          preloaded && preloaded.chunkIdx === chunkIdx
+          !sharedAudio && preloaded && preloaded.chunkIdx === chunkIdx
             ? preloaded.audio
             : undefined;
         preloaded = null;
-        // Preload the next chunk while this one plays (latency).
-        if (chunkIdx + 1 < chunks.length) {
+        // Preload the next chunk while this one plays (latency) —
+        // only when there is no gesture-unlocked shared element:
+        // a fresh preload element is exactly what autoplay policy
+        // rejects on the next chunk, so with a shared element the
+        // next chunk loads on it directly instead.
+        if (!sharedAudio && chunkIdx + 1 < chunks.length) {
           const next = new Audio(
             googleTranslateTtsUrl(chunks[chunkIdx + 1], lang),
           );
@@ -1884,6 +2142,54 @@ export function speakDynamic(
         );
         activeInner = inner;
         activeStop = () => inner.stop();
+        return;
+      }
+
+      if (provider === 'piper-local') {
+        const synthesize = providerConfig.piperSynthesize;
+        if (!synthesize) {
+          nextProviderOrFail();
+          return;
+        }
+        announceRoute('piper-local'); // on-device, disclosed as local
+        let piperStopped = false;
+        activeStop = () => {
+          piperStopped = true;
+        };
+        void (async () => {
+          try {
+            const out = await synthesize(chunk, companion, lang);
+            if (stopped || piperStopped) return;
+            const objectUrl =
+              typeof out === 'string' ? out : URL.createObjectURL(out);
+            let chunkFailed = false;
+            const inner = playAudioUrl(
+              objectUrl,
+              {
+                onAmplitude: callbacks.onAmplitude,
+                onProgress: (p) =>
+                  callbacks.onProgress?.(
+                    Math.min(1, progressBase + progressSpan * p),
+                  ),
+                onStart: () => markStarted('piper-local'),
+                onEnd: () => {
+                  if (typeof out !== 'string') URL.revokeObjectURL(objectUrl);
+                  if (!chunkFailed) chunkDone();
+                },
+                onError: () => {
+                  chunkFailed = true;
+                  if (typeof out !== 'string') URL.revokeObjectURL(objectUrl);
+                  if (!stopped) nextProviderOrFail();
+                },
+              },
+              { analyse: false },
+            );
+            activeInner = inner;
+            activeStop = () => inner.stop();
+          } catch {
+            if (!stopped) nextProviderOrFail();
+          }
+        })();
         return;
       }
 
@@ -1975,7 +2281,9 @@ export function speakDynamic(
     );
     const plan = planDynamicRoute({
       lang,
+      companion,
       hasDeviceVoice: voice !== null,
+      deviceVoiceQuality: assessDeviceVoiceQuality(voice, companion, lang),
       online,
       pace,
       lowData: opts.lowData,
@@ -1999,7 +2307,9 @@ export function speakDynamic(
     });
     const plan = planDynamicRoute({
       lang,
+      companion,
       hasDeviceVoice: voice !== null,
+      deviceVoiceQuality: assessDeviceVoiceQuality(voice, companion, lang),
       online,
       pace,
       lowData: opts.lowData,
@@ -2017,6 +2327,7 @@ export function speakDynamic(
     handle,
     plan: planDynamicRoute({
       lang,
+      companion,
       hasDeviceVoice: false,
       online,
       pace,
@@ -2156,18 +2467,76 @@ export function playFixedLine(
   lang: CompanionLang,
   kind: FixedLineKind,
   callbacks: SpeechCallbacks = {},
+  opts: { allowOnlineVoice?: boolean } = {},
 ): SpeechHandle {
+  const dedupeKey = `fixed:greeting:${companion}:${lang}`;
   const start = (): SpeechHandle => {
+    let stopped = false;
+    let fellBack = false;
+    let active: SpeechHandle | null = null;
     callbacks.onRoute?.('scripted-mp3');
-    return playAudioUrl(COMPANIONS[companion].fixedAudio[lang][kind], {
-      ...callbacks,
+    active = playAudioUrl(COMPANIONS[companion].fixedAudio[lang][kind], {
+      onAmplitude: callbacks.onAmplitude,
+      onProgress: callbacks.onProgress,
+      onStart: callbacks.onStart,
+      // playAudioUrl reports onError then onEnd; once the TTS
+      // fallback owns the line, its onEnd is the one that counts.
+      onEnd: () => {
+        if (!fellBack) callbacks.onEnd?.();
+      },
+      onError: () => {
+        if (stopped) return;
+        if (kind === 'greeting') clearIntroDedupeKey(dedupeKey);
+        // The greeting/crisis line must never depend on one MP3
+        // fetch or one autoplay decision: speak the exact fixed
+        // words with the device voice (crisis/panic pace, online
+        // routes off — crisis text never leaves the device; the
+        // greeting may use a consented online route, still never
+        // Google for Joy via planDynamicRoute).
+        fellBack = true;
+        const pace: SpeechPace =
+          kind === 'greeting'
+            ? 'greeting'
+            : kind === 'panic-guide'
+              ? 'panic-guide'
+              : 'crisis';
+        const fallback = speakDynamic(
+          fixedLineText(kind, lang, companion),
+          companion,
+          lang,
+          callbacks,
+          pace,
+          {
+            allowOnlineVoice:
+              kind === 'greeting' && opts.allowOnlineVoice === true,
+          },
+        );
+        active = fallback.handle;
+        if (fallback.outcome !== 'speaking') {
+          if (
+            fallback.outcome === 'no-bangla-voice' ||
+            fallback.outcome === 'no-tts'
+          )
+            callbacks.onNoVoice?.(fallback.outcome);
+          else callbacks.onError?.();
+          callbacks.onEnd?.();
+        }
+      },
     });
+    return {
+      stop: () => {
+        stopped = true;
+        if (kind === 'greeting') clearIntroDedupeKey(dedupeKey);
+        active?.stop();
+      },
+      pause: () => active?.pause?.(),
+      resume: () => active?.resume?.(),
+      setVolume: (volume) => active?.setVolume?.(volume),
+    };
   };
   // Greeting dedupe only: a double pick/effect must not speak
   // two intros. Crisis/panic-guide always play when asked.
-  return kind === 'greeting'
-    ? dedupeIntro(`fixed:greeting:${companion}:${lang}`, start)
-    : start();
+  return kind === 'greeting' ? dedupeIntro(dedupeKey, start) : start();
 }
 
 /** Lazy classification of the fixed-audio pack (reporting only). */
@@ -2315,6 +2684,9 @@ export function playScriptLine(
   callbacks: SpeechCallbacks = {},
   opts: { lowData?: boolean; allowOnlineVoice?: boolean } = {},
 ): { outcome: ScriptSpeechOutcome; handle: SpeechHandle } {
+  const audioId = line.audioId ?? '';
+  const isIntro = audioId.startsWith('switch_') || audioId.startsWith('greet_');
+  const dedupeKey = `script:${audioId}:${companion}:${lang}`;
   const start = (): { outcome: ScriptSpeechOutcome; handle: SpeechHandle } => {
     const url = opts.lowData ? null : lineAudioUrl(companion, lang, line);
     const pace: SpeechPace =
@@ -2351,6 +2723,7 @@ export function playScriptLine(
       },
       onError: () => {
         if (stopped) return;
+        if (isIntro) clearIntroDedupeKey(dedupeKey);
         fellBack = true;
         const fallback = speakDynamic(
           lineText(line, lang, companion),
@@ -2377,8 +2750,11 @@ export function playScriptLine(
       handle: {
         stop: () => {
           stopped = true;
+          if (isIntro) clearIntroDedupeKey(dedupeKey);
           active?.stop();
         },
+        pause: () => active?.pause?.(),
+        resume: () => active?.resume?.(),
         setVolume: (volume) => active?.setVolume?.(volume),
       },
     };
@@ -2386,9 +2762,7 @@ export function playScriptLine(
   // Duplicate switch/greeting speech is dropped at the engine:
   // same intro line + companion + language within 1.5s returns
   // the already-playing handle. Crisis/medical never dedupe.
-  const audioId = line.audioId ?? '';
-  const isIntro = audioId.startsWith('switch_') || audioId.startsWith('greet_');
   return isIntro && line.category !== 'crisis' && line.category !== 'medical'
-    ? dedupeIntro(`script:${audioId}:${companion}:${lang}`, start)
+    ? dedupeIntro(dedupeKey, start)
     : start();
 }

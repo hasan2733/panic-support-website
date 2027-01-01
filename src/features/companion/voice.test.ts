@@ -667,13 +667,17 @@ describe('speakDynamic routing in a browser-like stub', () => {
   const stubBrowser = (
     voices: { name: string; lang: string; localService?: boolean }[],
   ) => {
+    clearSpeechDedupe();
     configureVoiceProviders({ allowGoogleTranslate: true });
     const utterances: { text: string }[] = [];
     voices = voices.map((v) => ({ localService: true, ...v }));
     vi.stubGlobal('Audio', FakeAudio);
     vi.stubGlobal('speechSynthesis', {
       getVoices: () => voices,
-      speak: (u: { text: string }) => utterances.push(u),
+      speak: (u: { text: string }) => {
+        utterances.push(u);
+        (window.speechSynthesis as { speaking?: boolean }).speaking = true;
+      },
       cancel: vi.fn(),
       resume: vi.fn(),
       paused: false,
@@ -751,7 +755,10 @@ describe('speakDynamic routing in a browser-like stub', () => {
       const onNoVoice = vi.fn();
       const onError = vi.fn();
       speakDynamic('আমি পাশে আছি।', 'joy', 'bn', { onNoVoice, onError });
-      await vi.waitFor(() => expect(onNoVoice).toHaveBeenCalledWith('no-bangla-voice'), { timeout: 2000 });
+      await vi.waitFor(
+        () => expect(onNoVoice).toHaveBeenCalledWith('no-bangla-voice'),
+        { timeout: 2000 },
+      );
       expect(onError).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -791,13 +798,20 @@ describe('speakDynamic routing in a browser-like stub', () => {
     try {
       const onError = vi.fn();
       const onEnd = vi.fn();
-      speakDynamic('আমি পাশে আছি।', 'joy', 'bn', { onError, onEnd }, 'normal', {
+      speakDynamic(
+        'আমি পাশে আছি।',
+        'joya',
+        'bn',
+        { onError, onEnd },
+        'normal',
+        {
         allowOnlineVoice: true,
-      });
+        },
+      );
       await vi.waitFor(() => expect(FakeAudio.instances.length).toBe(1));
-      // Joy over the single Google voice: native speed, never
-      // time-stretched (stretch smears consonants) or
-      // pitch-lowered; pace comes from chunk pauses.
+      // Google route: native speed, never time-stretched
+      // (stretch smears consonants) or pitch-lowered; pace comes
+      // from chunk pauses. (Joy never uses this female voice.)
       expect(FakeAudio.instances[0].playbackRate).toBe(1);
       expect(FakeAudio.instances[0].preservesPitch).toBe(true);
       FakeAudio.instances[0].onerror?.();
@@ -917,6 +931,7 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
       speak: (u: { text: string }) => {
         order?.push('speak');
         utterances.push(u);
+        (window.speechSynthesis as { speaking?: boolean }).speaking = true;
       },
       cancel: vi.fn(),
       resume: vi.fn(),
@@ -1365,7 +1380,7 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
       onAmplitude: (a) => amps.push(a),
     });
     expect(utterances).toHaveLength(1);
-    utterances[0].onstart?.();
+    (utterances[0] as { onstart?: () => void }).onstart?.();
     vi.advanceTimersByTime(500);
     // ~12 chars/sec at normal pace over a 21-char chunk.
     expect(progress.length).toBeGreaterThan(1);
@@ -1502,7 +1517,7 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
       onEnd,
     });
     expect(utterances).toHaveLength(1);
-    utterances[0].onstart?.();
+    (utterances[0] as { onstart?: () => void }).onstart?.();
     vi.advanceTimersByTime(800);
     expect(progress[progress.length - 1]).toBeGreaterThan(0);
     expect(progress[progress.length - 1]).toBeLessThan(0.5);
@@ -1548,7 +1563,7 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
       onProgress: (p) => progress.push(p),
     });
     expect(utterances).toHaveLength(1);
-    utterances[0].onstart?.();
+    (utterances[0] as { onstart?: () => void }).onstart?.();
     vi.advanceTimersByTime(1000);
     expect(progress[progress.length - 1]).toBeGreaterThan(0.15);
     expect(progress[progress.length - 1]).toBeLessThan(0.5);
@@ -1574,5 +1589,418 @@ describe('voice auto-on, live mic, dedupe, disclosure (2026-12-29)', () => {
     vi.advanceTimersByTime(2001); // 3s start watchdog
     expect(FakeAudio2.instances.length).toBeGreaterThan(0);
     expect(FakeAudio2.instances[0].src).toContain('tl=en');
+  });
+});
+
+import {
+  assessDeviceVoiceQuality,
+  cancelSpeechSynthesisSafely,
+  playAudioUrl,
+  sharedAudioElement,
+  unlockVoice,
+  voiceUnlocked,
+} from './voice';
+
+describe('Zone A voice production fix (2027-01-01)', () => {
+  class FakeAudio3 {
+    static instances: FakeAudio3[] = [];
+    static playImpl: () => Promise<void> = () => Promise.resolve();
+    preload = '';
+    playbackRate = 1;
+    preservesPitch = true;
+    volume = 1;
+    duration = 4;
+    currentTime = 0;
+    paused = true;
+    src = '';
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onplaying: (() => void) | null = null;
+    constructor(src = '') {
+      this.src = src;
+      FakeAudio3.instances.push(this);
+    }
+    play() {
+      this.paused = false;
+      return FakeAudio3.playImpl();
+    }
+    pause() {
+      this.paused = true;
+    }
+    removeAttribute() {
+      this.src = '';
+    }
+  }
+
+  const stubZoneA = (
+    voices: { name: string; lang: string; localService?: boolean }[],
+  ) => {
+    FakeAudio3.instances = [];
+    FakeAudio3.playImpl = () => Promise.resolve();
+    clearSpeechDedupe();
+    configureVoiceProviders({
+      allowGoogleTranslate: true,
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+      piperSynthesize: null,
+    });
+    const utterances: Record<string, unknown>[] = [];
+    vi.stubGlobal('Audio', FakeAudio3);
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => voices,
+      speak: (u: Record<string, unknown>) => {
+        utterances.push(u);
+        (window.speechSynthesis as { speaking?: boolean }).speaking = true;
+      },
+      cancel: vi.fn(),
+      resume: vi.fn(),
+      speaking: false,
+      pending: false,
+      paused: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        rate = 1;
+        pitch = 1;
+        lang = '';
+        voice: unknown = null;
+        onstart: unknown = null;
+        onend: unknown = null;
+        onerror: unknown = null;
+        onboundary: unknown = null;
+        constructor(public text: string) {}
+      },
+    );
+    return utterances;
+  };
+
+  afterEach(() => {
+    configureVoiceProviders({
+      allowGoogleTranslate: false,
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+      piperSynthesize: null,
+    });
+    clearSpeechDedupe();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('plan: Google never for Joy (BN or EN), never crisis; Piper only when installed', () => {
+    const config = {
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+      allowGoogleTranslate: true,
+    };
+    for (const lang of ['bn', 'en'] as const) {
+      expect(
+        planDynamicRoute({
+          lang,
+          companion: 'joy',
+          hasDeviceVoice: false,
+          config,
+        }),
+      ).toEqual(['none']);
+      expect(
+        planDynamicRoute({
+          lang,
+          companion: 'joya',
+          hasDeviceVoice: false,
+          config,
+        }),
+      ).toEqual(['google-translate']);
+    }
+    const piperConfig = {
+      ...config,
+      piperSynthesize: async (...args: unknown[]) => {
+        void args;
+        return new Blob(['x'], { type: 'audio/wav' });
+      },
+    };
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        companion: 'joy',
+        hasDeviceVoice: false,
+        config: piperConfig,
+      }),
+    ).toEqual(['piper-local']);
+    // Crisis: on-device Piper allowed, Google/proxies never.
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        companion: 'joya',
+        hasDeviceVoice: false,
+        pace: 'crisis',
+        config: piperConfig,
+      }),
+    ).toEqual(['piper-local']);
+  });
+
+  it('quality gate: poor device voice demoted behind Google/Piper, good voice first', () => {
+    const poorBn = { name: 'Bengali', lang: 'bn-BD', localService: true };
+    expect(assessDeviceVoiceQuality(poorBn, 'joya', 'bn')).toBe('poor');
+    expect(
+      assessDeviceVoiceQuality(
+        {
+          name: 'Microsoft Nabanita Online (Natural)',
+          lang: 'bn-BD',
+          localService: false,
+        },
+        'joya',
+        'bn',
+      ),
+    ).toBe('approved');
+    expect(
+      assessDeviceVoiceQuality(
+        { name: 'Microsoft David Desktop', lang: 'en-US', localService: true },
+        'joya',
+        'en',
+      ),
+    ).toBe('poor'); // wrong gender for Joya
+    const config = {
+      edgeProxyUrl: null,
+      azureProxyUrl: null,
+      allowGoogleTranslate: true,
+    };
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        companion: 'joya',
+        hasDeviceVoice: true,
+        deviceVoiceQuality: 'poor',
+        config,
+      }),
+    ).toEqual(['google-translate', 'device']);
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        companion: 'joya',
+        hasDeviceVoice: true,
+        deviceVoiceQuality: 'good',
+        config,
+      }),
+    ).toEqual(['device', 'google-translate']);
+    // Joy + poor BN device voice: device stays (no Google), caption fallback after.
+    expect(
+      planDynamicRoute({
+        lang: 'bn',
+        companion: 'joy',
+        hasDeviceVoice: true,
+        deviceVoiceQuality: 'poor',
+        config,
+      }),
+    ).toEqual(['device']);
+  });
+
+  it('Joy BN dynamic with no device voice is caption-only, never Google audio', () => {
+    stubZoneA([
+      { name: 'Google US English', lang: 'en-US', localService: true },
+    ]);
+    const { outcome, plan } = speakDynamic(
+      'আমি আপনার পাশে আছি।',
+      'joy',
+      'bn',
+      {},
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    expect(outcome).toBe('no-bangla-voice');
+    expect(plan).toEqual(['none']);
+    expect(FakeAudio3.instances).toHaveLength(0);
+  });
+
+  it('onStart fires only after play() resolves; rejection is error, never speaking', async () => {
+    stubZoneA([]);
+    let resolvePlay!: () => void;
+    FakeAudio3.playImpl = () =>
+      new Promise<void>((resolve) => {
+        resolvePlay = resolve;
+      });
+    const onStart = vi.fn();
+    const onError = vi.fn();
+    const amps: number[] = [];
+    playAudioUrl('/companion/audio/joya/en/greeting.mp3', {
+      onStart,
+      onError,
+      onAmplitude: (a) => amps.push(a),
+    });
+    await Promise.resolve();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(amps.filter((a) => a > 0)).toHaveLength(0);
+    resolvePlay();
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(onError).not.toHaveBeenCalled();
+
+    FakeAudio3.playImpl = () => Promise.reject(new Error('autoplay'));
+    const onStart2 = vi.fn();
+    const onError2 = vi.fn();
+    playAudioUrl('/companion/audio/joy/en/greeting.mp3', {
+      onStart: onStart2,
+      onError: onError2,
+    });
+    await vi.waitFor(() => expect(onError2).toHaveBeenCalledTimes(1));
+    expect(onStart2).not.toHaveBeenCalled();
+  });
+
+  it('fixed crisis MP3 failure falls back to device TTS of the exact words', async () => {
+    const utterances = stubZoneA([
+      {
+        name: 'Microsoft Andrew Online (Natural)',
+        lang: 'en-US',
+        localService: true,
+      },
+    ]);
+    const onError = vi.fn();
+    const onEnd = vi.fn();
+    playFixedLine('joy', 'en', 'crisis', { onError, onEnd });
+    expect(FakeAudio3.instances).toHaveLength(1);
+    FakeAudio3.instances[0].onerror?.();
+    expect(utterances).toHaveLength(1);
+    expect(String(utterances[0].text)).toContain('nine nine nine');
+    expect(onError).not.toHaveBeenCalled();
+    // Drive every chunk; onEnd fires exactly once at the end.
+    for (let i = 0; i < 6 && onEnd.mock.calls.length === 0; i += 1) {
+      (utterances[i].onend as () => void)?.();
+      if (onEnd.mock.calls.length === 0)
+        await vi.waitFor(() =>
+          expect(utterances.length).toBeGreaterThan(i + 1),
+        );
+    }
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('canceled device utterance advances to the next route instead of wedging', async () => {
+    const utterances = stubZoneA([
+      {
+        name: 'Microsoft Aria Online (Natural)',
+        lang: 'en-US',
+        localService: true,
+      },
+    ]);
+    speakDynamic('I am here with you.', 'joya', 'en', {}, 'normal', {
+      allowOnlineVoice: true,
+    });
+    expect(utterances).toHaveLength(1);
+    (utterances[0].onerror as (e: { error: string }) => void)?.({
+      error: 'canceled',
+    });
+    await vi.waitFor(() => expect(FakeAudio3.instances.length).toBe(1));
+    expect(FakeAudio3.instances[0].src).toContain('tl=en');
+  });
+
+  it('speak after a cancel waits out the cooldown (Chrome cancel/speak race)', () => {
+    vi.useFakeTimers();
+    const utterances = stubZoneA([
+      {
+        name: 'Microsoft Aria Online (Natural)',
+        lang: 'en-US',
+        localService: true,
+      },
+    ]);
+    // Idle cancel is a no-op and records nothing.
+    expect(cancelSpeechSynthesisSafely()).toBe(false);
+    // Stopping a known utterance force-cancels and starts cooldown.
+    expect(cancelSpeechSynthesisSafely(true)).toBe(true);
+    speakDynamic('I am here with you.', 'joya', 'en');
+    expect(utterances).toHaveLength(0);
+    vi.advanceTimersByTime(95);
+    expect(utterances).toHaveLength(1);
+  });
+
+  it('Piper-local route speaks on-device when a synthesiser is installed', async () => {
+    stubZoneA([
+      { name: 'Google US English', lang: 'en-US', localService: true },
+    ]);
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: () => 'blob:piper',
+      revokeObjectURL: vi.fn(),
+    });
+    const synthesize = vi.fn(
+      async (...args: unknown[]) => {
+        void args;
+        return new Blob(['x'], { type: 'audio/wav' });
+      },
+    );
+    configureVoiceProviders({ piperSynthesize: synthesize });
+    const routes: string[] = [];
+    const { outcome, plan } = speakDynamic(
+      'আমি আপনার পাশে আছি।',
+      'joy',
+      'bn',
+      { onRoute: (r) => routes.push(r) },
+      'normal',
+      { allowOnlineVoice: true },
+    );
+    expect(outcome).toBe('speaking');
+    expect(plan).toEqual(['piper-local']);
+    await vi.waitFor(() => expect(synthesize).toHaveBeenCalled());
+    expect(synthesize.mock.calls[0][1]).toBe('joy');
+    expect(routes).toContain('piper-local');
+    expect(FakeAudio3.instances[0].src).toBe('blob:piper');
+  });
+
+  it('unlockVoice creates the shared element and lines reuse it (src swapped)', async () => {
+    stubZoneA([]);
+    unlockVoice();
+    const shared = sharedAudioElement();
+    expect(shared).not.toBeNull();
+    await Promise.resolve();
+    const before = FakeAudio3.instances.length;
+    playAudioUrl('/companion/audio/joy/bn/greeting.mp3');
+    // No new element: the gesture-unlocked one plays the line.
+    expect(FakeAudio3.instances.length).toBe(before);
+    expect((shared as unknown as FakeAudio3).src).toContain('joy/bn/greeting');
+    playAudioUrl('/companion/audio/joya/bn/greeting.mp3');
+    expect(FakeAudio3.instances.length).toBe(before);
+    expect((shared as unknown as FakeAudio3).src).toContain('joya/bn/greeting');
+  });
+
+  it('same-gesture real playback marks sharedAudioUnlocked true when unlock clip is superseded', async () => {
+    stubZoneA([]);
+    let resolveReal!: () => void;
+    let calls = 0;
+    FakeAudio3.playImpl = () => {
+      calls += 1;
+      if (calls === 1) return Promise.reject(new Error('aborted by src swap'));
+      return new Promise<void>((resolve) => {
+        resolveReal = resolve;
+      });
+    };
+    unlockVoice();
+    playAudioUrl('/companion/audio/joya/bn/greeting.mp3');
+    expect(voiceUnlocked()).toBe(false);
+    resolveReal();
+    await vi.waitFor(() => expect(voiceUnlocked()).toBe(true));
+  });
+
+  it('stopping or failing a greeting clears intro dedupe so immediate retry plays', async () => {
+    stubZoneA([]);
+    const plays = vi.fn(() => Promise.resolve());
+    FakeAudio3.playImpl = plays;
+    const h1 = playFixedLine('joya', 'en', 'greeting');
+    const callsAfter1 = plays.mock.calls.length;
+    h1.stop();
+    playFixedLine('joya', 'en', 'greeting');
+    expect(plays.mock.calls.length).toBe(callsAfter1 + 1);
+  });
+
+  it('pausing device TTS defers endWatchdog instead of canceling the utterance', () => {
+    vi.useFakeTimers();
+    const utterances = stubZoneA([
+      { name: 'Zira', lang: 'en-US', localService: true },
+    ]);
+    const { handle } = speakDynamic('Breathe in slowly.', 'joya', 'en');
+    expect(utterances).toHaveLength(1);
+    (utterances[0] as { onstart?: () => void }).onstart?.();
+    vi.advanceTimersByTime(600); // arm endWatchdog
+    handle.pause?.();
+    vi.advanceTimersByTime(20_000); // well past normal end watchdog
+    // Still paused, never forcibly canceled by watchdog.
+    expect(window.speechSynthesis.cancel).not.toHaveBeenCalled();
   });
 });

@@ -757,6 +757,9 @@ describe('parallel stores + robustness (area 7 audit)', () => {
       // (lib/copingFeedback.ts), removed by clearLocalData on
       // wipe/logout; the counts themselves live in copingFeedback.
       psw_adaptive_feedback: 'legacy migration-read only',
+      // IndexedDB database (not a localStorage key), account-scoped
+      // and cleared on delete-all via clearMemoryCaches(..., 'wipe').
+      psw_prescriptions_v1: 'indexeddb prescription vault',
     };
     const unregistered = new Set<string>();
     for (const [path, text] of Object.entries(sources)) {

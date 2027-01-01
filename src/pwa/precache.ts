@@ -68,7 +68,9 @@ export function selectPrecacheAssets(
 ): string[] {
   const entries = Object.values(bundle);
   const isPanic = (e: BundleEntryLike) =>
-    (e.facadeModuleId ?? '').replace(/\\/g, '/').endsWith('/src/components/PanicMode.tsx') ||
+    (e.facadeModuleId ?? '')
+      .replace(/\\/g, '/')
+      .endsWith('/src/components/PanicMode.tsx') ||
     (e.moduleIds ?? []).some((id) =>
       id.replace(/\\/g, '/').endsWith('/src/components/PanicMode.tsx'),
     ) ||
@@ -79,21 +81,24 @@ export function selectPrecacheAssets(
   const isPanicChild = (e: BundleEntryLike) =>
     /\/src\/components\/(AdaptivePanic|PanicCopingCapture)\.tsx$/.test(
       (e.facadeModuleId ?? '').replace(/\\/g, '/'),
-    ) ||
-    /(^|\/)(AdaptivePanic|PanicCopingCapture)-[^/]+\.js$/.test(e.fileName);
+    ) || /(^|\/)(AdaptivePanic|PanicCopingCapture)-[^/]+\.js$/.test(e.fileName);
   // Companion guard: never seed or traverse into the lazy companion
   // chunk, even if a future static import from the entry/PanicMode
   // would otherwise pull it (and its avatar/voice weight) into the
   // offline shell. Entry points navigate via callback props only.
   const isCompanion = (e: BundleEntryLike) =>
-    (e.facadeModuleId ?? '').replace(/\\/g, '/').includes('/src/features/companion/') ||
+    (e.facadeModuleId ?? '')
+      .replace(/\\/g, '/')
+      .includes('/src/features/companion/') ||
     (e.moduleIds ?? []).some((id) =>
       id.replace(/\\/g, '/').includes('/src/features/companion/'),
     ) ||
     /(^|\/)[Cc]ompanion[^/]*\.(js|css)$/.test(e.fileName) ||
     /(^|\/)companion\//.test(e.fileName);
   const isCommunity = (e: BundleEntryLike) =>
-    (e.facadeModuleId ?? '').replace(/\\/g, '/').includes('/src/features/community/') ||
+    (e.facadeModuleId ?? '')
+      .replace(/\\/g, '/')
+      .includes('/src/features/community/') ||
     (e.moduleIds ?? []).some((id) =>
       id.replace(/\\/g, '/').includes('/src/features/community/'),
     ) ||
@@ -133,7 +138,9 @@ export function selectPrecacheAssets(
     const mergedCommunity = (seed.moduleIds ?? []).some((id) =>
       id.replace(/\\/g, '/').includes('/src/features/community/'),
     );
-    const importedCommunity = (seed.imports ?? []).some((f) => communityFiles.has(f));
+    const importedCommunity = (seed.imports ?? []).some((f) =>
+      communityFiles.has(f),
+    );
     if (mergedCommunity || importedCommunity) {
       throw new Error(
         `PWA precache: shell chunk ${seed.fileName} statically pulls in community code; keep community lazy`,
@@ -144,7 +151,8 @@ export function selectPrecacheAssets(
   const queue = [...seeds];
   while (queue.length) {
     const entry = queue.pop()!;
-    if (picked.has(entry.fileName) || isCompanion(entry) || isCommunity(entry)) continue;
+    if (picked.has(entry.fileName) || isCompanion(entry) || isCommunity(entry))
+      continue;
     picked.add(entry.fileName);
     for (const dep of entry.imports ?? []) {
       const depEntry = bundle[dep];
@@ -169,7 +177,9 @@ export function selectPrecacheAssets(
       picked.add(e.fileName);
     }
   }
-  return [...new Set([...PUBLIC_SHELL, ...[...picked].map((f) => `/${f}`)])].sort();
+  return [
+    ...new Set([...PUBLIC_SHELL, ...[...picked].map((f) => `/${f}`)]),
+  ].sort();
 }
 
 export function precacheVersion(assets: string[]): string {
@@ -224,7 +234,7 @@ export function buildServiceWorkerSource(assets: string[]): string {
     // in its own cache so a shell update never evicts it (activate only",
     // deletes psw-shell-*). Bounded FIFO so it cannot grow without limit.",
     "const AUDIO_CACHE = 'psw-audio-v1';",
-    "const AUDIO_CACHE_LIMIT = 80;",
+    'const AUDIO_CACHE_LIMIT = 80;',
     // Learn offline packs (#486): populated ONLY by the explicit
     // per-book download in Learn. Served cache-first before the
     // runtime audio cache so a downloaded book plays in airplane
@@ -244,7 +254,7 @@ export function buildServiceWorkerSource(assets: string[]): string {
     // it, so merely opening the companion caches nothing. Purged
     // on delete-all/logout/rollback (dataStores.clearLocalData).
     "const COMPANION_CACHE = 'psw-companion-v1';",
-    "const NAVIGATION_TIMEOUT_MS = 3500;",
+    'const NAVIGATION_TIMEOUT_MS = 3500;',
     "const CRISIS_PATH = '/crisis.html';",
     `const CRISIS_FALLBACK_HTML = ${JSON.stringify(CRISIS_FALLBACK_HTML)};`,
     `const OFFLINE_FALLBACK_HTML = ${JSON.stringify(OFFLINE_FALLBACK_HTML)};`,
@@ -258,9 +268,9 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '    if (!response || !response.ok) return false;',
     '    try {',
     '      const text = await response.clone().text();',
-    "      return text.includes('href=\"tel:999\"') &&",
+    '      return text.includes(\'href="tel:999"\') &&',
     "        (text.includes('data-standalone-crisis') ||",
-    "          text.includes('href=\"tel:09612119911\"'));",
+    '          text.includes(\'href="tel:09612119911"\'));',
     '    } catch { return false; }',
     '  }',
     '  // Range serving for cached companion media (#559): answer a',
@@ -273,8 +283,8 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  async function rangeResponse(cached, range) {',
     '    const buffer = await cached.clone().arrayBuffer();',
     '    const size = buffer.byteLength;',
-    "    const match = /^bytes=(\\d*)-(\\d*)$/.exec(String(range).trim());",
-    '    if (!match || (match[1] === \'\' && match[2] === \'\')) return cached;',
+    '    const match = /^bytes=(\\d*)-(\\d*)$/.exec(String(range).trim());',
+    "    if (!match || (match[1] === '' && match[2] === '')) return cached;",
     '    let start;',
     '    let end;',
     "    if (match[1] === '') {",
@@ -358,7 +368,7 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '      }',
     '      // Never store an SPA shell under a crisis path (#542), at',
     '      // install or during background self-repair.',
-    "      if (url === CRISIS_PATH && !(await isStandaloneCrisis(response))) {",
+    '      if (url === CRISIS_PATH && !(await isStandaloneCrisis(response))) {',
     '        if (allowInvalidCrisis) return;',
     "        const invalid = new Error('Standalone crisis page not served for ' + url);",
     "        invalid.name = 'StandaloneCrisisInvalid';",
@@ -435,12 +445,12 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '      const recorded = await readNoncriticalRetry(cache);',
     '      const targets = [];',
     '      for (const url of CRITICAL_PRECACHE) {',
-    "        if (!(await cache.match(url, { ignoreSearch: true, ignoreVary: true }))) {",
+    '        if (!(await cache.match(url, { ignoreSearch: true, ignoreVary: true }))) {',
     '          targets.push(url);',
     '        }',
     '      }',
     '      for (const url of NONCRITICAL_PRECACHE) {',
-    "        const missing = !(await cache.match(url, { ignoreSearch: true, ignoreVary: true }));",
+    '        const missing = !(await cache.match(url, { ignoreSearch: true, ignoreVary: true }));',
     '        if ((missing || recorded.includes(url)) && !targets.includes(url)) {',
     '          targets.push(url);',
     '        }',
@@ -529,18 +539,22 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  if (url.origin !== self.location.origin) return;',
     "  if (url.pathname === '/sw.js') return;",
     '',
-    '  // Companion offline pack (opt-in download only): serve',
-    '  // /companion/* cache-first from COMPANION_CACHE so the pack',
-    '  // actually works offline; network otherwise, WITHOUT caching',
-    '  // (opening the companion must not silently store the choice).',
+    '  // Companion: serve /companion/* cache-first from',
+    '  // COMPANION_CACHE (opt-in offline pack). Non-audio is never',
+    '  // runtime-cached (opening the companion must not silently',
+    '  // store the choice); a companion MP3 the user actually',
+    '  // PLAYED is runtime-cached (full 200 only, FIFO cap) so a',
+    '  // repeat line is not a fresh download on slow data. It lives',
+    '  // in the same purgeable cache: choice-clear / delete-all /',
+    '  // logout purge removes played lines with the pack.',
     '  // Before the range bail-out: media range requests get a real',
     '  // 206 slice of the cached body offline (#559), never a full',
     '  // 200 that iOS Safari may reject for playback/seeking.',
-    "  if (/^\\/companion\\//.test(url.pathname)) {",
+    '  if (/^\\/companion\\//.test(url.pathname)) {',
     '    event.respondWith(',
     '      caches.open(COMPANION_CACHE).then(async (cache) => {',
-    "        const isAudio = /^\\/companion\\/audio\\//.test(url.pathname) &&",
-    "          /\\.mp3(\\.b64)?$/.test(url.pathname);",
+    '        const isAudio = /^\\/companion\\/audio\\//.test(url.pathname) &&',
+    '          /\\.mp3(\\.b64)?$/.test(url.pathname);',
     '        let cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',
     '        if (cached && !(await cached.clone().blob()).size) {',
     '          await cache.delete(request, { ignoreSearch: true });',
@@ -566,6 +580,20 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '                headers: request.headers,',
     '              })',
     '            : await fetch(request);',
+    '          if (isAudio && response.status === 200 &&',
+    "            (response.headers.get('content-type') || '').startsWith('audio/')) {",
+    '            // Full body only: a 206 slice is never stored as the clip.',
+    '            const copy = response.clone();',
+    '            event.waitUntil(',
+    '              cache.put(request, copy).then(async () => {',
+    '                const audioKeys = (await cache.keys()).filter((k) =>',
+    '                  /\\/companion\\/audio\\//.test(new URL(k.url).pathname));',
+    '                await Promise.all(',
+    '                  audioKeys.slice(0, Math.max(0, audioKeys.length - 64))',
+    '                    .map((k) => cache.delete(k)));',
+    '              }).catch(() => {}),',
+    '            );',
+    '          }',
     '          return isAudio ? noStore(response) : response;',
     '        } catch {',
     "          return new Response('Companion file is not available offline yet.',",
@@ -584,7 +612,7 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  // request for a cached clip gets a real 206 slice offline instead',
     '  // of bypassing the worker to a dead network. Never precached,',
     '  // never any user data — these are public same-origin .mp3.b64 files.',
-    "  if (/^\\/audio\\//.test(url.pathname) && /\\.mp3(\\.b64)?$/.test(url.pathname)) {",
+    '  if (/^\\/audio\\//.test(url.pathname) && /\\.mp3(\\.b64)?$/.test(url.pathname)) {',
     '    event.respondWith(',
     '      (async () => {',
     '        // Downloaded Learn pack first (#486): explicit-download',
@@ -679,9 +707,9 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '        .then(async (response) => response || network)',
     '        .catch(async () =>',
     '          (await shellFromCache()) ||',
-    "          new Response(OFFLINE_FALLBACK_HTML, { status: 503, headers: {",
+    '          new Response(OFFLINE_FALLBACK_HTML, { status: 503, headers: {',
     "            'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',",
-    "          } })),",
+    '          } })),',
     '    );',
     '    return;',
     '  }',
@@ -751,7 +779,7 @@ export function buildServiceWorkerSource(assets: string[]): string {
     '  // Companion chunk: pack cache only (explicit offline download),',
     '  // never the shell runtime cache — opening the companion must not',
     '  // silently store it. Network otherwise, without caching.',
-    "  if (/^\\/assets\\/[^/]*[Cc]ompanion[^/]*\\.js$/.test(url.pathname)) {",
+    '  if (/^\\/assets\\/[^/]*[Cc]ompanion[^/]*\\.js$/.test(url.pathname)) {',
     '    event.respondWith(',
     '      caches.open(COMPANION_CACHE).then(async (cache) => {',
     '        const cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });',

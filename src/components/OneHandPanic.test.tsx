@@ -72,8 +72,12 @@ describe('OneHandPanic', () => {
     renderOneHand();
     fireEvent.click(screen.getByRole('button', { name: 'Breathe with me' }));
     expect(screen.getByText(/Breathe in/)).toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(4000));
+    expect(screen.getByTestId('one-hand-breath-count')).toHaveTextContent('1');
+    act(() => vi.advanceTimersByTime(2000));
+    expect(screen.getByTestId('one-hand-breath-count')).toHaveTextContent('3');
+    act(() => vi.advanceTimersByTime(2000));
     expect(screen.getByText(/Breathe out/)).toBeInTheDocument();
+    expect(screen.getByTestId('one-hand-breath-count')).toHaveTextContent('1');
     act(() => vi.advanceTimersByTime(6000));
     expect(screen.getByText(/Breathe in/)).toBeInTheDocument();
     expect(screen.getByText(/1 breath done/)).toBeInTheDocument();

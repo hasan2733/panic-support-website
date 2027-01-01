@@ -37,7 +37,10 @@ describe('speechTimeline (single shared clock)', () => {
   });
 
   it('builds whole-word phrase groups covering [0..1] for EN and BN', () => {
-    const en = buildPhrases('Take one gentle breath, let your shoulders drop.', 24);
+    const en = buildPhrases(
+      'Take one gentle breath, let your shoulders drop.',
+      24,
+    );
     expect(en.length).toBeGreaterThan(1);
     expect(en[0].startRatio).toBe(0);
     expect(en[en.length - 1].endRatio).toBe(1);
@@ -77,7 +80,9 @@ describe('speechTimeline (single shared clock)', () => {
     expect(s0Start.elapsedMs).toBe(0);
 
     // Advance partway into segment 0 -> phrase advances, mouth stays allowed.
-    const mid0 = Math.round((tl.segments[0].endMs - tl.segments[0].startMs) * 0.9);
+    const mid0 = Math.round(
+      (tl.segments[0].endMs - tl.segments[0].startMs) * 0.9,
+    );
     t = 1000 + mid0;
     const s0Mid = clock.snapshot();
     expect(s0Mid.segmentIndex).toBe(0);
@@ -162,7 +167,9 @@ describe('speechTimeline (single shared clock)', () => {
       expect(snap.mouthAllowed).toBe(false);
     }
     // Crisis popup also overrides expression to crisis (never smiling).
-    const crisisSnap = sampleTimeline(tl, 400, 'playing', { crisisPopup: true });
+    const crisisSnap = sampleTimeline(tl, 400, 'playing', {
+      crisisPopup: true,
+    });
     expect(crisisSnap.expressionState).toBe('crisis');
     expect(crisisSnap.avatarExpression).toBe('concerned');
   });
@@ -387,5 +394,32 @@ describe('approved subtitle prefs, smile damping, Avatar2D paused, voice pause, 
     expect(overlay.textContent).toContain('drift: 12ms');
     expect(overlay.textContent).toContain('mouth: oo');
     expect(overlay.textContent).toContain('expr: speaking-calm');
+  });
+});
+
+describe('timeline held until real audio (Zone A)', () => {
+  it('awaitingAudio holds mouth/phrase at 0 until resume from onStart', () => {
+    let now = 0;
+    const clock = createSpeechTimelineClock({ now: () => now });
+    clock.start(
+      buildSpeechTimeline({
+        displayText: 'I am here with you. Breathe slowly.',
+        lang: 'en',
+        pace: 'normal',
+      }),
+      { awaitingAudio: true },
+    );
+    now = 5000; // timer time passes, audio never started
+    const held = clock.snapshot();
+    expect(held.status).toBe('paused');
+    expect(held.elapsedMs).toBe(0);
+    expect(held.mouthAllowed).toBe(false);
+    expect(held.segmentProgress).toBe(0);
+    clock.resume(); // real onStart
+    now = 5500;
+    const playing = clock.snapshot();
+    expect(playing.status).toBe('playing');
+    expect(playing.elapsedMs).toBe(500);
+    expect(playing.mouthAllowed).toBe(true);
   });
 });

@@ -547,7 +547,7 @@ export default function EpisodeTracker() {
       />
 
       <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
-        <div>
+        <div className="lg:sticky lg:top-6">
           {items.length > 0 &&
             (() => {
               // Local calendar window ending today, matching
@@ -636,19 +636,23 @@ export default function EpisodeTracker() {
               );
             })()}
 
-          <Card className="mb-5 text-center border-glow-400/20">
-            <div className="font-display text-4xl text-glow-300">
-              {panicItems.length}
+          <Card className="mb-5 border-glow-400/20">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-display text-4xl font-semibold tabular-nums text-glow-300">
+                  {panicItems.length}
+                </div>
+                <div className="mt-1 text-sm font-medium text-mist-300">
+                  {t('episodes.panicLogged')}
+                </div>
+              </div>
+              {notPanicCount > 0 && (
+                <span className="rounded-full border border-night-700 bg-night-900/70 px-3 py-1.5 text-xs leading-snug text-mist-300">
+                  {t('episodes.notCounted', { n: notPanicCount })}
+                </span>
+              )}
             </div>
-            <div className="text-sm text-mist-500 mt-1">
-              {t('episodes.panicLogged')}
-            </div>
-            {notPanicCount > 0 && (
-              <p className="text-xs text-mist-600 mt-2 leading-relaxed">
-                {t('episodes.notCounted', { n: notPanicCount })}
-              </p>
-            )}
-            <p className="text-xs text-mist-600 mt-2 leading-relaxed">
+            <p className="mt-3 border-t border-night-700/60 pt-3 text-xs leading-relaxed text-mist-500">
               {tr(
                 'Each logged episode is evidence you got through it.',
                 'লগ করা প্রতিটি এপিসোডই প্রমাণ যে আপনি তা পেরিয়ে এসেছেন।',
@@ -1018,15 +1022,20 @@ export default function EpisodeTracker() {
             </Card>
           ) : (
             <div className="space-y-3">
-              {visible.map((e) => (
+              {visible.map((e) => {
+                const intensityPct = Math.max(
+                  0,
+                  Math.min(100, Math.round(e.intensity * 10)),
+                );
+                return (
                 <Card key={e.id}>
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-xs text-mist-600">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-medium text-mist-400">
                       {fmtDateTime(e.createdAt)}
                     </p>
-                    <span className="flex items-center gap-2">
+                    <span className="flex flex-wrap items-center gap-1.5">
                       {(e.source === 'checkin' || e.linkedCheckinDate) && (
-                        <span className="text-xs font-medium rounded-full px-2.5 py-1 border bg-night-700 text-mist-300 border-night-600">
+                        <span className="rounded-full border border-night-600 bg-night-700 px-2.5 py-1 text-xs font-medium text-mist-300">
                           {e.source === 'checkin'
                             ? t('episodes.fromCheckin')
                             : t('episodes.linkedCheckin')}
@@ -1035,47 +1044,71 @@ export default function EpisodeTracker() {
                       {badge(e)}
                     </span>
                   </div>
+
+                  <div className="mb-3 rounded-2xl border border-night-700/60 bg-night-950/40 px-3 py-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-mist-300 tabular-nums">
+                        {tr(
+                          `Intensity ${e.intensity}/10`,
+                          `তীব্রতা ${e.intensity}/10`,
+                        )}
+                      </span>
+                      {e.minutesToNormal !== null && (
+                        <span className="text-mist-400 tabular-nums">
+                          {tr(
+                            `~${e.minutesToNormal} min to settle`,
+                            `প্রায় ${e.minutesToNormal} মিনিটে স্বাভাবিক`,
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-night-800"
+                    >
+                      <div
+                        className="h-full rounded-full bg-glow-400/75"
+                        style={{ width: `${intensityPct}%` }}
+                      />
+                    </div>
+                  </div>
+
                   {e.symptoms.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mb-2">
+                    <div className="mb-3 flex flex-wrap gap-1.5">
                       {e.symptoms.map((s) => (
                         <span
                           key={s}
-                          className="text-xs bg-night-900/80 border border-night-700/50 text-mist-300 rounded-full px-2.5 py-1"
+                          className="rounded-full border border-night-700/60 bg-night-900/70 px-2.5 py-1 text-xs text-mist-300"
                         >
                           {symptomLabel(s)}
                         </span>
                       ))}
                     </div>
                   )}
-                  <p className="text-xs text-mist-500 mb-1">
-                    {tr(
-                      `Intensity ${e.intensity}/10${
-                        e.minutesToNormal !== null
-                          ? ` · back to normal in ~${e.minutesToNormal} min`
-                          : ''
-                      }`,
-                      `তীব্রতা ${e.intensity}/10${
-                        e.minutesToNormal !== null
-                          ? ` · প্রায় ${e.minutesToNormal} মিনিটে স্বাভাবিক`
-                          : ''
-                      }`,
-                    )}
-                  </p>
-                  {e.context && (
-                    <p className="text-sm text-mist-300 mt-1 wrap-anywhere">
-                      <span className="text-mist-600">
-                        {tr('Context', 'পরিস্থিতি')}:{' '}
-                      </span>
-                      {e.context}
-                    </p>
-                  )}
-                  {e.afterwards && (
-                    <p className="text-sm text-mist-300 mt-1 wrap-anywhere">
-                      <span className="text-mist-600">
-                        {tr('Afterwards', 'এরপর')}:{' '}
-                      </span>
-                      {e.afterwards}
-                    </p>
+
+                  {(e.context || e.afterwards) && (
+                    <div className="space-y-2 text-sm">
+                      {e.context && (
+                        <div>
+                          <p className="text-xs font-medium text-mist-500">
+                            {tr('Context', 'পরিস্থিতি')}
+                          </p>
+                          <p className="mt-0.5 text-mist-300 wrap-anywhere">
+                            {e.context}
+                          </p>
+                        </div>
+                      )}
+                      {e.afterwards && (
+                        <div>
+                          <p className="text-xs font-medium text-mist-500">
+                            {tr('Afterwards', 'এরপর')}
+                          </p>
+                          <p className="mt-0.5 text-mist-300 wrap-anywhere">
+                            {e.afterwards}
+                          </p>
+                        </div>
+                      )}
+                    </div>
                   )}
                   {(() => {
                     const r = sanitizeReflection(e.reflection);
@@ -1140,20 +1173,25 @@ export default function EpisodeTracker() {
                       </div>
                     );
                   })()}
-                  <button
-                    onClick={() => startEdit(e)}
-                    className="inline-flex min-h-11 items-center px-2 text-xs text-glow-300 mt-3"
-                  >
-                    {tr('Edit', 'সম্পাদনা করুন')}
-                  </button>
-                  <button
-                    onClick={() => remove(e.id)}
-                    className="inline-flex min-h-11 items-center px-2 text-xs text-rosesoft-300/80 mt-3"
-                  >
-                    {tr('Delete', 'মুছে ফেলুন')}
-                  </button>
+                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-night-700/60 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(e)}
+                      className="inline-flex min-h-11 items-center rounded-full border border-night-700 px-4 text-xs font-semibold text-glow-300 hover:bg-night-850"
+                    >
+                      {tr('Edit', 'সম্পাদনা করুন')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => remove(e.id)}
+                      className="inline-flex min-h-11 items-center rounded-full border border-rosesoft-300/35 px-4 text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/10"
+                    >
+                      {tr('Delete', 'মুছে ফেলুন')}
+                    </button>
+                  </div>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

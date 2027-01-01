@@ -395,8 +395,16 @@ for (const lang of ['en', 'bn'] as Lang[]) {
         spacer.style.height = '1600px';
         spacer.textContent = 'Synthetic scroll spacer';
         log.appendChild(spacer);
+        // Phone: .cp-panel-scroll is the scroller (transcript is
+        // overflow:visible); desktop: transcript scrolls itself.
+        // Scroll both — whichever actually scrolls feeds the shrink.
+        const panel = document.querySelector(
+          '.cp-panel-scroll',
+        ) as HTMLElement;
         log.scrollTop = 320;
+        panel.scrollTop = 320;
         log.dispatchEvent(new Event('scroll', { bubbles: true }));
+        panel.dispatchEvent(new Event('scroll', { bubbles: true }));
       });
       await expect(page.locator('.companion-root')).toHaveClass(/cp-scrolled/);
       await page.waitForTimeout(350);

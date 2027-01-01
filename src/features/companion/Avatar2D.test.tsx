@@ -58,7 +58,7 @@ describe('viseme-lite mapping', () => {
     const shapes = (text: string) => visemeSequence(text).map((s) => s.shape);
     expect(shapes('you')).toContain('oo');
     expect(shapes('me')).toContain('ee');
-    expect(shapes('mama')).toEqual(['closed', 'open', 'closed', 'open']);
+    expect(shapes('mama')).toEqual(['closed', 'wide', 'closed', 'wide']);
     expect(shapes('breathe slowly.')).toContain('closed'); // pause
   });
 
@@ -76,13 +76,16 @@ describe('viseme-lite mapping', () => {
   it('progress picks shapes in order and closes at the end', () => {
     const seq = visemeSequence('mama');
     expect(visemeAtProgress(seq, 0)).toBe('closed');
-    expect(visemeAtProgress(seq, 0.4)).toBe('open');
+    expect(visemeAtProgress(seq, 0.4, 600)).toBe('wide');
     expect(visemeAtProgress(seq, 1)).toBe('closed');
     expect(
       estimateSpeechMs('hello there, breathe slowly with me', 'en'),
     ).toBeGreaterThan(600);
     expect(amplitudeViseme(0)).toBe('closed');
     expect(amplitudeViseme(0.9)).toBe('open');
+    expect(mouthLayerForShape('ff')).toBe('ee');
+    expect(mouthLayerForShape('ch')).toBe('ee');
+    expect(mouthLayerForShape('wide')).toBe('speaking');
     expect(mouthLayerForShape('open')).toBe('speaking');
     expect(mouthLayerForShape('oo')).toBe('oo');
     // Bengali dari (।) closes the mouth for a sentence-end breath pause.
@@ -285,7 +288,7 @@ describe('gaze / listening presence', () => {
         closedFailed: false,
       }).opacity,
     ).toBe(0);
-    // Panic-guide pause -> opacity 0 (no 0.55 frozen mouth).
+    // Panic-guide pause / closed shape / low amp -> opacity 0 (no frozen mouth).
     expect(
       mouthTarget2D({
         amplitude: 0,
@@ -297,6 +300,39 @@ describe('gaze / listening presence', () => {
         closedFailed: false,
       }).opacity,
     ).toBe(0);
+    expect(
+      mouthTarget2D({
+        amplitude: 0.7,
+        amplitudeSeen: true,
+        audioActive: true,
+        guideSpeaking: true,
+        visemeAllowed: true,
+        shape: 'closed',
+        closedFailed: false,
+      }).opacity,
+    ).toBe(0);
+    expect(
+      mouthTarget2D({
+        amplitude: 0.1,
+        amplitudeSeen: true,
+        audioActive: true,
+        guideSpeaking: true,
+        visemeAllowed: true,
+        shape: 'open',
+        closedFailed: false,
+      }).opacity,
+    ).toBe(0);
+    const guideOpen = mouthTarget2D({
+      amplitude: 0.8,
+      amplitudeSeen: true,
+      audioActive: true,
+      guideSpeaking: true,
+      visemeAllowed: true,
+      shape: 'open',
+      closedFailed: false,
+    });
+    expect(guideOpen.layer).toBe('concerned-speaking');
+    expect(guideOpen.opacity).toBeGreaterThan(0.85);
     // Failed closed.webp -> opacity 0 instead of wide-open speaking fallback.
     expect(
       mouthTarget2D({

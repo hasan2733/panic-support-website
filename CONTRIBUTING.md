@@ -323,6 +323,14 @@ report issue; those count as real contributions too.
 
 ## How to Submit a Pull Request
 
+## How to Open an Issue
+
+Choose the closest GitHub Issue Form. Bug reports and feature requests require a privacy
+confirmation, language, appearance and device context. Translation and community forms accept
+only public wording or links. Security reports belong in [SECURITY.md](SECURITY.md), and general
+ideas belong in the existing [community discussion](https://github.com/hasan2733/panic-support-website/discussions/177).
+Do not include journal or episode content, trusted-contact details, phone numbers or credentials.
+
 1. Create a focused branch from `main` (e.g., `fix/episode-validation` or `docs/contributing-guide`).
 2. Keep changes small and focused on one issue or improvement at a time.
 3. Run `npm run lint`, `npm test`, and `npm run build` — plus `npm run check:i18n` if user-facing strings changed and `npm run check:bundle` if code or assets grew — to make sure everything passes and TypeScript and Vite build cleanly. The pull request template checklist mirrors these checks.

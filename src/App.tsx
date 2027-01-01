@@ -62,11 +62,17 @@ import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
 import {
   isShareLocation,
+  roleHomeFromLocation,
   wantsCommunityDeepLink,
   wantsCompanionDeepLink,
   wantsPanicDeepLink,
   wantsSkillsPathDeepLink,
 } from './lib/appRoutes';
+import {
+  homeHashForRole,
+  isProfessionalRole,
+  type UserRole,
+} from './lib/roleProfile';
 import type { PracticeTarget } from './features/skillsPath/calmSkillsContent';
 import type { CompanionExitKind } from './features/companion/companionTypes';
 import { readGuestMode, writeGuestMode } from './lib/guestMode';
@@ -87,6 +93,9 @@ import {
 // Firestore) are split into their own chunks and only downloaded when
 // first opened, so the sign-in/guest first screen ships less JS (#123).
 const Dashboard = lazy(() => import('./components/Dashboard'));
+// Doctor/psychologist home: lazy like Dashboard so patient/guest
+// first paint never downloads the professional profile view.
+const RoleHome = lazy(() => import('./components/RoleHome'));
 // #455 voice navigation UI: lazy so the opt-in (default off) feature
 // stays out of the entry chunk.
 const VoiceNav = lazy(() => import('./components/VoiceNav'));
@@ -183,7 +192,8 @@ function readPanicIntent(): boolean {
 function Shell() {
   // Shared mobile-keyboard viewport vars + data-keyboard-open (#338).
   useKeyboardViewport();
-  const { user, loading, authError, logOut } = useAuth();
+  const { user, loading, authError, logOut, roleProfile, roleLoading } =
+    useAuth();
   const { t, tr, language } = useLanguage();
   const featureFlags = useFeatureFlags();
   const [tab, setTab] = useState<TabId>('home');
@@ -283,6 +293,15 @@ function Shell() {
   const [skillsRoute, setSkillsRoute] = useState(() =>
     wantsSkillsPathDeepLink(),
   );
+  // Role home deep link (#/patient|#/doctor|#/psychologist).
+  const [roleRoute, setRoleRoute] = useState<UserRole | null>(() =>
+    roleHomeFromLocation(),
+  );
+  // Set when a deep link named another role and we redirected to
+  // this account's own home; shown as a dismissible notice.
+  const [roleRedirectFrom, setRoleRedirectFrom] = useState<UserRole | null>(
+    null,
+  );
   const [practiceLaunch, setPracticeLaunch] = useState<{
     section?: 'all' | 'meditations' | 'techniques' | 'games';
     search?: string;
@@ -360,6 +379,7 @@ function Shell() {
       setCompanionRoute(wantsCompanionDeepLink());
       setCommunityRoute(wantsCommunityDeepLink());
       setSkillsRoute(wantsSkillsPathDeepLink());
+      setRoleRoute(roleHomeFromLocation());
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -368,6 +388,70 @@ function Shell() {
       window.removeEventListener('hashchange', syncRoute);
     };
   }, []);
+
+
+  // Role routing: after sign-in, land on the stored role's home
+  // (doctor/psychologist -> RoleHome at #/doctor|#/psychologist,
+  // patient -> Dashboard at the plain root). A deep link naming a
+  // different role redirects to the account's own home with a
+  // notice. Guests are untouched: no role, guest shell as before.
+  const routedUidRef = useRef<string | null>(null);
+  const prevRoleRouteRef = useRef<UserRole | null>(roleRoute);
+  useEffect(() => {
+    const roleRouteChanged = prevRoleRouteRef.current !== roleRoute;
+    prevRoleRouteRef.current = roleRoute;
+    if (!user) {
+      routedUidRef.current = null;
+      return;
+    }
+    if (
+      adminRoute ||
+      needsEmailVerification(user) ||
+      pinLocked ||
+      roleLoading ||
+      !roleProfile ||
+      roleProfile.uid !== user.uid
+    ) {
+      return;
+    }
+    const role = roleProfile.role;
+    const replaceRoleHash = () => {
+      const url = new URL(window.location.href);
+      url.hash = homeHashForRole(role);
+      window.history.replaceState(
+        {},
+        '',
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+      setRoleRoute(role === 'patient' ? null : role);
+      prevRoleRouteRef.current = role === 'patient' ? null : role;
+    };
+    if (roleRoute && roleRoute !== role) {
+      // Wrong-role deep link: own home + explanation, never the
+      // other role's view.
+      replaceRoleHash();
+      setRoleRedirectFrom(roleRoute);
+      setTab('home');
+      setMoreView(null);
+      routedUidRef.current = user.uid;
+      return;
+    }
+    if (routedUidRef.current !== user.uid) {
+      // First landing for this account in this tab.
+      routedUidRef.current = user.uid;
+      setTab('home');
+      setMoreView(null);
+      if (isProfessionalRole(role) && roleRoute !== role) replaceRoleHash();
+      if (role === 'patient' && roleRoute === 'patient') replaceRoleHash();
+      return;
+    }
+    if (roleRouteChanged && roleRoute === role) {
+      // Own-role deep link opened while already signed in.
+      setTab('home');
+      setMoreView(null);
+      if (role === 'patient') replaceRoleHash();
+    }
+  }, [user, adminRoute, pinLocked, roleLoading, roleProfile, roleRoute]);
 
   useEffect(() => {
     if (user && !needsEmailVerification(user)) {
@@ -533,6 +617,34 @@ function Shell() {
     const run = () => {
       void import('./lib/copingFeedback')
         .then((m) => m.syncCopingFeedbackWithCloud(uid))
+        .then(({ remaining }) => {
+          if (remaining > 0) {
+            window.clearTimeout(retryTimer);
+            retryTimer = window.setTimeout(run, 15000);
+          }
+        })
+        .catch(() => {});
+    };
+    run();
+    window.addEventListener('online', run);
+    return () => {
+      window.removeEventListener('online', run);
+      window.clearTimeout(retryTimer);
+    };
+  }, [user]);
+
+  // Signed-in prescription vault sync: pull the account's private
+  // Firestore copy and push local records; retry on reconnect.
+  // Guest vault records are never adopted into the account.
+  // Failure (offline / rules not published yet) keeps the local
+  // IndexedDB cache working.
+  useEffect(() => {
+    if (!user || needsEmailVerification(user)) return;
+    const uid = user.uid;
+    let retryTimer: number | undefined;
+    const run = () => {
+      void import('./lib/prescriptionSync')
+        .then((m) => m.syncPrescriptionsWithCloud(uid))
         .then(({ remaining }) => {
           if (remaining > 0) {
             window.clearTimeout(retryTimer);
@@ -939,6 +1051,14 @@ function Shell() {
     else setPanicOpen(true);
   };
 
+  const openCommunity = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('community', '1');
+    window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    setCommunityRoute(true);
+    window.scrollTo({ top: 0 });
+  };
+
   const renderMore = () => {
     switch (moreView) {
       case 'checkin':
@@ -998,7 +1118,29 @@ function Shell() {
   const renderTab = () => {
     if (moreView) return renderMore();
     switch (tab) {
-      case 'home':
+      case 'home': {
+        // Signed-in home is role-shaped: doctor/psychologist get
+        // RoleHome, patient (and guest) keep the existing
+        // Dashboard. While the role loads, show the loading
+        // fallback instead of flashing the patient home at a
+        // professional account.
+        if (user && roleLoading) return <LoadingFallback />;
+        if (
+          user &&
+          roleProfile &&
+          roleProfile.uid === user.uid &&
+          isProfessionalRole(roleProfile.role)
+        ) {
+          return (
+            <RoleHome
+              profile={roleProfile}
+              onTab={goTab}
+              onMore={goMore}
+              onCommunity={COMMUNITY_ENABLED ? openCommunity : undefined}
+              onPanic={openPanic}
+            />
+          );
+        }
         return (
           <Dashboard
             onTab={goTab}
@@ -1007,6 +1149,7 @@ function Shell() {
             onEmergency={() => setShowEmergencyAlert(true)}
           />
         );
+      }
       case 'journal':
         return isGuest ? (
           <GuestSignInPrompt
@@ -1180,17 +1323,7 @@ function Shell() {
         onNavToggle={() => setNavExpanded((expanded) => !expanded)}
         onPanic={openPanic}
         onEmergency={() => setShowEmergencyAlert(true)}
-        onCommunity={
-          COMMUNITY_ENABLED
-            ? () => {
-                const url = new URL(window.location.href);
-                url.searchParams.set('community', '1');
-                window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
-                setCommunityRoute(true);
-                window.scrollTo({ top: 0 });
-              }
-            : undefined
-        }
+        onCommunity={COMMUNITY_ENABLED ? openCommunity : undefined}
         emergencyUid={user?.uid ?? null}
         emergencySenderName={user?.displayName ?? undefined}
         emergencySenderEmail={user?.email ?? undefined}
@@ -1212,6 +1345,26 @@ function Shell() {
         tabIndex={-1}
         className={`outline-none focus-visible:outline-none focus-visible:shadow-none ${onChatScreen ? 'min-h-0 flex-1' : ''}`}
       >
+        {user && roleRedirectFrom && roleProfile && (
+          <div
+            role="status"
+            className="mx-auto mt-4 flex max-w-3xl items-start gap-3 rounded-2xl border border-glow-400/30 bg-glow-400/10 px-4 py-3 text-sm leading-relaxed text-mist-100 lg:max-w-5xl"
+          >
+            <p className="flex-1">
+              {tr(
+                `That link was for the ${roleRedirectFrom} home. You are signed in as a ${roleProfile.role}, so we brought you to your own home.`,
+                `ওই লিংকটি ${roleRedirectFrom === 'doctor' ? 'চিকিৎসকের' : roleRedirectFrom === 'psychologist' ? 'মনোবিজ্ঞানীর' : 'রোগীর'} হোমের জন্য ছিল। আপনি ${roleProfile.role === 'doctor' ? 'চিকিৎসক' : roleProfile.role === 'psychologist' ? 'মনোবিজ্ঞানী' : 'রোগী'} হিসেবে সাইন ইন করেছেন, তাই আপনাকে আপনার নিজের হোমে নিয়ে এসেছি।`,
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => setRoleRedirectFrom(null)}
+              className="min-h-11 shrink-0 rounded-full border border-night-700/70 px-3.5 text-sm font-medium text-mist-100 transition hover:bg-night-850"
+            >
+              {tr('Dismiss', 'বন্ধ করুন')}
+            </button>
+          </div>
+        )}
         {/* Inner boundary: a lazy-chunk/render failure in one screen shows
             ErrorBoundary's reload + calm-space recovery inside <main> only,
             leaving header/nav (and thus PanicMode) reachable. Keyed by

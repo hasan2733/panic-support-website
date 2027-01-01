@@ -47,8 +47,9 @@
  * Still / paused modes:
  * - lowData prop OR Save-Data / 2g: exactly one 480w still
  *   (concerned in guide/concerned, closed for smile, else neutral).
- * - reducedMotion: fully still — no breathing/blink/crossfade/mouth
- *   cycling; one steady frame while talking.
+ * - reducedMotion: no breathing/blink/gaze/nod; gentle mouth shape
+ *   changes stay (parity with 3D), guide/crisis holds one steady
+ *   concerned-speaking frame.
  * - Hidden tab or off-screen (IntersectionObserver +
  *   visibilitychange): breathing, blink and mouth rAF all pause.
  *
@@ -79,9 +80,23 @@ import {
   type CompanionId,
   type CompanionLang,
 } from './companionTypes';
+import {
+  amplitudeViseme,
+  estimateSpeechMs,
+  visemeAtProgress,
+  visemeSequence,
+  type MouthShape,
+} from './lipSync';
 
-/** Mouth shapes; 'open' is the existing speaking layer. */
-export type MouthShape = 'open' | 'oo' | 'ee' | 'closed';
+export {
+  amplitudeViseme,
+  estimateSpeechMs,
+  visemeAtProgress,
+  visemeBlendAtProgress,
+  visemeSequence,
+  type MouthShape,
+  type VisemeSegment,
+} from './lipSync';
 
 export type AvatarLayer =
   | 'neutral'
@@ -138,11 +153,11 @@ export interface Avatar2DProps {
 export type GazePose = 'center' | 'left' | 'right' | 'down' | 'nod' | 'tilt';
 export const GAZE_TRANSFORMS: Record<GazePose, string> = {
   center: 'translate(0%, 0%) rotate(0deg)',
-  left: 'translate(-0.55%, 0.1%) rotate(-0.5deg)',
-  right: 'translate(0.55%, 0.1%) rotate(0.5deg)',
-  down: 'translate(0%, 0.45%) rotate(0.25deg)',
-  nod: 'translate(0%, 0.7%) rotate(0.4deg)',
-  tilt: 'translate(0%, 0.15%) rotate(-0.6deg)',
+  left: 'translate(-0.88%, 0.16%) rotate(-0.8deg)',
+  right: 'translate(0.88%, 0.16%) rotate(0.8deg)',
+  down: 'translate(0%, 0.72%) rotate(0.4deg)',
+  nod: 'translate(0%, 1.12%) rotate(0.64deg)',
+  tilt: 'translate(0%, 0.24%) rotate(-0.96deg)',
 };
 /** Listening: mostly eye contact, subtle tilt + nod. Thinking: down/side. */
 export const gazeSequence = (
@@ -197,171 +212,17 @@ export const companionLayerSrc = (
 const layerSrcSet = (companion: CompanionId, layer: AvatarLayer): string =>
   `${companionLayerSrc(companion, layer, 480)} 480w, ${companionLayerSrc(companion, layer, 720)} 720w`;
 
-export const mouthLayerForShape = (shape: MouthShape): AvatarLayer =>
-  shape === 'open' ? 'speaking' : shape;
-
-/* ------------------------------------------------------------------ */
-/* Viseme-lite mapping (EN / BN script / Roman Bangla)                 */
-/* ------------------------------------------------------------------ */
-
-export interface VisemeSegment {
-  shape: MouthShape;
-  /** Relative duration weight (1 ≈ one short syllable beat). */
-  weight: number;
-}
-
-const LATIN_DIGRAPHS: Record<string, [MouthShape, number]> = {
-  oo: ['oo', 1.1],
-  ou: ['oo', 1.1],
-  ew: ['oo', 1.1],
-  ue: ['oo', 1.1],
-  oi: ['oo', 1.1],
-  ee: ['ee', 1.1],
-  ea: ['ee', 1.1],
-  ie: ['ee', 1.1],
-  ey: ['ee', 1.1],
-  ei: ['ee', 1.1],
-  ay: ['ee', 1.1],
-  ai: ['open', 1.1],
-  aa: ['open', 1.1],
-  sh: ['ee', 0.6],
-  ch: ['ee', 0.6],
-  jh: ['ee', 0.6],
-  ph: ['closed', 0.6], // Roman ph = ফ closure; EN ph near-closure too
-  bh: ['closed', 0.6],
-  kh: ['open', 0.6],
-  gh: ['open', 0.6],
-  th: ['open', 0.6],
-  dh: ['open', 0.6],
-};
-
-function latinShape(ch: string): [MouthShape, number] {
-  if ('mbp'.includes(ch)) return ['closed', 0.7];
-  if ('ouw'.includes(ch)) return ['oo', 1];
-  if ('iey'.includes(ch)) return ['ee', 1];
-  if (ch === 'a') return ['open', 1];
-  if ('fvszjc'.includes(ch)) return ['ee', 0.55];
-  return ['open', 0.55]; // k g t d n l r h q x …
-}
-
-function bengaliShape(ch: string): [MouthShape, number] | null {
-  const code = ch.codePointAt(0) ?? 0;
-  if (code < 0x0980 || code > 0x09fe) return null;
-  if ('মবপফভ'.includes(ch)) return ['closed', 0.65]; // MBP-family incl ফ/ভ, never ee
-  if ('উঊওঔুূোৌ'.includes(ch)) return ['oo', 1];
-  if ('ইঈএঐিীেৈ'.includes(ch)) return ['ee', 1];
-  if ('অআা'.includes(ch)) return ['open', 1];
-  if ('শষসজচছঝয'.includes(ch)) return ['ee', 0.55];
-  if (ch === '্') return null; // virama: keep previous consonant shape
-  if ('ংঃঁ'.includes(ch)) return ['closed', 0.45];
-  if (ch === '।') return ['closed', 1.6]; // danda: sentence pause
-  return ['open', 0.55];
-}
-
 /**
- * Weighted mouth-shape timeline for a spoken line. Consecutive equal
- * shapes merge, so no shape flickers for a single letter. Pauses
- * (spaces, punctuation) close the mouth.
+ * 2D plates cover open/oo/ee/closed; the newer ff/ch/wide shapes map
+ * onto the closest existing plate (no new WebP): wide -> speaking,
+ * ff/ch -> ee (teeth-visible spread). 3D renders them distinctly.
  */
-export function visemeSequence(text: string): VisemeSegment[] {
-  const chars = Array.from(text.toLowerCase());
-  const segments: VisemeSegment[] = [];
-  const push = (shape: MouthShape, weight: number) => {
-    const last = segments[segments.length - 1];
-    if (last && last.shape === shape) last.weight += weight;
-    else segments.push({ shape, weight });
-  };
-  for (let i = 0; i < chars.length; i += 1) {
-    const ch = chars[i];
-    const pair = ch + (chars[i + 1] ?? '');
-    // Diphthongs glide through two shapes.
-    const glide: Record<string, [MouthShape, number][]> = {
-      oi: [['open', 0.7], ['ee', 0.5]],
-      ou: [['open', 0.6], ['oo', 0.6]],
-      ai: [['open', 0.7], ['ee', 0.5]],
-    };
-    if (glide[pair]) {
-      for (const [s, w] of glide[pair]) push(s, w);
-      i += 1;
-      continue;
-    }
-    const digraph = LATIN_DIGRAPHS[pair];
-    if (digraph && /^[a-z]{2}$/.test(pair)) {
-      push(digraph[0], digraph[1]);
-      i += 1;
-      continue;
-    }
-    // Digits get spoken-name segments (999 must not compress away).
-    const digitShape: Record<string, MouthShape> = {
-      '0': 'ee', '1': 'oo', '2': 'oo', '3': 'ee', '4': 'oo',
-      '5': 'ee', '6': 'ee', '7': 'ee', '8': 'ee', '9': 'ee',
-      '০': 'ee', '১': 'oo', '২': 'oo', '৩': 'ee', '৪': 'oo',
-      '৫': 'ee', '৬': 'ee', '৭': 'ee', '৮': 'ee', '৯': 'ee',
-    };
-    if (digitShape[ch]) {
-      push(digitShape[ch], 1.2);
-      continue;
-    }
-    const next = chars[i + 1];
-    const wordFinal = next === undefined || /[\s.,;:!?…।]/.test(next);
-    if (/[a-z]/.test(ch)) {
-      const [shape, weight] = latinShape(ch);
-      // No phantom final vowel: bare final consonant closes.
-      if (wordFinal && !'aeiouwy'.includes(ch)) push('closed', 0.35);
-      else push(shape, weight);
-      continue;
-    }
-    if (ch === '্') {
-      // Virama keeps previous consonant shape, slight hold.
-      const last = segments[segments.length - 1];
-      if (last) last.weight += 0.2;
-      continue;
-    }
-    const bn = bengaliShape(ch);
-    if (bn) {
-      const isBareConsonant = bn[1] === 0.55 && bn[0] === 'open';
-      if (wordFinal && isBareConsonant) push('closed', 0.35);
-      else push(bn[0], bn[1]);
-      continue;
-    }
-    if (/\s/.test(ch)) push('closed', 0.35);
-    else if (',;:'.includes(ch)) push('closed', 0.8);
-    else if ('.!?…।॥'.includes(ch)) push('closed', 1.6);
-  }
-  return segments;
-}
-
-/** Shape at a 0..1 progress point through the weighted timeline. */
-export function visemeAtProgress(
-  sequence: VisemeSegment[],
-  progress: number,
-): MouthShape {
-  if (sequence.length === 0 || progress >= 1) return 'closed';
-  const total = sequence.reduce((sum, s) => sum + s.weight, 0);
-  let target = Math.max(0, progress) * total;
-  for (const segment of sequence) {
-    if (target < segment.weight) return segment.shape;
-    target -= segment.weight;
-  }
-  return 'closed';
-}
-
-/** Rough spoken length when the coordinator does not know it. */
-export function estimateSpeechMs(
-  text: string,
-  language: CompanionLang,
-): number {
-  const units = visemeSequence(text).reduce((sum, s) => sum + s.weight, 0);
-  // ~68 ms per weight EN/Roman, ~85 ms BN script (slower syllables).
-  return Math.max(600, units * (language === 'bn' ? 85 : 68));
-}
-
-/** Amplitude-only fallback shape (no spoken text available). */
-export function amplitudeViseme(amplitude: number): MouthShape {
-  if (amplitude < 0.12) return 'closed';
-  if (amplitude < 0.45) return 'ee';
-  return 'open';
-}
+export const mouthLayerForShape = (shape: MouthShape): AvatarLayer =>
+  shape === 'oo' || shape === 'ee' || shape === 'closed'
+    ? shape
+    : shape === 'ff' || shape === 'ch'
+      ? 'ee'
+      : 'speaking';
 
 /**
  * Pure 2.5D lip-sync target selector (parity with Avatar3D):
@@ -382,9 +243,15 @@ export function mouthTarget2D(input: {
   const amp = Math.max(0, Math.min(1, input.amplitude));
   const silent = (input.amplitudeSeen && amp < 0.035) || !input.audioActive;
   if (input.guideSpeaking) {
+    // Keep concerned-speaking (never a smiling plate in guide/crisis),
+    // but close cleanly on lip closures, pauses, and low amplitude so
+    // the mouth articulates with speech instead of staying frozen open.
+    if (silent || input.shape === 'closed' || (input.amplitudeSeen && amp < 0.16)) {
+      return { layer: 'concerned-speaking', opacity: 0 };
+    }
     return {
       layer: 'concerned-speaking',
-      opacity: silent ? 0 : Math.min(1, 0.72 + 0.35 * amp),
+      opacity: Math.min(1, 0.25 + 0.85 * amp),
     };
   }
   if (silent) {
@@ -393,7 +260,7 @@ export function mouthTarget2D(input: {
   if (!input.visemeAllowed) {
     return {
       layer: 'speaking',
-      opacity: amp < 0.05 ? 0 : Math.min(1, 0.32 + 0.75 * amp),
+      opacity: amp < 0.14 ? 0 : Math.min(1, 0.2 + 0.85 * amp),
     };
   }
   if (input.shape === 'closed') {
@@ -403,7 +270,7 @@ export function mouthTarget2D(input: {
   }
   return {
     layer: mouthLayerForShape(input.shape),
-    opacity: Math.min(1, 0.72 + 0.32 * amp),
+    opacity: Math.min(1, Math.max(0.45, 0.32 + 0.76 * amp)),
   };
 }
 
@@ -560,6 +427,7 @@ export default function Avatar2D({
   const nodEl = useRef<HTMLDivElement | null>(null);
   const mouthShape = useRef<AvatarLayer>('speaking');
   const failedShapes = useRef(new Set<AvatarLayer>());
+  const warmedKeyRef = useRef('');
 
   const sequence = useMemo(
     () => (spokenText ? visemeSequence(spokenText) : []),
@@ -575,7 +443,22 @@ export default function Avatar2D({
     setExtrasReady(false);
     failedShapes.current = new Set();
     mouthShape.current = 'speaking';
+    warmedKeyRef.current = '';
   }, [companion]);
+
+  // Warm viseme plates right away when speech starts before idle-prefetch
+  // completes, so first-syllable swaps never stall waiting for network.
+  useEffect(() => {
+    if (still || !speaking || !visemeAllowed || reducedMotion) return;
+    const key = `${companion}-${width}`;
+    if (warmedKeyRef.current === key) return;
+    warmedKeyRef.current = key;
+    (['oo', 'ee', 'closed', 'concerned-speaking', 'speaking'] as AvatarLayer[]).forEach((layer) => {
+      const img = new Image();
+      img.src = companionLayerSrc(companion, layer, width);
+      img.decode?.().catch(() => undefined);
+    });
+  }, [still, speaking, visemeAllowed, reducedMotion, companion, width]);
 
   // Idle-prefetch after first paint: mount expression + mouth layers
   // (blink + speaking) and, on fast connections, warm oo/ee/closed
@@ -688,8 +571,11 @@ export default function Avatar2D({
   useEffect(() => {
     const el = mouthEl.current;
     const nod = nodEl.current;
-    if (!el) return;
     if (!speaking || still) {
+      if (!el) {
+        containerRef.current?.setAttribute('data-mouth-shape', 'closed');
+        return;
+      }
       // Idle smile rests on the closed plate; a failed closed plate
       // falls back to the neutral base, never an open mouth.
       const showSmile = smileIdle && !failedShapes.current.has('closed');
@@ -699,12 +585,18 @@ export default function Avatar2D({
       containerRef.current?.setAttribute('data-mouth-shape', 'closed');
       return;
     }
-    // Reduced motion: render style holds one steady frame; no rAF.
-    if (reducedMotion) {
+    // Reduced motion: no breathe/gaze/blink/nod, but gentle mouth
+    // shape changes stay (parity with 3D's reduced lip movement) —
+    // a frozen open mouth for a whole line reads as broken. Guide /
+    // crisis keeps one steady concerned-speaking frame.
+    if (!el) return;
+    if (reducedMotion && guideSpeaking) {
       containerRef.current?.setAttribute('data-mouth-shape', 'open');
       return;
     }
-    if (!animationActive) return; // paused; resumes in sync via startedAt
+    // No animationActive gate here: lip-sync must track speech even
+    // when idle-motion is paused; rAF itself pauses in hidden tabs.
+    void animationActive;
     const startedAt = speechStartedAt ?? performance.now();
     const duration =
       speechDurationMs ??
@@ -717,7 +609,13 @@ export default function Avatar2D({
     let lastProgressValue: number | null = null;
     let lastProgressChangeAt = 0;
     let lastShape: MouthShape | null = null;
-    const tick = (now: number) => {
+    let cancelled = false;
+    const tick = () => {
+      if (cancelled) return;
+      // Use performance.now(), not the rAF timestamp: they share an
+      // origin in browsers, but jsdom/headless rAF timestamps lag
+      // performance.now() by ~1s, which froze the mouth closed.
+      const now = performance.now();
       const dt = Math.min(50, Math.max(1, now - last));
       last = now;
       const amplitude = Math.min(1, Math.max(0, mouthRef.current ?? 0));
@@ -741,7 +639,7 @@ export default function Avatar2D({
       const audioActive = amplitude >= 0.035 || clockAdvancing;
       const shape: MouthShape =
         sequence.length > 0 && progress !== null
-          ? visemeAtProgress(sequence, Math.min(1, progress))
+          ? visemeAtProgress(sequence, Math.min(1, progress), duration > 0 ? duration : undefined)
           : amplitudeViseme(amplitude);
       if (shape !== lastShape) {
         lastShape = shape;
@@ -757,28 +655,29 @@ export default function Avatar2D({
         closedFailed: failedShapes.current.has('closed'),
       });
       let layer = picked.layer;
-      let target = picked.opacity;
+      let target = reducedMotion ? Math.min(picked.opacity, 0.85) : picked.opacity;
       if (failedShapes.current.has(layer)) {
         layer = 'speaking';
         if (picked.layer === 'closed') target = 0;
       }
       // React may have reset src (idle-smile closed -> speaking) while
       // mouthShape still names the old plate; verify the actual src.
+      const currentSrc = el.getAttribute('src') ?? el.src;
       const srcMatchesLayer = new RegExp(
         `-${layer}(?:-480w)?\\.webp$`,
-      ).test(el.src);
+      ).test(currentSrc);
       if (target > 0 && (layer !== mouthShape.current || !srcMatchesLayer)) {
         mouthShape.current = layer;
         el.src = companionLayerSrc(companion, layer, width);
-        fadeStart = now;
+        fadeStart = picked.layer === 'closed' ? 0 : now;
       }
       const fade =
-        fadeStart > 0 ? 0.7 + 0.3 * Math.min(1, (now - fadeStart) / 60) : 1;
+        fadeStart > 0 ? 0.8 + 0.2 * Math.min(1, (now - fadeStart) / 45) : 1;
       const tau = target === 0 ? 32 : 40; // slightly firmer close on silence
       const alpha = 1 - Math.exp(-dt / tau);
       opacity += (target * fade - opacity) * alpha;
       el.style.opacity = String(opacity < 0.008 ? 0 : opacity);
-      if (nod && !concerned) {
+      if (nod && !concerned && !reducedMotion) {
         const energy = audioActive ? Math.max(amplitude, 0.25) : 0;
         const dy = energy * 0.32 * (0.5 + 0.5 * Math.sin(now * 0.0065));
         const rot = energy * 0.2 * Math.sin(now * 0.0031);
@@ -790,6 +689,7 @@ export default function Avatar2D({
     };
     raf = requestAnimationFrame(tick);
     return () => {
+      cancelled = true;
       cancelAnimationFrame(raf);
       if (nod) nod.style.transform = '';
     };
@@ -876,10 +776,8 @@ export default function Avatar2D({
   // one steady mouth frame while speaking.
   const steadyMouthOpacity = smileIdle
     ? 1
-    : reducedMotion && speaking && !still
-      ? guideSpeaking
-        ? 0.95
-        : 0.92
+    : reducedMotion && speaking && !still && guideSpeaking
+      ? 0.95
       : 0;
 
   return (
@@ -1000,8 +898,8 @@ export default function Avatar2D({
                   draggable={false}
                   width={720}
                   height={900}
-                  loading="lazy"
-                  fetchPriority="low"
+                  loading="eager"
+                  fetchPriority="high"
                   decoding="async"
                   onError={() => {
                     // A failed shape never retries; speaking frame stays.
@@ -1057,7 +955,7 @@ export default function Avatar2D({
                   className={`${layerClass} ${animate ? 'transition-opacity duration-75 ease-out' : ''}`}
                   style={{
                     opacity: blinking ? 1 : 0,
-                    clipPath: 'inset(23% 0 60% 0)',
+                    clipPath: 'inset(28% 0 58% 0)',
                   }}
                 />
               )}
@@ -1067,7 +965,7 @@ export default function Avatar2D({
         </div>
         </div>
       </div>
-      <style>{`@keyframes companion-breathe{0%,100%{transform:scale(1) rotate(0deg)}50%{transform:scale(1.016) rotate(.35deg)}}`}</style>
+      <style>{`@keyframes companion-breathe{0%,100%{transform:scale(1) rotate(0deg)}50%{transform:scale(1.026) rotate(.56deg)}}`}</style>
     </div>
   );
 }

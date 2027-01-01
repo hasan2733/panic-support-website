@@ -48,10 +48,11 @@
 import {
   amplitudeViseme,
   estimateSpeechMs,
-  visemeAtProgress,
+  shapeAmountFactor,
+  visemeBlendAtProgress,
   visemeSequence,
   type MouthShape,
-} from '../Avatar2D';
+} from '../lipSync';
 import type { AvatarExpression, CompanionLang } from '../companionTypes';
 
 export interface Avatar3DFrameState {
@@ -87,7 +88,10 @@ export interface Avatar3DEngineOptions {
   canvas: HTMLCanvasElement;
   modelUrl: string;
   initial: Avatar3DFrameState;
+  /** Fired once, after the first frame has actually rendered. */
   onReady?: () => void;
+  /** Model download progress 0..1, or null when size is unknown. */
+  onLoadProgress?: (fraction: number | null) => void;
   onShapeChange?: (shape: MouthShape) => void;
   /** Sustained <20 fps after warmup → caller falls back to 2.5D. */
   onSlowPerformance?: (avgFrameMs: number) => void;
@@ -127,31 +131,55 @@ export function visemeMorphWeights(
     viseme_U: 0,
     jawOpen: 0,
     mouthPucker: 0,
-    mouthStretch: 0,
     mouthStretchLeft: 0,
     mouthStretchRight: 0,
   };
+  // Mouth-open is capped (jaw ≤0.30, aa ≤0.66): full morph travel
+  // read as gaping/stern on the shipped rig, especially Joya.
   switch (shape) {
-    case 'open':
-      return { ...zero, viseme_aa: 0.7 * a, jawOpen: 0.34 * a };
+    case 'wide': // আ / a — widest vowel, still capped
+      return {
+        ...zero,
+        viseme_aa: 0.66 * a,
+        jawOpen: 0.3 * a,
+        mouthStretchLeft: 0.18 * a,
+        mouthStretchRight: 0.18 * a,
+      };
+    case 'open': // অ / schwa — relaxed, narrower than wide
+      return { ...zero, viseme_aa: 0.52 * a, jawOpen: 0.22 * a };
     case 'oo':
       return {
         ...zero,
         viseme_U: 0.95 * Math.max(a, 0.5),
         viseme_O: 0.38 * a,
         mouthPucker: 0.55 * Math.max(a, 0.5),
-        jawOpen: 0.12 * a,
+        jawOpen: 0.1 * a,
       };
     case 'ee':
       return {
         ...zero,
         viseme_E: 0.82 * Math.max(a, 0.45),
         viseme_I: 0.45 * a,
-        viseme_CH: 0.22 * a,
-        mouthStretch: 0.32 * Math.max(a, 0.45),
-        mouthStretchLeft: 0.24 * a,
-        mouthStretchRight: 0.24 * a,
-        jawOpen: 0.11 * a,
+        mouthStretchLeft: 0.26 * a,
+        mouthStretchRight: 0.26 * a,
+        jawOpen: 0.09 * a,
+      };
+    case 'ch': // শ/ষ/স, sh/ch/jh — teeth close, lips slightly pushed
+      return {
+        ...zero,
+        viseme_CH: 0.85 * Math.max(a, 0.55),
+        mouthStretchLeft: 0.14 * a,
+        mouthStretchRight: 0.14 * a,
+        jawOpen: 0.06 * a,
+      };
+    case 'ff': // ফ/ভ, f/v — upper teeth on lower lip, jaw near shut
+      return {
+        ...zero,
+        viseme_CH: 0.34 * Math.max(a, 0.5),
+        mouthStretchLeft: 0.3 * Math.max(a, 0.5),
+        mouthStretchRight: 0.3 * Math.max(a, 0.5),
+        mouthPucker: 0.08,
+        jawOpen: 0.03 * a,
       };
     case 'closed':
       // Firm closure: lips pressed, jaw fully released to shut.
@@ -207,24 +235,25 @@ export function expressionMorphWeights(
 ): Record<string, number> {
   switch (mode) {
     case 'concerned':
+      // Calm concern: inner brow lifts, outer brow barely lowers —
+      // browDown is what read as stern/angry on the live rig.
       return {
         browInnerUp: 0.52,
-        browDownLeft: 0.11,
-        browDownRight: 0.08,
+        browDownLeft: 0.05,
+        browDownRight: 0.04,
         eyeSquintLeft: 0.09,
         eyeSquintRight: 0.07,
-        mouthFrown: 0.18,
-        mouthFrownLeft: 0.19,
-        mouthFrownRight: 0.16,
+        mouthFrownLeft: 0.17,
+        mouthFrownRight: 0.15,
         mouthPucker: 0.1,
       };
     case 'thinking':
       // Brows drawn slightly together, lips pressed in thought; the
       // gaze-away + head tilt in the render loop complete the read.
       return {
-        browDownLeft: 0.32,
-        browDownRight: 0.27,
-        browInnerUp: 0.14,
+        browDownLeft: 0.18,
+        browDownRight: 0.15,
+        browInnerUp: 0.2,
         eyeSquintLeft: 0.18,
         eyeSquintRight: 0.14,
         mouthPucker: 0.22,
@@ -235,7 +264,6 @@ export function expressionMorphWeights(
       // Subtle attentive presence — very soft warmth, never grinning.
       return {
         browInnerUp: 0.22,
-        mouthSmile: 0.08,
         mouthSmileLeft: 0.09,
         mouthSmileRight: 0.07,
         cheekSquintLeft: 0.06,
@@ -257,14 +285,11 @@ export function expressionMorphWeights(
         browDownRight: 0.04,
         eyeSquintLeft: 0.06,
         eyeSquintRight: 0.05,
-        browOuterUpLeft: 0.04,
-        browOuterUpRight: 0.04,
       };
     case 'speaking':
       // Restrained speaking warmth so vowels never read as a grin.
       return {
         browInnerUp: 0.14,
-        mouthSmile: 0.11,
         mouthSmileLeft: 0.12,
         mouthSmileRight: 0.1,
         cheekSquintLeft: 0.08,
@@ -279,7 +304,6 @@ export function expressionMorphWeights(
       };
     case 'calm':
       return {
-        mouthSmile: 0.26,
         mouthSmileLeft: 0.28,
         mouthSmileRight: 0.24,
         cheekSquintLeft: 0.18,
@@ -290,8 +314,11 @@ export function expressionMorphWeights(
       };
     default:
       // Neutral calm rest (also used for offline/error — never cheerful).
+      // Slight inner-brow lift keeps rest from reading stern.
       return {
-        browInnerUp: 0.04,
+        browInnerUp: 0.09,
+        mouthSmileLeft: 0.05,
+        mouthSmileRight: 0.04,
       };
   }
 }
@@ -309,6 +336,8 @@ export function composeFaceTargets(input: {
   guideMode?: boolean;
   mode: FaceMode;
   shape: MouthShape;
+  /** Coarticulation blend (current + pre-forming next shape). */
+  shapeWeights?: Partial<Record<MouthShape, number>>;
   amount: number;
   speaking: boolean;
 }): Record<string, number> {
@@ -322,11 +351,17 @@ export function composeFaceTargets(input: {
     targets[name] = input.speaking && MOUTH_MORPHS.test(name) ? w * 0.3 : w;
   }
   if (input.speaking) {
-    for (const [name, w] of Object.entries(
-      visemeMorphWeights(input.shape, input.amount),
-    )) {
-      targets[name] = w;
+    const weights = input.shapeWeights ?? { [input.shape]: 1 };
+    const blended: Record<string, number> = {};
+    for (const [shape, weight] of Object.entries(weights)) {
+      if (!weight) continue;
+      for (const [name, w] of Object.entries(
+        visemeMorphWeights(shape as MouthShape, input.amount),
+      )) {
+        blended[name] = (blended[name] ?? 0) + w * weight;
+      }
     }
+    for (const [name, w] of Object.entries(blended)) targets[name] = w;
   }
   return targets;
 }
@@ -846,7 +881,7 @@ void main() {
       // Linear-space colours calibrated to match the shipped emerald-teal
       // kurti (Joya) and forest-green polo (Joy) after ACES + gamma.
       vec3 kurtiCol = vec3(0.008, 0.068, 0.056);
-      vec3 poloCol = vec3(0.018, 0.145, 0.068);
+      vec3 poloCol = vec3(0.006, 0.075, 0.082); // Direction-A deep-teal panjabi
       vec3 garCol = uIsJoya > 0.5 ? kurtiCol : poloCol;
       float wv = sin(vWorldPos.x * 460.0) * sin(vWorldPos.y * 460.0);
       float foldG = vnoise(vec2(vWorldPos.x * 24.0, vWorldPos.y * 10.0));
@@ -879,8 +914,8 @@ void main() {
       base.rgb = mix(base.rgb, vec3(0.36, 0.19, 0.185), lipZone * darkLip * 0.68);
     } else {
       // Repair near-black seam pixels along Joy's upper neck / jawline overlap.
-      float neckZone = smoothstep(0.072, 0.048, abs(vWorldPos.x))
-                     * smoothstep(0.042, 0.018, abs(vWorldPos.y - (uFocusY - 0.105)))
+      float neckZone = smoothstep(0.086, 0.052, abs(vWorldPos.x))
+                     * smoothstep(0.052, 0.02, abs(vWorldPos.y - (uFocusY - 0.105)))
                      * smoothstep(0.02, 0.08, vWorldPos.z);
       float darkSeam = smoothstep(0.09, 0.025, luma);
       base.rgb = mix(base.rgb, vec3(0.42, 0.25, 0.18), neckZone * darkSeam * 0.92);
@@ -907,10 +942,10 @@ void main() {
 
   // Calm studio three-point lighting: soft warm key, gentle cool fill,
   // subtle sage rim light separating hair/shoulders cleanly.
-  vec3 keyDir = normalize(vec3(0.45, 0.65, 0.92));
+  vec3 keyDir = normalize(vec3(0.34, 0.55, 0.98));
   vec3 fillDir = normalize(vec3(-0.72, 0.2, 0.68));
   vec3 rimDir = normalize(vec3(-0.4, 0.6, -0.82));
-  float wrap = (skin && !treatAsCloth) ? 0.56 : 0.16;
+  float wrap = (skin && !treatAsCloth) ? 0.64 : 0.16;
   float ndl = dot(N, keyDir);
   float key = pow(clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0), 1.25);
   float fill = clamp(dot(N, fillDir) * 0.5 + 0.5, 0.0, 1.0);
@@ -932,7 +967,7 @@ void main() {
   float ndh = max(dot(N, H), 0.0);
   vec3 spec = vec3(0.0);
   if (skin && !treatAsCloth) {
-    spec = vec3(1.0, 0.95, 0.9) * (pow(ndh, 22.0) * 0.03 + pow(ndh, 110.0) * 0.025);
+    spec = vec3(1.0, 0.95, 0.9) * (pow(ndh, 22.0) * 0.022 + pow(ndh, 110.0) * 0.018);
   } else if (eye) {
     vec3 H2 = normalize(normalize(vec3(-0.35, 0.52, 0.8)) + V);
     spec = vec3(1.0) * (pow(ndh, 64.0) * 0.38
@@ -958,14 +993,14 @@ void main() {
   if (skin && !treatAsCloth) {
     float back = pow(clamp(dot(V, -keyDir) * 0.5 + 0.5, 0.0, 1.0), 3.0);
     float terminator = smoothstep(0.4, 0.0, abs(ndl + 0.06));
-    sss = vec3(0.26, 0.11, 0.07) * (fresnel * back * 0.7 + terminator * 0.2);
+    sss = vec3(0.3, 0.13, 0.08) * (fresnel * back * 0.75 + terminator * 0.24);
   }
 
   // Grounding AO: gentle shadow under chin/collar; never crushes neck seams black.
   float chinY = uFocusY - uFrameH * 0.34;
   float chinBand = exp(-pow((vWorldPos.y - chinY) / (uFrameH * 0.13), 2.0));
   float front = clamp(dot(N, vec3(0.0, 0.0, 1.0)), 0.0, 1.0);
-  float ao = 1.0 - chinBand * front * (skin || cloth ? 0.06 : 0.03);
+  float ao = 1.0 - chinBand * front * (skin || cloth ? 0.035 : 0.02);
   ao *= mix(0.86, 1.0, smoothstep(uFocusY - uFrameH * 0.66, uFocusY, vWorldPos.y));
   ao *= 0.9 + 0.1 * (N.y * 0.5 + 0.5);
 
@@ -1037,10 +1072,109 @@ interface DrawItem {
   center: [number, number, number];
 }
 
+/**
+ * Decoded-model cache: retry / companion switch back / StrictMode
+ * remount must not re-download 2+ MB on metered data. One entry per
+ * URL, shared promise so concurrent loads fetch once.
+ */
+const modelBufferCache = new Map<string, Promise<ArrayBuffer>>();
+
+/**
+ * Canvas ownership: two engines can briefly share one canvas
+ * (StrictMode double-mount, companion switch mid-load). Only the
+ * current owner may lose the shared WebGL context on dispose —
+ * a superseded engine disposing used to kill the live engine's
+ * context, which latched 3D into 2D until manual off→on.
+ */
+const canvasOwners = new WeakMap<HTMLCanvasElement, symbol>();
+
+async function fetchModelBuffer(
+  modelUrl: string,
+  onProgress?: (fraction: number | null) => void,
+): Promise<ArrayBuffer> {
+  const cached = modelBufferCache.get(modelUrl);
+  if (cached) {
+    onProgress?.(1);
+    return cached;
+  }
+  const load = (async (): Promise<ArrayBuffer> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(new Error('model load timeout')),
+      20_000,
+    );
+    try {
+      const response = await fetch(modelUrl, { signal: controller.signal });
+      if (!response.ok) throw new Error(`model fetch ${response.status}`);
+      const total = Number(response.headers.get('content-length')) || 0;
+      let text: string;
+      let bytes: Uint8Array | null = null;
+      if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let received = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.byteLength;
+            onProgress?.(total > 0 ? received / total : null);
+          }
+        }
+        bytes = new Uint8Array(received);
+        let offset = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        text = new TextDecoder().decode(bytes);
+      } else {
+        text = await response.text();
+        onProgress?.(1);
+      }
+      if (!modelUrl.endsWith('.b64')) {
+        return bytes
+          ? (bytes.buffer as ArrayBuffer)
+          : (new TextEncoder().encode(text).buffer as ArrayBuffer);
+      }
+      // Chunked base64 decode, yielding between slices so a 2.6 MB
+      // decode never hitches the main thread in one long task.
+      const clean = text.replace(/\s+/g, '');
+      const binaryParts: string[] = [];
+      const SLICE = 256 * 1024;
+      for (let i = 0; i < clean.length; i += SLICE) {
+        binaryParts.push(atob(clean.slice(i, i + SLICE)));
+        if (i + SLICE < clean.length) {
+          onProgress?.(0.9 + 0.1 * (i / clean.length));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      }
+      const binary = binaryParts.join('');
+      const out = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+      onProgress?.(1);
+      return out.buffer as ArrayBuffer;
+    } finally {
+      clearTimeout(timeout);
+    }
+  })();
+  modelBufferCache.set(modelUrl, load);
+  // A failed load must not poison the cache: retry refetches.
+  load.catch(() => {
+    if (modelBufferCache.get(modelUrl) === load) {
+      modelBufferCache.delete(modelUrl);
+    }
+  });
+  return load;
+}
+
 export async function createAvatar3DEngine(
   options: Avatar3DEngineOptions,
 ): Promise<Avatar3DEngineHandle> {
   const { canvas } = options;
+  const ownerToken = Symbol('avatar3d-engine');
+  canvasOwners.set(canvas, ownerToken);
   let frame = options.initial;
   let disposed = false;
   const gl = canvas.getContext('webgl2', {
@@ -1093,7 +1227,10 @@ export async function createAvatar3DEngine(
   const program = gl.createProgram()!;
   glPrograms.push(program);
   gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
-  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, AVATAR3D_FRAGMENT_SHADER));
+  gl.attachShader(
+    program,
+    compile(gl.FRAGMENT_SHADER, AVATAR3D_FRAGMENT_SHADER),
+  );
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     throw new Error(`program: ${gl.getProgramInfoLog(program)}`);
@@ -1145,20 +1282,15 @@ export async function createAvatar3DEngine(
   const uWeights = gl.getUniformLocation(program, 'uMorphWeights[0]');
 
   /* ---- fetch + parse GLB ---- */
-  const response = await fetch(options.modelUrl);
-  if (!response.ok) throw new Error(`model fetch ${response.status}`);
   // Models ship as .glb.b64 text (same posture as learning audio:
   // binary assets travel as base64 in this repo); decode to bytes.
-  // A plain .glb URL still works for local preview builds.
-  let buffer: ArrayBuffer;
-  if (options.modelUrl.endsWith('.b64')) {
-    const binary = atob((await response.text()).replace(/\s+/g, ''));
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    buffer = bytes.buffer;
-  } else {
-    buffer = await response.arrayBuffer();
-  }
+  // A plain .glb URL still works for local preview builds. Progress,
+  // 20 s timeout, chunked decode and the shared cache live in
+  // fetchModelBuffer above.
+  const buffer = await fetchModelBuffer(
+    options.modelUrl,
+    options.onLoadProgress,
+  );
   const dv = new DataView(buffer);
   if (dv.getUint32(0, true) !== 0x46546c67) throw new Error('not a GLB');
   const jsonLength = dv.getUint32(12, true);
@@ -1475,6 +1607,7 @@ export async function createAvatar3DEngine(
   let slowCount = 0;
   let slowTotal = 0;
   let watchdogFired = false;
+  let readyFired = false;
   let sequenceCache: {
     text: string;
     seq: ReturnType<typeof visemeSequence>;
@@ -1510,17 +1643,23 @@ export async function createAvatar3DEngine(
    */
   const mouthForFrame = (
     now: number,
-  ): { shape: MouthShape; audioActive: boolean } => {
+  ): {
+    shape: MouthShape;
+    shapeWeights?: Partial<Record<MouthShape, number>>;
+    audioActive: boolean;
+  } => {
     if (frame.state !== 'speaking')
       return { shape: 'closed', audioActive: false };
     const amplitude = frame.mouthRef.current ?? 0;
     if (amplitude >= 0.06) amplitudeSeen = true;
     let progress = frame.progressRef?.current ?? null;
-    if (progress == null && frame.speechStartedAt != null && frame.spokenText) {
-      const duration =
-        frame.speechDurationMs ??
-        estimateSpeechMs(frame.spokenText, frame.language);
-      progress = (now - frame.speechStartedAt) / Math.max(duration, 1);
+    const durationMs =
+      frame.speechDurationMs ??
+      (frame.spokenText
+        ? estimateSpeechMs(frame.spokenText, frame.language)
+        : undefined);
+    if (progress == null && frame.speechStartedAt != null && durationMs) {
+      progress = (now - frame.speechStartedAt) / Math.max(durationMs, 1);
     }
     if (progress != null && progress !== lastProgressValue) {
       lastProgressValue = progress;
@@ -1545,10 +1684,12 @@ export async function createAvatar3DEngine(
         };
       }
       if (progress != null) {
-        return {
-          shape: visemeAtProgress(sequenceCache.seq, Math.min(progress, 1)),
-          audioActive,
-        };
+        const blend = visemeBlendAtProgress(
+          sequenceCache.seq,
+          Math.min(progress, 1),
+          durationMs,
+        );
+        return { shape: blend.shape, shapeWeights: blend.weights, audioActive };
       }
     }
     return { shape: amplitudeViseme(amplitude), audioActive };
@@ -1611,16 +1752,30 @@ export async function createAvatar3DEngine(
       : mode === 'speaking-guide'
         ? Math.sin(((t + 0.45) / 10.0) * Math.PI * 2) * 1.15
         : Math.sin((t + 0.35) * ((2 * Math.PI) / 5.2));
+    // Idle motion amplitudes ~1.6x the first build (yaw was ±0.75°,
+    // breath 1.6 mm — read as still at phone size), mode-scaled so
+    // concerned/guide stays calmer than listening. Reduced motion
+    // (`still`) zeroes every term below.
+    const motionScale =
+      mode === 'concerned' || mode === 'speaking-guide'
+        ? 0.6
+        : mode === 'listening'
+          ? 1.15
+          : 1;
+    // Occasional listening nod: slow gate so it is not metronomic.
+    const nodGate = Math.max(0, Math.sin(t * 0.42)) ** 3;
     const listenNod =
       !still && mode === 'listening'
-        ? Math.max(0, Math.sin(t * 1.7)) * 0.016
+        ? Math.max(0, Math.sin(t * 1.7)) * 0.026 * nodGate
         : 0;
     // Small emphasis nod driven by the live mouth envelope, so head
     // motion is tied to the voice instead of a free-running timer.
     const speakNod =
-      !still && (mode === 'speaking' || mode === 'speaking-guide') && !frame.paused
+      !still &&
+      (mode === 'speaking' || mode === 'speaking-guide') &&
+      !frame.paused
         ? smoothedAmount *
-          (mode === 'speaking-guide' ? 0.009 : 0.013) *
+          (mode === 'speaking-guide' ? 0.012 : 0.018) *
           (0.5 + 0.5 * Math.sin(t * 5.8))
         : 0;
     const tilt =
@@ -1633,20 +1788,27 @@ export async function createAvatar3DEngine(
             : mode === 'offline-error'
               ? 0.015
               : 0.012;
-    const headRotY = still ? 0 : gaze.x * 0.15 + Math.sin(t * 0.37) * 0.013;
+    const headRotY = still
+      ? 0
+      : gaze.x * 0.15 + Math.sin(t * 0.37) * 0.021 * motionScale;
     const headRotX = still
       ? 0
       : -gaze.y * 0.06 +
-        breathe * 0.005 +
+        breathe * 0.008 * motionScale +
         listenNod +
         speakNod +
         (mode === 'thinking' ? 0.03 : 0);
-    const headRotZ = still ? 0 : Math.sin(t * 0.23) * tilt + tilt * 0.4;
+    // Slow sway (~0.07 Hz) layered on the mode tilt.
+    const headRotZ = still
+      ? 0
+      : Math.sin(t * 0.23) * tilt +
+        Math.sin(t * 0.44) * 0.01 * motionScale +
+        tilt * 0.4;
 
     // Rotate the whole bust around the neck pivot (focus point).
     const pivotY = focusY - frameHeight * 0.32;
     const group = matMul(
-      matTranslate(centerX, pivotY + breathe * 0.0016, centerZ),
+      matTranslate(centerX, pivotY + breathe * 0.0026 * motionScale, centerZ),
       matMul(
         matRotateY(headRotY),
         matMul(
@@ -1682,7 +1844,10 @@ export async function createAvatar3DEngine(
     gl.uniform1f(uIsJoya, isJoyaModel ? 1 : 0);
 
     for (const item of items) {
-      gl.uniform1f(uIsTorso, item.nodeName.toLowerCase().includes('torso') ? 1 : 0);
+      gl.uniform1f(
+        uIsTorso,
+        item.nodeName.toLowerCase().includes('torso') ? 1 : 0,
+      );
       let model = matMul(group, item.nodeMatrix);
       if (item.kind === 'teeth') {
         const jaw = currentWeights.get('jawOpen') ?? 0;
@@ -1696,7 +1861,10 @@ export async function createAvatar3DEngine(
       ) {
         // Shoulders/chest rise ahead of the head with the breath,
         // instead of the whole bust bobbing as one rigid block.
-        model = matMul(matTranslate(0, chestBreathe * 0.0028, 0), model);
+        model = matMul(
+          matTranslate(0, chestBreathe * 0.0045 * motionScale, 0),
+          model,
+        );
       }
       if (item.nodeName.toLowerCase().includes('torso')) {
         // Tuck torso up 3mm and slightly back to close the head/neck seam.
@@ -1775,19 +1943,39 @@ export async function createAvatar3DEngine(
     }
     if (frame.state !== 'speaking' || frame.paused) amplitudeSeen = false;
     const speaking = frame.state === 'speaking' && !frame.paused;
-    const { shape, audioActive } = frame.paused
-      ? { shape: 'closed' as MouthShape, audioActive: false }
+    const { shape, shapeWeights, audioActive } = frame.paused
+      ? {
+          shape: 'closed' as MouthShape,
+          shapeWeights: undefined,
+          audioActive: false,
+        }
       : mouthForFrame(now);
     if (shape !== currentShape) {
       currentShape = shape;
       canvas.dataset.currentShape = shape;
       options.onShapeChange?.(shape);
+      // People blink at phrase boundaries: a closure after speech
+      // pulls the next blink closer (never during reduced motion).
+      if (
+        shape === 'closed' &&
+        speaking &&
+        !still &&
+        blinkStartedAt < 0 &&
+        nextBlinkAt - now > 700
+      ) {
+        nextBlinkAt = now + 250 + Math.random() * 350;
+      }
     }
     const targetAmount =
       amplitudeToAmount(frame.mouthRef.current ?? 0, speaking, {
         amplitudeSeen,
         audioActive,
-      }) * (still ? 0.35 : 1);
+      }) *
+      // ff/ch/ee cannot gape: on synthetic-amplitude routes (device /
+      // cross-origin TTS) this keeps amount agreeing with the shape;
+      // closures stay firm via the PP recipe regardless.
+      (shape === 'closed' ? 1 : shapeAmountFactor(shape)) *
+      (still ? 0.35 : 1);
     smoothedAmount = mouthEnvelope(smoothedAmount, targetAmount, dtMs);
     const mode = faceModeOf({
       expression: frame.expression,
@@ -1805,6 +1993,7 @@ export async function createAvatar3DEngine(
           guideMode: frame.guideMode,
           mode,
           shape,
+          shapeWeights,
           amount: smoothedAmount,
           speaking,
         }),
@@ -1848,8 +2037,8 @@ export async function createAvatar3DEngine(
       // so eyes never read as dead pixels between jumps.
       const k = 1 - Math.exp(-dt * 26);
       const tSec = now / 1000;
-      const microX = Math.sin(tSec * 1.13) * 0.014;
-      const microY = Math.cos(tSec * 0.87) * 0.01;
+      const microX = Math.sin(tSec * 1.13) * 0.022;
+      const microY = Math.cos(tSec * 0.87) * 0.016;
       gaze = {
         x: gaze.x + (gazeGoal.x + microX - gaze.x) * k,
         y: gaze.y + (gazeGoal.y + microY - gaze.y) * k,
@@ -1873,10 +2062,13 @@ export async function createAvatar3DEngine(
     }
 
     render(now);
+    if (!readyFired) {
+      readyFired = true;
+      options.onReady?.();
+    }
   };
   canvas.dataset.currentShape = 'closed';
   raf = requestAnimationFrame(tick);
-  options.onReady?.();
 
   return {
     setFrameState(state) {
@@ -1891,7 +2083,12 @@ export async function createAvatar3DEngine(
       intersection.disconnect();
       canvas.removeEventListener('webglcontextlost', onWebglContextLost);
       if (!contextLost) cleanupGpu();
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      // Only the canvas's current owner may lose the shared context;
+      // a superseded engine must not kill its successor (race fix).
+      if (canvasOwners.get(canvas) === ownerToken) {
+        canvasOwners.delete(canvas);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
     },
   };
 }

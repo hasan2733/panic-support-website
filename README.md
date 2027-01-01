@@ -1,5 +1,7 @@
 <div align="center">
 
+[বাংলা সারাংশ / Bangla summary](README.bn.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme-banner-dark.svg">
   <img alt="Panic Support — My Recovery Space. A calm space for the panic moment: breathing, grounding, community and a gentle companion. Free, guest-first, offline PWA, in English, Bangla and Roman Bangla." src="docs/readme-banner-light.svg" width="100%">
@@ -29,6 +31,25 @@
 [Features](#features) · [Screenshots](#screenshots) · [Companion](#meet-joya-and-joy-the-companion) · [Community](#community) · [Safety](#safety-first-always) · [Architecture](#architecture) · [Run locally](#run-locally) · [Contribute](#contribute)
 
 </div>
+
+## Contents
+
+- [Why this exists](#why-this-exists)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Meet Joya and Joy, the companion](#meet-joya-and-joy-the-companion)
+- [Community](#community)
+- [Languages](#languages)
+- [Safety first, always](#safety-first-always)
+- [Privacy](#privacy)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Run locally](#run-locally)
+- [Sign-in troubleshooting](#sign-in-troubleshooting)
+- [Admin & moderators](#admin-moderators)
+- [Deployment](#deployment)
+- [Contribute](#contribute)
+- [License](#license)
 
 > [!WARNING]
 > **Safety note:** This app is a support tool, not medical advice, not a diagnosis, and not a replacement for professional treatment. If you are in crisis, contact local emergency services or a trusted person. In Bangladesh: call **999** first in immediate danger (free, 24 hours). To talk to someone, **Kaan Pete Roi 09612-119911** (daily 3pm–3am, not 24/7; your operator may charge its normal rate).
@@ -261,6 +282,13 @@ npm run dev
 ```
 
 Then open the local URL shown in the terminal (typically http://localhost:5173). Guest mode works immediately — no Firebase project needed to explore.
+
+### GitHub Codespaces and Dev Containers
+
+The repository includes a free dev-container configuration. Open the repository in GitHub
+Codespaces or VS Code Dev Containers and it will install dependencies, start Vite on port 5173,
+and forward the browser automatically. Guest mode works without Firebase credentials or a paid
+service.
 
 | Command | What it does |
 |---|---|

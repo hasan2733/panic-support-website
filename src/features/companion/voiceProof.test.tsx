@@ -108,7 +108,7 @@ describe('voice → lip-sync proof', () => {
     ).toBe('concerned');
   });
 
-  it('reduced motion holds one steady open mouth instead of flapping', async () => {
+  it('reduced motion keeps gentle mouth shapes without flapping', async () => {
     const { container } = render(
       <Avatar2D
         {...base({
@@ -117,11 +117,12 @@ describe('voice → lip-sync proof', () => {
         })}
       />,
     );
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    const seen = await sampleShapes(container, 1200);
+    // Gentle shapes may change with the words, but never flap:
+    // at most the small viseme set, and speech shapes appear.
+    expect(seen.size).toBeLessThanOrEqual(4);
     expect(
-      container
-        .querySelector('[data-mouth-shape]')
-        ?.getAttribute('data-mouth-shape'),
-    ).toBe('open');
+      [...seen].some((s) => s === 'open' || s === 'oo' || s === 'ee'),
+    ).toBe(true);
   });
 });
