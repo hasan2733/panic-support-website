@@ -980,7 +980,7 @@ export default function PrescriptionVault({
                       </label>
                       {caution && (
                         <div className="space-y-2 rounded-xl border border-rosesoft-300/35 bg-night-950/60 p-2.5">
-                          <p className="text-xs leading-relaxed text-mist-200">
+                          <p className="text-xs leading-relaxed text-mist-300">
                             {tr(
                               'Doctor-guided caution: many different brand names contain clonazepam or similar sedatives (not just Rivotril/Lonazep). Always check the generic name printed on the strip/box and follow your doctor’s written limit — never change or stop it without your doctor.',
                               'চিকিৎসকের সতর্কতা: শুধু Rivotril বা Lonazep নয় — আরও অনেক ভিন্ন ব্র্যান্ডের ওষুধে ক্লোনাজেপাম বা ঘুমের ওষুধ থাকতে পারে। সবসময় পাতা/বক্সে লেখা জেনেরিক নামটি মিলিয়ে দেখুন এবং চিকিৎসকের লেখা সীমা মেনে চলুন — চিকিৎসক ছাড়া পরিবর্তন বা বন্ধ করবেন না।',

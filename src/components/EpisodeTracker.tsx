@@ -1093,7 +1093,7 @@ export default function EpisodeTracker() {
                           <p className="text-xs font-medium text-mist-500">
                             {tr('Context', 'পরিস্থিতি')}
                           </p>
-                          <p className="mt-0.5 text-mist-200 wrap-anywhere">
+                          <p className="mt-0.5 text-mist-300 wrap-anywhere">
                             {e.context}
                           </p>
                         </div>
@@ -1103,7 +1103,7 @@ export default function EpisodeTracker() {
                           <p className="text-xs font-medium text-mist-500">
                             {tr('Afterwards', 'এরপর')}
                           </p>
-                          <p className="mt-0.5 text-mist-200 wrap-anywhere">
+                          <p className="mt-0.5 text-mist-300 wrap-anywhere">
                             {e.afterwards}
                           </p>
                         </div>
