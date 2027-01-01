@@ -6,6 +6,32 @@ We expect everyone who participates to follow our [Code of Conduct](CODE_OF_COND
 
 Looking for the architecture, test, security, or operations guides? See the [documentation index](docs/README.md), which groups every `docs/` guide and marks dated audits as snapshots.
 
+## Start Here: Claim an Issue
+
+New here? You are welcome — many parts of this app were built by first-time
+contributors, and small, careful changes are genuinely useful.
+
+1. Pick an open issue that is not already claimed:
+   - First contribution here? Start with a
+     [`good first issue`](https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+     (one per newcomer — see below).
+   - Already have a merged PR here, or want something bigger? Pick a
+     [`help wanted`](https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
+     issue instead.
+2. Comment on the issue before you start, so two people do not build the same
+   thing. A short comment is enough, for example:
+   > Hi, I would like to work on this. I plan to start with <your approach>.
+3. If someone has already claimed it recently, please pick another issue. If
+   you claimed an issue and get stuck or run out of time, just comment and
+   release it — no apology needed, and someone else can pick it up.
+4. Fork, branch from `main`, make the smallest change that solves the issue,
+   run the checks below, and open a pull request that references the issue
+   (for example, `Closes #123`).
+
+Questions on the issue are welcome before you write code. Asking early is
+better than guessing, especially for anything touching crisis wording,
+helplines, privacy, or Bangla copy.
+
 ## Local Development
 
 1. Fork this repository and clone your fork locally.
@@ -288,12 +314,51 @@ run `npm test` and `npm run build` as usual.
 
 **Good first issues are for first-time contributors.** Please claim only **one** `good first issue`, and only if you have no merged PR in this repository yet. If you already have a merged PR here, please leave good first issues for newcomers and pick a regular `help wanted` issue instead — you are very welcome there. PRs that close a good first issue from someone who already has a merged PR (or another open good-first-issue PR) may be held so a new contributor can take it.
 
+Only a small set of easy issues carries the `good first issue` label at any
+time, on purpose: they are the ones a maintainer has checked are truly
+self-contained for a first PR. Other easy-looking issues stay `help wanted`
+so returning contributors still have plenty to pick from. If every good first
+issue is claimed, comment on one you like and ask — or open a docs or bug
+report issue; those count as real contributions too.
+
 ## How to Submit a Pull Request
 
 1. Create a focused branch from `main` (e.g., `fix/episode-validation` or `docs/contributing-guide`).
 2. Keep changes small and focused on one issue or improvement at a time.
 3. Run `npm run lint`, `npm test`, and `npm run build` — plus `npm run check:i18n` if user-facing strings changed and `npm run check:bundle` if code or assets grew — to make sure everything passes and TypeScript and Vite build cleanly. The pull request template checklist mirrors these checks.
 4. Open a pull request against `main`. Summarize what changed and why, and reference the related issue (e.g., `Closes #1`).
+
+## After Your PR Merges: Thank You
+
+Thank you — seriously. This is a free, open-source support tool, and every
+merged fix, translation, test, and doc improvement makes it calmer and more
+reliable for someone opening it on a hard night.
+
+How contributors are recognised:
+
+- Your GitHub profile appears in the repository's
+  [contributors graph](https://github.com/hasan2733/panic-support-website/graphs/contributors)
+  once your PR merges — no extra step needed.
+- Maintainers thank contributors by name in the merge message or release
+  notes when a change ships.
+- Bug reports, reproduction steps, Bangla wording fixes, and documentation
+  improvements count as contributions, not only code.
+
+One honest ask, only if the project has earned it: if this app helped you or
+someone you love, consider
+[starring the repository](https://github.com/hasan2733/panic-support-website).
+A star helps people searching for panic and anxiety tools find a free option,
+and it signals to the next first-time contributor that the project is alive.
+It is never a condition for review, merging, or recognition — your
+contribution stands on its own either way.
+
+Maintainers: when you merge a contributor's PR, a short thank-you keeps this
+funnel human, for example:
+
+> Thank you, @username — merged! This helps people who open the app in a
+> panic moment. If the project helped you, a star on the repo helps others
+> find it. You are welcome back any time; `help wanted` issues are a good
+> next step.
 
 ## Bundle Size Budgets
 
