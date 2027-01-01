@@ -2517,7 +2517,7 @@ export default function CommunityHost({
 
                 {(searchQuery.trim() !== '' || topicFilter !== 'all') && (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-mist-300">
-                    <span role="status" aria-live="polite">
+                    <span>
                       {tr(
                         `Showing ${visiblePosts.length} of ${allVisiblePosts.length} posts`,
                         `${allVisiblePosts.length}টি পোস্টের মধ্যে ${visiblePosts.length}টি দেখাচ্ছে`,
@@ -2535,6 +2535,12 @@ export default function CommunityHost({
                     </button>
                   </div>
                 )}
+                <p role="status" aria-live="polite" className="sr-only">
+                  {tr(
+                    `Showing ${visiblePosts.length} of ${allVisiblePosts.length} posts`,
+                    `${allVisiblePosts.length}টি পোস্টের মধ্যে ${visiblePosts.length}টি দেখাচ্ছে`,
+                  )}
+                </p>
               </div>
 
             {composerOpen && (
