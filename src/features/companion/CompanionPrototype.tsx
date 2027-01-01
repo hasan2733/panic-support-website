@@ -4032,7 +4032,7 @@ export default function CompanionPrototype({
   const quickChips = COMPANION_STARTER_CHIPS;
   return (
     <main
-      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${chatScrolled && !kbOpen && !showControls && !crisisActive && !listening && !speaking && !thinking ? 'cp-scrolled' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${listening ? 'cp-listening-on' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
+      className={`companion-root cp-root ${kbOpen ? 'cp-kb' : ''} ${crisisActive ? 'cp-crisis-mode' : ''} ${transcriptOpen ? 'cp-transcript-open' : ''} ${chatScrolled && !kbOpen && !showControls && !crisisActive ? 'cp-scrolled' : ''} ${showControls ? 'cp-controls-open' : ''} ${speaking || listening || thinking ? 'cp-live' : ''} ${listening ? 'cp-listening-on' : ''} ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
     >
       <style>{THEME_CSS}</style>
       {/* Ambient room: blurred/darkened portrait extension fills every

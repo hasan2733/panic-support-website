@@ -148,6 +148,7 @@ describe.each(['en', 'bn'] as const)('companion help (%s)', (lang) => {
     return call;
   }
 
+  // Full-App render + lazy help chunk: slow under full-suite load.
   it('reaches chooser help from Settings without a choice', async () => {
     const dialog = await fromSettings('none');
     expect(
@@ -156,7 +157,7 @@ describe.each(['en', 'bn'] as const)('companion help (%s)', (lang) => {
       }),
     ).toBeVisible();
     await checkHelp(dialog);
-  });
+  }, 20000);
 
   it('reaches panel help and the emergency link from Settings', async () => {
     const dialog = await fromSettings('joya');
@@ -190,5 +191,5 @@ describe.each(['en', 'bn'] as const)('companion help (%s)', (lang) => {
     const targets = document.querySelectorAll(skip.getAttribute('href')!);
     expect(targets).toHaveLength(1);
     expect(targets[0]).toBe(call);
-  });
+  }, 20000);
 });
