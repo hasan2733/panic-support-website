@@ -595,7 +595,10 @@ service cloud.firestore {
         && ((data.verificationStatus in ['not_required', 'pending']
             && !('verifiedBy' in data)
             && !('verifiedAt' in data)
-            && !('rejectionNote' in data))
+            // '' allowed: the admin approve payload clears an earlier
+            // rejection note by writing '', so a verified profile
+            // corrected back to patient/pending may still carry it.
+            && (!('rejectionNote' in data) || data.rejectionNote == ''))
           || (data.verificationStatus in ['verified', 'rejected']
             && 'verifiedBy' in data
             && data.verifiedBy is string
