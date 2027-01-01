@@ -60,6 +60,7 @@ import {
 } from './lib/pinLock';
 import { isAdminLocation } from './lib/admin';
 import { isAboutLocation } from './lib/aboutRoute';
+import { isHelpLocation } from './lib/helpRoute';
 import {
   isShareLocation,
   roleHomeFromLocation,
@@ -116,6 +117,7 @@ const EmergencyMap = lazy(() =>
 );
 const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
+const HelpCentre = lazy(() => import('./components/HelpCentre'));
 const SharePacketViewer = lazy(() => import('./components/SharePacketViewer'));
 const ShareImportStaging = lazy(
   () => import('./components/ShareImportStaging'),
@@ -283,6 +285,7 @@ function Shell() {
   } | null>(null);
   const [adminRoute, setAdminRoute] = useState(() => isAdminLocation());
   const [aboutRoute, setAboutRoute] = useState(() => isAboutLocation());
+  const [helpRoute, setHelpRoute] = useState(() => isHelpLocation());
   const [shareRoute, setShareRoute] = useState(() => isShareLocation());
   const [companionRoute, setCompanionRoute] = useState(() =>
     wantsCompanionDeepLink(),
@@ -375,6 +378,7 @@ function Shell() {
     const syncRoute = () => {
       setAdminRoute(isAdminLocation());
       setAboutRoute(isAboutLocation());
+      setHelpRoute(isHelpLocation());
       setShareRoute(isShareLocation());
       setCompanionRoute(wantsCompanionDeepLink());
       setCommunityRoute(wantsCommunityDeepLink());
@@ -750,6 +754,13 @@ function Shell() {
           openCompanion();
         }
       : undefined;
+  const openHelp = () => {
+    window.history.pushState({}, '', '/help');
+    setHelpRoute(true);
+    setMoreView(null);
+    setMoreOpen(false);
+    window.scrollTo({ top: 0 });
+  };
 
   const guestPanicOverlay = guestPanicOpen ? (
     <ErrorBoundary>
@@ -769,6 +780,27 @@ function Shell() {
       </Suspense>
     </ErrorBoundary>
   ) : null;
+
+  if (helpRoute) {
+    return (
+      <>
+        <AppHeader variant="public" />
+        <OfflineNotice />
+        <ErrorBoundary>
+          <Suspense fallback={<LoadingFallback />}>
+            <HelpCentre
+              onExit={() => {
+                window.history.pushState({}, '', '/');
+                setHelpRoute(false);
+                window.scrollTo({ top: 0 });
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
+        <AppFooter />
+      </>
+    );
+  }
 
   if (loading) {
     // Auth can take seconds (or time out at 10s) offline. Calm space
@@ -1086,6 +1118,7 @@ function Shell() {
           <Settings
             onSignIn={() => setAuthOpen(true)}
             onOpenCompanion={openCompanionFromSettings}
+            onOpenHelp={openHelp}
           />
         );
       case 'emergency-map':
