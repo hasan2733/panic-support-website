@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { preferredScrollBehavior } from '../lib/scroll';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
+import { formatScaleValue } from '../i18n/format';
 import {
   addItem,
   deleteItem,
@@ -716,6 +717,7 @@ export default function EpisodeTracker() {
                   max={10}
                   value={intensity}
                   onChange={(e) => setIntensity(Number(e.target.value))}
+                  aria-valuetext={formatScaleValue(intensity, 10, language)}
                 />
               </Field>
 

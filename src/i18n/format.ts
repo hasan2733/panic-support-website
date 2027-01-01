@@ -29,6 +29,18 @@ export function formatNumber(
   return new Intl.NumberFormat(locale, opts).format(value);
 }
 
+export function formatScaleValue(
+  value: number,
+  max: number,
+  language: Language,
+): string {
+  const current = formatNumber(value, language);
+  const upper = formatNumber(max, language);
+  return language === 'bn'
+    ? `${upper}-এর মধ্যে ${current}`
+    : `${current} out of ${upper}`;
+}
+
 function toValidDate(value: Date | number | string): Date | null {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;

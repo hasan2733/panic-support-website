@@ -11,6 +11,7 @@ import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, type Keybo
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
+import { formatScaleValue } from '../i18n/format';
 import { isRomanBanglaActive, romanInline } from '../i18n/romanRuntime';
 import {
   EGO_STATES,
@@ -1210,6 +1211,7 @@ function DailyCheckInScope() {
         onChange={(e) => set(Number(e.target.value))}
         className="w-full accent-teal-400"
         aria-label={label}
+        aria-valuetext={formatScaleValue(value ?? 0, 10, language)}
       />
     </div>
   );
