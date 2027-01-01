@@ -3138,6 +3138,9 @@ export default function CommunityHost({
                                     placeholder={tr('Write a calm, supportive reply…', 'একটি শান্ত, সহায়ক মন্তব্য লিখুন…')}
                                     className={`w-full rounded-xl border border-night-700/70 bg-night-950 px-3 py-2 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
                                   />
+                                  <span className="mt-1 block text-right text-xs tabular-nums text-mist-400">
+                                    {commentDraft.length}/{COMMENT_BODY_MAX}
+                                  </span>
                                 </label>
                                 <SafetyPreviewBox check={commentSafety} />
                                 {commentErrors[post.id] && (
