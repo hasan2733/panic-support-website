@@ -1,6 +1,7 @@
 /** ColourMatch — split from CalmGames (#347); behaviour, copy (EN/BN via tr) and test ids preserved. Timers/effects are owned here and cleaned up on tab switch/unmount. */
 import { useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { toBengaliDigits } from '../../i18n/digits';
 import {
   COLOUR_GOAL,
   COLOUR_TILES,
@@ -75,7 +76,7 @@ export default function ColourMatch({ playTone, playChord, onSessionComplete }: 
               <span className="text-xs font-semibold text-glow-300">
                 {tr(
                   `(${colour.matches}/${COLOUR_GOAL} matched)`,
-                  `(${colour.matches}/${COLOUR_GOAL} মিলেছে)`,
+                  `(${toBengaliDigits(colour.matches)}/${toBengaliDigits(COLOUR_GOAL)} মিলেছে)`,
                 )}
               </span>
             </p>
