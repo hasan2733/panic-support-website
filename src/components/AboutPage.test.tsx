@@ -6,15 +6,22 @@ import { isAboutLocation } from '../lib/aboutRoute';
 describe('AboutPage (guest accessible)', () => {
   it('renders story, mission and contributors without login', () => {
     render(<AboutPage onExit={vi.fn()} />);
-    expect(screen.getByRole('heading', { name: /3 a\.m\. fear/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /3 a\.m\. fear/i }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/beef and khichuri/i)).toBeInTheDocument();
-    expect(screen.getByText(/Nobody should face a panic attack/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Akanksha Gupta/i })).toHaveAttribute(
-      'href',
-      'https://github.com/AkankshaakGupta',
-    );
-    expect(screen.getByText(/not a substitute for professional care/i)).toBeInTheDocument();
-    expect(screen.getByText(/call 999 first \(free, 24\/7\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Nobody should face a panic attack/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Akanksha Gupta/i }),
+    ).toHaveAttribute('href', 'https://github.com/AkankshaakGupta');
+    expect(
+      screen.getByText(/not a substitute for professional care/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/call 999 first \(free, 24\/7\)/i),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Kaan Pete Roi 09612-119911/)).toBeInTheDocument();
   });
 
@@ -31,13 +38,17 @@ describe('AboutPage (guest accessible)', () => {
       expect(cta.className).not.toContain('bg-glow-500');
       expect(cta.className).not.toContain('text-white');
     }
-    expect(screen.getByRole('link', { name: /Contribute code/i }).className).toContain('min-h-11');
+    expect(
+      screen.getByRole('link', { name: /Contribute code/i }).className,
+    ).toContain('min-h-11');
     // Contributor chips and the discussion link are anchors, so the global
     // button min-height does not cover them; they carry min-h-11 themselves.
-    expect(screen.getByRole('link', { name: /Akanksha Gupta/i }).className).toContain('min-h-11');
-    expect(screen.getByRole('link', { name: /GitHub discussion #177/i }).className).toContain(
-      'min-h-11',
-    );
+    expect(
+      screen.getByRole('link', { name: /Akanksha Gupta/i }).className,
+    ).toContain('min-h-11');
+    expect(
+      screen.getByRole('link', { name: /GitHub discussion #177/i }).className,
+    ).toContain('min-h-11');
   });
 
   it('gives every rendered image explicit width/height (#286)', () => {
@@ -49,7 +60,9 @@ describe('AboutPage (guest accessible)', () => {
       expect(img.getAttribute('height')).toBeTruthy();
     }
     // Hero logo is LogoMark xl (80px); contributor avatars are 24px.
-    const logo = imgs.find((img) => img.getAttribute('src') === '/icon-192.png');
+    const logo = imgs.find(
+      (img) => img.getAttribute('src') === '/icon-192.png',
+    );
     expect(logo).toHaveAttribute('width', '80');
     expect(logo).toHaveAttribute('height', '80');
     const avatars = imgs.filter((img) => img !== logo);
@@ -73,14 +86,27 @@ import AppFooter from './AppFooter';
 describe('AppFooter (all pages)', () => {
   it('shows About, contact links and maker credit', () => {
     render(<AppFooter />);
-    expect(screen.getByRole('link', { name: /About this app/i })).toHaveAttribute('href', '/about');
-    expect(screen.getByRole('link', { name: /GitHub \(opens in a new tab\)/ })).toHaveAttribute(
+    expect(
+      screen.getByRole('link', { name: /About this app/i }),
+    ).toHaveAttribute('href', '/about');
+    expect(screen.getByRole('link', { name: 'Community' })).toHaveAttribute(
+      'href',
+      '/?community=1',
+    );
+    expect(
+      screen.getByRole('link', { name: /GitHub \(opens in a new tab\)/ }),
+    ).toHaveAttribute(
       'href',
       'https://github.com/hasan2733/panic-support-website',
     );
-    expect(screen.getByRole('link', { name: /Abid Hasan \(opens in a new tab\)/ })).toHaveAttribute(
+    expect(
+      screen.getByRole('link', { name: /Abid Hasan \(opens in a new tab\)/ }),
+    ).toHaveAttribute('href', 'https://abidhasan27.me');
+    expect(
+      screen.getByRole('link', { name: /Licence \(opens in a new tab\)/ }),
+    ).toHaveAttribute(
       'href',
-      'https://abidhasan27.me',
+      'https://github.com/hasan2733/panic-support-website/blob/main/LICENSE',
     );
     expect(screen.getByText(/Built with ❤️ by/i)).toBeInTheDocument();
   });
@@ -91,6 +117,8 @@ describe('offline Calm-space help text (#437)', () => {
     render(<AboutPage onExit={vi.fn()} />);
     expect(screen.getByText('Offline Calm space')).toBeInTheDocument();
     expect(screen.getByText(/keeps working offline/)).toBeInTheDocument();
-    expect(screen.getByText(/Syncing waits until you are back online/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Syncing waits until you are back online/),
+    ).toBeInTheDocument();
   });
 });
