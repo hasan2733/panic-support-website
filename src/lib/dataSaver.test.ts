@@ -97,6 +97,12 @@ describe('standalone crisis page (#388)', () => {
     expect(js).not.toMatch(/fetch\(|XMLHttpRequest|https?:\/\//);
   });
 
+  it('keeps keyboard focus visible on the standalone page', () => {
+    expect(html).toContain('a:focus-visible,button:focus-visible');
+    expect(html).toContain('outline:3px solid #b7dcb0;outline-offset:3px');
+    expect(html).toContain('outline:2px solid Highlight;outline-offset:3px');
+  });
+
   it('puts 999 first and lists every verified helpline correctly', () => {
     const first999 = html.indexOf('href="tel:999"');
     const firstOther = html.indexOf('href="tel:09612119911"');
