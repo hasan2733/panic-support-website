@@ -16,6 +16,7 @@ import { localDateKey } from '../lib/streak';
 import type { MoodLog, SleepLog } from '../types';
 import { Card } from './ui';
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
+import { localeForLanguage } from '../i18n/format';
 
 const QUALITIES: { id: SleepLog['quality']; labelKey: StringKey }[] = [
   { id: 'poor', labelKey: 'sleep.poor' },
@@ -290,7 +291,7 @@ export default function SleepLogCard({
                       className="px-3 py-2 font-normal sm:whitespace-nowrap"
                     >
                       {row.date.toLocaleDateString(
-                        language === 'bn' ? 'bn-BD' : undefined,
+                        localeForLanguage(language),
                         {
                           month: 'short',
                           day: 'numeric',

@@ -16,6 +16,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { localeForLanguage } from '../i18n/format';
 import type { DataScope } from '../lib/dataStores';
 import {
   MIN_RATED_FOR_RANKING,
@@ -688,7 +689,7 @@ export function CopingEffectivenessDashboard({ scope }: { scope: DataScope }) {
 
   const visibleConflicts = conflicts.filter((c) => !postponed.has(c.entry.id));
   const conflictDate = (at: number) =>
-    new Date(at).toLocaleDateString(language === 'bn' ? 'bn-BD' : undefined, {
+    new Date(at).toLocaleDateString(localeForLanguage(language), {
       month: 'short',
       day: 'numeric',
       year: 'numeric',

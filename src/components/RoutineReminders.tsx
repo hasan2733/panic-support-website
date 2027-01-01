@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { localeForLanguage } from '../i18n/format';
 import {
   DATA_SCOPE_CHANGED_EVENT,
   getActiveDataScope,
@@ -317,7 +318,7 @@ export default function RoutineReminders() {
 
   const formatDateKey = (key: string) =>
     new Date(`${key}T00:00:00`).toLocaleDateString(
-      language === 'bn' ? 'bn-BD' : undefined,
+      localeForLanguage(language),
       { month: 'short', day: 'numeric', year: 'numeric' },
     );
 
@@ -944,7 +945,7 @@ export default function RoutineReminders() {
                     >
                       <span>
                         {new Date(`${day.date}T00:00:00`).toLocaleDateString(
-                          language === 'bn' ? 'bn-BD' : undefined,
+                          localeForLanguage(language),
                           { weekday: 'short', month: 'short', day: 'numeric' },
                         )}
                       </span>

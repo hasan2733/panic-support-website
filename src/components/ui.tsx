@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 import { readStoredLanguage, useLanguage } from '../i18n/LanguageContext';
+import { localeForLanguage } from '../i18n/format';
 import {
   CRISIS_TEXT_BANNER,
   MEDICAL_SAFETY_BLOCK,
@@ -493,7 +494,7 @@ export function CrisisTextBanner({
 }
 
 export function fmtDate(ts: number): string {
-  const locale = readStoredLanguage() === 'bn' ? 'bn-BD' : undefined;
+  const locale = localeForLanguage(readStoredLanguage());
   return new Date(ts).toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
@@ -502,7 +503,7 @@ export function fmtDate(ts: number): string {
 }
 
 export function fmtDateTime(ts: number): string {
-  const locale = readStoredLanguage() === 'bn' ? 'bn-BD' : undefined;
+  const locale = localeForLanguage(readStoredLanguage());
   return new Date(ts).toLocaleString(locale, {
     month: 'short',
     day: 'numeric',
