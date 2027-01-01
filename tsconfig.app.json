@@ -17,7 +17,7 @@
     "jsx": "react-jsx",
 
     /* Testing (Vitest globals: describe, it, expect, vi) */
-    "types": ["vitest/globals"],
+    "types": ["vitest/globals", "node"],
 
     /* Linting */
     "strict": true,
