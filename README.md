@@ -1,5 +1,7 @@
 <div align="center">
 
+[বাংলা সারাংশ / Bangla summary](README.bn.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme-banner-dark.svg">
   <img alt="Panic Support — My Recovery Space. A calm space for the panic moment: breathing, grounding, community and a gentle companion. Free, guest-first, offline PWA, in English, Bangla and Roman Bangla." src="docs/readme-banner-light.svg" width="100%">
