@@ -344,11 +344,18 @@ describe('CompanionPrototype help, citations, mic, keyboard', () => {
     );
   });
 
-  it('help/disclosure section opens with crisis + privacy copy', () => {
+  it('help/disclosure section opens with crisis + privacy copy', async () => {
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
     fireEvent.click(screen.getByRole('button', { name: 'About & help' }));
-    expect(screen.getByText('What Joya and Joy can do')).toBeInTheDocument();
+    // Help content is lazy-loaded into its own chunk (bundle budget).
+    expect(
+      await screen.findByText(
+        'What Joya and Joy can do',
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/Kaan Pete Roi: 09612-119911, every day 3pm/),
     ).toBeInTheDocument();
