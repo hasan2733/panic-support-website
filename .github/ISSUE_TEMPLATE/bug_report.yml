@@ -18,18 +18,19 @@ body:
           required: true
         - label: This report does not request diagnosis or treatment advice.
           required: true
+        - label: If this involves a crisis flow, I kept 999 first and did not change the published helpline facts.
   - type: dropdown
     id: language
     attributes:
       label: App language
-      options: [English, বাংলা, Roman Bangla, Not applicable]
+      options: [English, বাংলা, Roman Bangla, Other, Not applicable]
     validations:
       required: true
   - type: dropdown
     id: theme
     attributes:
       label: Appearance or accessibility mode
-      options: [Default, Dark, Low stimulation, Large text, Reduced motion, Not applicable]
+      options: [Light, Dark, System, Default, Low stimulation, Large text, Reduced motion, Not applicable]
     validations:
       required: true
   - type: dropdown
