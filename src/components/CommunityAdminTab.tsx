@@ -1,7 +1,8 @@
 /**
  * Owner-admin-only community controls: settings (posting pause /
- * coverage, pre-moderation, auto-hide threshold), doctor badge
- * grant/revoke + verification request queue, mute/timeout/ban, and
+ * coverage, pre-moderation, auto-hide threshold), role sign-in
+ * verification queue (roleProfiles: doctor/psychologist), doctor
+ * badge grant/revoke + verification request queue, mute/timeout/ban, and
  * appeal review. Rendered only for the owner admin; moderators never
  * see these controls (also guarded here and in the adapter).
  *
@@ -33,6 +34,16 @@ import {
   type SanctionKind,
   type UserSanction,
 } from '../lib/moderation';
+import {
+  buildApproveRoleVerificationPayload,
+  buildRejectRoleVerificationPayload,
+  decidedRoleProfiles,
+  decideRoleVerification,
+  doctorBadgePrefillFor,
+  listRoleProfilesForAdmin,
+  pendingVerificationQueue,
+  type RoleProfile,
+} from '../lib/roleVerification';
 import { Card, fmtDate } from './ui';
 
 const btn =
@@ -83,6 +94,17 @@ export function CommunityAdminTab({
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
+  // Role sign-in verification queue (roleProfiles). The demo adapter
+  // has no roleProfiles store, so demo shows an honest empty state
+  // instead of querying live Firestore or inventing rows.
+  const roleQueueDemo = adapter.demoOnly.includes('badge-requests');
+  const [roleProfiles, setRoleProfiles] = useState<RoleProfile[]>([]);
+  const [roleLoading, setRoleLoading] = useState(!roleQueueDemo);
+  const [roleError, setRoleError] = useState('');
+  const [rejectionNotes, setRejectionNotes] = useState<Record<string, string>>(
+    {},
+  );
+
   // Badge grant form
   const [badgeUid, setBadgeUid] = useState('');
   const [badgeName, setBadgeName] = useState('');
@@ -113,16 +135,37 @@ export function CommunityAdminTab({
     }
   }, [settings]);
 
+  const loadRoleProfiles = useCallback(async () => {
+    if (roleQueueDemo) {
+      setRoleProfiles([]);
+      setRoleLoading(false);
+      setRoleError('');
+      return;
+    }
+    setRoleLoading(true);
+    try {
+      setRoleProfiles(await listRoleProfilesForAdmin());
+      setRoleError('');
+    } catch (err) {
+      // Keep the last good list; surface the failure honestly rather
+      // than presenting an empty queue as "nothing pending".
+      setRoleError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRoleLoading(false);
+    }
+  }, [roleQueueDemo]);
+
   const refresh = useCallback(async () => {
     const [reqs, sans, apps] = await Promise.all([
       adapter.listBadgeRequests().catch(() => []),
       adapter.listSanctions().catch(() => []),
       adapter.listAppeals().catch(() => []),
+      loadRoleProfiles(),
     ]);
     setBadgeRequests(reqs);
     setSanctions(sans);
     setAppeals(apps);
-  }, [adapter]);
+  }, [adapter, loadRoleProfiles]);
 
   useEffect(() => {
     void refresh();
@@ -163,6 +206,8 @@ export function CommunityAdminTab({
 
   const reasonFor = (id: string) => (decisionReasons[id] ?? '').trim();
   const badges = Object.values(snapshot?.badges ?? {});
+  const pendingRoleProfiles = pendingVerificationQueue(roleProfiles);
+  const decidedProfiles = decidedRoleProfiles(roleProfiles);
 
   return (
     <div className="space-y-4">
@@ -319,6 +364,188 @@ export function CommunityAdminTab({
             {tr('Save community settings', 'কমিউনিটি সেটিংস সংরক্ষণ করুন')}
           </button>
         </div>
+      </Card>
+
+      <Card>
+        <h3 className="font-display text-lg text-mist-50">
+          {tr(
+            'Doctor / psychologist sign-in verification',
+            'চিকিৎসক / মনোবিজ্ঞানী সাইন-ইন যাচাই',
+          )}
+          <DemoTag show={roleQueueDemo} />
+        </h3>
+        <p className="mt-0.5 text-xs leading-relaxed text-mist-500">
+          {tr(
+            'Pending role sign-ups from roleProfiles. Approving verifies the role only — pinned verified answers still need the separate doctor badge grant below.',
+            'roleProfiles থেকে অপেক্ষমাণ রোল সাইন-আপ। অনুমোদনে শুধু রোল যাচাই হয় — পিন করা যাচাইকৃত উত্তরের জন্য নিচের আলাদা চিকিৎসক ব্যাজ অনুমোদন এখনো লাগবে।',
+          )}
+        </p>
+        {roleQueueDemo ? (
+          <p className="mt-2 text-sm text-mist-500">
+            {tr(
+              'Local demo: no live roleProfiles queue here. Sign in as the owner admin on the live site to review real requests.',
+              'লোকাল ডেমো: এখানে লাইভ roleProfiles কিউ নেই। আসল আবেদন দেখতে লাইভ সাইটে মালিক অ্যাডমিন হিসেবে সাইন ইন করুন।',
+            )}
+          </p>
+        ) : roleLoading && roleProfiles.length === 0 ? (
+          <p role="status" className="mt-2 text-sm text-mist-500">
+            {tr('Loading verification queue…', 'যাচাই কিউ লোড হচ্ছে…')}
+          </p>
+        ) : (
+          <>
+            {roleError && (
+              <p role="alert" className="mt-2 text-sm text-rosesoft-300">
+                {tr(
+                  'Could not load the verification queue: ',
+                  'যাচাই কিউ লোড করা যায়নি: ',
+                )}
+                {roleError}{' '}
+                <button
+                  type="button"
+                  disabled={!!busy || roleLoading}
+                  className={btnNeutral}
+                  onClick={() => void loadRoleProfiles()}
+                >
+                  {tr('Retry', 'আবার চেষ্টা করুন')}
+                </button>
+              </p>
+            )}
+            {pendingRoleProfiles.length === 0 && !roleError ? (
+              <p className="mt-2 text-sm text-mist-500">
+                {tr(
+                  'No pending doctor or psychologist verifications.',
+                  'অপেক্ষমাণ চিকিৎসক বা মনোবিজ্ঞানী যাচাই নেই।',
+                )}
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-3">
+                {pendingRoleProfiles.map((p) => (
+                  <li
+                    key={p.uid}
+                    className="rounded-2xl border border-night-700/70 bg-night-950/45 p-3"
+                  >
+                    <p className="text-sm font-semibold break-words text-mist-100">
+                      {p.displayName || p.uid} ·{' '}
+                      {p.role === 'doctor'
+                        ? tr('Doctor', 'চিকিৎসক')
+                        : tr('Psychologist', 'মনোবিজ্ঞানী')}
+                      {p.specialty && ` · ${p.specialty}`}
+                    </p>
+                    <p className="mt-0.5 text-xs break-words text-mist-500">
+                      {p.qualification && `${p.qualification} · `}
+                      uid {p.uid}
+                      {p.createdAt > 0 && ` · ${fmtDate(p.createdAt)}`}
+                    </p>
+                    <input
+                      type="text"
+                      value={rejectionNotes[p.uid] ?? ''}
+                      onChange={(e) =>
+                        setRejectionNotes((d) => ({
+                          ...d,
+                          [p.uid]: e.target.value,
+                        }))
+                      }
+                      placeholder={tr(
+                        'Rejection note (required to reject)',
+                        'প্রত্যাখ্যানের নোট (প্রত্যাখ্যানে আবশ্যক)',
+                      )}
+                      aria-label={tr(
+                        `Role rejection note ${p.uid}`,
+                        `রোল প্রত্যাখ্যানের নোট ${p.uid}`,
+                      )}
+                      className="mt-2 min-h-11 w-full"
+                    />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={!!busy}
+                        className={btnGlow}
+                        onClick={() =>
+                          void run(
+                            `role-approve-${p.uid}`,
+                            async () => {
+                              await decideRoleVerification(
+                                p.uid,
+                                buildApproveRoleVerificationPayload(actor.uid),
+                              );
+                              const prefill = doctorBadgePrefillFor(p);
+                              if (prefill) {
+                                setBadgeUid(prefill.uid);
+                                setBadgeName(prefill.displayName);
+                                setBadgeSpecialty(prefill.specialty);
+                              }
+                            },
+                            p.role === 'doctor'
+                              ? tr(
+                                  'Role verified. Badge form below is prefilled — grant the doctor badge there to enable pinned verified answers.',
+                                  'রোল যাচাই হয়েছে। নিচের ব্যাজ ফর্ম পূরণ করা হয়েছে — পিন করা যাচাইকৃত উত্তর চালু করতে সেখান থেকে চিকিৎসক ব্যাজ দিন।',
+                                )
+                              : tr('Role verified.', 'রোল যাচাই হয়েছে।'),
+                          )
+                        }
+                      >
+                        {tr('Approve verification', 'যাচাই অনুমোদন করুন')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          !!busy || !(rejectionNotes[p.uid] ?? '').trim()
+                        }
+                        className={btnDanger}
+                        onClick={() =>
+                          void run(
+                            `role-reject-${p.uid}`,
+                            () =>
+                              decideRoleVerification(
+                                p.uid,
+                                buildRejectRoleVerificationPayload(
+                                  actor.uid,
+                                  rejectionNotes[p.uid] ?? '',
+                                ),
+                              ),
+                            tr(
+                              'Verification rejected with note.',
+                              'নোটসহ যাচাই প্রত্যাখ্যাত হয়েছে।',
+                            ),
+                          )
+                        }
+                      >
+                        {tr('Reject verification', 'যাচাই প্রত্যাখ্যান করুন')}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {decidedProfiles.length > 0 && (
+              <>
+                <h4 className="mt-5 text-sm font-semibold text-mist-100">
+                  {tr(
+                    'Recently verified / rejected',
+                    'সাম্প্রতিক যাচাইকৃত / প্রত্যাখ্যাত',
+                  )}
+                </h4>
+                <ul className="mt-2 space-y-1 text-xs text-mist-400">
+                  {decidedProfiles.map((p) => (
+                    <li key={p.uid} className="break-words">
+                      {p.displayName || p.uid} ·{' '}
+                      {p.role === 'doctor'
+                        ? tr('Doctor', 'চিকিৎসক')
+                        : tr('Psychologist', 'মনোবিজ্ঞানী')}{' '}
+                      ·{' '}
+                      {p.verificationStatus === 'verified'
+                        ? tr('verified', 'যাচাইকৃত')
+                        : tr('rejected', 'প্রত্যাখ্যাত')}
+                      {(p.verifiedAt ?? p.updatedAt) > 0 &&
+                        ` · ${fmtDate(p.verifiedAt ?? p.updatedAt)}`}
+                      {p.rejectionNote && ` · ${p.rejectionNote}`}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
       </Card>
 
       <Card>

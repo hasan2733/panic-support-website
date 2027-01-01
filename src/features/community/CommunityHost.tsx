@@ -189,6 +189,15 @@ const REPORT_REASONS: { id: ModerationReason; en: string; bn: string }[] = [
   { id: 'other', en: 'Other concern', bn: 'অন্য কোনো উদ্বেগ' },
 ];
 
+type ReportReceipt = {
+  targetType: 'post' | 'comment';
+  targetId: string;
+  label: string;
+  reason: ModerationReason;
+  createdAt: number;
+  status: 'received' | 'action-taken' | 'no-action';
+};
+
 const ROLE_OPTIONS: { id: CommunityRole; en: string; bn: string }[] = [
   { id: 'member', en: 'Member', bn: 'সদস্য' },
   { id: 'verified_doctor', en: 'Verified Dr (demo)', bn: 'যাচাইকৃত ডাক্তার (ডেমো)' },
@@ -867,6 +876,7 @@ export default function CommunityHost({
   const [localState, setLocalState] = useState<CommunityState>(() => loadCommunityState(scope));
   const [localRole, setLocalRole] = useState<CommunityRole>('member');
   const [activeTab, setActiveTab] = useState<CommunityTab>('feed');
+  const [mobileGuidelinesOpen, setMobileGuidelinesOpen] = useState(false);
   const [topicFilter, setTopicFilter] = useState<CommunityTopic | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<CommunitySort>('recent');
@@ -917,6 +927,7 @@ export default function CommunityHost({
   // Moderation reason note
   const [modReason, setModReason] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [reportReceipt, setReportReceipt] = useState<ReportReceipt | null>(null);
 
   // Dialogs
   const [badgeDialog, setBadgeDialog] = useState<DoctorVerification | null>(null);
@@ -2145,6 +2156,16 @@ export default function CommunityHost({
   };
 
   const openReports = state.reports.filter((r) => r.status === 'open');
+  const receiptStatus = reportReceipt
+    ? state.reports.find(
+        (r) =>
+          r.reporterId === actorId &&
+          r.targetType === reportReceipt.targetType &&
+          r.targetId === reportReceipt.targetId,
+      )?.status === 'resolved'
+      ? 'action-taken'
+      : reportReceipt.status
+    : null;
   const pendingPosts = state.posts.filter(
     (p) => p.status === 'pending' || p.status === 'crisis_hold',
   );
@@ -2333,6 +2354,33 @@ export default function CommunityHost({
           </div>
         )}
 
+        {reportReceipt && receiptStatus && (
+          <div
+            role="status"
+            aria-label={tr('Your report receipt', 'আপনার রিপোর্টের রসিদ')}
+            className="rounded-2xl border border-night-700/70 bg-night-900 px-4 py-3 text-sm text-mist-100"
+          >
+            <p className="font-semibold text-mist-50">
+              {tr('Your report receipt', 'আপনার রিপোর্টের রসিদ')}
+            </p>
+            <p className="mt-1 text-mist-300">{reportReceipt.label}</p>
+            <p className="mt-1 text-xs text-mist-400">
+              {formatTime(reportReceipt.createdAt, language)} ·{' '}
+              {tr(
+                REPORT_REASONS.find((r) => r.id === reportReceipt.reason)?.en ?? 'Report',
+                REPORT_REASONS.find((r) => r.id === reportReceipt.reason)?.bn ?? 'রিপোর্ট',
+              )}
+            </p>
+            <p className="mt-1 text-xs text-mist-300">
+              {receiptStatus === 'action-taken'
+                ? tr('Status: action taken', 'অবস্থা: ব্যবস্থা নেওয়া হয়েছে')
+                : receiptStatus === 'no-action'
+                  ? tr('Status: no action', 'অবস্থা: কোনো ব্যবস্থা নয়')
+                  : tr('Status: received', 'অবস্থা: গ্রহণ করা হয়েছে')}
+            </p>
+          </div>
+        )}
+
         {firestoreMode && remote.error && (
           <div
             role="alert"
@@ -2393,6 +2441,26 @@ export default function CommunityHost({
         </div>
 
         {activeTab === 'feed' && (
+          <>
+          <section className="rounded-3xl border border-night-700/70 bg-night-900 lg:hidden">
+            <button
+              type="button"
+              aria-expanded={mobileGuidelinesOpen}
+              onClick={() => setMobileGuidelinesOpen((open) => !open)}
+              className={`flex min-h-11 w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-mist-50 ${FOCUS_RING}`}
+            >
+              {tr('Community guidelines', 'কমিউনিটির নিয়মাবলি')}
+              <span aria-hidden="true">{mobileGuidelinesOpen ? '−' : '+'}</span>
+            </button>
+            {mobileGuidelinesOpen && (
+              <ul className="border-t border-night-700/70 px-7 py-3 text-xs leading-relaxed text-mist-300">
+                <li>{tr('Use a calm, respectful tone.', 'শান্ত ও সম্মানজনক ভাষা ব্যবহার করুন।')}</li>
+                <li>{tr('No medication doses, prescriptions, or diagnosis.', 'ওষুধের মাত্রা, প্রেসক্রিপশন বা রোগ নির্ণয় দেবেন না।')}</li>
+                <li>{tr('Protect privacy — avoid phone numbers or emails.', 'গোপনীয়তা রক্ষা করুন — ফোন নম্বর বা ইমেইল দেবেন না।')}</li>
+                <li>{tr('If unsafe, use the Call 999 button in the header.', 'অনিরাপদ লাগলে উপরের 999-এ কল বাটন ব্যবহার করুন।')}</li>
+              </ul>
+            )}
+          </section>
           <section className="flex flex-col gap-5 lg:flex-row lg:items-start">
             <div className="min-w-0 flex-1 space-y-4">
               {/* Search + sort + New post toolbar */}
@@ -3146,6 +3214,9 @@ export default function CommunityHost({
                                     placeholder={tr('Write a calm, supportive reply…', 'একটি শান্ত, সহায়ক মন্তব্য লিখুন…')}
                                     className={`w-full rounded-xl border border-night-700/70 bg-night-950 px-3 py-2 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
                                   />
+                                  <span className="mt-1 block text-right text-xs tabular-nums text-mist-400">
+                                    {commentDraft.length}/{COMMENT_BODY_MAX}
+                                  </span>
                                 </label>
                                 <SafetyPreviewBox check={commentSafety} />
                                 {commentErrors[post.id] && (
@@ -3215,6 +3286,7 @@ export default function CommunityHost({
               </div>
             </aside>
           </section>
+          </>
         )}
 
         {activeTab === 'moderation' && (
@@ -3806,6 +3878,16 @@ export default function CommunityHost({
                     reason,
                     note,
                   );
+                  if (!res.duplicate) {
+                    setReportReceipt({
+                      targetType: reportTarget.targetType,
+                      targetId: reportTarget.targetId,
+                      label: reportTarget.label,
+                      reason,
+                      createdAt: Date.now(),
+                      status: 'received',
+                    });
+                  }
                   setReportTarget(null);
                   setFeedback(
                     res.duplicate
@@ -3828,6 +3910,16 @@ export default function CommunityHost({
                   reason,
                   note,
                 });
+                if (!res.duplicate) {
+                  setReportReceipt({
+                    targetType: reportTarget.targetType,
+                    targetId: reportTarget.targetId,
+                    label: reportTarget.label,
+                    reason,
+                    createdAt: Date.now(),
+                    status: 'received',
+                  });
+                }
                 lastWriteRef.current.report = Date.now();
                 updateLocalState(res.state);
                 setReportTarget(null);

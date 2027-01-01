@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../../context/AuthContext';
 import { LanguageProvider } from '../../i18n/LanguageContext';
@@ -118,6 +118,7 @@ describe('2.5D assets + fixed lines', () => {
 
 describe('CompanionPrototype panel', () => {
   beforeEach(() => {
+    clearSpeechDedupe();
     localStorage.clear();
     runCompanionTurn.mockReset();
     window.history.replaceState(null, '', '/?companion=1');
@@ -140,8 +141,12 @@ describe('CompanionPrototype panel', () => {
         /not a real person, counsellor, psychologist, or emergency service/,
       ),
     ).toBeInTheDocument();
-    const joya = screen.getByRole('radio', { name: /Sit with Joya, an original AI companion/ });
-    const joy = screen.getByRole('radio', { name: /Sit with Joy, an original AI companion/ });
+    const joya = screen.getByRole('radio', {
+      name: /Sit with Joya, an original AI companion/,
+    });
+    const joy = screen.getByRole('radio', {
+      name: /Sit with Joy, an original AI companion/,
+    });
     expect(joya.getAttribute('aria-checked')).toBe('false');
     expect(joy.getAttribute('aria-checked')).toBe('false');
     // #566: portrait identity in the radio name (img itself is
@@ -166,8 +171,7 @@ describe('CompanionPrototype panel', () => {
     // Screen-reader order at 360px: crisis pills before the chooser.
     const pills = screen.getByRole('link', { name: /Call 999 now/ });
     expect(
-      pills.compareDocumentPosition(joya) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      pills.compareDocumentPosition(joya) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Choose one to continue' }),
@@ -184,9 +188,8 @@ describe('CompanionPrototype panel', () => {
       name: /জয়া-এর সঙ্গে বসুন — মূল এআই সঙ্গীর আঁকা ছবি, প্রকৃত মানুষ নন/,
     });
     expect(
-      document.getElementById(
-        joya.getAttribute('aria-describedby')!,
-      )?.textContent,
+      document.getElementById(joya.getAttribute('aria-describedby')!)
+        ?.textContent,
     ).toBe('শান্ত, উষ্ণ একটা সঙ্গ');
     fireEvent.click(joya);
     fireEvent.click(screen.getByRole('button', { name: 'এগিয়ে যান' }));
@@ -212,13 +215,23 @@ describe('CompanionPrototype panel', () => {
       '.cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.47);width:min(132vw,calc(var(--visual-viewport-height,100dvh)*.60))',
     );
     // Idle middle band: chips sit above the sheet; live hides them.
-    expect(css).toContain('.cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px)');
+    expect(css).toContain(
+      '.cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px)',
+    );
     expect(css).toContain('.cp-live .cp-chips');
-    expect(css).toContain('.cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}');
+    expect(css).toContain(
+      '.cp-crisis{--cp-face-band:calc(46px + var(--visual-viewport-height,100dvh)*.29)}',
+    );
     // Speaking: subtitle overlay, no chat sheet over the face.
-    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}');
-    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.78)');
-    expect(css).toContain('.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{font-size:15px;line-height:1.42;-webkit-line-clamp:2}');
+    expect(css).toContain(
+      '.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}',
+    );
+    expect(css).toContain(
+      '.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.78)',
+    );
+    expect(css).toContain(
+      '.cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{font-size:15px;line-height:1.42;-webkit-line-clamp:2}',
+    );
     expect(css).toContain('@media (max-width:767px) and (max-height:700px){');
     expect(css).toContain('@media (max-width:767px) and (max-height:620px){');
     expect(css).toContain(
@@ -228,21 +241,30 @@ describe('CompanionPrototype panel', () => {
     expect(css).toContain(
       '.cp-stage-avatar>div{left:calc((100vw - var(--cp-panel-w) - var(--cp-inset)*2)/2);top:calc(var(--visual-viewport-height,100dvh)*-.01);height:calc(var(--visual-viewport-height,100dvh)*1.04)',
     );
-    expect(css).toContain('.cp-caption-wrap{left:0;right:calc(var(--cp-panel-w) + var(--cp-inset)*2);bottom:96px');
+    expect(css).toContain(
+      '.cp-caption-wrap{left:0;right:calc(var(--cp-panel-w) + var(--cp-inset)*2);bottom:96px',
+    );
   });
 
   it('choosing Joy persists locally and opens the panel with chat', () => {
     renderPanel();
-    fireEvent.click(screen.getByRole('radio', { name: /Sit with Joy, an original AI companion/ }));
-    expect(screen.getByRole('radio', { name: /Sit with Joy, an original AI companion/ })).toHaveAttribute(
-      'aria-checked',
-      'true',
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: /Sit with Joy, an original AI companion/,
+      }),
     );
+    expect(
+      screen.getByRole('radio', {
+        name: /Sit with Joy, an original AI companion/,
+      }),
+    ).toHaveAttribute('aria-checked', 'true');
     expect(localStorage.getItem('psw_companion_choice')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(localStorage.getItem('psw_companion_choice')).toBe('joy');
     expect(
-      screen.getByRole('img', { name: /Illustrated portrait of Joy, an original AI companion — not a real person/ }),
+      screen.getByRole('img', {
+        name: /Illustrated portrait of Joy, an original AI companion — not a real person/,
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole('log')).toBeInTheDocument();
     expect(screen.getAllByText(/Hi, I'm Joy/).length).toBeGreaterThan(0);
@@ -257,7 +279,9 @@ describe('CompanionPrototype panel', () => {
     renderPanel();
     // Chooser, nothing pre-selected, nothing persisted.
     expect(
-      screen.getByRole('radio', { name: /Sit with Joya, an original AI companion/ }),
+      screen.getByRole('radio', {
+        name: /Sit with Joya, an original AI companion/,
+      }),
     ).toHaveAttribute('aria-checked', 'false');
     expect(localStorage.getItem('psw_companion_choice')).toBeNull();
   });
@@ -309,6 +333,7 @@ describe('CompanionPrototype panel', () => {
 
 describe('CompanionPrototype help, citations, mic, keyboard', () => {
   beforeEach(() => {
+    clearSpeechDedupe();
     localStorage.clear();
     runCompanionTurn.mockReset();
     window.history.replaceState(null, '', '/?companion=1');
@@ -319,11 +344,18 @@ describe('CompanionPrototype help, citations, mic, keyboard', () => {
     );
   });
 
-  it('help/disclosure section opens with crisis + privacy copy', () => {
+  it('help/disclosure section opens with crisis + privacy copy', async () => {
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
     fireEvent.click(screen.getByRole('button', { name: 'About & help' }));
-    expect(screen.getByText('What Joya and Joy can do')).toBeInTheDocument();
+    // Help content is lazy-loaded into its own chunk (bundle budget).
+    expect(
+      await screen.findByText(
+        'What Joya and Joy can do',
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/Kaan Pete Roi: 09612-119911, every day 3pm/),
     ).toBeInTheDocument();
@@ -458,6 +490,7 @@ describe('CompanionPrototype help, citations, mic, keyboard', () => {
 
 describe('TG-01/03/04/06 + mic consent lifecycle', () => {
   beforeEach(() => {
+    clearSpeechDedupe();
     localStorage.clear();
     runCompanionTurn.mockReset();
     window.history.replaceState(null, '', '/?companion=1');
@@ -472,8 +505,13 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
     // unless a test says otherwise.
     configureVoiceProviders({ allowGoogleTranslate: true });
     voices = voices.map((v) => ({ localService: true, ...v }));
-    const speak = vi.fn();
-    const cancel = vi.fn();
+    const speak = vi.fn((u: { text: string }) => {
+      void u;
+      (window.speechSynthesis as { speaking?: boolean }).speaking = true;
+    });
+    const cancel = vi.fn(() => {
+      (window.speechSynthesis as { speaking?: boolean }).speaking = false;
+    });
     vi.stubGlobal('speechSynthesis', {
       getVoices: () => voices,
       speak,
@@ -631,25 +669,30 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
 
   it('TG-06 BN voice: default device-only, opt-in Google BN route disclosed', async () => {
     const { speak } = stubTts([{ name: 'Zira', lang: 'en-US' }]);
-    const audioSrcs: string[] = [];
+    const audioEls: { src: string }[] = [];
     vi.stubGlobal(
       'Audio',
       class {
         preload = '';
         preservesPitch = true;
         playbackRate = 1;
+        volume = 1;
         onended = null;
         onerror = null;
         ontimeupdate = null;
         duration = 1;
         currentTime = 0;
-        constructor(public src: string) {
-          audioSrcs.push(src);
+        paused = true;
+        constructor(public src: string = '') {
+          audioEls.push(this);
         }
         play() {
+          this.paused = false;
           return Promise.resolve();
         }
-        pause() {}
+        pause() {
+          this.paused = true;
+        }
         removeAttribute() {}
       },
     );
@@ -675,7 +718,7 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       expect(
         await screen.findByText(/Google Translate দিয়ে শোনানো হচ্ছে/),
       ).toBeInTheDocument();
-      expect(audioSrcs.some((s) => s.includes('tl=bn'))).toBe(true);
+      expect(audioEls.some((a) => a.src.includes('tl=bn'))).toBe(true);
       expect(speak).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -917,9 +960,11 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
       await screen.findByText('Let us slow down.');
-      // Starting mic stops any TTS playback immediately.
+      // Starting mic stops playback immediately. The guide is an
+      // MP3 here, so no device-TTS cancel is needed (an idle
+      // cancel() before the next speak() is the Chrome race).
       fireEvent.click(screen.getByRole('button', { name: /Hold to talk/ }));
-      expect(cancel).toHaveBeenCalled();
+      expect(cancel).not.toHaveBeenCalled();
       // Crisis phrase in Bangla script stops mic + opens crisis popup.
       const rec = instances[0] as { onresult: (e: unknown) => void };
       const alt = [
@@ -944,6 +989,7 @@ describe('TG-01/03/04/06 + mic consent lifecycle', () => {
 
 describe('UI stream: declutter + duplicate-free switch', () => {
   beforeEach(() => {
+    clearSpeechDedupe();
     localStorage.clear();
     runCompanionTurn.mockReset();
     window.history.replaceState(null, '', '/?companion=1');
@@ -1002,6 +1048,7 @@ describe('UI stream: declutter + duplicate-free switch', () => {
 
 describe('day journey UI wiring', () => {
   beforeEach(() => {
+    clearSpeechDedupe();
     localStorage.clear();
     runCompanionTurn.mockReset();
     localStorage.setItem('psw_companion_choice', 'joya');
@@ -1076,6 +1123,7 @@ describe('day journey UI wiring', () => {
 
 describe('voice reconsent migration, online toggle, no-voice notice', () => {
   beforeEach(() => {
+    clearSpeechDedupe();
     localStorage.clear();
     runCompanionTurn.mockReset();
     window.history.replaceState(null, '', '/?companion=1');
@@ -1087,8 +1135,13 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
     voices: { name: string; lang: string; localService?: boolean }[],
   ) {
     configureVoiceProviders({ allowGoogleTranslate: true });
-    const speak = vi.fn();
-    const cancel = vi.fn();
+    const speak = vi.fn((u: { text: string }) => {
+      void u;
+      (window.speechSynthesis as { speaking?: boolean }).speaking = true;
+    });
+    const cancel = vi.fn(() => {
+      (window.speechSynthesis as { speaking?: boolean }).speaking = false;
+    });
     vi.stubGlobal('speechSynthesis', {
       getVoices: () => voices.map((v) => ({ localService: true, ...v })),
       speak,
@@ -1645,8 +1698,8 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
     }
   });
 
-  it('reconsent Start in low-data speaks the greeting words on device, no MP3 fetch', () => {
-    const { speak, audio, storedPrefs } = stubVoiceAndAudio([
+  it('reconsent Start with voice clears the low-data silence trap and plays greeting', () => {
+    const { audio, storedPrefs } = stubVoiceAndAudio([
       { name: 'Zira', lang: 'en-US' },
     ]);
     localStorage.setItem(
@@ -1659,14 +1712,16 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
       expect(storedPrefs()).toMatchObject({
         muted: false,
         onlineVoice: true,
-        lowData: true,
+        // Explicit online-voice choice clears stale low-data,
+        // which otherwise blocks MP3 + online routes silently.
+        lowData: false,
+        voiceChoiceRecorded: true,
       });
-      expect(speak).toHaveBeenCalled();
       expect(
         audio.some(
           (a) => a.src.includes('greeting') && a.play.mock.calls.length > 0,
         ),
-      ).toBe(false);
+      ).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1742,10 +1797,55 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('4–6 breathing practice speaks counts and displays a live 1–4 / 1–6 counter', () => {
+    vi.useFakeTimers();
+    const { speak } = stubVoiceAndAudio([{ name: 'Zira', lang: 'en-US' }]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        muted: false,
+        onlineVoice: false,
+        needsVoiceReconsent: false,
+      }),
+    );
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: /Controls/i }));
+      fireEvent.click(
+        screen.getByRole('button', { name: '4–6 calm breathing' }),
+      );
+      expect(
+        screen.getByText(/One\. Two\. Three\. Four\./i),
+      ).toBeInTheDocument();
+      const firstUtterance = speak.mock.calls[0]?.[0] as
+        | { onstart?: () => void }
+        | undefined;
+      expect(firstUtterance).toBeDefined();
+      act(() => {
+        firstUtterance?.onstart?.();
+      });
+      const counter = screen.getByTestId('companion-breath-count');
+      expect(counter).toHaveTextContent('In · 1 / 4');
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(counter).toHaveTextContent('In · 3 / 4');
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(counter).toHaveTextContent('Out · 1 / 6');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('AI consent and reply provenance', () => {
   beforeEach(() => {
+    clearSpeechDedupe();
     localStorage.clear();
     runCompanionTurn.mockReset();
     window.history.replaceState(null, '', '/?companion=1');

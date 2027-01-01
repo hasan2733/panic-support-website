@@ -1,5 +1,6 @@
 import { isAdminLocation } from './admin';
 import { isAboutLocation } from './aboutRoute';
+import { roleFromHash, type UserRole } from './roleProfile';
 
 /**
  * Installed-app shortcut / shared link (/?panic=1 or #panic): open Calm
@@ -71,6 +72,22 @@ export function wantsSkillsPathDeepLink(
   }
 }
 
+/**
+ * Role home deep link (#/patient, #/doctor, #/psychologist — same
+ * hash convention as #/about). Signed-in users land on their own
+ * role's home; a link naming another role redirects there instead.
+ * Guests are unaffected (guest shell, no role).
+ */
+export function roleHomeFromLocation(
+  loc: Pick<Location, 'hash'> = window.location,
+): UserRole | null {
+  try {
+    return roleFromHash(loc.hash);
+  } catch {
+    return null;
+  }
+}
+
 /** True when the URL is handled by one of the app's top-level routes. */
 export function isKnownAppRoute(url: URL): boolean {
   const loc = { pathname: url.pathname, hash: url.hash, search: url.search };
@@ -81,5 +98,6 @@ export function isKnownAppRoute(url: URL): boolean {
   if (wantsCompanionDeepLink(loc)) return true;
   if (wantsCommunityDeepLink(loc)) return true;
   if (wantsSkillsPathDeepLink(loc)) return true;
+  if (roleHomeFromLocation(loc)) return true;
   return url.pathname === '/' && url.hash === '' && url.search === '';
 }

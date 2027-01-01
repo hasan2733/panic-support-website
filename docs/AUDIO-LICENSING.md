@@ -239,3 +239,33 @@ Validation covers:
 - Total ≤16 MiB, per-file ≤160 KiB; companion audio is never
   precached (`selectPrecacheAssets` guard).
 - `npm test` includes the manifest/audio test; CI runs it.
+
+## Licence-clean replacement route (verified 2027-01-01, not yet shipped)
+
+The shipped pack above remains **not licence-cleared**. The free,
+licence-clean replacement verified for the Joy/Joya fix is:
+
+- **Bangla:** Piper `bn_BD-google-medium` (16 speakers, 22.05 kHz).
+  Current model card (downloaded 2027-01-01): fine-tuned from the
+  `hifi_tts_92` base (Hi-Fi TTS, CC BY 4.0); dataset OpenSLR 37
+  CC BY-SA 4.0 plus the CMU Indic licence for speaker `rm` (keep
+  the CMU copyright notice; simplest is to not use speaker `rm`).
+  Older copies fine-tuned from the Lessac voice do **not** qualify
+  — check the `MODEL_CARD` training section before generating.
+  Source: OHF-Voice Piper commercial-use list and the voice's
+  `MODEL_CARD` in `rhasspy/piper-voices`.
+- **English:** Kokoro-82M (Apache-2.0 weights/code, female+male EN
+  voices, **no Bengali**) or Piper EN voices with clean chains
+  (e.g. `en_GB-cori-medium` CC BY 4.0 female, `en_US-joe-medium`
+  CC0 male).
+- **Engine:** generating audio offline with Piper is fine;
+  bundling the Piper/espeak-ng engine in the app needs GPL care.
+  The BN model is ~74 MB before ONNX-runtime/phonemiser WASM, so
+  in-browser Piper is **opt-in download only**, never auto-bundled
+  or auto-downloaded on mobile data. `voice.ts` plans a
+  `piper-local` route only when a synthesiser is really installed.
+- **Gate before replacing the pack:** native Bangla listening
+  check of the chosen male/female speakers (intelligibility,
+  আপনি register, pace) plus attribution (CC BY-SA / CC BY / CMU
+  notice) in this file, `ASSETS-LICENCE.md`, and in-app credits.
+  Until then the edge-tts pack status above stands unchanged.

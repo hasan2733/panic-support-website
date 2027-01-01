@@ -30,11 +30,7 @@ export type CompanionExpressionState =
   | 'offline-error';
 
 export type SpeechTimelinePace =
-  | 'greeting'
-  | 'normal'
-  | 'gentle'
-  | 'panic-guide'
-  | 'crisis';
+  'greeting' | 'normal' | 'gentle' | 'panic-guide' | 'crisis';
 
 export interface SpeechPhrase {
   /** Exact display substring (never split mid-word). */
@@ -269,9 +265,7 @@ export interface BuildTimelineInput {
   maxPhraseChars?: number;
 }
 
-export function buildSpeechTimeline(
-  input: BuildTimelineInput,
-): SpeechTimeline {
+export function buildSpeechTimeline(input: BuildTimelineInput): SpeechTimeline {
   const pace = input.pace ?? 'normal';
   const displaySentences = splitTimelineSentences(input.displayText);
   const spokenRaw = input.spokenText ?? input.displayText;
@@ -326,7 +320,10 @@ export function buildSpeechTimeline(
     let c = 0;
     for (let i = 0; i < segments.length; i += 1) {
       const seg = segments[i];
-      const speechLen = Math.max(100, Math.round((seg.endMs - seg.startMs) * scale));
+      const speechLen = Math.max(
+        100,
+        Math.round((seg.endMs - seg.startMs) * scale),
+      );
       const pauseLen =
         i < segments.length - 1 ? Math.round(seg.pauseAfterMs * scale) : 0;
       seg.startMs = c;
@@ -402,7 +399,9 @@ export function appendTimelineSegment(
 }
 
 /** Resolve idle/non-speaking expression when no segment is playing. */
-export function resolveIdleExpression(flags: TimelineFlags): CompanionExpressionState {
+export function resolveIdleExpression(
+  flags: TimelineFlags,
+): CompanionExpressionState {
   if (flags.crisisPopup) return 'crisis';
   if (flags.offline || flags.error) return 'offline-error';
   if (flags.thinking) return 'thinking';
@@ -506,7 +505,13 @@ export function sampleTimeline(
  * to assert exact subtitle/mouth/expression transitions with zero flakiness.
  */
 export interface SpeechTimelineClock {
-  start(timeline: SpeechTimeline): void;
+  /**
+   * Start the clock. With `awaitingAudio` the clock is HELD at 0
+   * (mouth closed, no phrase advance) until resume() is called
+   * from the real audio onStart — captions/mouth must never run
+   * on a timer while playback has not actually begun.
+   */
+  start(timeline: SpeechTimeline, opts?: { awaitingAudio?: boolean }): void;
   append(
     displayText: string,
     opts?: Parameters<typeof appendTimelineSegment>[2],
@@ -542,14 +547,20 @@ export function createSpeechTimelineClock(
   let flags: TimelineFlags = {};
 
   const currentElapsed = () => {
-    if (status === 'playing') return Math.max(frozenElapsedMs, now() - startedAt);
+    if (status === 'playing')
+      return Math.max(frozenElapsedMs, now() - startedAt);
     return frozenElapsedMs;
   };
 
   return {
-    start(next) {
+    start(next, opts) {
       timeline = next;
-      status = next.segments.length > 0 ? 'playing' : 'idle';
+      status =
+        next.segments.length === 0
+          ? 'idle'
+          : opts?.awaitingAudio
+            ? 'paused'
+            : 'playing';
       frozenElapsedMs = 0;
       startedAt = now();
     },
@@ -562,7 +573,8 @@ export function createSpeechTimelineClock(
       }
     },
     seekToSegment(segIndex) {
-      if (!timeline || segIndex < 0 || segIndex >= timeline.segments.length) return;
+      if (!timeline || segIndex < 0 || segIndex >= timeline.segments.length)
+        return;
       const seg = timeline.segments[segIndex];
       frozenElapsedMs = seg.startMs;
       startedAt = now() - seg.startMs;
@@ -637,7 +649,8 @@ export function createSpeechTimelineClock(
         });
         timeline = { ...current, segments: scaled, totalDurationMs: c };
       }
-      const anchoredMs = p * (timeline?.totalDurationMs ?? current.totalDurationMs);
+      const anchoredMs =
+        p * (timeline?.totalDurationMs ?? current.totalDurationMs);
       frozenElapsedMs = anchoredMs;
       startedAt = now() - anchoredMs;
     },

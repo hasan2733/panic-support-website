@@ -16,7 +16,8 @@
  * device-local only; faith self-select only (never read/inferred here
  * beyond passing the stored choice to the on-device turn engine);
  * crisis/medical fixed bypass (turnEngine) with no citation chips;
- * mic push-to-talk with consent + review-before-send, typing always;
+ * mic push-to-talk with consent + review-before-send; opt-in live
+ * talk auto-sends after crisis classification, typing always;
  * offline/low-data honest copy, runtime cache only on explicit tap
  * (never precache); night/midnight theme tokens (no light palette
  * pinned in dark themes); keyboard-safe layout via main --visual-viewport-height.
@@ -56,14 +57,14 @@ import {
   purgeCompanionOfflineCache,
   readCompanionBetaAck,
   readCompanionChoice,
+  readCompanionLiveConsent,
   readCompanionMicConsent,
   readCompanionPrefs,
-  readCompanionVoiceNoticeDismissed,
   writeCompanionBetaAck,
   writeCompanionChoice,
+  writeCompanionLiveConsent,
   writeCompanionMicConsent,
   writeCompanionPrefs,
-  writeCompanionVoiceNoticeDismissed,
   type CompanionPrefs,
 } from './companionChoice';
 import { prewarmCorpus } from './rag';
@@ -80,10 +81,11 @@ import {
   type AvatarExpression,
   type CompanionExitKind,
   type CompanionId,
+  type CompanionLang,
   type FixedLineKind,
 } from './companionTypes';
 import { SCRIPT_LINES, lineText, type ScriptLine } from './scriptLibrary';
-import { HELP_FAQ, HELP_SECTIONS } from './helpContent';
+import type { HelpFaqContent, HelpSectionContent } from './helpContent';
 import { COMPANION_STARTER_CHIPS, starterChipCopy } from './starterChips';
 import {
   COMPANION_MESSAGE_CHAR_CAP,
@@ -96,6 +98,15 @@ import {
 } from './turnEngine';
 import { AI_CONSENT_COPY } from './aiConsent';
 import { createLatencyTrace, type LatencyTrace } from './latency';
+import {
+  classifyRecognitionError,
+  finalTranscriptAction,
+  isSafariBanglaUnsupported,
+  isSelfTranscript,
+  isTerminalRecognitionError,
+  restartDecision,
+  type RecognitionErrorKind,
+} from './liveConversation';
 import { replySourceLabel } from './replySource';
 import {
   createSentenceQueue,
@@ -104,6 +115,9 @@ import {
 } from './sentenceStream';
 import {
   VOICE_AUTO_ON_CONSENT_COPY_EN,
+  cancelSpeechSynthesisSafely,
+  clearSpeechDedupe,
+  detectVoiceCapability,
   fixedLineText,
   playFixedLine,
   primeVoices,
@@ -171,7 +185,7 @@ interface ChatMessage {
   /** Stable render identity: one utterance, one transcript entry. */
   uid: string;
   /** Fixed lines re-render in the UI language; free text never does. */
-  kind?: 'message' | 'greeting' | 'divider';
+  kind?: 'message' | 'greeting' | 'divider' | 'language';
   companion?: CompanionId;
   role: 'user' | 'assistant';
   text: string;
@@ -234,14 +248,14 @@ html[data-theme="night"] .cp-ambient img,html[data-theme="midnight"] .cp-ambient
 .cp-calm .cp-stage-avatar>div{transition:none}
 .cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.36)}
 .cp-transcript-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.3)}
-.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.56)}
+.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.42)}
 .cp-crisis-mode .cp-stage-avatar>div{transform:translateX(-50%) translateY(-5%) scale(.95)}
 .cp-panel{position:absolute;z-index:30;left:0;right:0;bottom:0;display:flex;flex-direction:column;height:var(--cp-sheet-h);max-height:calc(var(--visual-viewport-height,100dvh)*.8);transition:height 240ms cubic-bezier(.22,1,.36,1);background:var(--cp-panel);backdrop-filter:blur(20px) saturate(1.12);-webkit-backdrop-filter:blur(20px) saturate(1.12);border-top:1px solid var(--cp-panel-border);border-radius:28px 28px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.14)}
 .cp-transcript-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.78)}
 /* Controls: chat peek, composer pinned. */
 .cp-controls-open .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.38)}
 .cp-kb .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.62)}
-.cp-panel-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 16px 8px;scrollbar-width:thin;display:flex;flex-direction:column}
+.cp-panel-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:28px;padding:16px 16px 28px;scrollbar-width:thin;display:flex;flex-direction:column}
 .cp-transcript-wrap{flex:1;min-height:0;display:flex;flex-direction:column}
 .cp-transcript{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;font-size:15.5px;line-height:1.6}
 html[lang="bn"] .cp-transcript{line-height:1.7}
@@ -270,7 +284,7 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.6}
 .cp-safety>a:first-child{flex:.85;min-width:0;font-size:15px;padding-inline:8px}
 @media (max-width:399px){.cp-safety .cp-phone-icon{display:none}}
 .cp-safety .cp-kaan{flex:1.45;min-width:0;padding-inline:6px;background:var(--cp-glass-strong);color:var(--cp-ink);border:1px solid var(--cp-border);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-.cp-kaan-name{font-size:11px;letter-spacing:-.01em}
+.cp-kaan-name{font-size:11px;letter-spacing:-.01em}.cp-kaan-line{white-space:normal;overflow-wrap:break-word;text-align:center}.cp-kaan-hours{white-space:normal;overflow-wrap:break-word}
 .cp-kaan-num{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cp-notice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:8px;border:1px solid var(--cp-border);border-radius:18px;background:var(--cp-surface);padding:8px 8px 8px 14px;margin-bottom:8px;font-size:14.5px;line-height:1.55;color:var(--cp-ink)}
 .cp-notice-dot{width:10px;height:10px;border-radius:50%;background:var(--cp-notice-dot)}
@@ -309,10 +323,8 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 @media (prefers-reduced-motion:reduce){.cp-eq-bar,.cp-think-dot,.cp-listening-ring{animation:none}}
 .cp-crisis-scrim{position:fixed;inset:0;z-index:70;background:rgba(6,18,15,.38)}
 .cp-crisis{z-index:80}
-.cp-crisis-mode .cp-panel-scroll{display:none}
 .cp-crisis-mode .cp-panel{height:auto}
-.cp-crisis-mode .cp-panel-footer>*:not(form){display:none}
-.cp-crisis-mode .cp-panel-footer{opacity:.55}
+/* Crisis: fixed script is visible in the popup; transcript + composer stay usable (no inert/dim/hide). */
 @media (max-width:1023px){
 .cp-crisis{--cp-face-band:248px;display:flex;flex-direction:column;bottom:calc(104px + env(safe-area-inset-bottom))!important;max-height:calc(var(--visual-viewport-height,100dvh) - var(--cp-face-band) - 116px);overflow:hidden;padding:16px!important}
 @media (min-width:390px){.cp-crisis{--cp-face-band:272px}}
@@ -322,7 +334,6 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-crisis-exit{display:flex;gap:8px}
 .cp-crisis-exit button{min-height:48px}
 .cp-panel-footer{max-height:46dvh;overflow-y:auto;overscroll-behavior:contain}
-.cp-crisis-mode .cp-panel-footer{max-height:none;overflow:visible}
 }
 /* Phone-only geometry: larger face, filled middle, subtitle while live. Desktop/tablet unchanged. */
 @media (max-width:767px){
@@ -336,7 +347,7 @@ html[lang="bn"] .cp-controls .cp-action{line-height:1.6}
 .cp-scrolled:not(.cp-live) .cp-panel{height:calc(var(--visual-viewport-height,100dvh)*.68)}
 .cp-scrolled:not(.cp-live) .cp-caption-wrap{bottom:calc(var(--visual-viewport-height,100dvh)*.68 + 6px)}
 .cp-kb .cp-stage-avatar>div{top:46px;height:calc(var(--visual-viewport-height,100dvh)*.34)}
-.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.50)}
+.cp-controls-open .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*.47)}
 /* Idle chips band above sheet; hidden when another surface owns middle. */
 .cp-chips{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);margin:0;padding:10px;border:1px solid var(--cp-panel-border);border-radius:24px;background:var(--cp-glass);backdrop-filter:blur(16px) saturate(1.1);-webkit-backdrop-filter:blur(16px) saturate(1.1);box-shadow:0 16px 40px rgba(0,0,0,.35)}
 .cp-chips-row{justify-content:center;-webkit-mask-image:none;mask-image:none}
@@ -360,7 +371,7 @@ html[lang="bn"] .cp-kb .cp-caption-text{line-height:1.5}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel{height:auto;background:transparent;border-top:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-panel-scroll{display:none}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-wrap{bottom:calc(172px + env(safe-area-inset-bottom));gap:6px;padding-inline:12px}
-.cp-live.cp-listening-on:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-wrap{bottom:calc(236px + env(safe-area-inset-bottom))}
+.cp-live.cp-listening-on:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-wrap{bottom:calc(172px + env(safe-area-inset-bottom))}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-card{width:min(560px,100%);border-radius:16px;background:rgba(0,0,0,.78);padding:8px 14px}
 .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{font-size:15px;line-height:1.42;-webkit-line-clamp:2}
 html[lang="bn"] .cp-live:not(.cp-transcript-open):not(.cp-kb):not(.cp-controls-open):not(.cp-crisis-mode) .cp-caption-text{line-height:1.48}
@@ -408,19 +419,27 @@ html[lang="bn"] .cp-caption-text{line-height:1.65}
 .cp-safety>a:first-child{flex:.95;font-size:16px;padding-inline:20px}
 .cp-safety .cp-kaan{flex:1.35;padding-inline:12px}
 .cp-kaan-name{font-size:12px}
-.cp-controls-open .cp-stage-avatar>div{transform:translateX(-16%) scale(.84);transform-origin:50% 0}
+.cp-controls-open .cp-stage-avatar>div{transform:translateX(-50%)}
 .cp-controls{left:var(--cp-inset);right:auto;top:calc(var(--cp-inset) + 64px);bottom:92px;width:min(400px,calc(100vw - var(--cp-panel-w) - var(--cp-inset)*3));max-height:none}
 .cp-crisis{left:auto!important;right:var(--cp-inset)!important;top:var(--cp-inset);bottom:auto!important;width:var(--cp-panel-w);max-height:calc(100dvh - var(--cp-inset)*2 - 120px);overflow:hidden;display:flex;flex-direction:column}
 .cp-crisis-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .cp-crisis-actions{display:flex;flex-direction:column;gap:8px}
 .cp-crisis-exit{display:flex;gap:8px}
-.cp-crisis-mode .cp-panel-scroll{display:flex;visibility:hidden}
 .cp-kb .cp-stage-avatar>div{height:calc(var(--visual-viewport-height,100dvh)*1.04)}
 .cp-kb .cp-caption-wrap{bottom:104px}
 .cp-kb .cp-caption-text{display:flex;-webkit-line-clamp:none;font-size:17px;line-height:1.55;min-height:calc(2*1lh)}
 }
 @media (min-width:1440px){.companion-root{--cp-inset:28px;--cp-panel-w:clamp(400px,26vw,500px)}}
 @media (min-width:1024px) and (max-width:1279px){.companion-root{--cp-panel-w:360px}}
+.cp-stage-tools{position:absolute;z-index:45;left:12px;right:12px;top:calc(max(.75rem,env(safe-area-inset-top)) + 58px);display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.cp-stage-tools::-webkit-scrollbar{display:none}.cp-stage-tools>*{flex-shrink:0}.cp-stage-tools button{white-space:nowrap}
+.cp-segmented{display:inline-flex;overflow:hidden;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(7,19,15,.78);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.cp-segmented button{min-height:44px;padding-inline:16px;font-size:14px;font-weight:700;color:#fff}
+.cp-segmented button[aria-pressed="true"]{background:#e8f2e7;color:#12332e}
+.cp-stage-status{display:inline-flex;align-items:center;gap:8px;border-radius:999px;background:rgba(7,19,15,.85);color:#fff;padding:6px 8px 6px 14px;font-size:13px;font-weight:600;box-shadow:0 10px 28px rgba(0,0,0,.35)}
+.cp-stage-status button{min-height:44px;border-radius:999px;background:#e8f2e7;color:#12332e;padding-inline:14px;font-weight:800}
+.cp-skip-link{position:absolute;left:12px;top:calc(max(.75rem,env(safe-area-inset-top)) + 58px);z-index:55}
+@media (min-width:1024px){.cp-stage-tools{left:var(--cp-inset);top:calc(var(--cp-inset) + 64px)}.cp-skip-link{left:var(--cp-inset);top:calc(var(--cp-inset) + 118px)}}
+@media (max-width:767px){.cp-transcript{overflow:visible;flex:none}.cp-panel-scroll{scroll-padding-bottom:36px;padding-bottom:36px}}
 @supports not (backdrop-filter:blur(1px)){.cp-panel,.cp-controls{background:#122e26}.cp-caption-glass{background:#0d211b}}
 .cp-lowend .cp-panel{background:rgba(10,28,22,.86)}
 .cp-lowend .cp-caption-glass{background:rgba(7,19,15,.92)}
@@ -437,7 +456,7 @@ html[lang="bn"] .cp-caption-text{line-height:1.65}
 function CrisisPills({ tr }: { tr: Tr }) {
   return (
     <div
-      className="sticky top-2 z-50 mx-auto flex w-full max-w-xl min-w-0 items-stretch gap-2 rounded-full bg-[var(--cp-sticky)] p-1 shadow-sm backdrop-blur"
+      className="sticky top-2 z-50 mx-auto mb-2 flex w-full max-w-xl min-w-0 items-stretch gap-2 rounded-full bg-[var(--cp-stage-deep)] p-1 shadow-lg ring-1 ring-white/25"
       role="region"
       aria-label={tr('Urgent help', 'জরুরি সাহায্য')}
     >
@@ -461,13 +480,13 @@ function CrisisPills({ tr }: { tr: Tr }) {
         className="flex min-h-[52px] min-w-0 flex-[1.35] items-center justify-center rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-3 py-1 text-center text-xs font-semibold leading-snug text-[var(--cp-ink)]"
       >
         <span className="flex min-w-0 flex-col items-center justify-center leading-tight">
-          <span className="whitespace-nowrap">
+          <span className="cp-kaan-line">
             <span className="cp-kaan-name">
               {tr('Kaan Pete Roi', 'কান পেতে রই')}
             </span>{' '}
             <span className="cp-kaan-num">09612-119911</span>
           </span>
-          <span className="whitespace-nowrap text-[11px] font-medium opacity-80">
+          <span className="cp-kaan-hours text-[11px] font-medium opacity-80">
             {tr('daily 3pm–3am', 'প্রতিদিন বিকেল ৩টা–রাত ৩টা')}
           </span>
         </span>
@@ -559,16 +578,16 @@ function SafetyCluster({ tr }: { tr: Tr }) {
           'Kaan Pete Roi 09612-119911, available daily from 3pm to 3am, call charges may apply',
           'কান পেতে রই 09612-119911, প্রতিদিন বিকেল ৩টা থেকে রাত ৩টা পর্যন্ত, কল চার্জ প্রযোজ্য হতে পারে',
         )}
-        className="cp-kaan flex min-h-[52px] min-w-0 flex-1 items-center justify-center overflow-hidden rounded-full px-2 py-1 text-center text-[11px] font-semibold leading-snug shadow-sm"
+        className="cp-kaan flex min-h-[52px] min-w-0 flex-1 items-center justify-center rounded-full px-2 py-1 text-center text-[11px] font-semibold leading-snug shadow-sm"
       >
         <span className="flex min-w-0 flex-col items-center justify-center leading-tight">
-          <span className="whitespace-nowrap">
+          <span className="cp-kaan-line">
             <span className="cp-kaan-name">
               {tr('Kaan Pete Roi', 'কান পেতে রই')}
             </span>{' '}
             <span className="cp-kaan-num">09612-119911</span>
           </span>
-          <span className="whitespace-nowrap text-[11px] font-medium opacity-80">
+          <span className="cp-kaan-hours text-[11px] font-medium opacity-80">
             {tr('daily 3pm–3am', 'প্রতিদিন বিকেল ৩টা–রাত ৩টা')}
           </span>
         </span>
@@ -594,8 +613,8 @@ const COMPANION_PRACTICE_SESSIONS: readonly {
     id: 'breathing',
     title: { en: '4–6 calm breathing', bn: '৪–৬ শান্ত শ্বাস অনুশীলন' },
     script: {
-      en: 'Let us take one quiet minute together. Breathe in gently through your nose for four counts. Now breathe out slowly through your mouth for six counts. Again, inhale softly, letting your chest rise. Exhale slowly and let your shoulders settle. You do not need to force anything.',
-      bn: 'চলুন এক মিনিট শান্তভাবে একসাথে থাকি। নাক দিয়ে ধীরে চার গুনতে গুনতে শ্বাস নিন। এবার মুখ দিয়ে ধীরে ছয় গুনতে গুনতে শ্বাস ছাড়ুন। আবার নরমভাবে শ্বাস নিন, বুকটা আলতো উঠতে দিন। ধীরে শ্বাস ছাড়ুন এবং কাঁধ দুটি নামতে দিন। কোনো কিছু জোর করার দরকার নেই।',
+      en: 'Let us take one quiet minute together. Breathe in gently through your nose for four counts. One. Two. Three. Four. Now breathe out slowly through your mouth for six counts. One. Two. Three. Four. Five. Six. Again, inhale softly. One. Two. Three. Four. Exhale slowly and let your shoulders settle. One. Two. Three. Four. Five. Six. You do not need to force anything.',
+      bn: 'চলুন এক মিনিট শান্তভাবে একসাথে থাকি। নাক দিয়ে ধীরে চার গুনতে গুনতে শ্বাস নিন। এক। দুই। তিন। চার। এবার মুখ দিয়ে ধীরে ছয় গুনতে গুনতে শ্বাস ছাড়ুন। এক। দুই। তিন। চার। পাঁচ। ছয়। আবার নরমভাবে শ্বাস নিন। এক। দুই। তিন। চার। ধীরে শ্বাস ছাড়ুন এবং কাঁধ দুটি নামতে দিন। এক। দুই। তিন। চার। পাঁচ। ছয়। কোনো কিছু জোর করার দরকার নেই।',
     },
   },
   {
@@ -615,6 +634,48 @@ const COMPANION_PRACTICE_SESSIONS: readonly {
     },
   },
 ];
+
+const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+const toLangDigit = (n: number, lang: CompanionLang): string =>
+  lang === 'bn'
+    ? String(n)
+        .split('')
+        .map((ch) => BN_DIGITS[Number(ch)] ?? ch)
+        .join('')
+    : String(n);
+
+function BreathCountCue({
+  language,
+  paused,
+}: {
+  language: CompanionLang;
+  paused: boolean;
+}) {
+  // 10-second calm cycle: 4s inhale (1–4), 6s exhale (1–6).
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (paused) return;
+    const id = window.setInterval(() => setTick((t) => (t + 1) % 10), 1000);
+    return () => window.clearInterval(id);
+  }, [paused]);
+  const inhaling = tick < 4;
+  const count = inhaling ? tick + 1 : tick - 3;
+  const total = inhaling ? 4 : 6;
+  return (
+    <div
+      className="cp-breath-cue"
+      role="status"
+      data-testid="companion-breath-count"
+    >
+      <span aria-hidden className="cp-breath-dot" />
+      <span className="tabular-nums">
+        {language === 'bn'
+          ? `${inhaling ? 'শ্বাস নিন' : 'শ্বাস ছাড়ুন'} · ${toLangDigit(count, 'bn')} / ${toLangDigit(total, 'bn')}`
+          : `${inhaling ? 'In' : 'Out'} · ${count} / ${total}`}
+      </span>
+    </div>
+  );
+}
 
 function StreamingCaption({
   fallbackText,
@@ -657,14 +718,24 @@ function StreamingCaption({
           setSegKey({
             index: segIdx,
             text,
-            phrases: seg && seg.phrases.length > 0 ? seg.phrases.map((p) => p.text) : [text],
+            phrases:
+              seg && seg.phrases.length > 0
+                ? seg.phrases.map((p) => p.text)
+                : [text],
           });
         }
-        const phraseIdx = highlightOn && snap.phraseIndex >= 0 ? snap.phraseIndex : -1;
+        const phraseIdx =
+          highlightOn && snap.phraseIndex >= 0 ? snap.phraseIndex : -1;
         if (phraseIdx !== lastPhraseIdx) {
           lastPhraseIdx = phraseIdx;
-          containerRef.current?.setAttribute('data-active-phrase', String(phraseIdx));
-          containerRef.current?.setAttribute('data-segment-index', String(segIdx));
+          containerRef.current?.setAttribute(
+            'data-active-phrase',
+            String(phraseIdx),
+          );
+          containerRef.current?.setAttribute(
+            'data-segment-index',
+            String(segIdx),
+          );
           phraseElsRef.current.forEach((el, i) => {
             if (!el) return;
             if (i === phraseIdx) el.classList.add('cp-phrase-active');
@@ -780,13 +851,28 @@ function AiDisclosure({ tr, dark = false }: { tr: Tr; dark?: boolean }) {
  *  footer first. Single tel:999 stays in sticky pills above. */
 function HelpSection({ tr, language }: { tr: Tr; language: 'en' | 'bn' }) {
   const [query, setQuery] = useState('');
+  // Help copy is a separate lazy chunk: it loads only when help is
+  // opened, keeping it out of the companion first-paint bundle.
+  const [help, setHelp] = useState<{
+    sections: HelpSectionContent[];
+    faq: HelpFaqContent[];
+  } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import('./helpContent').then((m) => {
+      if (live) setHelp({ sections: m.HELP_SECTIONS, faq: m.HELP_FAQ });
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const q = query.trim().toLowerCase();
   const match = (texts: string[]) => {
     if (!q) return true;
     const hay = texts.join(' ').toLowerCase();
     return q.split(/\s+/).some((tok) => hay.includes(tok));
   };
-  const sections = HELP_SECTIONS.filter((sec) =>
+  const sections = (help?.sections ?? []).filter((sec) =>
     match([
       sec.title.en,
       sec.title.bn,
@@ -795,7 +881,7 @@ function HelpSection({ tr, language }: { tr: Tr; language: 'en' | 'bn' }) {
       ...sec.keywords,
     ]),
   );
-  const faq = HELP_FAQ.filter((f) => match([f.q.en, f.q.bn, f.a.en, f.a.bn]));
+  const faq = (help?.faq ?? []).filter((f) => match([f.q.en, f.q.bn, f.a.en, f.a.bn]));
   return (
     <section
       aria-label={tr('About Joya and Joy', 'জয়া ও জয় সম্পর্কে')}
@@ -823,7 +909,7 @@ function HelpSection({ tr, language }: { tr: Tr; language: 'en' | 'bn' }) {
           className="min-h-[48px] w-full rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface-solid)] px-4 text-base text-[var(--cp-ink)]"
         />
       </label>
-      {sections.length === 0 && faq.length === 0 && (
+      {help !== null && sections.length === 0 && faq.length === 0 && (
         <p role="status" className="mt-3 text-sm text-[var(--cp-muted)]">
           {tr(
             'Nothing matched that search. The call buttons above still work, and you can clear the search to see all help.',
@@ -944,6 +1030,10 @@ export default function CompanionPrototype({
   );
   /** Chooser pending pick: nothing pre-selected, Continue confirms. */
   const [pending, setPending] = useState<CompanionId | null>(null);
+  const [showChooser, setShowChooser] = useState(false);
+  const [historyLangNote, setHistoryLangNote] = useState<'en' | 'bn' | null>(
+    null,
+  );
   const [prefs, setPrefs] = useState<CompanionPrefs>(() => {
     const stored = readCompanionPrefs();
     const osReduced =
@@ -1016,22 +1106,80 @@ export default function CompanionPrototype({
       setNoticeState({ en, bn, kind }),
     [],
   );
+  // Route disclosure: fired before reply text leaves the device.
+  const announceRouteNotice = useCallback(
+    (provider: string) => {
+      if (provider === 'google-translate') {
+        setNoticePair(
+          'Spoken via Google Translate — its text was sent to Google. Turn off Online voice to avoid this.',
+          'Google Translate দিয়ে শোনানো হচ্ছে — লেখাটি Google-এর কাছে গেছে। এড়াতে অনলাইন কণ্ঠ বন্ধ করুন।',
+        );
+      } else if (provider === 'device-online') {
+        setNoticePair(
+          'Spoken by your browser maker’s online voice — its text was sent to them. Turn off Online voice to avoid this.',
+          'ব্রাউজার নির্মাতার অনলাইন কণ্ঠে শোনানো হচ্ছে — লেখাটি তাদের কাছে গেছে। এড়াতে অনলাইন কণ্ঠ বন্ধ করুন।',
+        );
+      } else if (provider === 'piper-local') {
+        setNoticePair(
+          'Spoken by the downloaded voice on this device; text stayed here.',
+          'ডিভাইসে ডাউনলোড করা কণ্ঠে শোনানো হচ্ছে; লেখা ডিভাইস ছাড়েনি।',
+        );
+      }
+    },
+    [setNoticePair],
+  );
   // No-voice notice: once per device+language until dismissed (§8).
+  // Session-only dismissal: while voice is actually unavailable
+  // the notice (and its recovery action) must come back next
+  // session instead of being dismissed forever.
   const [voiceNoticeDismissed, setVoiceNoticeDismissed] = useState<string[]>(
-    () => readCompanionVoiceNoticeDismissed(),
+    [],
   );
   const dismissNotice = useCallback(() => {
     setNoticeState((current) => {
       if (current?.kind === 'voice') {
-        setVoiceNoticeDismissed((prev) => {
-          const next = Array.from(new Set([...prev, language]));
-          writeCompanionVoiceNoticeDismissed(next);
-          return next;
-        });
+        setVoiceNoticeDismissed((prev) =>
+          Array.from(new Set([...prev, language])),
+        );
       }
       return null;
     });
   }, [language]);
+  // Returning user whose stored prefs never recorded a voice
+  // choice (onlineVoice defaulted off) and whose device has no
+  // voice for this language: replies would be silently text-only.
+  // Detect that and show the one-time voice-choice banner.
+  const [noDeviceVoice, setNoDeviceVoice] = useState(false);
+  useEffect(() => {
+    if (
+      !choice ||
+      prefs.onlineVoice ||
+      prefs.voiceChoiceRecorded ||
+      prefs.needsVoiceReconsent
+    ) {
+      setNoDeviceVoice(false);
+      return;
+    }
+    let live = true;
+    void primeVoices().then((voices) => {
+      if (!live) return;
+      const cap = detectVoiceCapability(voices, choice, language, {
+        allowOnlineVoice: false,
+        lowData: prefs.lowData,
+      });
+      setNoDeviceVoice(cap.deviceVoice === null && cap.plan[0] === 'none');
+    });
+    return () => {
+      live = false;
+    };
+  }, [
+    choice,
+    language,
+    prefs.onlineVoice,
+    prefs.voiceChoiceRecorded,
+    prefs.needsVoiceReconsent,
+    prefs.lowData,
+  ]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
@@ -1148,6 +1296,38 @@ export default function CompanionPrototype({
   const [review, setReview] = useState<string | null>(null);
   const [speechLang, setSpeechLang] = useState<'en' | 'bn'>(language);
   useEffect(() => setSpeechLang(language), [language]);
+  // Live conversation loop state (refs: callbacks read fresh values).
+  const liveMicLiveRef = useRef(false);
+  const crisisActiveRef = useRef(false);
+  const speakingRef = useRef(false);
+  const captionRef = useRef('');
+  const speechEndedAtRef = useRef<number | null>(null);
+  const restartAtRef = useRef<number[]>([]);
+  const lastRecErrorRef = useRef<RecognitionErrorKind | null>(null);
+  const bargedInRef = useRef(false);
+  const [micConsentLive, setMicConsentLive] = useState(false);
+  const [aecAbsent, setAecAbsent] = useState(false);
+  const prefsMutedRef = useRef(false);
+  useEffect(() => {
+    prefsMutedRef.current = prefs.muted;
+  }, [prefs.muted]);
+  const [avatar3dAttempt, setAvatar3dAttempt] = useState(0);
+  const preCrisisScrollRef = useRef<number | null>(null);
+  const preCrisisFocusRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    liveMicLiveRef.current = liveMicLive;
+  }, [liveMicLive]);
+  useEffect(() => {
+    crisisActiveRef.current = crisisActive;
+  }, [crisisActive]);
+  useEffect(() => {
+    if (speakingRef.current && !speaking)
+      speechEndedAtRef.current = performance.now();
+    speakingRef.current = speaking;
+  }, [speaking]);
+  useEffect(() => {
+    captionRef.current = caption;
+  }, [caption]);
   const micSupported = useMemo(
     () =>
       typeof window !== 'undefined' &&
@@ -1188,7 +1368,12 @@ export default function CompanionPrototype({
   const [interrupted, setInterrupted] = useState(false);
   const interruptedTimerRef = useRef<number | null>(null);
   const [avatar3dStatus, setAvatar3dStatus] = useState<
-    'idle' | 'ready' | 'error'
+    | 'idle'
+    | 'loading'
+    | 'ready'
+    | 'error'
+    | 'blocked-low-data'
+    | 'blocked-offline'
   >('idle');
   const setLastReplay = useCallback((next: LastReplay | null) => {
     lastReplayRef.current = next;
@@ -1213,15 +1398,24 @@ export default function CompanionPrototype({
   }, []);
   useEffect(() => () => clearInterrupted(), [clearInterrupted]);
   useEffect(() => {
-    if (!prefs.avatar3d || prefs.lowData || !online || !choice) {
-      setAvatar3dStatus('idle');
-    }
+    // Gate honesty: opted-in 3D blocked by Low data/offline says so
+    // instead of silently showing the picture with the toggle "on".
+    if (!prefs.avatar3d || !choice) setAvatar3dStatus('idle');
+    else if (prefs.lowData) setAvatar3dStatus('blocked-low-data');
+    else if (!online) setAvatar3dStatus('blocked-offline');
+    else
+      setAvatar3dStatus((prev) =>
+        prev === 'ready' || prev === 'error' ? prev : 'loading',
+      );
   }, [prefs.avatar3d, prefs.lowData, online, choice]);
   useEffect(() => {
     if (speaking || listening || thinking || crisisActive) clearInterrupted();
   }, [speaking, listening, thinking, crisisActive, clearInterrupted]);
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const sendRef = useRef<((text: string) => Promise<void>) | null>(null);
+  const startMicRef = useRef<(() => void) | null>(null);
+  const resumeListeningRef = useRef<(() => void) | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1245,7 +1439,9 @@ export default function CompanionPrototype({
     sentenceQueueRef.current = null;
     speechRef.current?.stop();
     speechRef.current = null;
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    // Only cancel when actually speaking/queued: an idle cancel()
+    // immediately before the next speak() makes Chrome drop it.
+    cancelSpeechSynthesisSafely();
     timelineClockRef.current.stop();
     mouthRef.current = 0;
     progressRef.current = null;
@@ -1256,6 +1452,7 @@ export default function CompanionPrototype({
     setSpeaking(false);
     setActiveSpokenText(undefined);
     setSpeechStartedAt(undefined);
+    resumeListeningRef.current?.();
   }, []);
 
   const togglePauseSpeech = useCallback(() => {
@@ -1265,12 +1462,12 @@ export default function CompanionPrototype({
       speechRef.current?.pause?.();
       mouthRef.current = 0;
       setSpeechPaused(true);
-    } else if (snap.status === 'paused') {
+    } else if (snap.status === 'paused' && speechPaused) {
       timelineClockRef.current.resume();
       speechRef.current?.resume?.();
       setSpeechPaused(false);
     }
-  }, []);
+  }, [speechPaused]);
 
   // Keep shared timeline flags locked to live companion state.
   useEffect(() => {
@@ -1341,7 +1538,7 @@ export default function CompanionPrototype({
 
   const recGenRef = useRef(0);
   const interimRef = useRef('');
-  const stopMic = useCallback(() => {
+  const stopMic = useCallback((opts: { promoteInterim?: boolean } = {}) => {
     if (silenceTimerRef.current !== null) {
       window.clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
@@ -1357,7 +1554,11 @@ export default function CompanionPrototype({
     }
     recognitionRef.current = null;
     setListening(false);
-    if (interimRef.current.trim()) {
+    if (
+      interimRef.current.trim() &&
+      !liveMicLiveRef.current &&
+      opts.promoteInterim !== false
+    ) {
       const heard = interimRef.current.trim();
       setReview((existing) => existing ?? heard);
     }
@@ -1393,9 +1594,21 @@ export default function CompanionPrototype({
 
   const interruptTurn = useCallback(() => {
     const wasActive = Boolean(speechRef.current || abortRef.current);
+    if (liveMicLiveRef.current && !crisisActiveRef.current) {
+      // Live mode: Stop interrupts this turn only; the session stays
+      // live and re-opens listening (explicit Live-off ends it).
+      abortRef.current?.abort();
+      abortRef.current = null;
+      stopMic({ promoteInterim: false });
+      setThinking(false);
+      stopSpeech();
+      if (wasActive) markInterrupted();
+      window.setTimeout(() => resumeListeningRef.current?.(), 60);
+      return;
+    }
     stopAll();
     if (wasActive) markInterrupted();
-  }, [stopAll, markInterrupted]);
+  }, [stopAll, markInterrupted, stopMic, stopSpeech]);
 
   useEffect(() => stopAll, [stopAll]);
 
@@ -1560,7 +1773,15 @@ export default function CompanionPrototype({
     prevLanguageRef.current = language;
     turnFlagsRef.current.justSwitchedLanguage = true;
     stopSpeech();
-    stopMic();
+    stopMic({ promoteInterim: false });
+    // Mixed-language guard: heard-but-unsent text in the old language
+    // is cleared; retained history is relabelled, never silently mixed.
+    setReview(null);
+    setInterim('');
+    interimRef.current = '';
+    if (messages.some((m) => m.role === 'user')) {
+      setHistoryLangNote(language === 'bn' ? 'en' : 'bn');
+    }
     const src = captionSourceRef.current;
     if (crisisActive) {
       setCaption(
@@ -1620,6 +1841,9 @@ export default function CompanionPrototype({
   // so scroll events never re-render per pixel. Both nested
   // scrollers feed this: whichever one actually scrolls wins.
   const onChatScroll = (scrollTop: number) => {
+    // While listening/speaking the surface must not resize under the
+    // reader; the shrink geometry only follows idle reading scroll.
+    if (listening || speaking || thinking) return;
     setChatScrolled((prev) => (prev ? scrollTop >= 8 : scrollTop > 48));
   };
   const onPanelScroll = () => {
@@ -1704,6 +1928,11 @@ export default function CompanionPrototype({
           mode: kind,
           crisisActive: kind === 'crisis',
         }),
+        // Held at 0 until real playback starts (onStart resumes);
+        // muted/low-data caption-only keeps the reading clock.
+        {
+          awaitingAudio: !prefs.muted && !(prefs.lowData && kind !== 'crisis'),
+        },
       );
       // Only the greeting is replayable; crisis/guide lines clear
       // any earlier reply so they can never be replayed online.
@@ -1715,63 +1944,75 @@ export default function CompanionPrototype({
       if (prefs.muted && !opts.forceUnmuted) return;
       // Low-data: no fixed MP3 fetch except the crisis line.
       if ((opts.lowData ?? prefs.lowData) && kind !== 'crisis') return;
-      speechRef.current = playFixedLine(choice, language, kind, {
-        onAmplitude: (v) => {
-          mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
-            ? v
-            : 0;
+      speechRef.current = playFixedLine(
+        choice,
+        language,
+        kind,
+        {
+          onAmplitude: (v) => {
+            mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+              ? v
+              : 0;
+          },
+          onProgress: (p, durMs) => {
+            progressRef.current = p;
+            audioProgressRef.current = p;
+            const before = timelineClockRef.current.snapshot();
+            timelineClockRef.current.syncAudioProgress(p, durMs);
+            if (before.totalDurationMs > 0) {
+              driftMsRef.current = Math.round(
+                before.elapsedMs - p * before.totalDurationMs,
+              );
+            }
+          },
+          onStart: () => {
+            progressRef.current = 0;
+            audioProgressRef.current = 0;
+            timelineClockRef.current.resume();
+            const startSnap = timelineClockRef.current.snapshot();
+            setSpeechPaused(false);
+            setActiveSpokenText(startSnap.segment?.spokenText ?? line);
+            setActiveExpressionState(startSnap.expressionState);
+            setSpeechStartedAt(performance.now());
+            setSpeaking(true);
+          },
+          onEnd: () => {
+            timelineClockRef.current.end();
+            progressRef.current = null;
+            segmentProgressRef.current = null;
+            audioProgressRef.current = null;
+            mouthRef.current = 0;
+            setSpeechPaused(false);
+            setSpeaking(false);
+            setActiveSpokenText(undefined);
+            setSpeechStartedAt(undefined);
+            resumeListeningRef.current?.();
+          },
+          onError: () =>
+            setNoticePair(
+              'The voice line could not load. You can read the steps below — they are the same words.',
+              'ভয়েস লাইনটি লোড হয়নি। আপনি নিচের ধাপগুলো পড়তে পারেন — একই কথাই লেখা আছে।',
+            ),
+          onNoVoice: (outcome) =>
+            setNoticePair(
+              outcome === 'no-bangla-voice'
+                ? 'No Bangla voice on this device — replies are shown as text.'
+                : 'No English voice on this device — replies are shown as text.',
+              outcome === 'no-bangla-voice'
+                ? 'এই ডিভাইসে বাংলা কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।'
+                : 'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
+              'voice',
+            ),
         },
-        onProgress: (p, durMs) => {
-          progressRef.current = p;
-          audioProgressRef.current = p;
-          const before = timelineClockRef.current.snapshot();
-          timelineClockRef.current.syncAudioProgress(p, durMs);
-          if (before.totalDurationMs > 0) {
-            driftMsRef.current = Math.round(
-              before.elapsedMs - p * before.totalDurationMs,
-            );
-          }
-        },
-        onStart: () => {
-          progressRef.current = 0;
-          audioProgressRef.current = 0;
-          setSpeechPaused(false);
-          setSpeechStartedAt(performance.now());
-          setSpeaking(true);
-        },
-        onEnd: () => {
-          timelineClockRef.current.end();
-          progressRef.current = null;
-          segmentProgressRef.current = null;
-          audioProgressRef.current = null;
-          mouthRef.current = 0;
-          setSpeechPaused(false);
-          setSpeaking(false);
-          setActiveSpokenText(undefined);
-          setSpeechStartedAt(undefined);
-        },
-        onError: () =>
-          setNoticePair(
-            'The voice line could not load. You can read the steps below — they are the same words.',
-            'ভয়েস লাইনটি লোড হয়নি। আপনি নিচের ধাপগুলো পড়তে পারেন — একই কথাই লেখা আছে।',
-          ),
-        onNoVoice: (outcome) =>
-          setNoticePair(
-            outcome === 'no-bangla-voice'
-              ? 'No Bangla voice on this device — replies are shown as text.'
-              : 'No English voice on this device — replies are shown as text.',
-            outcome === 'no-bangla-voice'
-              ? 'এই ডিভাইসে বাংলা কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।'
-              : 'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
-            'voice',
-          ),
-      });
+        { allowOnlineVoice: prefs.onlineVoice },
+      );
     },
     [
       choice,
       language,
       prefs.muted,
       prefs.lowData,
+      prefs.onlineVoice,
       stopMic,
       stopSpeech,
       setNoticePair,
@@ -1825,6 +2066,7 @@ export default function CompanionPrototype({
           mode: turnEmotion === 'calm-guide' ? 'panic-guide' : undefined,
           crisisActive: pace === 'crisis',
         }),
+        { awaitingAudio: !prefs.muted || Boolean(opts.forceUnmuted) },
       );
       // Record the exact words before the mute check so turning
       // voice on later replays this reply. Crisis pace (incl.
@@ -1864,7 +2106,11 @@ export default function CompanionPrototype({
           onStart: () => {
             progressRef.current = 0;
             audioProgressRef.current = 0;
+            timelineClockRef.current.resume();
+            const startSnap = timelineClockRef.current.snapshot();
             setSpeechPaused(false);
+            setActiveSpokenText(startSnap.segment?.spokenText ?? text);
+            setActiveExpressionState(startSnap.expressionState);
             setSpeechStartedAt(performance.now());
             setSpeaking(true);
           },
@@ -1894,14 +2140,7 @@ export default function CompanionPrototype({
                 : 'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
               'voice',
             ),
-          onRoute: (provider) => {
-            if (provider === 'google-translate') {
-              setNoticePair(
-                'This reply is being spoken through Google Translate, so its text was sent to Google. Mute the voice in controls to avoid this route.',
-                'এই উত্তরটি Google Translate দিয়ে শোনানো হচ্ছে, তাই এর লেখা Google-এর কাছে পাঠানো হয়েছে। এই পথ এড়াতে নিয়ন্ত্রণ থেকে কণ্ঠ বন্ধ করুন।',
-              );
-            }
-          },
+          onRoute: announceRouteNotice,
         },
         pace,
         {
@@ -1926,6 +2165,7 @@ export default function CompanionPrototype({
           'voice',
         );
       }
+      return outcome;
     },
     [
       choice,
@@ -1936,6 +2176,7 @@ export default function CompanionPrototype({
       stopMic,
       stopSpeech,
       setNoticePair,
+      announceRouteNotice,
       setLastReplay,
     ],
   );
@@ -1981,6 +2222,7 @@ export default function CompanionPrototype({
                 emotion: meta?.emotion,
                 mode: meta?.mode,
               }),
+              { awaitingAudio: !prefs.muted },
             );
           } else {
             const tl = timelineClockRef.current.getTimeline();
@@ -2008,7 +2250,8 @@ export default function CompanionPrototype({
             speakLang,
             {
               onAmplitude: (v) => {
-                mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+                mouthRef.current = timelineClockRef.current.snapshot()
+                  .mouthAllowed
                   ? v
                   : 0;
               },
@@ -2022,7 +2265,10 @@ export default function CompanionPrototype({
                     ? after.elapsedMs / after.totalDurationMs
                     : p;
                 if (before.segment && after.segment) {
-                  const segDur = Math.max(1, after.segment.endMs - after.segment.startMs);
+                  const segDur = Math.max(
+                    1,
+                    after.segment.endMs - after.segment.startMs,
+                  );
                   driftMsRef.current = Math.round(
                     before.elapsedMs - (after.segment.startMs + p * segDur),
                   );
@@ -2035,6 +2281,7 @@ export default function CompanionPrototype({
                   after.totalDurationMs > 0
                     ? after.elapsedMs / after.totalDurationMs
                     : 0;
+                timelineClockRef.current.resume();
                 setSpeechPaused(false);
                 setSpeechStartedAt(performance.now());
                 setSpeaking(true);
@@ -2060,14 +2307,7 @@ export default function CompanionPrototype({
                     : 'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
                   'voice',
                 ),
-              onRoute: (provider) => {
-                if (provider === 'google-translate') {
-                  setNoticePair(
-                    'This reply is being spoken through Google Translate, so its text was sent to Google. Mute the voice in controls to avoid this route.',
-                    'এই উত্তরটি Google Translate দিয়ে শোনানো হচ্ছে, তাই এর লেখা Google-এর কাছে পাঠানো হয়েছে। এই পথ এড়াতে নিয়ন্ত্রণ থেকে কণ্ঠ বন্ধ করুন।',
-                  );
-                }
-              },
+              onRoute: announceRouteNotice,
             },
             pace,
             {
@@ -2114,6 +2354,7 @@ export default function CompanionPrototype({
           }
           latencyRef.current?.mark('done');
           latencyRef.current?.log();
+          resumeListeningRef.current?.();
         },
       });
       sentenceQueueRef.current = queue;
@@ -2121,6 +2362,7 @@ export default function CompanionPrototype({
         stop: () => queue.stop(),
         pause: () => activeHandle?.pause?.(),
         resume: () => activeHandle?.resume?.(),
+        setVolume: (v: number) => activeHandle?.setVolume?.(v),
       };
       return queue;
     },
@@ -2131,6 +2373,7 @@ export default function CompanionPrototype({
       prefs.lowData,
       prefs.onlineVoice,
       setNoticePair,
+      announceRouteNotice,
     ],
   );
 
@@ -2155,6 +2398,11 @@ export default function CompanionPrototype({
       // otherwise cover the only visible tel:999.
       dismissKeyboard();
       setKbOpen(false);
+      preCrisisScrollRef.current = panelScrollRef.current?.scrollTop ?? null;
+      preCrisisFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       setReview(null);
       // Blur composer so the keyboard closes and the card settles
       // into mouth-safe geometry (focus moves to Call 999 below).
@@ -2177,6 +2425,7 @@ export default function CompanionPrototype({
             mode: 'medical',
             crisisActive: true,
           }),
+          { awaitingAudio: !prefs.muted },
         );
         if (!prefs.muted) {
           const { outcome, handle } = speakDynamic(
@@ -2185,7 +2434,8 @@ export default function CompanionPrototype({
             /[\u0980-\u09FF]/.test(medicalReply) ? 'bn' : language,
             {
               onAmplitude: (v) => {
-                mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+                mouthRef.current = timelineClockRef.current.snapshot()
+                  .mouthAllowed
                   ? v
                   : 0;
               },
@@ -2197,6 +2447,7 @@ export default function CompanionPrototype({
               onStart: () => {
                 progressRef.current = 0;
                 audioProgressRef.current = 0;
+                timelineClockRef.current.resume();
                 setSpeechPaused(false);
                 setSpeechStartedAt(performance.now());
                 setSpeaking(true);
@@ -2231,7 +2482,8 @@ export default function CompanionPrototype({
         }
         return;
       }
-      const crisisText = displayReply ?? fixedLineText('crisis', language, choice);
+      const crisisText =
+        displayReply ?? fixedLineText('crisis', language, choice);
       captionSourceRef.current = { kind: 'fixed', line: 'crisis' };
       setCaption(crisisText);
       timelineClockRef.current.start(
@@ -2243,6 +2495,7 @@ export default function CompanionPrototype({
           mode: 'crisis',
           crisisActive: true,
         }),
+        { awaitingAudio: !prefs.muted },
       );
       if (!prefs.muted) {
         speechRef.current = playFixedLine(
@@ -2251,7 +2504,8 @@ export default function CompanionPrototype({
           'crisis',
           {
             onAmplitude: (v) => {
-              mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+              mouthRef.current = timelineClockRef.current.snapshot()
+                .mouthAllowed
                 ? v
                 : 0;
             },
@@ -2263,6 +2517,7 @@ export default function CompanionPrototype({
             onStart: () => {
               progressRef.current = 0;
               audioProgressRef.current = 0;
+              timelineClockRef.current.resume();
               setSpeechPaused(false);
               setSpeechStartedAt(performance.now());
               setSpeaking(true);
@@ -2299,10 +2554,32 @@ export default function CompanionPrototype({
     ],
   );
 
+  const exitCrisis = useCallback(() => {
+    stopSpeech();
+    setGuideMode(false);
+    setCrisisActive(false);
+    setExpression('neutral');
+    requestAnimationFrame(() => {
+      const panel = panelScrollRef.current;
+      if (panel && preCrisisScrollRef.current !== null) {
+        panel.scrollTop = preCrisisScrollRef.current;
+      }
+      const target = preCrisisFocusRef.current;
+      if (target && document.contains(target))
+        target.focus({ preventScroll: true });
+      else inputRef.current?.focus({ preventScroll: true });
+    });
+  }, [stopSpeech]);
+
   const send = useCallback(
     async (
       rawText: string,
-      opts: { skipAiConsent?: boolean; aiSending?: boolean } = {},
+      opts: {
+        skipAiConsent?: boolean;
+        aiSending?: boolean;
+        fromLive?: boolean;
+        micEndAt?: number;
+      } = {},
     ) => {
       const text = rawText.trim();
       if (!choice || !text) return;
@@ -2333,7 +2610,7 @@ export default function CompanionPrototype({
       abortRef.current?.abort();
       unlockVoice(); // user gesture: reply can speak when it arrives
       stopSpeech();
-      stopMic();
+      stopMic({ promoteInterim: false });
       // Keep kbOpen as the viewport reports it: pressing Enter leaves
       // the textarea focused (keyboard stays up), while tapping Send
       // blurs it and onBlur closes the state. Forcing false here made
@@ -2352,6 +2629,10 @@ export default function CompanionPrototype({
       const langAtSend = language;
       const trace = createLatencyTrace({ label: 'companion-turn' });
       latencyRef.current = trace;
+      if (opts.micEndAt) {
+        trace.mark('mic-end', opts.micEndAt);
+        trace.mark('stt-final');
+      }
       trace.mark('submit');
       let streamMeta: CompanionStreamMeta | null = null;
       let streamVoiceOk = true;
@@ -2397,10 +2678,18 @@ export default function CompanionPrototype({
             if (meta.mode === 'panic-guide') setGuideMode(true);
           },
           onSentence: (sentence) => {
-            if (!streamVoiceOk) return;
-            if (!streamBox.current)
-              streamBox.current = startStreamingReply(streamMeta);
-            streamBox.current?.push(sentence);
+            if (!streamVoiceOk) {
+              // Roman Bangla: caption + bubble stream live; voice
+              // waits for the full reply's Bangla-script twin (never
+              // Roman text to TTS, never a fake twin).
+              captionSourceRef.current = { kind: 'text' };
+              setCaption(sentence);
+              setThinking(false);
+            } else {
+              if (!streamBox.current)
+                streamBox.current = startStreamingReply(streamMeta);
+              streamBox.current?.push(sentence);
+            }
             streamedSentences.push(sentence);
             // The transcript grows with the voice, not after it.
             if (!streamUid) {
@@ -2543,8 +2832,17 @@ export default function CompanionPrototype({
             result.emotion,
           );
         }
+        if (
+          liveMicLiveRef.current &&
+          prefs.muted &&
+          result.mode !== 'crisis' &&
+          result.mode !== 'medical'
+        ) {
+          resumeListeningRef.current?.();
+        }
       } catch {
         if (controller.signal.aborted) return;
+        if (liveMicLiveRef.current) resumeListeningRef.current?.();
         setNoticePair(
           'I cannot write a new reply right now. The calming steps and call buttons still work, and you can try again in a little while. If this is an emergency, call 999.',
           'আমি এখন নতুন উত্তর লিখতে পারছি না। শান্ত হওয়ার ধাপ আর কল বাটনগুলো এখনও কাজ করছে, আর কিছুক্ষণ পরে আপনি আবার চেষ্টা করতে পারেন। জরুরি অবস্থা হলে ৯৯৯-এ কল করুন।',
@@ -2574,12 +2872,18 @@ export default function CompanionPrototype({
       prefs.aiSending,
       prefs.lowData,
       prefs.replyLanguage,
+      prefs.muted,
       journey,
       setLastReplay,
       setNoticePair,
       nextUid,
     ],
   );
+
+  useEffect(() => {
+    sendRef.current = (text: string) =>
+      send(text, { fromLive: true, micEndAt: performance.now() });
+  }, [send]);
 
   const answerAiConsent = useCallback(
     (allow: boolean) => {
@@ -2594,6 +2898,11 @@ export default function CompanionPrototype({
   );
 
   const pickCompanion = (id: CompanionId) => {
+    if (choice === id && showChooser) {
+      setShowChooser(false);
+      setPending(null);
+      return;
+    }
     stopAll();
     unlockVoice(); // Continue/pick is the voice-auto-on gesture
     // Voice auto-on consent: first run honours the chooser choice
@@ -2608,9 +2917,11 @@ export default function CompanionPrototype({
       updatePrefs({
         onlineVoice: voiceResolution.onlineVoice,
         muted: voiceResolution.muted,
+        voiceChoiceRecorded: true,
       });
     }
     writeCompanionChoice(id);
+    setShowChooser(false);
     const switching = choice !== null && choice !== id;
     setChoice(id);
     setPending(null);
@@ -2656,8 +2967,9 @@ export default function CompanionPrototype({
           excludeFromProvider: true,
         },
       ]);
+      const greetLine = fixedLineText('greeting', language, id);
       captionSourceRef.current = { kind: 'fixed', line: 'greeting' };
-      setCaption(fixedLineText('greeting', language, id));
+      setCaption(greetLine);
       setExpression('smile');
       setEmotion('warm');
       // Exactly one greeting utterance, inside the pick gesture,
@@ -2667,28 +2979,68 @@ export default function CompanionPrototype({
         !voiceResolution.muted &&
         !prefs.lowData
       ) {
-        speechRef.current = playFixedLine(id, language, 'greeting', {
-          onAmplitude: (v) => {
-            mouthRef.current = v;
+        timelineClockRef.current.start(
+          buildSpeechTimeline({
+            displayText: greetLine,
+            spokenText: greetLine,
+            lang: language,
+            pace: 'greeting',
+            mode: 'greeting',
+          }),
+          { awaitingAudio: true },
+        );
+        speechRef.current = playFixedLine(
+          id,
+          language,
+          'greeting',
+          {
+            onAmplitude: (v) => {
+              mouthRef.current = timelineClockRef.current.snapshot()
+                .mouthAllowed
+                ? v
+                : 0;
+            },
+            onProgress: (prog, durMs) => {
+              progressRef.current = prog;
+              audioProgressRef.current = prog;
+              timelineClockRef.current.syncAudioProgress(prog, durMs);
+            },
+            onStart: () => {
+              progressRef.current = 0;
+              audioProgressRef.current = 0;
+              timelineClockRef.current.resume();
+              const startSnap = timelineClockRef.current.snapshot();
+              setSpeechPaused(false);
+              setActiveSpokenText(startSnap.segment?.spokenText ?? greetLine);
+              setActiveExpressionState(startSnap.expressionState);
+              setSpeechStartedAt(performance.now());
+              setSpeaking(true);
+            },
+            onEnd: () => {
+              timelineClockRef.current.end();
+              progressRef.current = null;
+              segmentProgressRef.current = null;
+              audioProgressRef.current = null;
+              mouthRef.current = 0;
+              setSpeechPaused(false);
+              setSpeaking(false);
+              setActiveSpokenText(undefined);
+              setSpeechStartedAt(undefined);
+            },
+            onError: () => {
+              timelineClockRef.current.end();
+              progressRef.current = null;
+              segmentProgressRef.current = null;
+              audioProgressRef.current = null;
+              mouthRef.current = 0;
+              setSpeechPaused(false);
+              setSpeaking(false);
+              setActiveSpokenText(undefined);
+              setSpeechStartedAt(undefined);
+            },
           },
-          onProgress: (prog) => {
-            progressRef.current = prog;
-          },
-          onStart: () => {
-            progressRef.current = 0;
-            setSpeechStartedAt(performance.now());
-            setSpeaking(true);
-          },
-          onEnd: () => {
-            progressRef.current = null;
-            setSpeaking(false);
-            setSpeechStartedAt(undefined);
-          },
-          onError: () => {
-            setSpeaking(false);
-            setSpeechStartedAt(undefined);
-          },
-        });
+          { allowOnlineVoice: voiceResolution.onlineVoice },
+        );
       }
     }
     setGuideMode(false);
@@ -2702,6 +3054,7 @@ export default function CompanionPrototype({
     setShowControls(false);
     setShowHelp(false);
     writeCompanionChoice(null);
+    clearSpeechDedupe();
     // Cached pack URLs reveal the choice: purge on clear too.
     void purgeCompanionOfflineCache();
     setChoice(null);
@@ -2737,9 +3090,35 @@ export default function CompanionPrototype({
       line.category === 'breathing' || line.category === 'grounding',
     );
     stopSpeech();
+    const scriptCaption = lineText(line, language, choice);
     captionSourceRef.current = { kind: 'script', line };
-    setCaption(lineText(line, language, choice));
+    setCaption(scriptCaption);
     setNoticeState(null);
+    const scriptPace: SpeechPace =
+      line.category === 'breathing' ||
+      line.category === 'grounding' ||
+      line.category === 'panic-guide'
+        ? 'panic-guide'
+        : line.category === 'welcome'
+          ? 'greeting'
+          : 'normal';
+    timelineClockRef.current.start(
+      buildSpeechTimeline({
+        displayText: scriptCaption,
+        spokenText: scriptCaption,
+        lang: language,
+        pace: scriptPace,
+        mode:
+          line.category === 'breathing' || line.category === 'grounding'
+            ? 'panic-guide'
+            : line.category,
+        emotion:
+          line.category === 'breathing' || line.category === 'grounding'
+            ? 'calm-guide'
+            : undefined,
+      }),
+      { awaitingAudio: !prefs.muted || Boolean(opts.forceUnmuted) },
+    );
     if (opts.recordReplay !== false) {
       setLastReplay({
         kind: 'script',
@@ -2753,27 +3132,37 @@ export default function CompanionPrototype({
       language,
       line,
       {
-        onRoute: (provider) => {
-          if (provider === 'google-translate')
-            setNoticePair(
-              'This line is being spoken through Google Translate, so its text was sent to Google. Turn off Online voice in controls to avoid this route.',
-              'এই লাইনটি Google Translate দিয়ে শোনানো হচ্ছে, তাই এর লেখা Google-এর কাছে পাঠানো হয়েছে। এই পথ এড়াতে নিয়ন্ত্রণ থেকে অনলাইন কণ্ঠ বন্ধ করুন।',
-            );
-        },
+        onRoute: announceRouteNotice,
         onAmplitude: (v) => {
-          mouthRef.current = v;
+          mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+            ? v
+            : 0;
         },
-        onProgress: (p) => {
+        onProgress: (p, durMs) => {
           progressRef.current = p;
+          audioProgressRef.current = p;
+          timelineClockRef.current.syncAudioProgress(p, durMs);
         },
         onStart: () => {
           progressRef.current = 0;
+          audioProgressRef.current = 0;
+          timelineClockRef.current.resume();
+          const startSnap = timelineClockRef.current.snapshot();
+          setSpeechPaused(false);
+          setActiveSpokenText(startSnap.segment?.spokenText ?? scriptCaption);
+          setActiveExpressionState(startSnap.expressionState);
           setSpeechStartedAt(performance.now());
           setSpeaking(true);
         },
         onEnd: () => {
+          timelineClockRef.current.end();
           progressRef.current = null;
+          segmentProgressRef.current = null;
+          audioProgressRef.current = null;
+          mouthRef.current = 0;
+          setSpeechPaused(false);
           setSpeaking(false);
+          setActiveSpokenText(undefined);
           setSpeechStartedAt(undefined);
         },
         onError: () =>
@@ -2800,6 +3189,7 @@ export default function CompanionPrototype({
         'এই ডিভাইসে ইংরেজি কণ্ঠ নেই — উত্তর লেখা হিসেবে দেখানো হচ্ছে।',
         'voice',
       );
+    return outcome;
   };
 
   /* -------- Voice reconsent / online-voice enable + replay -------- */
@@ -2819,14 +3209,14 @@ export default function CompanionPrototype({
     unlockVoice();
     const last = lastReplayRef.current;
     if (last?.kind === 'text') {
-      speakText(last.text, last.pace, last.displayText, last.emotion, {
+      return speakText(last.text, last.pace, last.displayText, last.emotion, {
         allowOnlineVoice: allowOnlineVoice && last.onlineAllowed,
         forceUnmuted: true,
         recordReplay: false,
         lowData: lowDataOverride,
       });
     } else if (last?.kind === 'script') {
-      speakScript(last.line, {
+      return speakScript(last.line, {
         allowOnlineVoice,
         forceUnmuted: true,
         recordReplay: false,
@@ -2836,7 +3226,7 @@ export default function CompanionPrototype({
       if ((lowDataOverride ?? prefs.lowData) && choice) {
         // Low-data skips the greeting MP3 fetch; speak the same
         // greeting words with the device voice instead of silence.
-        speakText(
+        return speakText(
           fixedLineText('greeting', language, choice),
           'normal',
           undefined,
@@ -2852,9 +3242,10 @@ export default function CompanionPrototype({
           forceUnmuted: true,
           lowData: lowDataOverride,
         });
+        return 'mp3' as const;
       }
     } else {
-      speakText(
+      return speakText(
         language === 'bn'
           ? 'অনলাইন কণ্ঠ চালু হয়েছে, আমি আপনার পাশে আছি।'
           : 'Online voice is on, I am here with you.',
@@ -2884,6 +3275,7 @@ export default function CompanionPrototype({
         muted: true,
         onlineVoice: false,
         needsVoiceReconsent: false,
+        voiceChoiceRecorded: true,
       });
       return;
     }
@@ -2892,9 +3284,13 @@ export default function CompanionPrototype({
     updatePrefs({
       onlineVoice: online,
       muted: false,
+      // Choosing online voice also clears the low-data silence
+      // trap; device-only keeps the user's low-data setting.
+      lowData: online ? false : prefs.lowData,
       needsVoiceReconsent: false,
+      voiceChoiceRecorded: true,
     });
-    replayLastReply(online, 'greeting');
+    replayLastReply(online, 'greeting', online ? false : undefined);
   };
 
   /**
@@ -2908,6 +3304,11 @@ export default function CompanionPrototype({
   ) => {
     unlockVoice();
     setShowControls(false);
+    // Visible response to the tap immediately: the old button
+    // left the same banner up when the replay re-failed (crisis-
+    // pace replay, low-data trap, or Joy Bangla where the female
+    // Google voice is now blocked), so it looked dead.
+    setNoticeState(null);
     updatePrefs({
       onlineVoice: true,
       muted: false,
@@ -2916,187 +3317,341 @@ export default function CompanionPrototype({
       // while lowData is on, so the notice button would loop.
       lowData: false,
       needsVoiceReconsent: false,
+      voiceChoiceRecorded: true,
     });
-    replayLastReply(true, fallback, false);
+    const outcome = replayLastReply(true, fallback, false);
+    if (outcome === 'no-bangla-voice' || outcome === 'no-tts') {
+      // No route can speak that reply in this persona/language
+      // (e.g. Joy Bangla: Google's only voice is female and is
+      // never used for Joy). Play the recorded greeting so the
+      // tap is audible, and say plainly why replies stay text.
+      speakFixed('greeting', { forceUnmuted: true, lowData: false });
+      setNoticePair(
+        choice === 'joy' && language === 'bn'
+          ? 'Online voice is on, but it has no male Bangla voice for Joy, so replies stay as text. You hear his recorded greeting.'
+          : 'Online voice is on, but no route can speak that reply, so it stays as text. You hear the recorded greeting.',
+        choice === 'joy' && language === 'bn'
+          ? 'অনলাইন কণ্ঠ চালু, কিন্তু জয়ের পুরুষ বাংলা কণ্ঠ নেই, তাই উত্তর লেখা থাকবে। শুনছেন তাঁর রেকর্ড করা শুভেচ্ছা।'
+          : 'অনলাইন কণ্ঠ চালু, কিন্তু ওই উত্তর শোনানো যাচ্ছে না, তাই লেখা থাকবে। শুনছেন রেকর্ড করা শুভেচ্ছা।',
+      );
+    }
   };
 
   /* ---------------- Mic: consent, hold+tap, review ---------------- */
-  const startMic = useCallback(() => {
-    stopSpeech();
-    abortRef.current?.abort();
-    const Ctor =
-      (
-        window as unknown as {
-          SpeechRecognition?: new () => Record<string, unknown>;
-          webkitSpeechRecognition?: new () => Record<string, unknown>;
-        }
-      ).SpeechRecognition ??
-      (
-        window as unknown as {
-          webkitSpeechRecognition?: new () => Record<string, unknown>;
-        }
-      ).webkitSpeechRecognition;
-    if (!Ctor) {
-      setNoticePair(
-        'Voice input is not available in this browser. Typing works the same.',
-        'এই ব্রাউজারে ভয়েস ইনপুট পাওয়া যাচ্ছে না। টাইপ করে একইভাবে কথা বলতে পারবেন।',
-      );
-      return;
-    }
-    stopSpeech(); // barge-in: starting mic stops companion voice
-    // Push-to-talk is a voice action: close the keyboard so the
-    // listening state and the review box are not hidden behind it.
-    dismissKeyboard();
-    const gen = ++recGenRef.current;
-    const rec = new Ctor() as {
-      lang: string;
-      interimResults: boolean;
-      continuous: boolean;
-      maxAlternatives: number;
-      onresult:
-        | ((e: {
-            resultIndex: number;
-            results: ArrayLike<
-              ArrayLike<{ transcript: string; confidence?: number }> & {
-                isFinal: boolean;
-              }
-            >;
-          }) => void)
-        | null;
-      onend: (() => void) | null;
-      onerror: ((e: { error?: string }) => void) | null;
-      start: () => void;
-      stop: () => void;
-    };
-    rec.lang = speechLang === 'bn' ? 'bn-BD' : 'en-US';
-    rec.interimResults = true;
-    rec.continuous = false;
-    rec.maxAlternatives = 3;
-    const cap = window.setTimeout(() => stopMic(), 30_000);
-    // Silence auto-stop safety net in case a browser does not end on silence.
-    const resetSilence = () => {
-      if (silenceTimerRef.current !== null) {
-        window.clearTimeout(silenceTimerRef.current);
-      }
-      silenceTimerRef.current = window.setTimeout(() => stopMic(), 5_000);
-    };
-    resetSilence();
-    rec.onresult = (e) => {
-      if (gen !== recGenRef.current) return; // stale after Stop
-      resetSilence();
-      // Crisis/medical check on EVERY alternative, interim + final,
-      // before anything is sent anywhere.
-      const alternatives: { transcript: string; confidence?: number }[] = [];
-      let finalText = '';
-      let interimText = '';
-      for (let i = 0; i < e.results.length; i++) {
-        const result = e.results[i];
-        for (let j = 0; j < result.length; j++) {
-          alternatives.push({
-            transcript: result[j].transcript,
-            confidence: result[j].confidence,
-          });
-        }
-        if (result.isFinal) finalText += result[0]?.transcript ?? '';
-        else interimText += result[0]?.transcript ?? '';
-      }
-      const route = classifyMicAlternatives(alternatives);
-      if (route !== 'ok') {
-        window.clearTimeout(cap);
-        if (route === 'medical') {
-          enterCrisis(
-            'medical',
-            deterministicSafetyReply(
-              {
-                tier: 'none',
-                physical: true,
-                crisis: false,
-                reasons: ['physical-symptoms'],
-              },
-              language,
-            ),
-          );
-        } else {
-          enterCrisis('crisis');
-        }
+  const startMic = useCallback(
+    (opts: { live?: boolean } = {}) => {
+      const live = opts.live ?? liveMicLiveRef.current;
+      if (crisisActiveRef.current) return;
+      if (recognitionRef.current) return;
+      const Ctor =
+        (
+          window as unknown as {
+            SpeechRecognition?: new () => Record<string, unknown>;
+            webkitSpeechRecognition?: new () => Record<string, unknown>;
+          }
+        ).SpeechRecognition ??
+        (
+          window as unknown as {
+            webkitSpeechRecognition?: new () => Record<string, unknown>;
+          }
+        ).webkitSpeechRecognition;
+      if (!Ctor) {
+        setNoticePair(
+          'Voice input is not available in this browser. Typing works the same.',
+          'এই ব্রাউজারে ভয়েস ইনপুট পাওয়া যাচ্ছে না। টাইপ করে একইভাবে কথা বলতে পারবেন।',
+        );
         return;
       }
-      interimRef.current = interimText;
-      setInterim(interimText);
-      if (finalText.trim()) {
-        // Review-before-send: editable, never auto-sent.
-        setReview(finalText.trim());
+      // Barge-in / push-to-talk: starting mic stops companion voice.
+      // Live re-listen after a reply reaches here already idle.
+      stopSpeech();
+      dismissKeyboard();
+      const gen = ++recGenRef.current;
+      let sent = false;
+      const rec = new Ctor() as {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        maxAlternatives: number;
+        onresult:
+          | ((e: {
+              resultIndex: number;
+              results: ArrayLike<
+                ArrayLike<{ transcript: string; confidence?: number }> & {
+                  isFinal: boolean;
+                }
+              >;
+            }) => void)
+          | null;
+        onend: (() => void) | null;
+        onerror: ((e: { error?: string }) => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      rec.lang = speechLang === 'bn' ? 'bn-BD' : 'en-US';
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 3;
+      const cap = window.setTimeout(
+        () => stopMic({ promoteInterim: !live }),
+        30_000,
+      );
+      const resetSilence = () => {
+        if (silenceTimerRef.current !== null) {
+          window.clearTimeout(silenceTimerRef.current);
+        }
+        silenceTimerRef.current = window.setTimeout(
+          () => stopMic({ promoteInterim: !live }),
+          live ? 4_000 : 5_000,
+        );
+      };
+      resetSilence();
+      const finishRecognition = () => {
+        if (silenceTimerRef.current !== null) {
+          window.clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
+        window.clearTimeout(cap);
+        if (recognitionRef.current === rec) recognitionRef.current = null;
+        setListening(false);
+      };
+      const autoSend = (text: string) => {
+        sent = true;
+        bargedInRef.current = false;
         interimRef.current = '';
         setInterim('');
-      }
-    };
-    const releaseRecognition = () => {
-      if (gen !== recGenRef.current) return;
-      if (silenceTimerRef.current !== null) {
-        window.clearTimeout(silenceTimerRef.current);
-        silenceTimerRef.current = null;
-      }
-      window.clearTimeout(cap);
-      if (recognitionRef.current === rec) recognitionRef.current = null;
-      setListening(false);
-      // Interim promotion: words heard but never finalised land in
-      // the editable review instead of being discarded. Never
-      // auto-sent.
-      setInterim((current) => {
-        if (current.trim()) {
-          setReview((existing) => existing ?? current.trim());
+        recGenRef.current += 1; // onend must not restart/send twice
+        finishRecognition();
+        try {
+          rec.stop();
+        } catch {
+          /* already ended */
         }
-        return '';
-      });
-    };
-    rec.onend = releaseRecognition;
-    rec.onerror = (e) => {
-      if (gen !== recGenRef.current) return;
-      releaseRecognition();
-      const kind = e.error ?? '';
-      if (kind === 'aborted') return;
-      setNoticeState(
-        kind === 'not-allowed' || kind === 'service-not-allowed'
-          ? {
-              en: 'No problem — the microphone is off. We can type instead, and everything else works the same.',
-              bn: 'কোনো সমস্যা নেই — মাইক্রোফোন বন্ধ আছে। আমরা টাইপ করেই কথা বলতে পারি, বাকি সব একইভাবে চলবে।',
-            }
-          : kind === 'network'
-            ? {
-                en: 'Speech recognition needs a connection in this browser. You can type instead — the 999 button above still works.',
-                bn: 'এই ব্রাউজারে স্পিচ রিকগনিশনের জন্য ইন্টারনেট লাগে। আপনি টাইপ করে লিখতে পারেন — উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
-              }
-            : kind === 'audio-capture'
+        void sendRef.current?.(text);
+      };
+      rec.onresult = (e) => {
+        if (gen !== recGenRef.current || sent) return;
+        resetSilence();
+        // Crisis/medical check on EVERY alternative, interim + final,
+        // before anything is sent anywhere (live auto-send included).
+        const alternatives: { transcript: string; confidence?: number }[] = [];
+        let finalText = '';
+        let interimText = '';
+        for (let i = 0; i < e.results.length; i++) {
+          const result = e.results[i];
+          for (let j = 0; j < result.length; j++) {
+            alternatives.push({
+              transcript: result[j].transcript,
+              confidence: result[j].confidence,
+            });
+          }
+          if (result.isFinal) finalText += result[0]?.transcript ?? '';
+          else interimText += result[0]?.transcript ?? '';
+        }
+        const route = classifyMicAlternatives(alternatives);
+        if (route !== 'ok') {
+          window.clearTimeout(cap);
+          if (route === 'medical') {
+            enterCrisis(
+              'medical',
+              deterministicSafetyReply(
+                {
+                  tier: 'none',
+                  physical: true,
+                  crisis: false,
+                  reasons: ['physical-symptoms'],
+                },
+                language,
+              ),
+            );
+          } else {
+            enterCrisis('crisis');
+          }
+          return;
+        }
+        // Echo guard: the speaker hearing itself is not the user.
+        const heard = (finalText || interimText).trim();
+        if (
+          heard &&
+          isSelfTranscript({
+            heard,
+            caption: captionRef.current,
+            msSinceSpeechEnd:
+              speechEndedAtRef.current === null
+                ? null
+                : performance.now() - speechEndedAtRef.current,
+            speaking: speakingRef.current,
+          })
+        ) {
+          interimRef.current = '';
+          setInterim('');
+          return;
+        }
+        interimRef.current = interimText;
+        setInterim(interimText);
+        if (finalText.trim()) {
+          const action = finalTranscriptAction({
+            live,
+            text: finalText,
+            bargedIn: bargedInRef.current,
+          });
+          if (action === 'auto-send') {
+            autoSend(finalText.trim());
+          } else {
+            // Push-to-talk: review-before-send, never auto-sent.
+            setReview(finalText.trim());
+            interimRef.current = '';
+            setInterim('');
+          }
+        }
+      };
+      rec.onend = () => {
+        if (gen !== recGenRef.current || sent) return;
+        const interim = interimRef.current.trim();
+        finishRecognition();
+        interimRef.current = '';
+        setInterim('');
+        if (crisisActiveRef.current) return;
+        if (live && interim) {
+          // Endpoint with words but no final: send what was heard
+          // (crisis alternatives were already checked on interim).
+          autoSend(interim);
+          return;
+        }
+        if (!live && interim) {
+          setReview((existing) => existing ?? interim);
+          return;
+        }
+        if (live && bargedInRef.current) {
+          // Clipped barge-in opening: recover out loud, then listen.
+          bargedInRef.current = false;
+          speakText(
+            language === 'bn'
+              ? 'আমি থেমেছি — আবার বলুন?'
+              : 'I stopped — say that again?',
+            'normal',
+            undefined,
+            undefined,
+            { recordReplay: false },
+          );
+          if (prefsMutedRef.current) resumeListeningRef.current?.();
+          return;
+        }
+        if (live) {
+          const decision = restartDecision({
+            live: liveMicLiveRef.current,
+            crisisActive: crisisActiveRef.current,
+            restartAt: restartAtRef.current,
+            now: performance.now(),
+            lastError: lastRecErrorRef.current,
+          });
+          if (decision.restart) {
+            restartAtRef.current = [
+              ...restartAtRef.current.filter(
+                (t) => performance.now() - t < 10_000,
+              ),
+              performance.now(),
+            ];
+            window.setTimeout(() => startMicRef.current?.(), decision.delayMs);
+          } else if (decision.reason === 'restart-budget') {
+            stopLiveMic('user');
+            updatePrefs({ liveMic: false });
+            setNoticePair(
+              'Live talk paused because voice input kept stopping. Tap Live talk to try again, or type — typing works the same.',
+              'ভয়েস ইনপুট বারবার থামায় লাইভ কথা বলা বিরতি নিয়েছে। আবার চেষ্টা করতে লাইভ কথা বলুন ট্যাপ করুন, অথবা টাইপ করুন — টাইপ করেও একইভাবে চলবে।',
+            );
+          }
+        }
+      };
+      rec.onerror = (e) => {
+        if (gen !== recGenRef.current || sent) return;
+        const kind = classifyRecognitionError(e.error);
+        lastRecErrorRef.current = kind;
+        if (kind === 'aborted') return;
+        if (
+          isSafariBanglaUnsupported({
+            speechLang,
+            error: e.error,
+            userAgent: navigator.userAgent,
+          })
+        ) {
+          finishRecognition();
+          stopLiveMic('user');
+          updatePrefs({ liveMic: false });
+          setNoticePair(
+            'Bangla voice input is not available in this browser (Safari does not support Bengali speech recognition). You can type Bangla here, speak English, or use Chrome for Bangla voice. Typing works the same.',
+            'এই ব্রাউজারে বাংলা ভয়েস ইনপুট পাওয়া যায় না (Safari বাংলা স্পিচ রিকগনিশন সমর্থন করে না)। আপনি এখানে বাংলা টাইপ করতে পারেন, ইংরেজিতে কথা বলতে পারেন, অথবা বাংলা ভয়েসের জন্য Chrome ব্যবহার করতে পারেন। টাইপ করেও একইভাবে চলবে।',
+          );
+          return;
+        }
+        if (isTerminalRecognitionError(kind)) {
+          finishRecognition();
+          if (live) {
+            stopLiveMic('user');
+            updatePrefs({ liveMic: false });
+          }
+          setNoticeState(
+            kind === 'audio-capture'
               ? {
                   en: 'No microphone was found on this device. You can type instead, and the 999 button above still works.',
                   bn: 'এই ডিভাইসে কোনো মাইক্রোফোন পাওয়া যায়নি। আপনি টাইপ করে লিখতে পারেন, আর উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
                 }
               : {
+                  en: 'No problem — the microphone is off. We can type instead, and everything else works the same.',
+                  bn: 'কোনো সমস্যা নেই — মাইক্রোফোন বন্ধ আছে। আমরা টাইপ করেই কথা বলতে পারি, বাকি সব একইভাবে চলবে।',
+                },
+          );
+          return;
+        }
+        if (!live) {
+          finishRecognition();
+          const interim = interimRef.current.trim();
+          interimRef.current = '';
+          setInterim('');
+          if (interim) setReview((existing) => existing ?? interim);
+          setNoticeState(
+            kind === 'network'
+              ? {
+                  en: 'Speech recognition needs a connection in this browser. You can type instead — the 999 button above still works.',
+                  bn: 'এই ব্রাউজারে স্পিচ রিকগনিশনের জন্য ইন্টারনেট লাগে। আপনি টাইপ করে লিখতে পারেন — উপরের ৯৯৯ বোতামটি তবুও কাজ করবে।',
+                }
+              : {
                   en: 'Sorry, I did not catch that. You can try again a little closer to the phone, or type it — whichever is easier.',
                   bn: 'দুঃখিত, শুনতে পাইনি। ফোনের একটু কাছে এসে আবার চেষ্টা করতে পারেন, অথবা টাইপ করে দিতে পারেন — যেটা আপনার জন্য সহজ হয়।',
                 },
-      );
-    };
-    recognitionRef.current = rec;
-    setListening(true);
-    try {
-      rec.start();
-    } catch {
-      releaseRecognition();
-      setNoticePair(
-        'Voice input could not start on this device. Typing works the same.',
-        'এই ডিভাইসে ভয়েস ইনপুট শুরু করা যায়নি। টাইপ করে একইভাবে লিখতে পারবেন।',
-      );
-    }
-  }, [
-    dismissKeyboard,
-    enterCrisis,
-    language,
-    speechLang,
-    stopMic,
-    stopSpeech,
-    setNoticePair,
-  ]);
+          );
+        }
+        // Live + retryable: onend runs the bounded restart loop.
+      };
+      recognitionRef.current = rec;
+      setListening(true);
+      try {
+        rec.start();
+        lastRecErrorRef.current = null;
+      } catch {
+        finishRecognition();
+        setNoticePair(
+          'Voice input could not start on this device. Typing works the same.',
+          'এই ডিভাইসে ভয়েস ইনপুট শুরু করা যায়নি। টাইপ করে একইভাবে লিখতে পারবেন।',
+        );
+      }
+    },
+    [
+      dismissKeyboard,
+      enterCrisis,
+      language,
+      speechLang,
+      speakText,
+      stopLiveMic,
+      stopMic,
+      stopSpeech,
+      updatePrefs,
+      setNoticePair,
+    ],
+  );
+  useEffect(() => {
+    startMicRef.current = () => startMic({ live: true });
+  }, [startMic]);
 
   const requestMic = useCallback(() => {
     unlockVoice();
@@ -3106,65 +3661,124 @@ export default function CompanionPrototype({
     else setMicConsentOpen(true);
   }, [startMic, stopSpeech]);
 
-  /* Live mic: explicit opt-in tap only (never on load, never after
-   * crisis). VAD owns barge-in/endpointing; recognition still runs
-   * only while listening and its text lands in review-before-send,
-   * never auto-sent. Crisis/hidden/cap stop the session. */
+  /* Live talk: explicit opt-in tap only (never on load, never after
+   * crisis, separate consent from push-to-talk). Loop: listening ->
+   * crisis-classified auto-send -> thinking -> speaking -> listening.
+   * Recognition is half-duplex (off while speaking); VAD barge-in
+   * ducks on candidate, stops on confirm, then recognition opens. */
   const startLiveMicSession = useCallback(async () => {
-    if (liveMicRef.current?.live) return;
+    if (liveMicRef.current?.live || crisisActiveRef.current) return;
     unlockVoice();
+    restartAtRef.current = [];
     const handle = await startLiveMic({
-      onCandidate: () => speechRef.current?.setVolume?.(0.25),
+      onCandidate: () => {
+        latencyRef.current?.mark('barge-candidate');
+        speechRef.current?.setVolume?.(0.25);
+      },
       onBargeIn: () => {
+        bargedInRef.current = true;
         stopSpeech();
+        latencyRef.current?.mark('barge-stopped');
         abortRef.current?.abort();
         setThinking(false);
         markInterrupted();
-        startMic();
+        startMic({ live: true });
       },
       onSpeechStart: () => {
-        if (!recognitionRef.current) startMic();
+        if (!recognitionRef.current) startMic({ live: true });
       },
-      onSilenceEnd: () => stopMic(),
+      onSilenceEnd: () => {
+        // Endpoint: let recognition end so onend auto-sends interim.
+        if (interimRef.current.trim()) {
+          try {
+            recognitionRef.current?.stop();
+          } catch {
+            /* already ended; onend handles it */
+          }
+        }
+      },
+      onSettings: (settings) => {
+        if (settings.echoCancellation === false) {
+          setAecAbsent(true);
+          setNoticePair(
+            'Live talk is on. This browser did not grant echo cancellation, so headphones will work best on speaker.',
+            'লাইভ কথা বলা চালু আছে। এই ব্রাউজার ইকো বাতিলের অনুমতি দেয়নি, তাই স্পিকারে হেডফোন ব্যবহার করলে সবচেয়ে ভালো হবে।',
+          );
+        }
+      },
       onStateChange: (live) => setLiveMicLive(live),
       onStop: (reason) => {
         liveMicRef.current = null;
         setLiveMicLive(false);
         if (reason === 'cap') {
+          updatePrefs({ liveMic: false });
           setNoticePair(
-            'Live mic stopped after 10 minutes. Tap Live mic in controls to start it again, or keep typing.',
-            '১০ মিনিট পর লাইভ মাইক বন্ধ হয়েছে। আবার শুরু করতে নিয়ন্ত্রণ থেকে লাইভ মাইক ট্যাপ করুন, অথবা টাইপ করে চালিয়ে যান।',
+            'Live talk stopped after 10 minutes. Tap Live talk to start it again, or keep typing.',
+            '১০ মিনিট পর লাইভ কথা বলা বন্ধ হয়েছে। আবার শুরু করতে লাইভ কথা বলুন ট্যাপ করুন, অথবা টাইপ করে চালিয়ে যান।',
           );
         }
       },
       onError: () => {
         liveMicRef.current = null;
         setLiveMicLive(false);
+        updatePrefs({ liveMic: false });
         setNoticePair(
-          'Live mic could not start on this device. Push-to-talk and typing still work the same.',
-          'এই ডিভাইসে লাইভ মাইক শুরু করা যায়নি। ট্যাপ করে কথা বলা আর টাইপ করা একইভাবে চলবে।',
+          'Live talk could not start on this device. Push-to-talk and typing still work the same.',
+          'এই ডিভাইসে লাইভ কথা বলা শুরু করা যায়নি। ট্যাপ করে কথা বলা আর টাইপ করা একইভাবে চলবে।',
         );
       },
     });
     liveMicRef.current = handle.live ? handle : null;
     setLiveMicLive(handle.live);
-  }, [startMic, stopMic, stopSpeech, markInterrupted, setNoticePair]);
+    if (handle.live) {
+      // First listen starts immediately: no extra tap to begin.
+      window.setTimeout(() => {
+        if (liveMicLiveRef.current || handle.live) startMic({ live: true });
+      }, 60);
+    }
+  }, [startMic, stopSpeech, markInterrupted, setNoticePair, updatePrefs]);
 
   const toggleLiveMic = useCallback(() => {
     if (liveMicLive) {
       stopLiveMic('user');
-      stopMic();
+      stopMic({ promoteInterim: false });
       updatePrefs({ liveMic: false });
       return;
     }
-    updatePrefs({ liveMic: true });
-    if (readCompanionMicConsent()) {
+    if (readCompanionLiveConsent()) {
+      updatePrefs({ liveMic: true });
       void startLiveMicSession();
     } else {
+      // Separate live consent: continuous + auto-send wording.
       liveMicPendingRef.current = true;
+      setMicConsentLive(true);
       setMicConsentOpen(true);
     }
   }, [liveMicLive, startLiveMicSession, stopLiveMic, stopMic, updatePrefs]);
+
+  /** Re-open listening after a reply finishes (live mode only). */
+  const maybeResumeListening = useCallback(() => {
+    if (
+      !liveMicLiveRef.current ||
+      crisisActiveRef.current ||
+      recognitionRef.current
+    ) {
+      return;
+    }
+    window.setTimeout(() => {
+      if (
+        liveMicLiveRef.current &&
+        !crisisActiveRef.current &&
+        !recognitionRef.current &&
+        !speakingRef.current
+      ) {
+        startMic({ live: true });
+      }
+    }, 250);
+  }, [startMic]);
+  useEffect(() => {
+    resumeListeningRef.current = maybeResumeListening;
+  }, [maybeResumeListening]);
 
   // VAD gate follows the turn: stricter while speaking/thinking so
   // the companion does not interrupt itself.
@@ -3287,7 +3901,7 @@ export default function CompanionPrototype({
   );
 
   /* ---------------- Chooser (nothing pre-selected) ---------------- */
-  if (!choice || !profile) {
+  if (!choice || !profile || showChooser) {
     return (
       <main
         className={`companion-root cp-root ${prefs.reducedMotion ? 'cp-calm' : ''} ${lowEnd ? 'cp-lowend' : ''}`}
@@ -3311,6 +3925,15 @@ export default function CompanionPrototype({
         </div>
         <div className="relative z-10 mx-auto h-full w-full max-w-[1440px] overflow-y-auto px-3 pb-10 pt-3 sm:px-6 lg:pt-6">
           {backButton}
+          {choice && (
+            <button
+              type="button"
+              onClick={() => setShowChooser(false)}
+              className="mb-2 inline-flex min-h-[44px] items-center rounded-full border border-white/25 bg-[rgba(7,19,15,.72)] px-4 text-sm font-semibold text-[#f4efe4] ring-1 ring-white/25 backdrop-blur"
+            >
+              ← {tr('Back to chat', 'চ্যাটে ফিরুন')}
+            </button>
+          )}
           <CrisisPills tr={tr} />
           <LanguageToggle
             language={language}
@@ -3566,7 +4189,7 @@ export default function CompanionPrototype({
           />
         )}
       </div>
-      <div className="cp-layout" inert={crisisActive || undefined}>
+      <div className="cp-layout">
         {/* Stage: avatar fills the height, front centre of its zone,
           face/body uncropped (contain). Caption glass + quiet top
           bar overlay; conversation lives in the panel beside/below. */}
@@ -3574,7 +4197,7 @@ export default function CompanionPrototype({
           {!crisisActive && (
             <a
               href="#companion-call-999"
-              className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-[#e8f2e7] focus:px-4 focus:py-2 focus:font-bold focus:text-[#12332e]"
+              className="cp-skip-link sr-only focus:not-sr-only focus:rounded-full focus:bg-[#e8f2e7] focus:px-4 focus:py-2 focus:font-bold focus:text-[#12332e]"
             >
               {tr('Skip to emergency help', 'জরুরি সাহায্যে যান')}
             </a>
@@ -3609,12 +4232,12 @@ export default function CompanionPrototype({
                     darkTheme={darkTheme}
                     guideMode={crisisActive || guideMode}
                     listening={listening}
-                    fit="cover"
+                    fit={crisisActive ? 'contain' : 'cover'}
                     thinking={thinking}
                     interrupted={interrupted}
                     spokenText={
                       speaking && !speechPaused && !crisisActive
-                        ? activeSpokenText ?? caption
+                        ? (activeSpokenText ?? caption)
                         : undefined
                     }
                     speechStartedAt={crisisActive ? undefined : speechStartedAt}
@@ -3624,6 +4247,7 @@ export default function CompanionPrototype({
                 }
               >
                 <Avatar3D
+                  key={`${choice}-${avatar3dAttempt}`}
                   enable3D
                   companion={choice}
                   language={language}
@@ -3655,9 +4279,12 @@ export default function CompanionPrototype({
                   interrupted={interrupted}
                   onReady3D={() => setAvatar3dStatus('ready')}
                   onError3D={() => setAvatar3dStatus('error')}
+                  onStatus3D={(status) =>
+                    setAvatar3dStatus(status === 'off' ? 'idle' : status)
+                  }
                   spokenText={
                     speaking && !speechPaused && !crisisActive
-                      ? activeSpokenText ?? caption
+                      ? (activeSpokenText ?? caption)
                       : undefined
                   }
                   speechStartedAt={crisisActive ? undefined : speechStartedAt}
@@ -3692,12 +4319,12 @@ export default function CompanionPrototype({
                 darkTheme={darkTheme}
                 guideMode={crisisActive || guideMode}
                 listening={listening}
-                fit="cover"
+                fit={crisisActive ? 'contain' : 'cover'}
                 thinking={thinking}
                 interrupted={interrupted}
                 spokenText={
                   speaking && !speechPaused && !crisisActive
-                    ? activeSpokenText ?? caption
+                    ? (activeSpokenText ?? caption)
                     : undefined
                 }
                 speechStartedAt={crisisActive ? undefined : speechStartedAt}
@@ -3771,6 +4398,155 @@ export default function CompanionPrototype({
               <span aria-hidden>⋯</span>
             </button>
           </div>
+
+          {/* Stage tools: 3D/picture, switch, live talk and the day
+            journey are one tap on the main screen — never only
+            behind the ⋯ controls sheet. */}
+          {!crisisActive && (
+            <div className="cp-stage-tools">
+              <span
+                className="cp-segmented"
+                role="group"
+                aria-label={tr('Avatar view', 'অবতারের দৃশ্য')}
+              >
+                <button
+                  type="button"
+                  aria-pressed={prefs.avatar3d}
+                  onClick={() => {
+                    if (!prefs.avatar3d) {
+                      setAvatar3dStatus('loading');
+                      updatePrefs({ avatar3d: true });
+                    }
+                  }}
+                >
+                  3D
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!prefs.avatar3d}
+                  onClick={() => updatePrefs({ avatar3d: false })}
+                >
+                  {tr('Picture', 'ছবি')}
+                </button>
+              </span>
+              {prefs.avatar3d && prefs.lowData && (
+                <p role="status" className="cp-stage-status">
+                  {tr(
+                    '3D is paused by Low data — showing the picture. Turn Low data off in controls for 3D.',
+                    'কম ডেটা চালু থাকায় 3D বন্ধ আছে — ছবি দেখানো হচ্ছে। 3D-এর জন্য নিয়ন্ত্রণ থেকে কম ডেটা বন্ধ করুন।',
+                  )}
+                </p>
+              )}
+              {prefs.avatar3d && !prefs.lowData && !online && (
+                <p role="status" className="cp-stage-status">
+                  {tr(
+                    '3D needs internet — showing the picture while offline.',
+                    '3D-এর জন্য ইন্টারনেট লাগে — অফলাইনে ছবি দেখানো হচ্ছে।',
+                  )}
+                </p>
+              )}
+              {prefs.avatar3d &&
+                !prefs.lowData &&
+                online &&
+                avatar3dStatus === 'loading' && (
+                  <p role="status" className="cp-stage-status">
+                    {tr('Loading 3D…', '3D লোড হচ্ছে…')}
+                  </p>
+                )}
+              {prefs.avatar3d &&
+                !prefs.lowData &&
+                online &&
+                avatar3dStatus === 'error' && (
+                  <p role="alert" className="cp-stage-status">
+                    <span>
+                      {tr(
+                        '3D could not start on this device — showing the picture.',
+                        'এই ডিভাইসে 3D চালু করা যায়নি — ছবি দেখানো হচ্ছে।',
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatar3dStatus('loading');
+                        setAvatar3dAttempt((v) => v + 1);
+                      }}
+                    >
+                      {tr('Retry 3D', 'আবার 3D চেষ্টা করুন')}
+                    </button>
+                  </p>
+                )}
+              <span className="flex flex-nowrap gap-1.5">
+                <button
+                  type="button"
+                  aria-label={tr(
+                    `Switch companion to ${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.en}`,
+                    `সঙ্গী বদলে ${COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name.bn}-তে যান`,
+                  )}
+                  onClick={() =>
+                    pickCompanion(choice === 'joya' ? 'joy' : 'joya')
+                  }
+                  className="min-h-[44px] rounded-full border border-white/40 bg-black/60 px-3.5 text-[13px] font-semibold text-white backdrop-blur"
+                >
+                  ⇄{' '}
+                  {
+                    COMPANIONS[choice === 'joya' ? 'joy' : 'joya'].name[
+                      language
+                    ]
+                  }
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPending(choice);
+                    setShowChooser(true);
+                  }}
+                  className="min-h-[44px] rounded-full border border-white/40 bg-black/60 px-3.5 text-[13px] font-semibold text-white backdrop-blur"
+                >
+                  {tr('Choose companion', 'সঙ্গী বেছে নিন')}
+                </button>
+                {micSupported && (
+                  <button
+                    type="button"
+                    aria-pressed={liveMicLive}
+                    aria-label={
+                      liveMicLive
+                        ? tr('Stop live talk', 'লাইভ কথা থামান')
+                        : tr('Start live talk', 'লাইভ কথা শুরু করুন')
+                    }
+                    onClick={toggleLiveMic}
+                    className={`min-h-[44px] rounded-full border px-3.5 text-[13px] font-bold backdrop-blur ${liveMicLive ? 'border-transparent bg-[#e8f2e7] text-[#12332e]' : 'border-white/40 bg-black/60 text-white'}`}
+                  >
+                    {liveMicLive
+                      ? tr(
+                          'Live talk on · tap to stop',
+                          'লাইভ কথা চালু · থামাতে ট্যাপ করুন',
+                        )
+                      : tr('Live talk', 'লাইভ কথা বলুন')}
+                  </button>
+                )}
+                {journeyOffered && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setJourneyCardOpen(true);
+                      setShowControls(true);
+                    }}
+                    className="min-h-[44px] rounded-full border border-white/40 bg-black/60 px-3.5 text-[13px] font-semibold text-white backdrop-blur"
+                  >
+                    {journeyVm.dayLabel} · {journeyVm.theme}
+                  </button>
+                )}
+              </span>
+              {aecAbsent && liveMicLive && (
+                <p role="status" className="cp-stage-status">
+                  {tr(
+                    'Headphones work best for live talk on this device.',
+                    'এই ডিভাইসে লাইভ কথার জন্য হেডফোন সবচেয়ে ভালো হবে।',
+                  )}
+                </p>
+              )}
+            </div>
+          )}
 
           {showControls && !crisisActive && (
             <div
@@ -3870,13 +4646,26 @@ export default function CompanionPrototype({
                     className="cp-toggle"
                     aria-pressed={!prefs.muted}
                     onClick={() => {
-                      if (!prefs.muted) stopSpeech();
-                      // An explicit mute/unmute is a voice choice:
-                      // it also answers the one-time reconsent ask.
-                      updatePrefs({
-                        muted: !prefs.muted,
-                        needsVoiceReconsent: false,
-                      });
+                      if (!prefs.muted) {
+                        stopSpeech();
+                        updatePrefs({
+                          muted: true,
+                          needsVoiceReconsent: false,
+                          voiceChoiceRecorded: true,
+                        });
+                      } else {
+                        // Unmute must not stay trapped by a stale
+                        // low-data flag (which blocks MP3 + online
+                        // voice): clear it and replay audibly.
+                        setShowControls(false);
+                        updatePrefs({
+                          muted: false,
+                          lowData: false,
+                          needsVoiceReconsent: false,
+                          voiceChoiceRecorded: true,
+                        });
+                        replayLastReply(prefs.onlineVoice, 'greeting', false);
+                      }
                     }}
                   >
                     <span>
@@ -3896,7 +4685,9 @@ export default function CompanionPrototype({
                     type="button"
                     className="cp-toggle"
                     aria-pressed={prefs.captionsOn}
-                    onClick={() => updatePrefs({ captionsOn: !prefs.captionsOn })}
+                    onClick={() =>
+                      updatePrefs({ captionsOn: !prefs.captionsOn })
+                    }
                   >
                     <span>
                       {tr('Subtitles (captions)', 'সাবটাইটেল (ক্যাপশন)')}
@@ -3917,7 +4708,10 @@ export default function CompanionPrototype({
                     <span>
                       {prefs.captionSize === 'large'
                         ? tr('Subtitle size: Large', 'সাবটাইটেলের আকার: বড়')
-                        : tr('Subtitle size: Normal', 'সাবটাইটেলের আকার: সাধারণ')}
+                        : tr(
+                            'Subtitle size: Normal',
+                            'সাবটাইটেলের আকার: সাধারণ',
+                          )}
                     </span>
                     {statePill(prefs.captionSize === 'large')}
                   </button>
@@ -3930,10 +4724,7 @@ export default function CompanionPrototype({
                     }
                   >
                     <span>
-                      {tr(
-                        'Highlight spoken phrase',
-                        'বলা অংশ হাইলাইট করুন',
-                      )}
+                      {tr('Highlight spoken phrase', 'বলা অংশ হাইলাইট করুন')}
                     </span>
                     {statePill(prefs.captionHighlight)}
                   </button>
@@ -3949,6 +4740,7 @@ export default function CompanionPrototype({
                         updatePrefs({
                           onlineVoice: false,
                           needsVoiceReconsent: false,
+                          voiceChoiceRecorded: true,
                         });
                       } else {
                         // ON (or unmute while already on): unmutes
@@ -4047,10 +4839,13 @@ export default function CompanionPrototype({
                     <span>
                       {prefs.avatar3d
                         ? tr(
-                            '3D beta on · tap for picture',
-                            '3D বেটা চালু · ছবির জন্য ট্যাপ করুন',
+                            '3D on · tap for picture',
+                            '3D চালু · ছবির জন্য ট্যাপ করুন',
                           )
-                        : tr('3D beta off · picture', '3D বেটা বন্ধ · ছবি')}
+                        : tr(
+                            'Picture · tap for 3D',
+                            'ছবি · 3D-এর জন্য ট্যাপ করুন',
+                          )}
                     </span>
                     {statePill(prefs.avatar3d)}
                   </button>
@@ -4061,18 +4856,30 @@ export default function CompanionPrototype({
                     >
                       {avatar3dStatus === 'error'
                         ? tr(
-                            '3D unavailable on this device — showing the picture instead.',
-                            'এই ডিভাইসে 3D চালু করা যায়নি — তার বদলে ছবি দেখানো হচ্ছে।',
+                            '3D could not start — picture showing. Retry is on the stage.',
+                            '3D চলেনি — ছবি দেখানো হচ্ছে। স্টেজে আবার চেষ্টা করুন।',
                           )
-                        : avatar3dStatus === 'ready'
-                          ? tr(
-                              '3D active: original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated.',
-                              '3D চালু: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি।',
-                            )
-                          : tr(
-                              '3D beta: an original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated. Low data or offline returns to the picture.',
-                              '3D বেটা: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি। কম ডেটা বা অফলাইনে ছবিতে ফিরে যাবে।',
-                            )}
+                        : avatar3dStatus === 'loading'
+                          ? tr('Loading 3D…', '3D লোড হচ্ছে…')
+                          : avatar3dStatus === 'blocked-low-data'
+                            ? tr(
+                                '3D paused — Low data is on.',
+                                'কম ডেটা চালু থাকায় 3D বন্ধ আছে।',
+                              )
+                            : avatar3dStatus === 'blocked-offline'
+                              ? tr(
+                                  '3D paused — offline.',
+                                  'অফলাইন থাকায় 3D বন্ধ আছে।',
+                                )
+                              : avatar3dStatus === 'ready'
+                                ? tr(
+                                    '3D active: original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated.',
+                                    '3D চালু: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি।',
+                                  )
+                                : tr(
+                                    '3D beta: an original fictional character built from CC0 MakeHuman/MPFB assets; the voice is AI-generated. Low data or offline returns to the picture.',
+                                    '3D বেটা: CC0 MakeHuman/MPFB সম্পদ থেকে তৈরি মৌলিক কাল্পনিক চরিত্র; কণ্ঠ এআই-তৈরি। কম ডেটা বা অফলাইনে ছবিতে ফিরে যাবে।',
+                                  )}
                     </p>
                   )}
                   <button
@@ -4113,12 +4920,12 @@ export default function CompanionPrototype({
                       <span>
                         {liveMicLive
                           ? tr(
-                              'Live mic on · tap to stop',
-                              'লাইভ মাইক চালু · থামাতে ট্যাপ করুন',
+                              'Live talk on · tap to stop',
+                              'লাইভ কথা চালু · থামাতে ট্যাপ করুন',
                             )
                           : tr(
-                              'Live mic off · tap to talk hands-free',
-                              'লাইভ মাইক বন্ধ · হাত ছাড়া কথা বলতে ট্যাপ করুন',
+                              'Live talk off · tap to start live talk (beta)',
+                              'লাইভ কথা বন্ধ · শুরু করতে ট্যাপ করুন (বেটা)',
                             )}
                       </span>
                       {statePill(liveMicLive)}
@@ -4154,7 +4961,6 @@ export default function CompanionPrototype({
                         className="min-w-0 break-words text-sm font-semibold"
                       >
                         {tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')}
-                        {interim ? ` — ${interim}` : ''}
                       </span>
                     )}
                   </div>
@@ -4633,6 +5439,7 @@ export default function CompanionPrototype({
                         updatePrefs({ liveMic: false });
                         stopMic();
                         writeCompanionMicConsent(false);
+                        writeCompanionLiveConsent(false);
                         setMicConsented(false);
                         setNoticePair(
                           'Microphone permission withdrawn. Typing works the same; voice will ask again before listening.',
@@ -4666,22 +5473,16 @@ export default function CompanionPrototype({
               {liveMicLive && (
                 <p
                   role="status"
-                  className="cp-caption-glass flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white"
+                  className="cp-caption-glass flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-bold text-white"
                 >
                   <span
                     aria-hidden
                     className="cp-listening-ring h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--cp-red)]"
                   />
-                  {tr(
-                    'Live mic on — speak, then check the text before sending. Stop it in controls.',
-                    'লাইভ মাইক চালু — কথা বলুন, তারপর পাঠানোর আগে লেখাটি দেখে নিন। নিয়ন্ত্রণ থেকে বন্ধ করুন।',
-                  )}
+                  {tr('Live talk on', 'লাইভ কথা চালু')}
                 </p>
               )}
-              {/* Live-mic pill already states the status; showing both
-                  pills grows the stack over the face on short phones. */}
-              {!liveMicLive &&
-                (listening || speaking || thinking || interrupted) && (
+              {(listening || speaking || thinking || interrupted) && (
                 <LiveStatePill
                   state={
                     listening
@@ -4700,7 +5501,7 @@ export default function CompanionPrototype({
                 <p
                   role="status"
                   lang={isRomanBangla(interim) ? 'bn-Latn' : language}
-                  className="cp-caption-glass hidden max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm italic leading-relaxed text-white/90 lg:block"
+                  className="cp-caption-glass max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm italic leading-relaxed text-white/90"
                 >
                   {tr('You: ', 'আপনি: ')}
                   {interim}
@@ -4708,7 +5509,7 @@ export default function CompanionPrototype({
               )}
               {prefs.captionsOn && caption && !listening && speaking && (
                 <div
-                  className={`cp-caption-card cp-caption-glass w-[min(560px,100%)] rounded-full px-5 py-2.5 text-center lg:rounded-[28px] lg:px-7 lg:py-4 ${
+                  className={`cp-caption-card cp-caption-glass w-[min(560px,100%)] rounded-full px-5 py-2.5 text-center lg:hidden ${
                     prefs.captionSize === 'large' ? 'cp-caption-large' : ''
                   }`}
                 >
@@ -4726,15 +5527,9 @@ export default function CompanionPrototype({
                 </div>
               )}
               {speaking &&
-                !speechPaused &&
                 !crisisActive &&
                 activeExpressionState === 'speaking-guide' && (
-                  <div className="cp-breath-cue" role="status">
-                    <span aria-hidden className="cp-breath-dot" />
-                    <span>
-                      {tr('In 4 · out 6 · follow softly', '৪ গুনুন · ছাড়ুন ৬ · ধীরে চলুন')}
-                    </span>
-                  </div>
+                  <BreathCountCue language={language} paused={speechPaused} />
                 )}
               {(speaking || thinking) && (
                 <div className="cp-barge-in pointer-events-auto flex items-center justify-center gap-2">
@@ -4801,7 +5596,7 @@ export default function CompanionPrototype({
             ref={panelScrollRef}
             onScroll={onPanelScroll}
           >
-            {!crisisActive && !messages.some((m) => m.role === 'user') && (
+            {!crisisActive && (
               <div className="cp-chips mb-3">
                 <div
                   className="cp-chips-row flex w-full gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible"
@@ -4844,19 +5639,30 @@ export default function CompanionPrototype({
                   </button>
                 </div>
               )}
+              {historyLangNote && historyLangNote !== language && (
+                <p
+                  role="status"
+                  className="px-1 pb-1 text-xs font-medium text-[var(--cp-muted)]"
+                >
+                  {tr(
+                    'Earlier messages stay as written in Bangla; new replies use English.',
+                    'আগের বার্তাগুলো ইংরেজিতে যেমন লেখা ছিল তেমনই আছে; নতুন উত্তর বাংলায় হবে।',
+                  )}
+                </p>
+              )}
               <div
                 ref={logRef}
                 onScroll={(e) => onChatScroll(e.currentTarget.scrollTop)}
                 role="log"
                 aria-live="polite"
                 aria-label={tr('Conversation', 'কথোপকথন')}
-                className={`cp-transcript ${crisisActive ? 'hidden' : ''} space-y-3 px-1 py-1`}
+                className="cp-transcript space-y-3 px-1 py-1"
               >
                 {messages.map((m) => (
                   <div
                     key={m.uid}
                     className={
-                      m.kind === 'divider'
+                      m.kind === 'divider' || m.kind === 'language'
                         ? 'py-1 text-center text-[13px] font-medium text-[var(--cp-muted)]'
                         : m.role === 'user'
                           ? 'ml-auto w-fit max-w-[85%] rounded-[20px] rounded-br-md bg-[var(--cp-user-bubble)] px-4 py-3 text-white'
@@ -4864,32 +5670,37 @@ export default function CompanionPrototype({
                     }
                   >
                     <p className="whitespace-pre-wrap">
-                      {m.kind === 'greeting' && m.companion
-                        ? fixedLineText('greeting', language, m.companion)
-                        : m.kind === 'divider' && m.companion
-                          ? tr(
-                              `You're now with ${COMPANIONS[m.companion].name.en}`,
-                              `আপনি এখন ${m.companion === 'joy' ? 'জয়ের' : 'জয়ার'} সঙ্গে আছেন`,
-                            )
-                          : speaking &&
-                              transcriptOpen &&
-                              !crisisActive &&
-                              prefs.captionHighlight &&
-                              m.role === 'assistant' &&
-                              m.uid ===
-                                [...messages]
-                                  .reverse()
-                                  .find((item) => item.role === 'assistant')
-                                  ?.uid
-                            ? (
-                                <StreamingCaption
-                                  fallbackText={m.text}
-                                  clockRef={timelineClockRef}
-                                  highlightOn={prefs.captionHighlight}
-                                  reducedMotion={prefs.reducedMotion}
-                                />
-                              )
-                            : m.text}
+                      {m.kind === 'language' ? (
+                        m.text === 'bn' ? (
+                          'ভাষা বাংলায় বদলানো হয়েছে — আগের বার্তাগুলো যেমন লেখা ছিল তেমনই আছে।'
+                        ) : (
+                          'Language switched to English — earlier messages stay as written.'
+                        )
+                      ) : m.kind === 'greeting' && m.companion ? (
+                        fixedLineText('greeting', language, m.companion)
+                      ) : m.kind === 'divider' && m.companion ? (
+                        tr(
+                          `You're now with ${COMPANIONS[m.companion].name.en}`,
+                          `আপনি এখন ${m.companion === 'joy' ? 'জয়ের' : 'জয়ার'} সঙ্গে আছেন`,
+                        )
+                      ) : speaking &&
+                        transcriptOpen &&
+                        !crisisActive &&
+                        prefs.captionHighlight &&
+                        m.role === 'assistant' &&
+                        m.uid ===
+                          [...messages]
+                            .reverse()
+                            .find((item) => item.role === 'assistant')?.uid ? (
+                        <StreamingCaption
+                          fallbackText={m.text}
+                          clockRef={timelineClockRef}
+                          highlightOn={prefs.captionHighlight}
+                          reducedMotion={prefs.reducedMotion}
+                        />
+                      ) : (
+                        m.text
+                      )}
                     </p>
                     {m.kind === 'greeting' && (
                       <p className="mt-1.5 text-[13px] text-[var(--cp-muted)]">
@@ -4959,13 +5770,14 @@ export default function CompanionPrototype({
                 </p>
               )}
               {newBelow && !crisisActive && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-44 z-30 flex justify-center">
+                <div className="pointer-events-none sticky bottom-2 z-30 flex justify-center">
                   <button
                     type="button"
                     onClick={() => {
                       setNewBelow(false);
-                      logRef.current?.scrollIntoView({
-                        block: 'end',
+                      const panel = panelScrollRef.current;
+                      panel?.scrollTo({
+                        top: panel.scrollHeight,
                         behavior: prefs.reducedMotion ? 'auto' : 'smooth',
                       });
                     }}
@@ -4979,7 +5791,7 @@ export default function CompanionPrototype({
           </div>
           {!crisisActive && <SafetyCluster tr={tr} />}
           <div className="cp-panel-footer">
-            {prefs.needsVoiceReconsent && !crisisActive && (
+            {(prefs.needsVoiceReconsent || noDeviceVoice) && !crisisActive && (
               <section
                 aria-label={tr('Voice choice', 'কণ্ঠের পছন্দ')}
                 className="mb-2 rounded-2xl bg-[var(--cp-surface)] p-3 text-sm leading-relaxed text-[var(--cp-ink)] ring-1 ring-[var(--cp-border)]"
@@ -5022,10 +5834,15 @@ export default function CompanionPrototype({
                 className="mb-2 rounded-2xl bg-[var(--cp-surface)] p-3 text-sm leading-relaxed text-[var(--cp-ink)] ring-1 ring-[var(--cp-border)]"
               >
                 <p>
-                  {tr(
-                    "Voice input uses your browser's speech recognition. In most browsers (including Chrome) your voice is sent to the browser maker — in Chrome, to Google — to turn it into text; it does not stay only on your phone. This app does not record or store your voice, and you will see and can edit the text before anything is sent. The microphone listens after you tap or hold the talk button and stops when you tap again, after a short silence, or after 30 seconds. We will remember this choice on this device for this account; you can withdraw it any time in the companion settings below. You can always type instead.",
-                    'ভয়েস ইনপুটে আপনার ব্রাউজারের স্পিচ রিকগনিশন ব্যবহার হয়। বেশিরভাগ ব্রাউজারে (Chrome-সহ) আপনার কণ্ঠ লেখায় রূপান্তরের জন্য ব্রাউজার নির্মাতার কাছে — Chrome-এ Google-এর কাছে — পাঠানো হয়; এটি শুধু আপনার ফোনেই থাকে না। এই অ্যাপ আপনার কণ্ঠ রেকর্ড বা সংরক্ষণ করে না, আর কিছু পাঠানোর আগে আপনি লেখাটি দেখতে ও বদলাতে পারবেন। কথা বলার বোতামে ট্যাপ বা চেপে ধরলে মাইক্রোফোন শোনে, আর আবার ট্যাপ করলে, কিছুক্ষণ নীরবতা থাকলে, বা ৩০ সেকেন্ড পর থামে। এই পছন্দটি এই ডিভাইসে এই অ্যাকাউন্টের জন্য মনে রাখা হবে; নিচের সঙ্গী সেটিংস থেকে যেকোনো সময় অনুমতি তুলে নিতে পারবেন। আপনি চাইলে সবসময় টাইপ করে লিখতে পারেন।',
-                  )}
+                  {micConsentLive
+                    ? tr(
+                        'Live talk (beta) listens continuously until you tap Live talk to stop, or after 10 minutes. Each turn is sent automatically when you finish speaking — there is no review step, so check the heard text in the chat. Crisis words stop live talk and show the fixed help panel instead of sending to AI. Your browser speech recognition sends audio to the browser maker — in Chrome, to Google; in Safari, to Apple. This app does not record or store your audio. You can withdraw this any time in settings, and typing always works instead.',
+                        'লাইভ কথা বলা (বেটা) আপনি থামাতে ট্যাপ না করা পর্যন্ত, অথবা ১০ মিনিট পর্যন্ত, অবিরামভাবে শুনতে থাকে। কথা শেষ হলেই প্রতিটি বার্তা স্বয়ংক্রিয়ভাবে পাঠানো হয় — দেখে নেওয়ার ধাপ নেই, তাই চ্যাটে শোনা লেখাটি দেখুন। সংকটের কথা লাইভ কথা থামিয়ে এআই-এর কাছে না পাঠিয়ে নির্দিষ্ট সাহায্যের প্যানেল দেখায়। আপনার ব্রাউজারের স্পিচ রিকগনিশন অডিও ব্রাউজার নির্মাতার কাছে পাঠায় — Chrome-এ Google-এর কাছে; Safari-তে Apple-এর কাছে। এই অ্যাপ আপনার অডিও রেকর্ড বা সংরক্ষণ করে না। সেটিংস থেকে যেকোনো সময় অনুমতি তুলে নিতে পারেন, আর টাইপ করা সবসময় চলবে।',
+                      )
+                    : tr(
+                        "Voice input uses your browser's speech recognition. In most browsers (including Chrome) your voice is sent to the browser maker — in Chrome, to Google — to turn it into text; it does not stay only on your phone. This app does not record or store your voice, and you will see and can edit the text before anything is sent. The microphone listens after you tap or hold the talk button and stops when you tap again, after a short silence, or after 30 seconds. We will remember this choice on this device for this account; you can withdraw it any time in the companion settings below. You can always type instead.",
+                        'ভয়েস ইনপুটে আপনার ব্রাউজারের স্পিচ রিকগনিশন ব্যবহার হয়। বেশিরভাগ ব্রাউজারে (Chrome-সহ) আপনার কণ্ঠ লেখায় রূপান্তরের জন্য ব্রাউজার নির্মাতার কাছে — Chrome-এ Google-এর কাছে — পাঠানো হয়; এটি শুধু আপনার ফোনেই থাকে না। এই অ্যাপ আপনার কণ্ঠ রেকর্ড বা সংরক্ষণ করে না, আর কিছু পাঠানোর আগে আপনি লেখাটি দেখতে ও বদলাতে পারবেন। কথা বলার বোতামে ট্যাপ বা চেপে ধরলে মাইক্রোফোন শোনে, আর আবার ট্যাপ করলে, কিছুক্ষণ নীরবতা থাকলে, বা ৩০ সেকেন্ড পর থামে। এই পছন্দটি এই ডিভাইসে এই অ্যাকাউন্টের জন্য মনে রাখা হবে; নিচের সঙ্গী সেটিংস থেকে যেকোনো সময় অনুমতি তুলে নিতে পারবেন। আপনি চাইলে সবসময় টাইপ করে লিখতে পারেন।',
+                      )}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button
@@ -5037,6 +5854,9 @@ export default function CompanionPrototype({
                       setMicConsentOpen(false);
                       if (liveMicPendingRef.current) {
                         liveMicPendingRef.current = false;
+                        writeCompanionLiveConsent(true);
+                        setMicConsentLive(false);
+                        updatePrefs({ liveMic: true });
                         void startLiveMicSession();
                       } else {
                         startMic();
@@ -5048,7 +5868,11 @@ export default function CompanionPrototype({
                   <button
                     type="button"
                     className="min-h-[44px] rounded-full border border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 text-sm font-semibold text-[var(--cp-ink)]"
-                    onClick={() => setMicConsentOpen(false)}
+                    onClick={() => {
+                      setMicConsentOpen(false);
+                      setMicConsentLive(false);
+                      liveMicPendingRef.current = false;
+                    }}
                   >
                     {tr('Type instead', 'টাইপ করব')}
                   </button>
@@ -5109,11 +5933,10 @@ export default function CompanionPrototype({
                 />
                 <span className="cp-notice-text font-semibold text-[var(--cp-ink)]">
                   {tr('Listening… tap to stop', 'শুনছি… থামাতে ট্যাপ করুন')}
-                  {interim ? ` — ${interim}` : ''}
                 </span>
                 <button
                   type="button"
-                  onClick={stopMic}
+                  onClick={() => stopMic()}
                   className="bg-[var(--cp-red)] px-4 font-bold text-white"
                 >
                   {tr('Stop', 'থামান')}
@@ -5130,6 +5953,7 @@ export default function CompanionPrototype({
                 </span>
               </p>
             ) : notice &&
+              !crisisActive &&
               !(
                 notice.kind === 'voice' &&
                 voiceNoticeDismissed.includes(language)
@@ -5143,10 +5967,12 @@ export default function CompanionPrototype({
                     className="cp-notice-action"
                     onClick={() => enableOnlineVoiceAndListen('greeting')}
                   >
-                    {tr(
-                      'Turn on online voice and listen',
-                      'অনলাইন কণ্ঠ চালু করে শুনুন',
-                    )}
+                    {prefs.onlineVoice
+                      ? tr('Listen to the greeting', 'শুভেচ্ছাটি শুনুন')
+                      : tr(
+                          'Turn on online voice and listen',
+                          'অনলাইন কণ্ঠ চালু করে শুনুন',
+                        )}
                   </button>
                 )}
                 <button
@@ -5356,13 +6182,7 @@ export default function CompanionPrototype({
               <div className="cp-crisis-exit">
                 <button
                   type="button"
-                  onClick={() => {
-                    stopSpeech();
-                    setGuideMode(false);
-                    setCrisisActive(false);
-                    setExpression('neutral');
-                    requestAnimationFrame(() => inputRef.current?.focus());
-                  }}
+                  onClick={exitCrisis}
                   className="min-h-[48px] flex-1 rounded-full border border-[var(--cp-crisis-ink)]/40 bg-transparent px-3.5 text-[13px] font-semibold text-[var(--cp-crisis-ink)] sm:text-sm"
                 >
                   {tr("I'm safe — back to chat", 'আমি নিরাপদ আছি — চ্যাটে ফিরুন')}
@@ -5393,16 +6213,28 @@ export default function CompanionPrototype({
                       'জরুরি নম্বর ফ্রি, ২৪ ঘণ্টা। কান পেতে রই: কল চার্জ লাগতে পারে, ২৪ ঘণ্টা নয়।',
                     )}
               </p>
-              {caption && crisisKind === 'medical' && (
-                <p className="mt-2 text-sm leading-relaxed text-[var(--cp-crisis-ink)]/90">
-                  {caption}
-                </p>
-              )}
               {caption && (
-                <p aria-live="polite" className="sr-only">
+                <p
+                  aria-live="polite"
+                  className="mt-2 text-[15px] font-medium leading-relaxed text-[var(--cp-crisis-ink)]"
+                >
                   {caption}
                 </p>
               )}
+              {notice && (
+                <p
+                  role="status"
+                  className="mt-2 rounded-2xl border border-[var(--cp-red)] px-3 py-2 text-sm leading-relaxed text-[var(--cp-crisis-ink)]"
+                >
+                  {notice[language]}
+                </p>
+              )}
+              <p className="mt-2 text-xs leading-relaxed text-[var(--cp-crisis-ink)]/80">
+                {tr(
+                  'Your chat below is kept — you can type there, or come back to it when you are ready.',
+                  'নিচে আপনার চ্যাট রাখা আছে — আপনি সেখানে লিখতে পারেন, অথবা প্রস্তুত হলে ফিরে আসতে পারেন।',
+                )}
+              </p>
             </div>
           </section>
         </>

@@ -825,10 +825,12 @@ describe('companion SW route (SW spec)', () => {
     const route = sw.slice(sw.indexOf('/companion/'), sw.indexOf('// On-demand audio'));
     expect(route).toContain('ignoreSearch: true');
     expect(route).toContain('Companion file is not available offline yet.');
-    // Cache-first only: no stale-while-revalidate spend, and the
-    // companion route never silently populates the pack cache.
+    // Cache-first only: no stale-while-revalidate spend.
+    // cache.put is the played-MP3 runtime cache (full audio 200
+    // only, purgeable with the pack); non-audio never populates it.
     expect(route).not.toContain('stale-while-revalidate online');
-    expect(route.match(/cache\.put/g) ?? []).toHaveLength(0);
+    expect(route).toContain("startsWith('audio/')");
+    expect(route.match(/cache\.put/g) ?? []).toHaveLength(1);
     const activate = sw.slice(sw.indexOf("'activate'"), sw.indexOf("'fetch'"));
     expect(activate).toContain("k.startsWith('psw-companion-') && k !== COMPANION_CACHE");
   });

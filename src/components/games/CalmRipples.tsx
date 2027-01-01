@@ -1,5 +1,5 @@
 /** CalmRipples — split from CalmGames (#347); behaviour, copy (EN/BN via tr) and test ids preserved. Timers/effects are owned here and cleaned up on tab switch/unmount. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { PENTATONIC_HZ, type CalmGameProps } from './shared';
 
@@ -70,6 +70,14 @@ function spawnOrb(id: number, zoneIdx: number): Orb {
 export default function CalmRipples({ playTone, playChord, reportGame }: CalmGameProps) {
   const { tr } = useLanguage();
   // --- 1. Calm Ripples ---
+  const rippleTimers = useRef<number[]>([]);
+  useEffect(
+    () => () => {
+      rippleTimers.current.forEach((id) => window.clearTimeout(id));
+      rippleTimers.current = [];
+    },
+    [],
+  );
   const nextOrbId = useRef(7);
   const nextRippleId = useRef(1);
   const pondRef = useRef<HTMLDivElement>(null);
@@ -87,9 +95,11 @@ export default function CalmRipples({ playTone, playChord, reportGame }: CalmGam
     const rid = nextRippleId.current;
     nextRippleId.current += 1;
     setRipples((prev) => [...prev.slice(-6), { id: rid, x: xPct, y: yPct, tone }]);
-    window.setTimeout(() => {
-      setRipples((prev) => prev.filter((r) => r.id !== rid));
-    }, 850);
+    rippleTimers.current.push(
+      window.setTimeout(() => {
+        setRipples((prev) => prev.filter((r) => r.id !== rid));
+      }, 850),
+    );
   };
 
   const popOrb = (orb: Orb, zoneIdx: number) => {
