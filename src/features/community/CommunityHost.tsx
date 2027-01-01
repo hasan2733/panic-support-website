@@ -2555,8 +2555,15 @@ export default function CommunityHost({
                       value={postHandle}
                       onChange={(e) => setPostHandle(e.target.value)}
                       maxLength={40}
+                      aria-describedby="post-handle-hint"
                       className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 ${FOCUS_RING}`}
                     />
+                    <span id="post-handle-hint" className="mt-1 block text-xs text-mist-400">
+                      {tr(
+                        "Choose a nickname. Don't use your real name, phone number, or email. 40 characters maximum.",
+                        'একটি ডাকনাম বেছে নিন। আসল নাম, ফোন নম্বর বা ইমেল ব্যবহার করবেন না। সর্বোচ্চ ৪০ অক্ষর।',
+                      )}
+                    </span>
                   </label>
                   <label className="block text-sm">
                     <span className="mb-1 block font-medium text-mist-100">

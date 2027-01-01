@@ -327,6 +327,24 @@ describe('CommunityHost UI prototype', () => {
     expect(document.querySelectorAll('a[href="tel:999"]')).toHaveLength(1);
   });
 
+  it('describes the pseudonymous handle in English and Bangla', () => {
+    renderHost();
+    fireEvent.click(screen.getByRole('button', { name: 'New post' }));
+
+    const handle = screen.getByLabelText(/Pseudonym/i);
+    expect(handle).toHaveAttribute('aria-describedby', 'post-handle-hint');
+    expect(screen.getByText(/Choose a nickname/i)).toBeInTheDocument();
+    expect(screen.getByText(/40 characters maximum/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Switch to Bangla/i }));
+    expect(screen.getByLabelText(/ছদ্মনাম/i)).toHaveAttribute(
+      'aria-describedby',
+      'post-handle-hint',
+    );
+    expect(screen.getByText(/একটি ডাকনাম বেছে নিন/)).toBeInTheDocument();
+    expect(screen.getByText(/সর্বোচ্চ ৪০ অক্ষর/)).toBeInTheDocument();
+  });
+
   it('supports search, flair filtering, nested threading, collapse, and cascading reply delete', () => {
     const initial = createInitialCommunityState();
     // Search matches post body and nested comment text
