@@ -130,4 +130,12 @@ describe('standalone crisis page (#388)', () => {
     expect(js).toContain('psw_language');
     expect(js).toContain('psw_data_saver');
   });
+
+  it('defines visible :focus-visible outlines including forced-colors mode (#808)', () => {
+    expect(html).toMatch(/a:focus-visible\s*,\s*button:focus-visible\{[^}]*outline:[^}]*outline-offset:/);
+    expect(html).toMatch(/\.call999:focus-visible\{[^}]*outline:[^}]*outline-offset:/);
+    expect(html).toMatch(
+      /@media \(forced-colors:active\)\{.*a:focus-visible,button:focus-visible\{[^}]*outline:[^}]*Highlight/,
+    );
+  });
 });
