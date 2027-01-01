@@ -213,4 +213,19 @@ describe('docs drift check', () => {
     expect(paths).toContain('docs/AUDIO-LICENSING.md');
     expect(paths.every((path) => path.endsWith('.md'))).toBe(true);
   });
+
+  it('fails when a guide is missing from the documentation index', () => {
+    const result = run([
+      { path: 'docs/README.md', content: '- [Guide](guide.md)\n' },
+      { path: 'docs/guide.md', content: '# Guide\n' },
+      { path: 'docs/missing.md', content: '# Missing\n' },
+    ]);
+    expect(result.ok).toBe(false);
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({
+        rule: 'docs-index',
+        message: 'Guide `docs/missing.md` is missing from the documentation index',
+      }),
+    );
+  });
 });
