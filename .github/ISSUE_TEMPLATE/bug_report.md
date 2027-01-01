@@ -15,6 +15,11 @@ assignees: ""
 
 ## Actual behavior
 
+## Safety / language context
+- [ ] If this involves a crisis flow, I kept 999 first and did not change the published helpline facts.
+- Language: [ ] English  [ ] Bangla  [ ] Roman Bangla  [ ] Other: ____
+- Theme: [ ] Light  [ ] Dark  [ ] System  [ ] Not applicable
+
 ## Browser / device
 
 This app is not medical advice or emergency care.
