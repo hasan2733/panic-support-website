@@ -2685,6 +2685,15 @@ export default function CommunityHost({
                       )
                     : tr('No posts match this filter yet.', 'এই ফিল্টারে এখনো কোনো পোস্ট নেই।')}
                 </p>
+                {savedOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setSavedOnly(false)}
+                    className={`mt-4 min-h-11 rounded-full border border-night-700/70 px-4 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                  >
+                    {tr('Show all posts', 'সব পোস্ট দেখুন')}
+                  </button>
+                )}
                 {(searchQuery.trim() !== '' || topicFilter !== 'all') && (
                   <button
                     type="button"
