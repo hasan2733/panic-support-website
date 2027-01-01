@@ -25,6 +25,7 @@ import {
   collection,
   collectionGroup,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -4206,5 +4207,440 @@ describe('community unknown paths', () => {
       }),
     );
     await assertFails(setDoc(doc(db, 'communityBadges', 'x'), { value: 1 }));
+  });
+});
+
+describe('roleProfiles/{uid} (role sign-in)', () => {
+  const PATIENT = 'patient1';
+  const DOCTOR = 'doctor1';
+  const PSYCH = 'psych1';
+
+  function roleProfile(
+    uid: string,
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    return {
+      uid,
+      role: 'doctor',
+      verificationStatus: 'pending',
+      displayName: 'Dr. Example',
+      specialty: 'Psychiatry',
+      qualification: 'MBBS, FCPS',
+      createdAt: 1000,
+      updatedAt: 1000,
+      ...overrides,
+    };
+  }
+
+  const patientProfile = (uid: string) =>
+    roleProfile(uid, {
+      role: 'patient',
+      verificationStatus: 'not_required',
+      displayName: 'Pat Example',
+      specialty: '',
+      qualification: '',
+    });
+
+  async function seedRoleProfile(
+    uid: string,
+    overrides: Record<string, unknown> = {},
+  ): Promise<void> {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'roleProfiles', uid), roleProfile(uid, overrides));
+    });
+  }
+
+  it('owner creates own profile: patient not_required, doctor/psychologist pending', async () => {
+    await assertSucceeds(
+      setDoc(doc(verifiedDb(PATIENT), 'roleProfiles', PATIENT), patientProfile(PATIENT)),
+    );
+    await assertSucceeds(
+      setDoc(doc(verifiedDb(DOCTOR), 'roleProfiles', DOCTOR), roleProfile(DOCTOR)),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(PSYCH), 'roleProfiles', PSYCH),
+        roleProfile(PSYCH, { role: 'psychologist', specialty: 'Clinical psychology' }),
+      ),
+    );
+    const own = await assertSucceeds(
+      getDoc(doc(verifiedDb(DOCTOR), 'roleProfiles', DOCTOR)),
+    );
+    expect(own.data()).toMatchObject({ role: 'doctor', verificationStatus: 'pending' });
+    // Absent own profile reads as absent (client offers role selection).
+    const absent = await assertSucceeds(
+      getDoc(doc(verifiedDb(BOB), 'roleProfiles', BOB)),
+    );
+    expect(absent.exists()).toBe(false);
+  });
+
+  it('create cannot self-verify, forge a stamp, or break role/status pairing', async () => {
+    const db = verifiedDb(DOCTOR);
+    const ref = doc(db, 'roleProfiles', DOCTOR);
+    // Directly verified / rejected / not_required professional.
+    await assertFails(
+      setDoc(ref, roleProfile(DOCTOR, {
+        verificationStatus: 'verified', verifiedBy: 'admin', verifiedAt: 1000,
+      })),
+    );
+    await assertFails(
+      setDoc(ref, roleProfile(DOCTOR, {
+        verificationStatus: 'rejected', verifiedBy: 'admin', verifiedAt: 1000,
+      })),
+    );
+    await assertFails(
+      setDoc(ref, roleProfile(DOCTOR, { verificationStatus: 'not_required' })),
+    );
+    // Forged review stamp on a pending profile.
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { verifiedBy: 'admin' })));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { verifiedAt: 1000 })));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { rejectionNote: 'ok' })));
+    // Patient claiming a professional status.
+    const patDb = verifiedDb(PATIENT);
+    await assertFails(
+      setDoc(doc(patDb, 'roleProfiles', PATIENT), {
+        ...patientProfile(PATIENT), verificationStatus: 'pending',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(patDb, 'roleProfiles', PATIENT), {
+        ...patientProfile(PATIENT),
+        verificationStatus: 'verified', verifiedBy: 'admin', verifiedAt: 1000,
+      }),
+    );
+    // Invalid role/status, uid mismatch, extra/missing fields, oversized text.
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { role: 'admin' })));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { verificationStatus: 'approved' })));
+    await assertFails(setDoc(ref, roleProfile(BOB)));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { isAdmin: true })));
+    const { specialty: _s, ...missingSpecialty } = roleProfile(DOCTOR);
+    await assertFails(setDoc(ref, missingSpecialty));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { displayName: 'x'.repeat(121) })));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { specialty: 'x'.repeat(121) })));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { qualification: 'x'.repeat(301) })));
+    // Insane timestamps: zero, wrong type, updated before created, far future.
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { createdAt: 0 })));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { createdAt: 'now' })));
+    await assertFails(setDoc(ref, roleProfile(DOCTOR, { updatedAt: 999 })));
+    const future = Date.now() + 7 * 86_400_000;
+    await assertFails(
+      setDoc(ref, roleProfile(DOCTOR, { createdAt: future, updatedAt: future })),
+    );
+    // Nobody else creates it: other user, signed-out, unverified owner, admin.
+    await assertFails(
+      setDoc(doc(verifiedDb(BOB), 'roleProfiles', DOCTOR), roleProfile(DOCTOR)),
+    );
+    await assertFails(
+      setDoc(
+        doc(dbOf(testEnv.unauthenticatedContext()), 'roleProfiles', DOCTOR),
+        roleProfile(DOCTOR),
+      ),
+    );
+    const unverifiedDb = dbOf(
+      testEnv.authenticatedContext(DOCTOR, {
+        email: 'doctor1@example.com',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    await assertFails(setDoc(doc(unverifiedDb, 'roleProfiles', DOCTOR), roleProfile(DOCTOR)));
+    await assertFails(
+      setDoc(doc(adminDb(), 'roleProfiles', DOCTOR), roleProfile(DOCTOR)),
+    );
+  });
+
+  it('read is owner + admin only (verification queue); no public/other/moderator read', async () => {
+    await seedModerators(MOD_EMAIL);
+    await assertSucceeds(
+      setDoc(doc(verifiedDb(DOCTOR), 'roleProfiles', DOCTOR), roleProfile(DOCTOR)),
+    );
+    await assertSucceeds(getDoc(doc(adminDb(), 'roleProfiles', DOCTOR)));
+    const queue = await assertSucceeds(
+      getDocs(collection(adminDb(), 'roleProfiles')),
+    );
+    expect(queue.docs.map((d) => d.id)).toEqual([DOCTOR]);
+
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    for (const other of [verifiedDb(PATIENT), verifiedDb(BOB), anonDb, moderatorDb()]) {
+      await assertFails(getDoc(doc(other, 'roleProfiles', DOCTOR)));
+      await assertFails(getDocs(collection(other, 'roleProfiles')));
+    }
+    // Even the owner cannot list the whole queue.
+    await assertFails(getDocs(collection(verifiedDb(DOCTOR), 'roleProfiles')));
+  });
+
+  it('owner edits displayName/specialty/qualification only; role and status are immutable', async () => {
+    const db = verifiedDb(DOCTOR);
+    await assertSucceeds(setDoc(doc(db, 'roleProfiles', DOCTOR), roleProfile(DOCTOR)));
+    await assertSucceeds(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), {
+        specialty: 'Child psychiatry', qualification: 'MBBS, MD', updatedAt: 2000,
+      }),
+    );
+    // Full-doc replace touching only editable fields also works.
+    await assertSucceeds(
+      setDoc(doc(db, 'roleProfiles', DOCTOR), roleProfile(DOCTOR, {
+        specialty: 'Child psychiatry', qualification: 'MBBS, MD',
+        displayName: 'Dr. Renamed', updatedAt: 2001,
+      })),
+    );
+    // No self-verify, no role change, no stamp forgery, no identity rewrite.
+    await assertFails(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), {
+        verificationStatus: 'verified', verifiedBy: 'admin', verifiedAt: 2002, updatedAt: 2002,
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), { role: 'psychologist', updatedAt: 2002 }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), { verifiedBy: 'admin', updatedAt: 2002 }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), { uid: BOB, updatedAt: 2002 }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), { createdAt: 5, updatedAt: 2002 }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), { specialty: 'X', updatedAt: 1999 }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), { note: 'extra', updatedAt: 2002 }),
+    );
+    // Patient cannot escalate to doctor (even landing in pending).
+    const patDb = verifiedDb(PATIENT);
+    await assertSucceeds(
+      setDoc(doc(patDb, 'roleProfiles', PATIENT), patientProfile(PATIENT)),
+    );
+    await assertFails(
+      updateDoc(doc(patDb, 'roleProfiles', PATIENT), {
+        role: 'doctor', verificationStatus: 'pending',
+        specialty: 'Psychiatry', qualification: 'MBBS', updatedAt: 2000,
+      }),
+    );
+    // Rejected professional cannot self-reset to pending.
+    await seedRoleProfile(PSYCH, {
+      role: 'psychologist', verificationStatus: 'rejected',
+      verifiedBy: 'admin', verifiedAt: 1500, rejectionNote: 'Registry not found.',
+      updatedAt: 1500,
+    });
+    await assertFails(
+      updateDoc(doc(verifiedDb(PSYCH), 'roleProfiles', PSYCH), {
+        verificationStatus: 'pending',
+        verifiedBy: deleteField(), verifiedAt: deleteField(),
+        rejectionNote: deleteField(), updatedAt: 2000,
+      }),
+    );
+    // Verified professional may still edit specialty, but not shed the stamp.
+    await seedRoleProfile(DOCTOR, {
+      verificationStatus: 'verified', verifiedBy: 'admin', verifiedAt: 1500,
+      updatedAt: 1500,
+    });
+    await assertSucceeds(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), {
+        specialty: 'Addiction psychiatry', updatedAt: 2000,
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(db, 'roleProfiles', DOCTOR), {
+        verificationStatus: 'pending',
+        verifiedBy: deleteField(), verifiedAt: deleteField(), updatedAt: 2001,
+      }),
+    );
+    await assertFails(
+      setDoc(doc(db, 'roleProfiles', DOCTOR), roleProfile(DOCTOR, { updatedAt: 2001 })),
+    );
+  });
+
+  it('admin verifies/rejects with own stamp, corrects role, resets; moderator cannot', async () => {
+    await seedModerators(MOD_EMAIL);
+    await assertSucceeds(
+      setDoc(doc(verifiedDb(DOCTOR), 'roleProfiles', DOCTOR), roleProfile(DOCTOR)),
+    );
+    const admin = adminDb();
+    // Stamp must be the deciding admin's uid, and must be present.
+    await assertFails(
+      updateDoc(doc(admin, 'roleProfiles', DOCTOR), {
+        verificationStatus: 'verified', verifiedBy: 'someone-else',
+        verifiedAt: 2000, updatedAt: 2000,
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(admin, 'roleProfiles', DOCTOR), {
+        verificationStatus: 'verified', updatedAt: 2000,
+      }),
+    );
+    // Moderator / other user cannot verify.
+    await assertFails(
+      updateDoc(doc(moderatorDb(), 'roleProfiles', DOCTOR), {
+        verificationStatus: 'verified', verifiedBy: MOD_UID,
+        verifiedAt: 2000, updatedAt: 2000,
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(verifiedDb(BOB), 'roleProfiles', DOCTOR), {
+        verificationStatus: 'verified', verifiedBy: BOB,
+        verifiedAt: 2000, updatedAt: 2000,
+      }),
+    );
+    // A verified profile may not carry a (non-empty) rejection note.
+    await assertFails(
+      updateDoc(doc(admin, 'roleProfiles', DOCTOR), {
+        verificationStatus: 'verified', verifiedBy: 'admin',
+        verifiedAt: 2000, updatedAt: 2000, rejectionNote: 'stale note',
+      }),
+    );
+    // Admin verifies (approve payload clears the note with '');
+    // owner then sees verified + stamp.
+    await assertSucceeds(
+      updateDoc(doc(admin, 'roleProfiles', DOCTOR), {
+        verificationStatus: 'verified', verifiedBy: 'admin',
+        verifiedAt: 2000, updatedAt: 2000, rejectionNote: '',
+      }),
+    );
+    const seen = await assertSucceeds(
+      getDoc(doc(verifiedDb(DOCTOR), 'roleProfiles', DOCTOR)),
+    );
+    expect(seen.data()).toMatchObject({
+      verificationStatus: 'verified', verifiedBy: 'admin', verifiedAt: 2000,
+    });
+    // Role-only correction keeps the original stamp.
+    await assertSucceeds(
+      updateDoc(doc(admin, 'roleProfiles', DOCTOR), {
+        role: 'psychologist', updatedAt: 2001,
+      }),
+    );
+    // Admin rejects a pending psychologist with a note, then resets to
+    // pending (stamp + note cleared), then verifies on re-review.
+    await assertSucceeds(
+      setDoc(
+        doc(verifiedDb(PSYCH), 'roleProfiles', PSYCH),
+        roleProfile(PSYCH, { role: 'psychologist' }),
+      ),
+    );
+    await assertSucceeds(
+      updateDoc(doc(admin, 'roleProfiles', PSYCH), {
+        verificationStatus: 'rejected', verifiedBy: 'admin', verifiedAt: 2000,
+        rejectionNote: 'Registry entry not found.', updatedAt: 2000,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(admin, 'roleProfiles', PSYCH), {
+        verificationStatus: 'pending',
+        verifiedBy: deleteField(), verifiedAt: deleteField(),
+        rejectionNote: deleteField(), updatedAt: 2001,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(admin, 'roleProfiles', PSYCH), {
+        verificationStatus: 'verified', verifiedBy: 'admin',
+        verifiedAt: 2002, updatedAt: 2002,
+      }),
+    );
+    // Admin corrects a patient to doctor: lands pending, never verified.
+    await assertSucceeds(
+      setDoc(doc(verifiedDb(PATIENT), 'roleProfiles', PATIENT), patientProfile(PATIENT)),
+    );
+    await assertSucceeds(
+      updateDoc(doc(admin, 'roleProfiles', PATIENT), {
+        role: 'doctor', verificationStatus: 'pending', updatedAt: 2000,
+      }),
+    );
+    // Admin corrects a verified professional back to patient: stamp cleared.
+    await assertSucceeds(
+      updateDoc(doc(admin, 'roleProfiles', DOCTOR), {
+        role: 'patient', verificationStatus: 'not_required',
+        verifiedBy: deleteField(), verifiedAt: deleteField(), updatedAt: 2002,
+      }),
+    );
+    // Admin may not rewrite identity or profile text.
+    await assertFails(
+      updateDoc(doc(admin, 'roleProfiles', PSYCH), { uid: BOB, updatedAt: 2003 }),
+    );
+    await assertFails(
+      updateDoc(doc(admin, 'roleProfiles', PSYCH), { createdAt: 5, updatedAt: 2003 }),
+    );
+    await assertFails(
+      updateDoc(doc(admin, 'roleProfiles', PSYCH), {
+        displayName: 'Renamed by admin', updatedAt: 2003,
+      }),
+    );
+  });
+
+  it('delete is admin-only: owner cannot delete + recreate to shed a decision', async () => {
+    await seedRoleProfile(DOCTOR, {
+      verificationStatus: 'rejected', verifiedBy: 'admin', verifiedAt: 1500,
+      rejectionNote: 'Registry not found.', updatedAt: 1500,
+    });
+    await assertFails(deleteDoc(doc(verifiedDb(DOCTOR), 'roleProfiles', DOCTOR)));
+    await assertFails(deleteDoc(doc(verifiedDb(BOB), 'roleProfiles', DOCTOR)));
+    await assertFails(
+      deleteDoc(doc(dbOf(testEnv.unauthenticatedContext()), 'roleProfiles', DOCTOR)),
+    );
+    await assertSucceeds(deleteDoc(doc(adminDb(), 'roleProfiles', DOCTOR)));
+  });
+
+  it('verified doctor/psychologist cannot read another user\'s private journal/health docs', async () => {
+    // Patient private tree across journal + health collections.
+    const privateCollections = [
+      'thoughtRecords', 'episodes', 'reflections', 'moodLogs',
+      'sleepLogs', 'dailyCheckins', 'routineItems', 'chatMessages',
+    ];
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = dbOf(ctx);
+      for (const col of privateCollections) {
+        await setDoc(doc(db, 'users', PATIENT, col, 'doc1'), {
+          text: 'private', createdAt: 1000,
+        });
+      }
+      // Verified role profiles for both professionals...
+      await setDoc(doc(db, 'roleProfiles', DOCTOR), roleProfile(DOCTOR, {
+        verificationStatus: 'verified', verifiedBy: 'admin', verifiedAt: 1500,
+        updatedAt: 1500,
+      }));
+      await setDoc(doc(db, 'roleProfiles', PSYCH), roleProfile(PSYCH, {
+        role: 'psychologist', verificationStatus: 'verified',
+        verifiedBy: 'admin', verifiedAt: 1500, updatedAt: 1500,
+      }));
+      // ...and an active community doctor badge for the doctor, the
+      // strongest professional credential the rules recognise.
+      await setDoc(doc(db, 'doctorBadges', DOCTOR), {
+        displayName: 'Dr. Example',
+        specialty: 'Psychiatry',
+        registryLabel: 'BMDC-1',
+        status: 'verified',
+        verifiedAt: Timestamp.fromMillis(Date.now() - 86_400_000),
+        expiresAt: Timestamp.fromMillis(Date.now() + 86_400_000),
+        verifiedByUid: 'admin',
+        auditNote: '',
+      });
+    });
+    const doctorDb = dbOf(
+      testEnv.authenticatedContext(DOCTOR, {
+        email: 'doctor1@example.com',
+        email_verified: true,
+        verifiedDoctor: true,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    const psychDb = verifiedDb(PSYCH);
+    for (const pro of [doctorDb, psychDb]) {
+      for (const col of privateCollections) {
+        await assertFails(getDoc(userDoc(pro, PATIENT, col, 'doc1')));
+        await assertFails(getDocs(collection(pro, 'users', PATIENT, col)));
+        await assertFails(
+          setDoc(userDoc(pro, PATIENT, col, 'doc2'), { text: 'x', createdAt: 1 }),
+        );
+        await assertFails(deleteDoc(userDoc(pro, PATIENT, col, 'doc1')));
+      }
+      // Nor each other's role profile.
+      await assertFails(getDoc(doc(pro, 'roleProfiles', PATIENT)));
+    }
+    // Admin likewise has no private-tree read; the patient still does.
+    await assertFails(getDoc(userDoc(adminDb(), PATIENT, 'thoughtRecords', 'doc1')));
+    await assertSucceeds(
+      getDoc(userDoc(verifiedDb(PATIENT), PATIENT, 'thoughtRecords', 'doc1')),
+    );
   });
 });

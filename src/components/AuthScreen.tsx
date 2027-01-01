@@ -8,6 +8,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { CrisisPillStrip } from './CrisisPills';
 import AppFooter from './AppFooter';
 import { readAuthPersistenceChoice } from '../lib/authPersistence';
+import { isProfessionalRole, type UserRole } from '../lib/roleProfile';
 
 type Mode = 'signin' | 'signup' | 'reset';
 
@@ -32,6 +33,11 @@ export default function AuthScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [nickname, setNickname] = useState('');
+  // Sign-up only: who this account joins as. Sign-in has no role
+  // choice — an existing account's stored role decides its home.
+  const [role, setRole] = useState<UserRole>('patient');
+  const [specialty, setSpecialty] = useState('');
+  const [qualification, setQualification] = useState('');
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,6 +54,18 @@ export default function AuthScreen({
     setMode(next);
   };
 
+  const professional = isProfessionalRole(role);
+
+  /** Doctor/psychologist sign-up needs the details verification checks. */
+  const professionalFieldsMissing = () =>
+    professional && (!specialty.trim() || !qualification.trim());
+
+  const professionalFieldsError = () =>
+    tr(
+      'Please add your specialty and qualification — the app owner checks them before your account can be shown as verified.',
+      'অনুগ্রহ করে আপনার বিশেষত্ব ও যোগ্যতা লিখুন — আপনার অ্যাকাউন্ট যাচাইকৃত হিসেবে দেখানোর আগে অ্যাপের মালিক এগুলো যাচাই করবেন।',
+    );
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -56,12 +74,21 @@ export default function AuthScreen({
       setError(t('auth.nameRequired'));
       return;
     }
+    if (mode === 'signup' && professionalFieldsMissing()) {
+      setError(professionalFieldsError());
+      return;
+    }
     setBusy(true);
     try {
       if (mode === 'signin')
         await signIn(email.trim(), password, { rememberMe });
       else if (mode === 'signup')
-        await signUp(email.trim(), password, nickname.trim(), { rememberMe });
+        await signUp(email.trim(), password, nickname.trim(), {
+          rememberMe,
+          role,
+          specialty: specialty.trim(),
+          qualification: qualification.trim(),
+        });
       else {
         await resetPassword(email.trim());
         setInfo(t('auth.resetSent'));
@@ -76,9 +103,25 @@ export default function AuthScreen({
   const google = async () => {
     setError('');
     setInfo('');
+    // In sign-up mode the chosen role rides along (stored as the
+    // pending intent across the redirect); sign-in mode sends no
+    // role, so an existing account keeps its stored one.
+    if (mode === 'signup' && professionalFieldsMissing()) {
+      setError(professionalFieldsError());
+      return;
+    }
     setBusy(true);
     try {
-      await signInWithGoogle({ rememberMe });
+      await signInWithGoogle(
+        mode === 'signup'
+          ? {
+              rememberMe,
+              role,
+              specialty: specialty.trim(),
+              qualification: qualification.trim(),
+            }
+          : { rememberMe },
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.somethingWrong'));
     } finally {
@@ -93,7 +136,11 @@ export default function AuthScreen({
   };
 
   return (
-    <main id="main-content" tabIndex={-1} className="min-h-[calc(100dvh-3.75rem)] flex flex-col items-center justify-center px-5 py-6 outline-none sm:py-12">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="min-h-[calc(100dvh-3.75rem)] flex flex-col items-center justify-center px-5 py-6 outline-none sm:py-12"
+    >
       <div className="w-full max-w-sm rise-in">
         <div className="text-center mb-3.5">
           <div className="flex justify-center mb-3">
@@ -144,7 +191,9 @@ export default function AuthScreen({
         )}
 
         <Card className="bg-glow-500/5">
-          <h2 className="font-display text-xl text-mist-50 mb-5">{titles[mode]}</h2>
+          <h2 className="font-display text-xl text-mist-50 mb-5">
+            {titles[mode]}
+          </h2>
           {startupError && (
             <div
               role="alert"
@@ -185,8 +234,118 @@ export default function AuthScreen({
                 />
               </Field>
             )}
+            {mode === 'signup' && (
+              <fieldset className="mb-4">
+                <legend className="mb-1.5 text-sm font-medium text-mist-300">
+                  {tr('I am joining as', 'আমি যোগ দিচ্ছি')}
+                </legend>
+                <div className="grid gap-2">
+                  {(
+                    [
+                      {
+                        value: 'patient',
+                        label: tr('Patient', 'রোগী'),
+                        hint: tr(
+                          'For your own calm, check-ins and support.',
+                          'আপনার নিজের শান্তি, চেক-ইন ও সহায়তার জন্য।',
+                        ),
+                      },
+                      {
+                        value: 'doctor',
+                        label: tr('Doctor', 'চিকিৎসক'),
+                        hint: tr(
+                          'You are a medical doctor supporting this community.',
+                          'আপনি একজন চিকিৎসক, এই কমিউনিটিকে সহায়তা করছেন।',
+                        ),
+                      },
+                      {
+                        value: 'psychologist',
+                        label: tr('Psychologist', 'মনোবিজ্ঞানী'),
+                        hint: tr(
+                          'You are a psychologist supporting this community.',
+                          'আপনি একজন মনোবিজ্ঞানী, এই কমিউনিটিকে সহায়তা করছেন।',
+                        ),
+                      },
+                    ] as const
+                  ).map((option) => (
+                    <label
+                      key={option.value}
+                      className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-2xl border px-3.5 py-3 transition ${
+                        role === option.value
+                          ? 'border-glow-400/60 bg-glow-400/10'
+                          : 'border-night-700/70 bg-night-900/60 hover:bg-night-850'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="signup-role"
+                        value={option.value}
+                        checked={role === option.value}
+                        onChange={() => setRole(option.value)}
+                        className="mt-0.5 h-5 w-5 shrink-0"
+                      />
+                      <span>
+                        <span className="block text-sm font-medium text-mist-50">
+                          {option.label}
+                        </span>
+                        <span className="mt-0.5 block text-xs leading-relaxed text-mist-500">
+                          {option.hint}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {mode === 'signup' && professional && (
+              <>
+                <Field
+                  label={tr('Specialty', 'বিশেষত্ব')}
+                  hint={tr(
+                    'For example: Psychiatry, Clinical psychology.',
+                    'যেমন: মনোরোগবিদ্যা, ক্লিনিক্যাল মনোবিজ্ঞান।',
+                  )}
+                >
+                  <input
+                    type="text"
+                    required
+                    value={specialty}
+                    onChange={(e) => setSpecialty(e.target.value)}
+                    autoComplete="organization-title"
+                    enterKeyHint="next"
+                  />
+                </Field>
+                <Field
+                  label={tr('Qualification', 'যোগ্যতা')}
+                  hint={tr(
+                    'For example: MBBS, FCPS; or MSc in Clinical Psychology.',
+                    'যেমন: MBBS, FCPS; অথবা ক্লিনিক্যাল মনোবিজ্ঞানে MSc।',
+                  )}
+                >
+                  <input
+                    type="text"
+                    required
+                    value={qualification}
+                    onChange={(e) => setQualification(e.target.value)}
+                    enterKeyHint="next"
+                  />
+                </Field>
+                <p
+                  role="status"
+                  className="mb-4 rounded-2xl border border-glow-400/30 bg-glow-400/10 px-3.5 py-2.5 text-sm leading-relaxed text-mist-100"
+                >
+                  {tr(
+                    'Doctor and psychologist accounts start as pending verification. You can use the calm tools and community straight away, but you will not be shown as verified until the app owner has checked your qualification.',
+                    'চিকিৎসক ও মনোবিজ্ঞানীর অ্যাকাউন্ট যাচাই বাকি অবস্থায় শুরু হয়। আপনি সঙ্গে সঙ্গে শান্ত করার টুল ও কমিউনিটি ব্যবহার করতে পারবেন, কিন্তু অ্যাপের মালিক আপনার যোগ্যতা যাচাই না করা পর্যন্ত আপনাকে যাচাইকৃত হিসেবে দেখানো হবে না।',
+                  )}
+                </p>
+              </>
+            )}
             {mode !== 'reset' && (
-              <Field label={t('auth.password')} hint={mode === 'signup' ? t('auth.passwordHint') : undefined}>
+              <Field
+                label={t('auth.password')}
+                hint={mode === 'signup' ? t('auth.passwordHint') : undefined}
+              >
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -194,13 +353,19 @@ export default function AuthScreen({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                    autoComplete={
+                      mode === 'signin' ? 'current-password' : 'new-password'
+                    }
                     enterKeyHint="done"
                     className="pr-14"
                   />
                   <button
                     type="button"
-                    aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                    aria-label={
+                      showPassword
+                        ? t('auth.hidePassword')
+                        : t('auth.showPassword')
+                    }
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((v) => !v)}
                     className="absolute inset-y-0 right-1 min-w-11 rounded-lg px-2.5 text-xs font-medium text-mist-500 hover:text-glow-300"
