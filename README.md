@@ -30,6 +30,25 @@
 
 </div>
 
+## Contents
+
+- [Why this exists](#why-this-exists)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Meet Joya and Joy, the companion](#meet-joya-and-joy-the-companion)
+- [Community](#community)
+- [Languages](#languages)
+- [Safety first, always](#safety-first-always)
+- [Privacy](#privacy)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Run locally](#run-locally)
+- [Sign-in troubleshooting](#sign-in-troubleshooting)
+- [Admin & moderators](#admin-moderators)
+- [Deployment](#deployment)
+- [Contribute](#contribute)
+- [License](#license)
+
 > [!WARNING]
 > **Safety note:** This app is a support tool, not medical advice, not a diagnosis, and not a replacement for professional treatment. If you are in crisis, contact local emergency services or a trusted person. In Bangladesh: call **999** first in immediate danger (free, 24 hours). To talk to someone, **Kaan Pete Roi 09612-119911** (daily 3pm–3am, not 24/7; your operator may charge its normal rate).
 
