@@ -869,6 +869,7 @@ export default function CommunityHost({
   const [activeTab, setActiveTab] = useState<CommunityTab>('feed');
   const [topicFilter, setTopicFilter] = useState<CommunityTopic | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [sort, setSort] = useState<CommunitySort>('recent');
   const [savedOnly, setSavedOnly] = useState(false);
   const [revealedWarnings, setRevealedWarnings] = useState<Record<string, boolean>>({});
@@ -2404,11 +2405,19 @@ export default function CommunityHost({
                     </label>
                     <input
                       id="community-search"
+                      ref={searchInputRef}
                       type="text"
                       role="searchbox"
                       inputMode="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setSearchQuery('');
+                          searchInputRef.current?.focus();
+                        }
+                      }}
                       placeholder={tr(
                         'Search posts, comments, flairs…',
                         'পোস্ট, মন্তব্য বা ফ্লেয়ার খুঁজুন…',

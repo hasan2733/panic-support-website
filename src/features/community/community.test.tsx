@@ -386,6 +386,11 @@ describe('CommunityHost UI prototype', () => {
     expect(
       screen.getByText(/Holding something cold helped/i),
     ).toBeInTheDocument();
+    fireEvent.change(searchInput, { target: { value: 'BMDC' } });
+    fireEvent.keyDown(searchInput, { key: 'Escape', code: 'Escape' });
+    expect(searchInput).toHaveValue('');
+    expect(document.activeElement).toBe(searchInput);
+    expect(screen.getByText(/Holding something cold helped/i)).toBeInTheDocument();
     // Nested seed reply renders and collapses cleanly
     expect(screen.getByText(/cool cloth near the bed/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Collapse' }));
