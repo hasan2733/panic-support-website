@@ -29,6 +29,11 @@ const bundle: Record<string, BundleEntryLike> = {
     type: 'chunk', fileName: 'assets/PanicCopingCapture-hhh.js',
     facadeModuleId: '/src/components/PanicCopingCapture.tsx',
   },
+  'assets/HelpCentre-iii.js': {
+    type: 'chunk', fileName: 'assets/HelpCentre-iii.js',
+    facadeModuleId: '/src/components/HelpCentre.tsx',
+    imports: ['assets/shared-ccc.js'],
+  },
   'assets/AIChat-ddd.js': {
     type: 'chunk', fileName: 'assets/AIChat-ddd.js',
     facadeModuleId: '/src/components/AIChat.tsx',
@@ -42,6 +47,7 @@ describe('PWA precache selection', () => {
     const assets = selectPrecacheAssets(bundle);
     expect(assets).toContain('/assets/index-aaa.js');
     expect(assets).toContain('/assets/PanicMode-bbb.js');
+    expect(assets).toContain('/assets/HelpCentre-iii.js');
     expect(assets).toContain('/assets/shared-ccc.js');
     // Lazy PanicMode children must work offline too.
     expect(assets).toContain('/assets/AdaptivePanic-ggg.js');

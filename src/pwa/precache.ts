@@ -2,8 +2,8 @@
  * Build-time PWA precache selection + service-worker generation (held PR
  * #98). Imported only by vite.config.ts; pure functions, unit-tested.
  * Precaches the entry chunk, the lazy PanicMode chunk (so Calm space works
- * offline even if never opened online), their static imports, CSS, and the
- * public shell. AIChat/EmergencyMap/audio are deliberately excluded
+ * offline even if never opened online), the public HelpCentre chunk, their
+ * static imports, CSS, and the public shell. AIChat/EmergencyMap/audio are deliberately excluded
  * from the precache: audio is runtime-cached only after the user plays
  * it (see the fetch handler), never downloaded up front. The AI
  * companion (Joya/Joy) is excluded the same way: its lazy chunk and
@@ -81,6 +81,9 @@ export function selectPrecacheAssets(
       (e.facadeModuleId ?? '').replace(/\\/g, '/'),
     ) ||
     /(^|\/)(AdaptivePanic|PanicCopingCapture)-[^/]+\.js$/.test(e.fileName);
+  const isHelp = (e: BundleEntryLike) =>
+    (e.facadeModuleId ?? '').replace(/\\/g, '/').endsWith('/src/components/HelpCentre.tsx') ||
+    /(^|\/)HelpCentre-[^/]+\.js$/.test(e.fileName);
   // Companion guard: never seed or traverse into the lazy companion
   // chunk, even if a future static import from the entry/PanicMode
   // would otherwise pull it (and its avatar/voice weight) into the
@@ -104,7 +107,7 @@ export function selectPrecacheAssets(
       e.type === 'chunk' &&
       !isCompanion(e) &&
       !isCommunity(e) &&
-      (e.isEntry || isPanic(e) || isPanicChild(e)),
+      (e.isEntry || isPanic(e) || isPanicChild(e) || isHelp(e)),
   );
   if (!seeds.some(isPanic)) {
     throw new Error('PWA precache: PanicMode chunk not found in bundle');
@@ -119,7 +122,7 @@ export function selectPrecacheAssets(
     entries.filter(isCommunity).map((e) => e.fileName),
   );
   for (const seed of entries.filter(
-    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e) || isPanicChild(e)),
+    (e) => e.type === 'chunk' && (e.isEntry || isPanic(e) || isPanicChild(e) || isHelp(e)),
   )) {
     const merged = (seed.moduleIds ?? []).some((id) =>
       id.replace(/\\/g, '/').includes('/src/features/companion/'),

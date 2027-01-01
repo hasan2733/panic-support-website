@@ -394,6 +394,7 @@ function maskEmail(email: string): string {
 export default function Settings({
   onSignIn,
   onOpenCompanion,
+  onOpenHelp,
 }: {
   /** Guest state: where the account card's Sign-in button goes. */
   onSignIn?: () => void;
@@ -402,6 +403,8 @@ export default function Settings({
    * companion settings card is hidden (feature flag off in App).
    */
   onOpenCompanion?: () => void;
+  /** Open the public, guest-safe help centre without leaving Settings state behind. */
+  onOpenHelp?: () => void;
 } = {}) {
   const { user, logOut, updateNickname, deleteAccount } = useAuth();
   const {
@@ -1794,6 +1797,15 @@ export default function Settings({
         kicker={uid ? tr('Account', 'অ্যাকাউন্ট') : tr('Guest · This device', 'অতিথি · এই ডিভাইস')}
         title={tr('Settings', 'সেটিংস')}
       />
+      {onOpenHelp ? (
+        <button
+          type="button"
+          onClick={onOpenHelp}
+          className="card-surface mb-6 inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-glow-300 hover:border-glow-400/50 hover:bg-glow-500/10"
+        >
+          {tr('Open help centre', 'সহায়তা কেন্দ্র খুলুন')}
+        </button>
+      ) : null}
 
       {/* Quick jump: sticky calm bar on laptop/desktop, no long scroll-hunting. */}
       <nav
