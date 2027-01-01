@@ -2685,6 +2685,29 @@ export default function CommunityHost({
                       )
                     : tr('No posts match this filter yet.', 'এই ফিল্টারে এখনো কোনো পোস্ট নেই।')}
                 </p>
+                {searchQuery.trim() !== '' && (
+                  <div className="mt-4">
+                    <p className="text-xs text-mist-500">
+                      {tr('Try a starter search:', 'শুরুর খোঁজা চেষ্টা করুন:')}
+                    </p>
+                    <div className="mt-2 flex flex-wrap justify-center gap-2">
+                      {[
+                        ['panic', 'প্যানিক'],
+                        ['breathing', 'শ্বাস'],
+                        ['sleep', 'ঘুম'],
+                      ].map(([en, bn]) => (
+                        <button
+                          key={en}
+                          type="button"
+                          onClick={() => setSearchQuery(en)}
+                          className={`min-h-11 rounded-full border border-night-700/70 px-4 text-xs font-semibold text-mist-100 hover:bg-night-850 ${FOCUS_RING}`}
+                        >
+                          {tr(en, bn)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {(searchQuery.trim() !== '' || topicFilter !== 'all') && (
                   <button
                     type="button"
