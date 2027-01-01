@@ -627,6 +627,21 @@ describe('crisis page first load: poisoned-cache guard (#542)', () => {
     expect(text).not.toContain('id="root"');
   });
 
+  it('fallback controls meet the 48px target and expose focus styles', async () => {
+    const crisis = loadCrisisWorker(
+      { '/crisis.html': spaShell },
+      async () => html(spaShell),
+    );
+    const crisisText = await (await crisis.dispatchFetch('/crisis.html').responded).text();
+    expect(crisisText).toContain('min-height:48px');
+    expect(crisisText).toContain(':focus-visible');
+
+    const offline = loadCrisisWorker({}, async () => { throw new Error('offline'); });
+    const offlineText = await (await offline.dispatchFetch('/').responded).text();
+    expect(offlineText).toContain('min-height:48px');
+    expect(offlineText).toContain(':focus-visible');
+  });
+
   it('poisoned crisis.js cache is bypassed so the EN/BN toggle works first hit', async () => {
     const script = '/* psw_data_saver */ document.documentElement.dataset.lang = "en";';
     const sw = loadCrisisWorker(
