@@ -10,6 +10,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { toBengaliDigits } from '../i18n/digits';
 import { romanInline } from '../i18n/romanRuntime';
 import {
   CARD_MESSAGE_BN,
@@ -341,7 +342,7 @@ export function RecoveryPlanRunner({
         ))}
       </div>
       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-glow-400">
-        {tr(`Step ${index + 1} of ${plan.length}`, `ধাপ ${index + 1} / ${plan.length}`)}
+        {tr(`Step ${index + 1} of ${plan.length}`, `ধাপ ${toBengaliDigits(index + 1)} / ${toBengaliDigits(plan.length)}`)}
       </p>
       <h3 className="mt-1 font-display text-xl text-mist-50">{step && stepLabel(step, tr)}</h3>
       <p aria-live="polite" className="mt-2 leading-relaxed text-mist-300">
