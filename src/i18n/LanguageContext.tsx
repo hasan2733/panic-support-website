@@ -41,7 +41,9 @@ export type Language = 'en' | 'bn';
 export type LanguageChoice = Language | 'bn-Latn';
 
 /** Everything supported today (en, bn, bn-Latn) is LTR. */
-export const directionForLanguage = (language: LanguageChoice): 'ltr' | 'rtl' =>
+export const directionForLanguage = (
+  language: LanguageChoice,
+): 'ltr' | 'rtl' =>
   language === 'en' || language === 'bn' || language === 'bn-Latn'
     ? 'ltr'
     : 'rtl';
@@ -74,7 +76,8 @@ const en = {
   'header.routineShort': 'Medicine',
   'header.hospitalsShort': 'Hospitals',
   'dash.cardCheckinTitle': 'Daily check-in',
-  'dash.cardCheckinBody': 'Where your time went, five inner voices, your patterns — 2 minutes each evening.',
+  'dash.cardCheckinBody':
+    'Where your time went, five inner voices, your patterns — 2 minutes each evening.',
   'nav.episodes': 'Episode tracker',
   'nav.faith': 'Faith corner',
   'nav.hospitals': 'Nearby hospitals',
@@ -128,8 +131,7 @@ const en = {
   'auth.newHere': 'New here? Create an account',
   'auth.forgot': 'Forgot your password?',
   'auth.backToSignIn': 'Back to sign in',
-  'auth.guestHelp':
-    'I need help now — open a calm space without an account',
+  'auth.guestHelp': 'I need help now — open a calm space without an account',
   'auth.google': 'Continue with Google',
   'auth.reload': 'Reload app',
   'auth.nameRequired': 'Please enter your name to create your account.',
@@ -143,8 +145,7 @@ const en = {
     'Privacy: cloud AI chat sends your messages to an external AI provider (Keyless AI or OpenRouter) to generate replies. Before sending, this device removes personal details it recognises, such as phone numbers, emails, exact addresses and codes — a best effort, not a guarantee, so please avoid sharing sensitive details. The Offline CBT Guide stays fully on this device and sends nothing.',
   'chat.autoRouteSwitching':
     '{from} is busy right now — trying {to} instead. No need to resend your message.',
-  'chat.autoRouteSwitched':
-    '{from} was busy, so this reply came from {to}.',
+  'chat.autoRouteSwitched': '{from} was busy, so this reply came from {to}.',
   'chat.autoRouteOffline':
     'The free models are busy right now, so this reply came from the Offline CBT Guide on your device.',
   'auth.verifyTitle': 'Verify your email',
@@ -152,7 +153,8 @@ const en = {
     'We sent a verification link to your email. Open it, then come back here. This keeps fake and bot accounts out of your space. Link sent to:',
   'auth.verifyCheck': 'I verified — continue',
   'auth.verifyResend': 'Resend verification email',
-  'auth.verifySent': 'Verification email sent. Check your inbox and spam folder.',
+  'auth.verifySent':
+    'Verification email sent. Check your inbox and spam folder.',
   'auth.verifyNotYet':
     'Not verified yet. Open the link in your email, then tap continue again.',
   'auth.verifySignOut': 'Use a different account',
@@ -188,24 +190,30 @@ const en = {
   'dash.toolboxEdit': 'Edit',
   'dash.toolboxDone': 'Done',
   'empty.notesTitle': 'No notes yet',
-  'empty.notesBody': 'Nothing here yet — write your first note when you feel ready. A few taps is enough.',
+  'empty.notesBody':
+    'Nothing here yet — write your first note when you feel ready. A few taps is enough.',
   'empty.notesCta': 'Write your first note',
   'empty.episodesTitle': 'No episodes logged yet',
-  'empty.episodesBody': 'Nothing here yet — log an episode when you feel ready. Each record helps you notice patterns over time.',
+  'empty.episodesBody':
+    'Nothing here yet — log an episode when you feel ready. Each record helps you notice patterns over time.',
   'empty.episodesCta': 'Log your first episode',
   'episodes.panicLogged': 'panic episodes logged',
-  'episodes.notCounted': '{n} marked “not panic / unsure” — not counted as panic.',
+  'episodes.notCounted':
+    '{n} marked “not panic / unsure” — not counted as panic.',
   'episodes.fromCheckin': 'From daily check-in',
   'episodes.linkedCheckin': 'Linked to daily check-in',
-  'episodes.todaySummary': 'Today: {panic} panic episode(s) in the tracker. Your daily check-in shows the same count — logging in both places never double-counts.',
-  'episodes.checkinAlready': 'A panic from today’s check-in is already logged here. Logging another entry adds a separate episode.',
+  'episodes.todaySummary':
+    'Today: {panic} panic episode(s) in the tracker. Your daily check-in shows the same count — logging in both places never double-counts.',
+  'episodes.checkinAlready':
+    'A panic from today’s check-in is already logged here. Logging another entry adds a separate episode.',
   'dash.toolboxEmpty': 'Pin the tools you use most so they are one tap away.',
   'dash.toolboxPin': 'Pin',
   'dash.toolboxUnpin': 'Unpin',
   'dash.toolboxUp': 'Move earlier',
   'dash.toolboxDown': 'Move later',
   'dash.toolboxAdd': 'Add a tool to your toolbox',
-  'dash.toolboxFull': 'The toolbox is full (6 tools). Unpin one to add another.',
+  'dash.toolboxFull':
+    'The toolbox is full (6 tools). Unpin one to add another.',
   'dash.hiddenNotes': 'Motivational notes are hidden.',
   'dash.showEncouragement': 'Show encouragement',
   'dash.motivational': 'Motivational',
@@ -216,8 +224,7 @@ const en = {
   'dash.moodAnxious': 'Anxious',
   'dash.moodTense': 'Tense',
   'dash.moodLow': 'Low',
-  'dash.moodNoted':
-    'Noted. Whatever you feel right now is allowed to be here.',
+  'dash.moodNoted': 'Noted. Whatever you feel right now is allowed to be here.',
   'dash.moodPrivate':
     'A private check-in, saved only under your account. Nothing is shared.',
   'dash.progress': 'Your progress',
@@ -309,7 +316,8 @@ const en = {
   'sleep.log': 'Log sleep',
   'sleep.noted': 'Noted. Thank you.',
   'sleep.hoursError': 'Please enter hours between 0 and 24.',
-  'sleep.saveError': 'That could not be saved. Please check your connection and try again.',
+  'sleep.saveError':
+    'That could not be saved. Please check your connection and try again.',
   'sleep.sideBySide': 'Sleep and mood, side by side',
   'sleep.daysChoice': 'Choose how many days to show',
   'sleep.days': '{n} days',
@@ -323,7 +331,8 @@ const en = {
   'sleep.noMood': 'No mood check-in',
   'sleep.note':
     'This is a descriptive view of your own entries only — it does not show that sleep causes any particular mood.',
-  'sleep.noteMore': ' Keep logging; patterns are easier to notice with more days recorded.',
+  'sleep.noteMore':
+    ' Keep logging; patterns are easier to notice with more days recorded.',
 
   'panic.youAreHere': 'You are here',
   'panic.youAreSafe': 'One moment at a time.',
@@ -332,8 +341,7 @@ const en = {
   'panic.reachSomeone': 'Reach someone',
   'panic.close': 'Close panic mode',
   'worry.tab': 'Worry balloon',
-  'worry.intro':
-    'Write one worry, or pick a phrase, then let it float away.',
+  'worry.intro': 'Write one worry, or pick a phrase, then let it float away.',
   'worry.privacy':
     'Your worry stays on your screen only and is never saved or sent. Only a count of released balloons is kept in your practice history.',
   'worry.inputLabel': 'Your worry',
@@ -351,7 +359,7 @@ const en = {
     'The balloon floats with a cloud instead of your words, and typing stays masked.',
   'garden.tab': 'Sound garden',
   'garden.intro':
-  'Tap a stone and listen. Every sound fits together — there is no score and nothing to get wrong.',
+    'Tap a stone and listen. Every sound fits together — there is no score and nothing to get wrong.',
   'garden.stonesLabel': 'Tone stones',
   'garden.keyboardHint': 'Keyboard: press 1–7 to play a stone.',
   'garden.stone': 'Tone stone {n}',
@@ -365,28 +373,35 @@ const en = {
   'garden.listening': 'Gentle tones are playing. Stop any time.',
   'garden.listeningStopped': 'Listening stopped.',
   'garden.privacy':
-  'Your mute and volume choices are saved on this device, and a count of stone plays is kept in your practice history. Nothing else is sent anywhere.',
-  'reset.intro': 'A short guided reset for a panic wave. One small step at a time — skip anything that does not help.',
+    'Your mute and volume choices are saved on this device, and a count of stone plays is kept in your practice history. Nothing else is sent anywhere.',
+  'reset.intro':
+    'A short guided reset for a panic wave. One small step at a time — skip anything that does not help.',
   'reset.start': 'Start the reset',
   'reset.privacy':
     'This stays on your screen. Finishing keeps only a count in your practice history — nothing else is saved or sent.',
   'reset.stepOf': 'Step {current} of {total}',
   'reset.shouldersTitle': 'Drop your shoulders',
-  'reset.shouldersBody': 'Unclench your jaw. Let your shoulders fall away from your ears. Shake your hands out gently if that helps.',
+  'reset.shouldersBody':
+    'Unclench your jaw. Let your shoulders fall away from your ears. Shake your hands out gently if that helps.',
   'reset.breathTitle': 'Three slow breaths',
-  'reset.breathBody': 'Follow the circle, or just the numbers. Nothing to force — easy, unforced breaths.',
+  'reset.breathBody':
+    'Follow the circle, or just the numbers. Nothing to force — easy, unforced breaths.',
   'reset.breatheIn': 'Breathe in…',
   'reset.breatheOut': 'Breathe out…',
   'reset.breathCount': 'Breath {current} of {total}',
   'reset.pause': 'Pause',
   'reset.resume': 'Resume',
   'reset.coldTitle': 'Something cold',
-  'reset.coldBody': 'Splash cold water on your face, or hold something cold — a bottle, a spoon, a wet cloth. The cold can help your body settle.',
-  'reset.coldOptional': 'Completely optional. Skip it if cold is not for you right now.',
+  'reset.coldBody':
+    'Splash cold water on your face, or hold something cold — a bottle, a spoon, a wet cloth. The cold can help your body settle.',
+  'reset.coldOptional':
+    'Completely optional. Skip it if cold is not for you right now.',
   'reset.feetTitle': 'Feet on the floor',
-  'reset.feetBody': 'Press both feet flat into the floor. Feel the ground holding you. Now look around and name one colour you can see.',
+  'reset.feetBody':
+    'Press both feet flat into the floor. Feel the ground holding you. Now look around and name one colour you can see.',
   'reset.doneTitle': 'You did it',
-  'reset.doneBody': 'You are here, in this moment. This wave usually eases with time. Stay seated, sip some water if you can. If you have worrying physical symptoms or feel unsafe, call 999 first.',
+  'reset.doneBody':
+    'You are here, in this moment. This wave usually eases with time. Stay seated, sip some water if you can. If you have worrying physical symptoms or feel unsafe, call 999 first.',
   'reset.next': 'Next',
   'reset.back': 'Back',
   'reset.skip': 'Skip this step',
@@ -424,8 +439,7 @@ const en = {
   'panic.atYourPace': 'At your pace',
   'panic.guided60': '60-second guided',
   'panic.promptSee': 'Tap 5 things you can see around you.',
-  'panic.promptFeel':
-    'Tap 4 things you can feel (clothes, chair, air, floor).',
+  'panic.promptFeel': 'Tap 4 things you can feel (clothes, chair, air, floor).',
   'panic.promptHear': 'Tap 3 sounds you can hear right now.',
   'panic.promptSmell': 'Tap 2 things you can smell (or notice fresh air).',
   'panic.promptTaste': 'Tap 1 thing you can taste (or sip water).',
@@ -442,8 +456,7 @@ const en = {
   'panic.copingCard': 'My coping card',
   'panic.edit': 'Edit',
   'panic.cancel': 'Cancel',
-  'panic.writeCalm':
-    'Write this when you are calm, read it when you need it.',
+  'panic.writeCalm': 'Write this when you are calm, read it when you need it.',
   'panic.saveCoping': 'Save coping card',
   'panic.saving': 'Saving…',
   'panic.letItBe': 'Let it be there',
@@ -493,6 +506,30 @@ const en = {
     'Moderator dashboard for live notes across Practice, Learning, Faith, and Motivational sections. Member directory and activity are not visible to moderators.',
   'admin.gateExplain':
     'Admins sign in with the owner GitHub account or the verified owner email. Moderators sign in with the verified email the admin appointed, then open /admin.',
+  'admin.restrictedKicker': 'Restricted · Owner Console',
+  'admin.secretTitle': 'Secret Admin Access',
+  'admin.accessDenied': 'Access denied for current session',
+  'admin.verificationPending': 'One quick security check remaining',
+  'admin.verificationPendingBody':
+    'Your Firebase account email is not marked verified yet. Verify it once via email (or sign in with GitHub) to unlock admin controls.',
+  'admin.sendVerification': 'Send verification link',
+  'admin.checkVerification': 'Check verification',
+  'admin.connecting': 'Connecting…',
+  'admin.continueGithub': 'Continue with GitHub',
+  'admin.githubRedirect': 'Use GitHub redirect instead (if popup is blocked)',
+  'admin.firebaseEmail': 'Firebase account email',
+  'admin.firebasePassword': 'Password',
+  'admin.firebaseSignIn': 'Sign in with Firebase',
+  'admin.signInFirebaseEmail': 'Sign in with Firebase email',
+  'admin.signOut': 'Sign out current account',
+  'admin.backToApp': 'Back to Panic Support',
+  'admin.searchUsers': 'Search users',
+  'admin.sortUsers': 'Sort users',
+  'admin.searchUsersPlaceholder': 'Search by name, email, provider, or UID…',
+  'admin.showingMembers': 'Showing {shown} of {total} member(s).',
+  'admin.noMatchingMembers': 'No matching members yet',
+  'admin.membersAppear':
+    'Signed-in accounts appear here automatically when members sign in and open the app.',
   'admin.unauthorizedExplain':
     'This account is not an admin or moderator yet. If the admin appointed you as a moderator, sign in with that exact verified email, then open /admin again.',
   'admin.rulesBanner':
@@ -518,8 +555,7 @@ const en = {
   'admin.alreadyModerator': '{email} is already a moderator.',
   'admin.appointed':
     '{email} is now a moderator. They can sign in with that verified email and open /admin.',
-  'admin.appointFailed':
-    'Could not appoint this moderator. Please try again.',
+  'admin.appointFailed': 'Could not appoint this moderator. Please try again.',
   'admin.noModerators': 'No moderators yet',
   'admin.noModeratorsBody':
     'Add one by email above, or appoint a member from the Users tab.',
@@ -530,8 +566,7 @@ const en = {
   'admin.confirmRemove': 'Confirm remove',
   'admin.cancel': 'Cancel',
   'admin.removed': '{email} is no longer a moderator.',
-  'admin.removeFailed':
-    'Could not remove this moderator. Please try again.',
+  'admin.removeFailed': 'Could not remove this moderator. Please try again.',
   'admin.moderatorsLoadFailed': 'Could not load the moderator list.',
   'admin.appointFromDirectory': 'Appoint as moderator',
   'admin.moderatorBadge': 'Moderator',
@@ -582,7 +617,8 @@ const bn: Partial<Record<StringKey, string>> = {
   'header.routineShort': 'ওষুধ',
   'header.hospitalsShort': 'হাসপাতাল',
   'dash.cardCheckinTitle': 'দৈনিক চেক-ইন',
-  'dash.cardCheckinBody': 'সময় কোথায় গেছে, পাঁচটি ভেতরের কণ্ঠ, আপনার প্যাটার্ন — প্রতি সন্ধ্যায় ২ মিনিট।',
+  'dash.cardCheckinBody':
+    'সময় কোথায় গেছে, পাঁচটি ভেতরের কণ্ঠ, আপনার প্যাটার্ন — প্রতি সন্ধ্যায় ২ মিনিট।',
   'nav.faith': 'বিশ্বাস ও উক্তি',
   'nav.hospitals': 'কাছের হাসপাতাল',
   'nav.settings': 'সেটিংস',
@@ -650,8 +686,7 @@ const bn: Partial<Record<StringKey, string>> = {
     'গোপনীয়তা: ক্লাউড AI চ্যাট উত্তর তৈরির জন্য আপনার বার্তা বাইরের AI প্রোভাইডারের কাছে পাঠায় (Keyless AI বা OpenRouter)। পাঠানোর আগে এই ডিভাইস চেনা ব্যক্তিগত তথ্য সরিয়ে দেয়, যেমন ফোন নম্বর, ইমেইল, সঠিক ঠিকানা আর কোড — এটি সর্বোচ্চ চেষ্টা, নিশ্চয়তা নয়, তাই সংবেদনশীল তথ্য না দেওয়াই ভালো। Offline CBT Guide সম্পূর্ণ এই ডিভাইসেই থাকে, কিছুই পাঠায় না।',
   'chat.autoRouteSwitching':
     '{from} এখন ব্যস্ত আছে — তার বদলে {to} দিয়ে চেষ্টা করছি। আপনার বার্তা আবার পাঠাতে হবে না।',
-  'chat.autoRouteSwitched':
-    '{from} ব্যস্ত ছিল, তাই এই উত্তরটি {to} থেকে এসেছে।',
+  'chat.autoRouteSwitched': '{from} ব্যস্ত ছিল, তাই এই উত্তরটি {to} থেকে এসেছে।',
   'chat.autoRouteOffline':
     'ফ্রি মডেলগুলো এখন ব্যস্ত আছে, তাই এই উত্তরটি আপনার ডিভাইসের Offline CBT Guide থেকে এসেছে।',
   'auth.verifyTitle': 'আপনার ইমেইল যাচাই করুন',
@@ -671,7 +706,8 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.cardNotesTitle': 'নোট: অনুভূতি, চিন্তা, আচরণ',
   'dash.cardNotesBody': '30 সেকেন্ডের ছোট চেকবক্স ও প্রশ্ন, অথবা পুরো CBT রেকর্ড।',
   'dash.cardPracticeTitle': 'অনুশীলন ও সিঙ্ক করা অডিও',
-  'dash.cardPracticeBody': 'গাইডেড অডিও — অডিওর সঙ্গে মিলিয়ে লেখা ও ধাপে ধাপে বলা নির্দেশনা।',
+  'dash.cardPracticeBody':
+    'গাইডেড অডিও — অডিওর সঙ্গে মিলিয়ে লেখা ও ধাপে ধাপে বলা নির্দেশনা।',
   'dash.cardChatTitle': 'AI সঙ্গীর সঙ্গে কথা বলুন',
   'dash.cardChatBody': 'ফ্রি AI মডেল (API কী লাগে না) + অফলাইন CBT গাইড।',
   'dash.cardReachTitle': 'কারো সঙ্গে যোগাযোগ করুন',
@@ -693,18 +729,24 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.toolboxEdit': 'সম্পাদনা',
   'dash.toolboxDone': 'হয়েছে',
   'empty.notesTitle': 'এখনও কোনো নোট নেই',
-  'empty.notesBody': 'এখানে এখনও কিছু নেই — প্রস্তুত মনে হলে আপনার প্রথম নোটটি লিখুন। কয়েকটি ট্যাপই যথেষ্ট।',
+  'empty.notesBody':
+    'এখানে এখনও কিছু নেই — প্রস্তুত মনে হলে আপনার প্রথম নোটটি লিখুন। কয়েকটি ট্যাপই যথেষ্ট।',
   'empty.notesCta': 'প্রথম নোট লিখুন',
   'empty.episodesTitle': 'এখনও কোনো এপিসোড লেখা হয়নি',
-  'empty.episodesBody': 'এখানে এখনও কিছু নেই — প্রস্তুত মনে হলে একটি এপিসোড লিখে রাখুন। প্রতিটি রেকর্ড সময়ের সাথে ধরন বুঝতে সাহায্য করে।',
+  'empty.episodesBody':
+    'এখানে এখনও কিছু নেই — প্রস্তুত মনে হলে একটি এপিসোড লিখে রাখুন। প্রতিটি রেকর্ড সময়ের সাথে ধরন বুঝতে সাহায্য করে।',
   'empty.episodesCta': 'প্রথম এপিসোড লিখুন',
   'episodes.panicLogged': 'প্যানিক এপিসোড লেখা আছে',
-  'episodes.notCounted': '{n}টি “প্যানিক নয় / নিশ্চিত নই” হিসেবে চিহ্নিত — প্যানিক হিসেবে গণনা হয় না।',
+  'episodes.notCounted':
+    '{n}টি “প্যানিক নয় / নিশ্চিত নই” হিসেবে চিহ্নিত — প্যানিক হিসেবে গণনা হয় না।',
   'episodes.fromCheckin': 'দৈনিক চেক-ইন থেকে',
   'episodes.linkedCheckin': 'দৈনিক চেক-ইনের সঙ্গে যুক্ত',
-  'episodes.todaySummary': 'আজ: ট্র্যাকারে {panic}টি প্যানিক এপিসোড। দৈনিক চেক-ইনেও একই সংখ্যা দেখায় — দুই জায়গায় লিখলে দ্বিগুণ গণনা হয় না।',
-  'episodes.checkinAlready': 'আজকের চেক-ইনের প্যানিক ইতিমধ্যে এখানে লেখা আছে। আরেকটি এন্ট্রি লিখলে তা আলাদা এপিসোড হিসেবে যোগ হবে।',
-  'dash.toolboxEmpty': 'যে টুলগুলো সবচেয়ে বেশি ব্যবহার করেন সেগুলো পিন করুন, এক ট্যাপেই পাবেন।',
+  'episodes.todaySummary':
+    'আজ: ট্র্যাকারে {panic}টি প্যানিক এপিসোড। দৈনিক চেক-ইনেও একই সংখ্যা দেখায় — দুই জায়গায় লিখলে দ্বিগুণ গণনা হয় না।',
+  'episodes.checkinAlready':
+    'আজকের চেক-ইনের প্যানিক ইতিমধ্যে এখানে লেখা আছে। আরেকটি এন্ট্রি লিখলে তা আলাদা এপিসোড হিসেবে যোগ হবে।',
+  'dash.toolboxEmpty':
+    'যে টুলগুলো সবচেয়ে বেশি ব্যবহার করেন সেগুলো পিন করুন, এক ট্যাপেই পাবেন।',
   'dash.toolboxPin': 'পিন',
   'dash.toolboxUnpin': 'আনপিন',
   'dash.toolboxUp': 'উপরে সরান',
@@ -721,8 +763,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'dash.moodAnxious': 'উদ্বিগ্ন',
   'dash.moodTense': 'টেনশনে',
   'dash.moodLow': 'মন ভালো নেই',
-  'dash.moodNoted':
-    'লিখে রাখা হলো। এখন যা অনুভব করছেন, তা এখানে থাকতে পারে।',
+  'dash.moodNoted': 'লিখে রাখা হলো। এখন যা অনুভব করছেন, তা এখানে থাকতে পারে।',
   'dash.moodPrivate':
     'ব্যক্তিগত চেক-ইন, শুধু আপনার অ্যাকাউন্টে সংরক্ষিত। কিছুই শেয়ার করা হয় না।',
   'dash.progress': 'আপনার অগ্রগতি',
@@ -855,7 +896,7 @@ const bn: Partial<Record<StringKey, string>> = {
     'বেলুনে আপনার লেখার বদলে শুধু একটি মেঘ ভাসবে, আর লেখার সময়ও তা ঢাকা থাকবে।',
   'garden.tab': 'শব্দের বাগান',
   'garden.intro':
-  'একটি পাথরে ট্যাপ করে শুনুন। সব শব্দ একসঙ্গে মানিয়ে যায় — কোনো স্কোর নেই, ভুল করারও কিছু নেই।',
+    'একটি পাথরে ট্যাপ করে শুনুন। সব শব্দ একসঙ্গে মানিয়ে যায় — কোনো স্কোর নেই, ভুল করারও কিছু নেই।',
   'garden.stonesLabel': 'সুরের পাথর',
   'garden.keyboardHint': 'কীবোর্ড: পাথর বাজাতে 1–7 চাপুন।',
   'garden.stone': 'সুরের পাথর {n}',
@@ -869,28 +910,34 @@ const bn: Partial<Record<StringKey, string>> = {
   'garden.listening': 'মৃদু সুর বাজছে। যেকোনো সময় থামাতে পারেন।',
   'garden.listeningStopped': 'শোনা বন্ধ হয়েছে।',
   'garden.privacy':
-  'শব্দ বন্ধ/চালু আর শব্দের মাত্রার পছন্দ এই ডিভাইসে সংরক্ষিত থাকে, আর পাথর বাজানোর সংখ্যা আপনার অনুশীলনের ইতিহাসে থাকে। আর কিছু কোথাও পাঠানো হয় না।',
-  'reset.intro': 'প্যানিকের ঢেউয়ের জন্য একটি ছোট গাইডেড রিসেট। একবারে একটি ছোট ধাপ — যেটা সাহায্য করে না, সেটা বাদ দিন।',
+    'শব্দ বন্ধ/চালু আর শব্দের মাত্রার পছন্দ এই ডিভাইসে সংরক্ষিত থাকে, আর পাথর বাজানোর সংখ্যা আপনার অনুশীলনের ইতিহাসে থাকে। আর কিছু কোথাও পাঠানো হয় না।',
+  'reset.intro':
+    'প্যানিকের ঢেউয়ের জন্য একটি ছোট গাইডেড রিসেট। একবারে একটি ছোট ধাপ — যেটা সাহায্য করে না, সেটা বাদ দিন।',
   'reset.start': 'রিসেট শুরু করুন',
   'reset.privacy':
     'এটি আপনার স্ক্রিনেই থাকে। শেষ করলে শুধু একটি সংখ্যা আপনার অনুশীলনের ইতিহাসে থাকে — আর কিছু সংরক্ষিত বা পাঠানো হয় না।',
   'reset.stepOf': 'ধাপ {current} / {total}',
   'reset.shouldersTitle': 'কাঁধ নামিয়ে দিন',
-  'reset.shouldersBody': 'চোয়ালের টান ছেড়ে দিন। কাঁধ দুটো কান থেকে নিচে নামতে দিন। সাহায্য হলে হাত দুটো আলতো করে ঝাঁকিয়ে নিন।',
+  'reset.shouldersBody':
+    'চোয়ালের টান ছেড়ে দিন। কাঁধ দুটো কান থেকে নিচে নামতে দিন। সাহায্য হলে হাত দুটো আলতো করে ঝাঁকিয়ে নিন।',
   'reset.breathTitle': 'তিনটি ধীর শ্বাস',
-  'reset.breathBody': 'বৃত্তটি অনুসরণ করুন, অথবা শুধু সংখ্যাগুলো। জোর করার কিছু নেই — সহজ, জোর ছাড়া শ্বাস।',
+  'reset.breathBody':
+    'বৃত্তটি অনুসরণ করুন, অথবা শুধু সংখ্যাগুলো। জোর করার কিছু নেই — সহজ, জোর ছাড়া শ্বাস।',
   'reset.breatheIn': 'শ্বাস নিন…',
   'reset.breatheOut': 'শ্বাস ছাড়ুন…',
   'reset.breathCount': 'শ্বাস {current} / {total}',
   'reset.pause': 'থামান',
   'reset.resume': 'আবার শুরু করুন',
   'reset.coldTitle': 'ঠান্ডা কিছু',
-  'reset.coldBody': 'মুখে ঠান্ডা পানির ঝাপটা দিন, অথবা ঠান্ডা কিছু ধরুন — বোতল, চামচ, ভেজা কাপড়। ঠান্ডা শরীরকে শান্ত হতে সাহায্য করতে পারে।',
+  'reset.coldBody':
+    'মুখে ঠান্ডা পানির ঝাপটা দিন, অথবা ঠান্ডা কিছু ধরুন — বোতল, চামচ, ভেজা কাপড়। ঠান্ডা শরীরকে শান্ত হতে সাহায্য করতে পারে।',
   'reset.coldOptional': 'সম্পূর্ণ ঐচ্ছিক। এখন ঠান্ডা ভালো না লাগলে বাদ দিন।',
   'reset.feetTitle': 'পা মেঝেতে',
-  'reset.feetBody': 'দুই পা মেঝেতে সমান করে চাপ দিন। মাটি আপনাকে ধরে রেখেছে, অনুভব করুন। এবার চারপাশে তাকিয়ে দেখতে পাওয়া একটি রঙের নাম বলুন।',
+  'reset.feetBody':
+    'দুই পা মেঝেতে সমান করে চাপ দিন। মাটি আপনাকে ধরে রেখেছে, অনুভব করুন। এবার চারপাশে তাকিয়ে দেখতে পাওয়া একটি রঙের নাম বলুন।',
   'reset.doneTitle': 'আপনি পেরেছেন',
-  'reset.doneBody': 'আপনি এখানে, এই মুহূর্তে আছেন। এই ঢেউ সাধারণত সময়ের সঙ্গে কমে। বসে থাকুন, পারলে একটু পানি খান। উদ্বেগজনক শারীরিক লক্ষণ থাকলে বা অনিরাপদ বোধ করলে প্রথমে 999-এ কল করুন।',
+  'reset.doneBody':
+    'আপনি এখানে, এই মুহূর্তে আছেন। এই ঢেউ সাধারণত সময়ের সঙ্গে কমে। বসে থাকুন, পারলে একটু পানি খান। উদ্বেগজনক শারীরিক লক্ষণ থাকলে বা অনিরাপদ বোধ করলে প্রথমে 999-এ কল করুন।',
   'reset.next': 'পরেরটি',
   'reset.back': 'পেছনে',
   'reset.skip': 'এই ধাপ বাদ দিন',
@@ -937,7 +984,8 @@ const bn: Partial<Record<StringKey, string>> = {
   'panic.tapCircles':
     'একটি লক্ষ করলেই প্রতিটি বৃত্তে ট্যাপ করুন ({done}/{total})। তাড়া নেই।',
   'panic.wellDone': 'খুব ভালো।',
-  'panic.hereMoment': 'আপনি এখানে, এই মুহূর্তে আছেন। এই ঢেউ সাধারণত সময়ের সঙ্গে কমে।',
+  'panic.hereMoment':
+    'আপনি এখানে, এই মুহূর্তে আছেন। এই ঢেউ সাধারণত সময়ের সঙ্গে কমে।',
   'panic.doAgain': 'আবার করুন',
   'panic.back': 'পেছনে',
   'panic.next': 'পরেরটি',
@@ -996,6 +1044,31 @@ const bn: Partial<Record<StringKey, string>> = {
     'অনুশীলন, শেখা, বিশ্বাস ও অনুপ্রেরণা বিভাগের লাইভ নোটের জন্য মডারেটর ড্যাশবোর্ড। সদস্য ডিরেক্টরি ও কার্যকলাপ মডারেটররা দেখতে পারেন না।',
   'admin.gateExplain':
     'অ্যাডমিন মালিকের GitHub অ্যাকাউন্ট অথবা যাচাই করা মালিকের ইমেইল দিয়ে সাইন ইন করেন। মডারেটর অ্যাডমিনের নিয়োগ দেওয়া যাচাই করা ইমেইল দিয়ে সাইন ইন করে /admin খুলবেন।',
+  'admin.restrictedKicker': 'সীমিত · মালিকের কনসোল',
+  'admin.secretTitle': 'গোপন অ্যাডমিন প্রবেশ',
+  'admin.accessDenied': 'বর্তমান সেশনের প্রবেশাধিকার নেই',
+  'admin.verificationPending': 'আরও একটি নিরাপত্তা যাচাই বাকি',
+  'admin.verificationPendingBody':
+    'আপনার Firebase অ্যাকাউন্টের ইমেইল এখনো যাচাই করা নেই। অ্যাডমিন নিয়ন্ত্রণ খুলতে ইমেইল দিয়ে একবার যাচাই করুন (অথবা GitHub দিয়ে সাইন ইন করুন)।',
+  'admin.sendVerification': 'যাচাই লিংক পাঠান',
+  'admin.checkVerification': 'যাচাই দেখুন',
+  'admin.connecting': 'সংযোগ হচ্ছে…',
+  'admin.continueGithub': 'GitHub দিয়ে চালিয়ে যান',
+  'admin.githubRedirect':
+    'পরিবর্তে GitHub রিডাইরেক্ট ব্যবহার করুন (পপআপ বন্ধ থাকলে)',
+  'admin.firebaseEmail': 'Firebase অ্যাকাউন্টের ইমেইল',
+  'admin.firebasePassword': 'পাসওয়ার্ড',
+  'admin.firebaseSignIn': 'Firebase দিয়ে সাইন ইন',
+  'admin.signInFirebaseEmail': 'Firebase ইমেইল দিয়ে সাইন ইন',
+  'admin.signOut': 'বর্তমান অ্যাকাউন্ট থেকে সাইন আউট',
+  'admin.backToApp': 'Panic Support-এ ফিরুন',
+  'admin.searchUsers': 'সদস্য খুঁজুন',
+  'admin.sortUsers': 'সদস্য সাজান',
+  'admin.searchUsersPlaceholder': 'নাম, ইমেইল, প্রোভাইডার বা UID দিয়ে খুঁজুন…',
+  'admin.showingMembers': '{total} জন সদস্যের মধ্যে {shown} জন দেখানো হচ্ছে।',
+  'admin.noMatchingMembers': 'মিলছে এমন কোনো সদস্য নেই',
+  'admin.membersAppear':
+    'সদস্যরা সাইন ইন করে অ্যাপ খুললে তাদের অ্যাকাউন্ট এখানে স্বয়ংক্রিয়ভাবে দেখা যাবে।',
   'admin.unauthorizedExplain':
     'এই অ্যাকাউন্টটি এখনো অ্যাডমিন বা মডারেটর নয়। অ্যাডমিন আপনাকে মডারেটর হিসেবে নিয়োগ দিয়ে থাকলে ঠিক সেই যাচাই করা ইমেইল দিয়ে সাইন ইন করে আবার /admin খুলুন।',
   'admin.rulesBanner':
@@ -1016,13 +1089,11 @@ const bn: Partial<Record<StringKey, string>> = {
   'admin.appointHint':
     'তিনি যে ইমেইল দিয়ে সাইন ইন করবেন ঠিক সেই ইমেইলটি ব্যবহার করুন। এটি তার অ্যাকাউন্টে যাচাই করা ইমেইল হতে হবে।',
   'admin.invalidEmail': 'সঠিক ইমেইল ঠিকানা লিখুন।',
-  'admin.ownerEmailError':
-    'এটি মালিকের ইমেইল — মালিক ইতিমধ্যেই অ্যাডমিন।',
+  'admin.ownerEmailError': 'এটি মালিকের ইমেইল — মালিক ইতিমধ্যেই অ্যাডমিন।',
   'admin.alreadyModerator': '{email} ইতিমধ্যেই মডারেটর।',
   'admin.appointed':
     '{email} এখন মডারেটর। তিনি সেই যাচাই করা ইমেইল দিয়ে সাইন ইন করে /admin খুলতে পারবেন।',
-  'admin.appointFailed':
-    'এই মডারেটরকে নিয়োগ দেওয়া যায়নি। আবার চেষ্টা করুন।',
+  'admin.appointFailed': 'এই মডারেটরকে নিয়োগ দেওয়া যায়নি। আবার চেষ্টা করুন।',
   'admin.noModerators': 'এখনো কোনো মডারেটর নেই',
   'admin.noModeratorsBody':
     'উপরে ইমেইল দিয়ে যোগ করুন, অথবা ব্যবহারকারী ট্যাব থেকে একজন সদস্যকে নিয়োগ দিন।',
@@ -1033,13 +1104,11 @@ const bn: Partial<Record<StringKey, string>> = {
   'admin.confirmRemove': 'অপসারণ নিশ্চিত করুন',
   'admin.cancel': 'বাতিল',
   'admin.removed': '{email} আর মডারেটর নন।',
-  'admin.removeFailed':
-    'এই মডারেটরকে অপসারণ করা যায়নি। আবার চেষ্টা করুন।',
+  'admin.removeFailed': 'এই মডারেটরকে অপসারণ করা যায়নি। আবার চেষ্টা করুন।',
   'admin.moderatorsLoadFailed': 'মডারেটর তালিকা লোড করা যায়নি।',
   'admin.appointFromDirectory': 'মডারেটর হিসেবে নিয়োগ দিন',
   'admin.moderatorBadge': 'মডারেটর',
-  'admin.directoryReadOnly':
-    'সদস্য ডিরেক্টরি শুধু মালিক অ্যাডমিন দেখতে পারেন।',
+  'admin.directoryReadOnly': 'সদস্য ডিরেক্টরি শুধু মালিক অ্যাডমিন দেখতে পারেন।',
   'admin.sortRecent': 'সাজান: নতুন সদস্য আগে',
   'admin.sortName': 'সাজান: নাম (A–Z)',
   'admin.sortActivity': 'সাজান: সবচেয়ে বেশি কার্যকলাপ',
@@ -1066,8 +1135,7 @@ const bn: Partial<Record<StringKey, string>> = {
   'admin.contentDraft': 'খসড়া / লুকানো',
   'admin.contentShowing': '{total}টি নোটের মধ্যে {shown}টি দেখানো হচ্ছে।',
   'admin.noContentMatch': 'এই ছাঁকনির সঙ্গে কোনো নোট মেলেনি',
-  'admin.noContentMatchBody':
-    'অন্য বিভাগ, অবস্থা বা খোঁজার শব্দ চেষ্টা করুন।',
+  'admin.noContentMatchBody': 'অন্য বিভাগ, অবস্থা বা খোঁজার শব্দ চেষ্টা করুন।',
 };
 
 const STRINGS: Record<Language, Partial<Record<StringKey, string>>> = {

@@ -44,7 +44,11 @@ import {
   syncOwnDirectorySummary,
   type DirectoryReviewDraft,
 } from '../lib/adminSync';
-import { AUDIT_FIELD_LABELS, computeContentDiff, toSiteContentSnapshot } from '../lib/adminAudit';
+import {
+  AUDIT_FIELD_LABELS,
+  computeContentDiff,
+  toSiteContentSnapshot,
+} from '../lib/adminAudit';
 import { AdminAuditTab } from './AdminAuditTab';
 import { AdminDirectoryReviewTab } from './AdminDirectoryReviewTab';
 import { ModerationQueueTab } from './ModerationQueueTab';
@@ -168,15 +172,21 @@ export default function AdminConsole({
   const [moderatorBusy, setModeratorBusy] = useState(false);
   const [moderatorMsg, setModeratorMsg] = useState('');
   const [moderatorError, setModeratorError] = useState('');
-  const [confirmRemoveEmail, setConfirmRemoveEmail] = useState<string | null>(null);
+  const [confirmRemoveEmail, setConfirmRemoveEmail] = useState<string | null>(
+    null,
+  );
 
   // Content filter + editor
-  const [sectionFilter, setSectionFilter] = useState<SiteContentSection | 'all'>('all');
+  const [sectionFilter, setSectionFilter] = useState<
+    SiteContentSection | 'all'
+  >('all');
   const [contentStatusFilter, setContentStatusFilter] =
     useState<ContentStatusFilter>('all');
   const [contentSearch, setContentSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingCreatedAt, setEditingCreatedAt] = useState<number | undefined>(undefined);
+  const [editingCreatedAt, setEditingCreatedAt] = useState<number | undefined>(
+    undefined,
+  );
   const [section, setSection] = useState<SiteContentSection>('practice');
   const [title, setTitle] = useState('');
   const [titleBn, setTitleBn] = useState('');
@@ -193,16 +203,26 @@ export default function AdminConsole({
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saveStatus, setSaveStatus] = useState('');
-  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
-  const [editingUpdatedAt, setEditingUpdatedAt] = useState<number | undefined>(undefined);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(
+    null,
+  );
+  const [editingUpdatedAt, setEditingUpdatedAt] = useState<number | undefined>(
+    undefined,
+  );
 
   // Version history, audit log, and directory review state (#382 / #383)
   const [auditEntries, setAuditEntries] = useState<AdminAuditEntry[]>([]);
   const [historyForId, setHistoryForId] = useState<string | null>(null);
-  const [versionsById, setVersionsById] = useState<Record<string, SiteContentVersion[]>>({});
+  const [versionsById, setVersionsById] = useState<
+    Record<string, SiteContentVersion[]>
+  >({});
   const [historyBusyId, setHistoryBusyId] = useState<string | null>(null);
-  const [confirmRollbackKey, setConfirmRollbackKey] = useState<string | null>(null);
-  const [directoryReviews, setDirectoryReviews] = useState<DirectoryReviewEntry[]>([]);
+  const [confirmRollbackKey, setConfirmRollbackKey] = useState<string | null>(
+    null,
+  );
+  const [directoryReviews, setDirectoryReviews] = useState<
+    DirectoryReviewEntry[]
+  >([]);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [reviewStatus, setReviewStatus] = useState('');
@@ -214,7 +234,9 @@ export default function AdminConsole({
   // role comes only from resolveAdminRole above.
   const [moderationAdapter, setModerationAdapter] =
     useState<ModerationAdapter | null>(injectedAdapter ?? null);
-  const [queueSnapshot, setQueueSnapshot] = useState<QueueSnapshot | null>(null);
+  const [queueSnapshot, setQueueSnapshot] = useState<QueueSnapshot | null>(
+    null,
+  );
   const [communitySettings, setCommunitySettings] =
     useState<CommunitySettings | null>(null);
   const [communityLoadError, setCommunityLoadError] = useState('');
@@ -235,7 +257,9 @@ export default function AdminConsole({
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setCommunityLoadError(err instanceof Error ? err.message : String(err));
+          setCommunityLoadError(
+            err instanceof Error ? err.message : String(err),
+          );
         }
       });
     return () => {
@@ -346,7 +370,14 @@ export default function AdminConsole({
         }
       }
     }
-  }, [authorized, user, effectiveRole, mayManageModerators, mayViewDirectory, refreshModerators]);
+  }, [
+    authorized,
+    user,
+    effectiveRole,
+    mayManageModerators,
+    mayViewDirectory,
+    refreshModerators,
+  ]);
 
   useEffect(() => {
     void fetchAdminData();
@@ -372,7 +403,9 @@ export default function AdminConsole({
     try {
       await signInWithGithubRedirect();
     } catch (err) {
-      setAuthMsg(err instanceof Error ? err.message : 'GitHub redirect sign-in failed.');
+      setAuthMsg(
+        err instanceof Error ? err.message : 'GitHub redirect sign-in failed.',
+      );
       setAuthBusy(false);
     }
   };
@@ -406,7 +439,11 @@ export default function AdminConsole({
         'Verification link sent to your inbox. Open the link, then tap Check verification.',
       );
     } catch (err) {
-      setAuthMsg(err instanceof Error ? err.message : 'Could not send verification email.');
+      setAuthMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not send verification email.',
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -419,7 +456,9 @@ export default function AdminConsole({
     try {
       await reloadUser();
     } catch (err) {
-      setAuthMsg(err instanceof Error ? err.message : 'Could not refresh status.');
+      setAuthMsg(
+        err instanceof Error ? err.message : 'Could not refresh status.',
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -500,10 +539,14 @@ export default function AdminConsole({
           : [saved, ...prev];
         return next.sort((a, b) => b.updatedAt - a.updatedAt);
       });
-      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      void listAuditLog(effectiveRole, user.uid)
+        .then(setAuditEntries)
+        .catch(() => {});
       if (historyForId === saved.id) {
         void listSiteContentVersions(saved.id)
-          .then((list) => setVersionsById((prev) => ({ ...prev, [saved.id]: list })))
+          .then((list) =>
+            setVersionsById((prev) => ({ ...prev, [saved.id]: list })),
+          )
           .catch(() => {});
       }
       setSaveStatus(editingId ? 'Note updated live.' : 'Note added live.');
@@ -519,7 +562,9 @@ export default function AdminConsole({
         );
       } else {
         setSaveError(
-          err instanceof Error ? err.message : 'Could not save this note right now.',
+          err instanceof Error
+            ? err.message
+            : 'Could not save this note right now.',
         );
       }
     } finally {
@@ -543,7 +588,9 @@ export default function AdminConsole({
       setContent((prev) =>
         prev.map((entry) => (entry.id === updated.id ? updated : entry)),
       );
-      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      void listAuditLog(effectiveRole, user.uid)
+        .then(setAuditEntries)
+        .catch(() => {});
     } catch (err) {
       setSaveError(
         err instanceof Error && err.message === 'conflict'
@@ -578,7 +625,9 @@ export default function AdminConsole({
       if (historyForId === id) setHistoryForId(null);
       setConfirmDeleteNoteId(null);
       if (user) {
-        void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+        void listAuditLog(effectiveRole, user.uid)
+          .then(setAuditEntries)
+          .catch(() => {});
       }
       setSaveStatus('Note deleted.');
       window.setTimeout(() => setSaveStatus(''), 3000);
@@ -731,19 +780,33 @@ export default function AdminConsole({
       setDirectoryReviews((prev) =>
         prev.map((r) => (r.id === resolved.id ? resolved : r)),
       );
-      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      void listAuditLog(effectiveRole, user.uid)
+        .then(setAuditEntries)
+        .catch(() => {});
       setReviewStatus(
         decision === 'approved'
-          ? tr('Approved and provenance updated.', 'অনুমোদিত ও উৎস তথ্য হালনাগাদ হয়েছে।')
-          : tr('Rejected; verified entry kept unchanged.', 'প্রত্যাখ্যাত; যাচাইকৃত তথ্য অপরিবর্তিত আছে।'),
+          ? tr(
+              'Approved and provenance updated.',
+              'অনুমোদিত ও উৎস তথ্য হালনাগাদ হয়েছে।',
+            )
+          : tr(
+              'Rejected; verified entry kept unchanged.',
+              'প্রত্যাখ্যাত; যাচাইকৃত তথ্য অপরিবর্তিত আছে।',
+            ),
       );
     } catch (err) {
       setReviewError(
         err instanceof Error && err.message === 'conflict'
-          ? tr('This review was already resolved.', 'এই যাচাইটি ইতিমধ্যে নিষ্পত্তি হয়েছে।')
+          ? tr(
+              'This review was already resolved.',
+              'এই যাচাইটি ইতিমধ্যে নিষ্পত্তি হয়েছে।',
+            )
           : err instanceof Error
             ? err.message
-            : tr('Could not save review decision.', 'যাচাইয়ের সিদ্ধান্ত সংরক্ষণ করা যায়নি।'),
+            : tr(
+                'Could not save review decision.',
+                'যাচাইয়ের সিদ্ধান্ত সংরক্ষণ করা যায়নি।',
+              ),
       );
     } finally {
       setReviewBusy(false);
@@ -757,7 +820,9 @@ export default function AdminConsole({
       setConfirmDeleteUid(null);
     } catch (err) {
       setLoadError(
-        err instanceof Error ? err.message : 'Could not remove user summary entry.',
+        err instanceof Error
+          ? err.message
+          : 'Could not remove user summary entry.',
       );
     }
   };
@@ -831,7 +896,9 @@ export default function AdminConsole({
           ? prev
           : [entry, ...prev],
       );
-      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      void listAuditLog(effectiveRole, user.uid)
+        .then(setAuditEntries)
+        .catch(() => {});
       setNewModeratorEmail('');
       setModeratorMsg(t('admin.appointed', { email }));
     } catch (err) {
@@ -867,7 +934,9 @@ export default function AdminConsole({
           ? prev
           : [appointed, ...prev],
       );
-      void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+      void listAuditLog(effectiveRole, user.uid)
+        .then(setAuditEntries)
+        .catch(() => {});
       setDirectoryMsg(t('admin.appointed', { email }));
     } catch (err) {
       setDirectoryError(plainAppointError(err, email));
@@ -882,13 +951,17 @@ export default function AdminConsole({
     try {
       await removeModerator(
         email,
-        user ? { uid: user.uid, role: 'admin', email: user.email ?? '' } : undefined,
+        user
+          ? { uid: user.uid, role: 'admin', email: user.email ?? '' }
+          : undefined,
       );
       setModerators((prev) =>
         prev.filter((m) => normalizeEmail(m.email) !== normalizeEmail(email)),
       );
       if (user) {
-        void listAuditLog(effectiveRole, user.uid).then(setAuditEntries).catch(() => {});
+        void listAuditLog(effectiveRole, user.uid)
+          .then(setAuditEntries)
+          .catch(() => {});
       }
       setConfirmRemoveEmail(null);
       setModeratorMsg(t('admin.removed', { email: normalizeEmail(email) }));
@@ -927,7 +1000,8 @@ export default function AdminConsole({
   const visibleContent = useMemo(() => {
     const q = contentSearch.trim().toLowerCase();
     return content.filter((item) => {
-      if (sectionFilter !== 'all' && item.section !== sectionFilter) return false;
+      if (sectionFilter !== 'all' && item.section !== sectionFilter)
+        return false;
       if (contentStatusFilter === 'published' && !item.published) return false;
       if (contentStatusFilter === 'draft' && item.published) return false;
       if (
@@ -978,10 +1052,10 @@ export default function AdminConsole({
         <div className="w-full max-w-md">
           <Card>
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-glow-300">
-              Restricted · Owner Console
+              {t('admin.restrictedKicker')}
             </p>
             <h1 className="mb-2 font-display text-2xl text-mist-50">
-              Secret Admin Access
+              {t('admin.secretTitle')}
             </h1>
             <p className="mb-5 text-sm leading-relaxed text-mist-500">
               {t('admin.gateExplain')}
@@ -990,14 +1064,17 @@ export default function AdminConsole({
             {rulesBannerEl}
 
             {roleCheckFailed && (
-              <p role="alert" className="mb-4 text-xs leading-relaxed text-rosesoft-300">
+              <p
+                role="alert"
+                className="mb-4 text-xs leading-relaxed text-rosesoft-300"
+              >
                 {t('admin.roleCheckFailed')}
               </p>
             )}
 
             {user && !needsVerification && (
               <div className="mb-4 rounded-2xl border border-rosesoft-300/30 bg-night-950/60 p-3 text-xs leading-relaxed text-rosesoft-300">
-                <p className="font-semibold">Access denied for current session</p>
+                <p className="font-semibold">{t('admin.accessDenied')}</p>
                 <p className="mt-1 text-mist-300">
                   {t('admin.unauthorizedExplain')}
                 </p>
@@ -1007,11 +1084,10 @@ export default function AdminConsole({
             {needsVerification && (
               <div className="mb-4 rounded-2xl border border-glow-400/30 bg-night-950/60 p-3 text-xs leading-relaxed text-mist-100">
                 <p className="font-semibold text-glow-300">
-                  One quick security check remaining
+                  {t('admin.verificationPending')}
                 </p>
                 <p className="mt-1 text-mist-300">
-                  Your Firebase account email is not marked verified yet. Verify it
-                  once via email (or sign in with GitHub) to unlock admin controls.
+                  {t('admin.verificationPendingBody')}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -1020,7 +1096,7 @@ export default function AdminConsole({
                     onClick={() => void handleSendVerification()}
                     className="min-h-11 rounded-xl border border-glow-400/40 bg-glow-500/15 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
                   >
-                    Send verification link
+                    {t('admin.sendVerification')}
                   </button>
                   <button
                     type="button"
@@ -1028,19 +1104,25 @@ export default function AdminConsole({
                     onClick={() => void handleRecheckVerification()}
                     className="min-h-11 rounded-xl border border-night-700 px-3 text-xs text-mist-100 hover:bg-night-850"
                   >
-                    Check verification
+                    {t('admin.checkVerification')}
                   </button>
                 </div>
               </div>
             )}
 
             {(authMsg || authError) && (
-              <p role="alert" className="mb-4 text-xs leading-relaxed text-rosesoft-300">
+              <p
+                role="alert"
+                className="mb-4 text-xs leading-relaxed text-rosesoft-300"
+              >
                 {authMsg || authError}
               </p>
             )}
             {authSuccess && (
-              <p role="status" className="mb-4 text-xs leading-relaxed text-glow-300">
+              <p
+                role="status"
+                className="mb-4 text-xs leading-relaxed text-glow-300"
+              >
                 {authSuccess}
               </p>
             )}
@@ -1050,7 +1132,7 @@ export default function AdminConsole({
                 onClick={() => void handleGithubAuth()}
                 disabled={authBusy}
               >
-                {authBusy ? 'Connecting…' : 'Continue with GitHub'}
+                {authBusy ? t('admin.connecting') : t('admin.continueGithub')}
               </PrimaryButton>
               <button
                 type="button"
@@ -1058,7 +1140,7 @@ export default function AdminConsole({
                 onClick={() => void handleGithubRedirect()}
                 className="block min-h-11 w-full text-center text-xs text-mist-400 underline hover:text-mist-100"
               >
-                Use GitHub redirect instead (if popup is blocked)
+                {t('admin.githubRedirect')}
               </button>
 
               {showFirebaseLogin ? (
@@ -1070,39 +1152,39 @@ export default function AdminConsole({
                     type="email"
                     value={fbEmail}
                     onChange={(e) => setFbEmail(e.target.value)}
-                    placeholder="Firebase account email"
-                    aria-label="Firebase admin email"
+                    placeholder={t('admin.firebaseEmail')}
+                    aria-label={t('admin.firebaseEmail')}
                     autoComplete="email"
                   />
                   <input
                     type="password"
                     value={fbPassword}
                     onChange={(e) => setFbPassword(e.target.value)}
-                    placeholder="Password"
-                    aria-label="Firebase admin password"
+                    placeholder={t('admin.firebasePassword')}
+                    aria-label={t('admin.firebasePassword')}
                     autoComplete="current-password"
                   />
                   <div className="flex gap-2">
                     <GhostButton onClick={() => setShowFirebaseLogin(false)}>
-                      Cancel
+                      {t('admin.cancel')}
                     </GhostButton>
                     <PrimaryButton type="submit" disabled={authBusy}>
-                      Sign in with Firebase
+                      {t('admin.firebaseSignIn')}
                     </PrimaryButton>
                   </div>
                 </form>
               ) : (
                 <GhostButton onClick={() => setShowFirebaseLogin(true)}>
-                  Sign in with Firebase email
+                  {t('admin.signInFirebaseEmail')}
                 </GhostButton>
               )}
 
               {user && (
                 <GhostButton onClick={() => void logOut()}>
-                  Sign out current account
+                  {t('admin.signOut')}
                 </GhostButton>
               )}
-              <GhostButton onClick={onExit}>Back to Panic Support</GhostButton>
+              <GhostButton onClick={onExit}>{t('admin.backToApp')}</GhostButton>
             </div>
           </Card>
         </div>
@@ -1145,7 +1227,9 @@ export default function AdminConsole({
 
   /* ---------- Verified Admin / Moderator Dashboard ---------- */
   const roleLabel =
-    effectiveRole === 'moderator' ? t('admin.roleModerator') : t('admin.roleAdmin');
+    effectiveRole === 'moderator'
+      ? t('admin.roleModerator')
+      : t('admin.roleAdmin');
   return (
     <Screen>
       <PageHeader
@@ -1173,12 +1257,21 @@ export default function AdminConsole({
       {rulesBannerEl}
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin sections">
+        <div
+          className="flex flex-wrap gap-2"
+          role="tablist"
+          aria-label="Admin sections"
+        >
           {(
             [
               { id: 'overview', label: 'Overview' },
               ...(mayViewDirectory
-                ? [{ id: 'users' as const, label: `Users (${overview.totalUsers})` }]
+                ? [
+                    {
+                      id: 'users' as const,
+                      label: `Users (${overview.totalUsers})`,
+                    },
+                  ]
                 : []),
               { id: 'content', label: `Notes & updates (${content.length})` },
               ...(canModerateCommunity(effectiveRole)
@@ -1279,8 +1372,12 @@ export default function AdminConsole({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {statTiles.map((tile) => (
               <Card key={tile.label}>
-                <p className="text-xs font-medium text-mist-500">{tile.label}</p>
-                <p className="mt-1 font-display text-3xl text-mist-50">{tile.value}</p>
+                <p className="text-xs font-medium text-mist-500">
+                  {tile.label}
+                </p>
+                <p className="mt-1 font-display text-3xl text-mist-50">
+                  {tile.value}
+                </p>
                 <p className="mt-1 text-xs text-glow-300">{tile.sub}</p>
               </Card>
             ))}
@@ -1329,7 +1426,9 @@ export default function AdminConsole({
                     className="flex items-center justify-between rounded-2xl border border-night-700/70 bg-night-950/45 px-3.5 py-2.5"
                   >
                     <div>
-                      <p className="text-sm font-medium text-mist-100">{s.label}</p>
+                      <p className="text-sm font-medium text-mist-100">
+                        {s.label}
+                      </p>
                       <p className="text-xs text-mist-500">{s.hint}</p>
                     </div>
                     <span className="rounded-full border border-glow-400/30 bg-glow-500/15 px-3 py-1 text-xs font-semibold text-glow-300">
@@ -1339,9 +1438,9 @@ export default function AdminConsole({
                 ))}
               </div>
               <p className="mt-4 text-xs leading-relaxed text-mist-500">
-                Privacy note: Members&apos; private thought journals, chat transcripts,
-                personal safety plans, and trusted contacts stay strictly owner-only
-                in Firestore and are never readable here.
+                Privacy note: Members&apos; private thought journals, chat
+                transcripts, personal safety plans, and trusted contacts stay
+                strictly owner-only in Firestore and are never readable here.
               </p>
             </Card>
           </div>
@@ -1354,12 +1453,12 @@ export default function AdminConsole({
           <Card>
             <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
               <label className="relative block">
-                <span className="sr-only">Search users</span>
+                <span className="sr-only">{t('admin.searchUsers')}</span>
                 <input
                   type="search"
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search by name, email, provider, or UID…"
+                  placeholder={t('admin.searchUsersPlaceholder')}
                   className="pl-10"
                 />
                 <IconSearch className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-mist-500" />
@@ -1367,7 +1466,7 @@ export default function AdminConsole({
               <select
                 value={userSort}
                 onChange={(e) => setUserSort(e.target.value as UserSort)}
-                aria-label="Sort users"
+                aria-label={t('admin.sortUsers')}
                 className="min-h-11"
               >
                 <option value="recent">{t('admin.sortRecent')}</option>
@@ -1375,8 +1474,10 @@ export default function AdminConsole({
               </select>
             </div>
             <p className="mt-2.5 text-xs text-mist-500">
-              Members appear automatically once they open the app after this update. Showing{' '}
-              {visibleUsers.length} of {users.length} member(s).
+              {t('admin.showingMembers', {
+                shown: visibleUsers.length,
+                total: users.length,
+              })}
             </p>
             {!mayDeleteUserSummary && (
               <p className="mt-1.5 text-xs text-mist-400">
@@ -1399,8 +1500,8 @@ export default function AdminConsole({
             <Card>
               <EmptyState
                 icon={<IconCheck className="h-5 w-5" />}
-                title="No matching members yet"
-                body="Signed-in accounts appear here automatically when members sign in and open the app."
+                title={t('admin.noMatchingMembers')}
+                body={t('admin.membersAppear')}
               />
             </Card>
           ) : (
@@ -1410,124 +1511,146 @@ export default function AdminConsole({
                 const expanded = expandedUid === entry.uid;
                 const detailId = `admin-user-detail-${entry.uid}`;
                 return (
-                <Card key={entry.uid}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="truncate font-semibold text-mist-50">
-                          {entry.displayName}
-                        </h3>
-                        <span className="rounded-full border border-night-700 px-2 py-0.5 text-xs text-mist-400">
-                          {entry.provider}
-                        </span>
-                        {isMod && (
-                          <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-xs font-semibold text-glow-300">
-                            {t('admin.moderatorBadge')}
+                  <Card key={entry.uid}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="truncate font-semibold text-mist-50">
+                            {entry.displayName}
+                          </h3>
+                          <span className="rounded-full border border-night-700 px-2 py-0.5 text-xs text-mist-400">
+                            {entry.provider}
                           </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 truncate text-xs text-glow-300">
-                        {entry.email || 'No email'}
-                      </p>
-                      <p className="mt-1 text-xs text-mist-500">
-                        Joined {entry.createdAt ? fmtDate(entry.createdAt) : 'Unknown'}
-                      </p>
-                    </div>
-                    {mayDeleteUserSummary &&
-                      (confirmDeleteUid === entry.uid ? (
-                        <div
-                          role="group"
-                          aria-label={`Remove entry for ${entry.displayName}?`}
-                          className="flex shrink-0 flex-wrap items-center gap-1.5"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => void removeUserEntry(entry.uid)}
-                            className="min-h-11 rounded-lg bg-rosesoft-300/20 px-3 text-xs font-semibold text-rosesoft-300"
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteUid(null)}
-                            className="min-h-11 rounded-lg px-3 text-xs text-mist-400"
-                          >
-                            {t('admin.cancel')}
-                          </button>
+                          {isMod && (
+                            <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-xs font-semibold text-glow-300">
+                              {t('admin.moderatorBadge')}
+                            </span>
+                          )}
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteUid(entry.uid)}
-                          className="min-h-11 shrink-0 px-2 text-xs text-mist-500 hover:text-rosesoft-300"
-                        >
-                          Remove entry
-                        </button>
-                      ))}
-                  </div>
+                        <p className="mt-0.5 truncate text-xs text-glow-300">
+                          {entry.email || 'No email'}
+                        </p>
+                        <p className="mt-1 text-xs text-mist-500">
+                          Joined{' '}
+                          {entry.createdAt
+                            ? fmtDate(entry.createdAt)
+                            : 'Unknown'}
+                        </p>
+                      </div>
+                      {mayDeleteUserSummary &&
+                        (confirmDeleteUid === entry.uid ? (
+                          <div
+                            role="group"
+                            aria-label={`Remove entry for ${entry.displayName}?`}
+                            className="flex shrink-0 flex-wrap items-center gap-1.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void removeUserEntry(entry.uid)}
+                              className="min-h-11 rounded-lg bg-rosesoft-300/20 px-3 text-xs font-semibold text-rosesoft-300"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteUid(null)}
+                              className="min-h-11 rounded-lg px-3 text-xs text-mist-400"
+                            >
+                              {t('admin.cancel')}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteUid(entry.uid)}
+                            className="min-h-11 shrink-0 px-2 text-xs text-mist-500 hover:text-rosesoft-300"
+                          >
+                            Remove entry
+                          </button>
+                        ))}
+                    </div>
 
-
-                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-night-700/70 pt-2.5">
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      aria-controls={detailId}
-                      onClick={() => setExpandedUid(expanded ? null : entry.uid)}
-                      className="min-h-11 rounded-lg px-3 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
-                    >
-                      {expanded ? t('admin.hideDetails') : t('admin.showDetails')}
-                    </button>
-                    {mayManageModerators && entry.email && !isMod && (
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-night-700/70 pt-2.5">
                       <button
                         type="button"
-                        disabled={appointingUid === entry.uid}
-                        onClick={() => void handleAppointFromDirectory(entry)}
-                        className="min-h-11 rounded-lg border border-glow-400/35 bg-glow-500/10 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/20 disabled:opacity-60"
+                        aria-expanded={expanded}
+                        aria-controls={detailId}
+                        onClick={() =>
+                          setExpandedUid(expanded ? null : entry.uid)
+                        }
+                        className="min-h-11 rounded-lg px-3 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
                       >
-                        {appointingUid === entry.uid
-                          ? t('admin.appointing')
-                          : t('admin.appointFromDirectory')}
+                        {expanded
+                          ? t('admin.hideDetails')
+                          : t('admin.showDetails')}
                       </button>
-                    )}
-                  </div>
+                      {mayManageModerators && entry.email && !isMod && (
+                        <button
+                          type="button"
+                          disabled={appointingUid === entry.uid}
+                          onClick={() => void handleAppointFromDirectory(entry)}
+                          className="min-h-11 rounded-lg border border-glow-400/35 bg-glow-500/10 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/20 disabled:opacity-60"
+                        >
+                          {appointingUid === entry.uid
+                            ? t('admin.appointing')
+                            : t('admin.appointFromDirectory')}
+                        </button>
+                      )}
+                    </div>
 
-                  {expanded && (
-                    <div id={detailId} className="mt-3 space-y-3">
-                      <dl className="grid gap-2 text-xs sm:grid-cols-2">
-                        <div>
-                          <dt className="text-mist-500">{t('admin.detailEmail')}</dt>
-                          <dd className="mt-0.5 break-all text-mist-100">
-                            {entry.email || 'No email'}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-mist-500">{t('admin.detailProvider')}</dt>
-                          <dd className="mt-0.5 text-mist-100">{entry.provider}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-mist-500">{t('admin.detailJoined')}</dt>
-                          <dd className="mt-0.5 text-mist-100">
-                            {entry.createdAt ? fmtDate(entry.createdAt) : t('admin.unknown')}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-mist-500">{t('admin.detailUid')}</dt>
-                          <dd className="mt-0.5 break-all text-mist-100">{entry.uid}</dd>
-                        </div>
-                        {isMod && (
+                    {expanded && (
+                      <div id={detailId} className="mt-3 space-y-3">
+                        <dl className="grid gap-2 text-xs sm:grid-cols-2">
                           <div>
-                            <dt className="text-mist-500">{t('admin.moderatorsTitle')}</dt>
-                            <dd className="mt-0.5">
-                              <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-xs font-semibold text-glow-300">
-                                {t('admin.moderatorBadge')}
-                              </span>
+                            <dt className="text-mist-500">
+                              {t('admin.detailEmail')}
+                            </dt>
+                            <dd className="mt-0.5 break-all text-mist-100">
+                              {entry.email || 'No email'}
                             </dd>
                           </div>
-                        )}
-                      </dl>
-                    </div>
-                  )}
-                </Card>
+                          <div>
+                            <dt className="text-mist-500">
+                              {t('admin.detailProvider')}
+                            </dt>
+                            <dd className="mt-0.5 text-mist-100">
+                              {entry.provider}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-mist-500">
+                              {t('admin.detailJoined')}
+                            </dt>
+                            <dd className="mt-0.5 text-mist-100">
+                              {entry.createdAt
+                                ? fmtDate(entry.createdAt)
+                                : t('admin.unknown')}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-mist-500">
+                              {t('admin.detailUid')}
+                            </dt>
+                            <dd className="mt-0.5 break-all text-mist-100">
+                              {entry.uid}
+                            </dd>
+                          </div>
+                          {isMod && (
+                            <div>
+                              <dt className="text-mist-500">
+                                {t('admin.moderatorsTitle')}
+                              </dt>
+                              <dd className="mt-0.5">
+                                <span className="rounded-full border border-glow-400/40 bg-glow-500/15 px-2 py-0.5 text-xs font-semibold text-glow-300">
+                                  {t('admin.moderatorBadge')}
+                                </span>
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+                      </div>
+                    )}
+                  </Card>
                 );
               })}
             </div>
@@ -1618,12 +1741,12 @@ export default function AdminConsole({
               </Field>
 
               <p className="text-xs leading-relaxed text-mist-500">
-                Motivational notes are shown to everyone, including secular
-                and no-choice users — keep them non-religious unless you set
-                a faith path below. Please add the Bangla version too; BN
-                users otherwise see English with a “not yet translated”
-                note. Saving Bangla text or a faith path needs the updated
-                firestore.rules published.
+                Motivational notes are shown to everyone, including secular and
+                no-choice users — keep them non-religious unless you set a faith
+                path below. Please add the Bangla version too; BN users
+                otherwise see English with a “not yet translated” note. Saving
+                Bangla text or a faith path needs the updated firestore.rules
+                published.
               </p>
 
               <Field label="Faith path (optional)">
@@ -1699,9 +1822,7 @@ export default function AdminConsole({
                       : 'Publish note'}
                 </PrimaryButton>
                 {editingId && (
-                  <GhostButton onClick={resetEditor}>
-                    Cancel edit
-                  </GhostButton>
+                  <GhostButton onClick={resetEditor}>Cancel edit</GhostButton>
                 )}
               </div>
             </form>
@@ -1712,7 +1833,9 @@ export default function AdminConsole({
             <Card>
               <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
                 <label className="relative block">
-                  <span className="sr-only">{t('admin.contentSearchLabel')}</span>
+                  <span className="sr-only">
+                    {t('admin.contentSearchLabel')}
+                  </span>
                   <input
                     type="search"
                     value={contentSearch}
@@ -1726,13 +1849,17 @@ export default function AdminConsole({
                 <select
                   value={contentStatusFilter}
                   onChange={(e) =>
-                    setContentStatusFilter(e.target.value as ContentStatusFilter)
+                    setContentStatusFilter(
+                      e.target.value as ContentStatusFilter,
+                    )
                   }
                   aria-label={t('admin.contentStatusLabel')}
                   className="min-h-11"
                 >
                   <option value="all">{t('admin.contentAll')}</option>
-                  <option value="published">{t('admin.contentPublished')}</option>
+                  <option value="published">
+                    {t('admin.contentPublished')}
+                  </option>
                   <option value="draft">{t('admin.contentDraft')}</option>
                 </select>
               </div>
@@ -1832,67 +1959,68 @@ export default function AdminConsole({
                             className="font-medium text-glow-300 underline"
                           >
                             Source ↗
-                           <NewTabHint /></a>
+                            <NewTabHint />
+                          </a>
                         )}
                       </div>
                     )}
 
                     {mayEditSiteContent && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-night-700/70 pt-2.5">
-                      <button
-                        type="button"
-                        onClick={() => startEditNote(item)}
-                        className="min-h-11 rounded-lg px-3 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void togglePublishNote(item)}
-                        className="min-h-11 rounded-lg px-3 text-xs text-mist-300 hover:bg-night-850"
-                      >
-                        {item.published ? 'Hide from users' : 'Publish'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void toggleNoteHistory(item)}
-                        className="min-h-11 rounded-lg px-3 text-xs text-mist-300 hover:bg-night-850"
-                      >
-                        {historyForId === item.id
-                          ? tr('Hide history', 'ইতিহাস লুকান')
-                          : tr('History', 'ইতিহাস')}
-                      </button>
-                      {confirmDeleteNoteId === item.id ? (
-                        <span
-                          role="group"
-                          aria-label={`Delete note ${item.title}?`}
-                          className="flex flex-wrap items-center gap-2"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => void removeNote(item)}
-                            className="min-h-11 rounded-lg bg-rosesoft-300/20 px-3 text-xs font-semibold text-rosesoft-300"
-                          >
-                            Confirm delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteNoteId(null)}
-                            className="min-h-11 rounded-lg px-3 text-xs text-mist-400"
-                          >
-                            {t('admin.cancel')}
-                          </button>
-                        </span>
-                      ) : (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-night-700/70 pt-2.5">
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteNoteId(item.id)}
-                          className="min-h-11 rounded-lg px-3 text-xs text-rosesoft-300 hover:bg-rosesoft-300/10"
+                          onClick={() => startEditNote(item)}
+                          className="min-h-11 rounded-lg px-3 text-xs font-medium text-glow-300 hover:bg-glow-500/10"
                         >
-                          Delete
+                          Edit
                         </button>
-                      )}
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => void togglePublishNote(item)}
+                          className="min-h-11 rounded-lg px-3 text-xs text-mist-300 hover:bg-night-850"
+                        >
+                          {item.published ? 'Hide from users' : 'Publish'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void toggleNoteHistory(item)}
+                          className="min-h-11 rounded-lg px-3 text-xs text-mist-300 hover:bg-night-850"
+                        >
+                          {historyForId === item.id
+                            ? tr('Hide history', 'ইতিহাস লুকান')
+                            : tr('History', 'ইতিহাস')}
+                        </button>
+                        {confirmDeleteNoteId === item.id ? (
+                          <span
+                            role="group"
+                            aria-label={`Delete note ${item.title}?`}
+                            className="flex flex-wrap items-center gap-2"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void removeNote(item)}
+                              className="min-h-11 rounded-lg bg-rosesoft-300/20 px-3 text-xs font-semibold text-rosesoft-300"
+                            >
+                              Confirm delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteNoteId(null)}
+                              className="min-h-11 rounded-lg px-3 text-xs text-mist-400"
+                            >
+                              {t('admin.cancel')}
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteNoteId(item.id)}
+                            className="min-h-11 rounded-lg px-3 text-xs text-rosesoft-300 hover:bg-rosesoft-300/10"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {historyForId === item.id && (
@@ -1927,7 +2055,8 @@ export default function AdminConsole({
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <span className="font-semibold text-mist-100">
-                                    v{ver.version} · {ver.reason} ({ver.savedByRole})
+                                    v{ver.version} · {ver.reason} (
+                                    {ver.savedByRole})
                                     {ver.restoredFromVersion
                                       ? ` ← v${ver.restoredFromVersion}`
                                       : ''}
@@ -1940,9 +2069,17 @@ export default function AdminConsole({
                                   <ul className="mt-1.5 space-y-0.5 text-xs text-mist-400">
                                     {diff.map((d) => (
                                       <li key={d.field}>
-                                        {AUDIT_FIELD_LABELS[d.field]?.[language] ?? d.field}:{' '}
-                                        <span className="text-glow-300">{d.before || '—'}</span>{' '}
-                                        → <span className="text-mist-500">{d.after || '—'}</span>
+                                        {AUDIT_FIELD_LABELS[d.field]?.[
+                                          language
+                                        ] ?? d.field}
+                                        :{' '}
+                                        <span className="text-glow-300">
+                                          {d.before || '—'}
+                                        </span>{' '}
+                                        →{' '}
+                                        <span className="text-mist-500">
+                                          {d.after || '—'}
+                                        </span>
                                       </li>
                                     ))}
                                   </ul>
@@ -1961,14 +2098,24 @@ export default function AdminConsole({
                                         <button
                                           type="button"
                                           disabled={historyBusyId === item.id}
-                                          onClick={() => void handleRollbackVersion(item, ver)}
+                                          onClick={() =>
+                                            void handleRollbackVersion(
+                                              item,
+                                              ver,
+                                            )
+                                          }
                                           className="min-h-11 rounded-lg bg-glow-500/25 px-3 text-xs font-semibold text-glow-300"
                                         >
-                                          {tr('Confirm restore', 'ফিরিয়ে আনা নিশ্চিত করুন')}
+                                          {tr(
+                                            'Confirm restore',
+                                            'ফিরিয়ে আনা নিশ্চিত করুন',
+                                          )}
                                         </button>
                                         <button
                                           type="button"
-                                          onClick={() => setConfirmRollbackKey(null)}
+                                          onClick={() =>
+                                            setConfirmRollbackKey(null)
+                                          }
                                           className="min-h-11 rounded-lg px-3 text-xs text-mist-400"
                                         >
                                           {t('admin.cancel')}
@@ -1977,7 +2124,9 @@ export default function AdminConsole({
                                     ) : (
                                       <button
                                         type="button"
-                                        onClick={() => setConfirmRollbackKey(rollbackKey)}
+                                        onClick={() =>
+                                          setConfirmRollbackKey(rollbackKey)
+                                        }
                                         className="min-h-11 rounded-lg border border-glow-400/35 px-3 text-xs font-semibold text-glow-300 hover:bg-glow-500/15"
                                       >
                                         {tr(
@@ -2023,8 +2172,10 @@ export default function AdminConsole({
       )}
 
       {/* Community moderation queue (admin + moderator) */}
-      {activeTab === 'community' && canModerateCommunity(effectiveRole) && user && (
-        communityLoadError ? (
+      {activeTab === 'community' &&
+        canModerateCommunity(effectiveRole) &&
+        user &&
+        (communityLoadError ? (
           <Card>
             <p role="alert" className="text-sm text-rosesoft-300">
               {communityLoadError}
@@ -2046,12 +2197,13 @@ export default function AdminConsole({
               {tr('Loading community queue…', 'কমিউনিটি কিউ লোড হচ্ছে…')}
             </p>
           </Card>
-        )
-      )}
+        ))}
 
       {/* Community admin controls (owner only; never rendered for mods) */}
-      {activeTab === 'community-admin' && mayManageModerators && user && (
-        moderationAdapter ? (
+      {activeTab === 'community-admin' &&
+        mayManageModerators &&
+        user &&
+        (moderationAdapter ? (
           <CommunityAdminTab
             adapter={moderationAdapter}
             actor={{ uid: user.uid, role: 'admin' }}
@@ -2066,8 +2218,7 @@ export default function AdminConsole({
               {tr('Loading community admin…', 'কমিউনিটি অ্যাডমিন লোড হচ্ছে…')}
             </p>
           </Card>
-        )
-      )}
+        ))}
 
       {/* TAB 4: Moderators (admin-managed; moderators see the note only) */}
       {activeTab === 'moderators' && (
@@ -2107,8 +2258,13 @@ export default function AdminConsole({
                     {tr('Access expires after', 'প্রবেশাধিকারের মেয়াদ')}
                     <select
                       value={moderatorTtlDays}
-                      onChange={(e) => setModeratorTtlDays(Number(e.target.value))}
-                      aria-label={tr('Moderator access duration', 'মডারেটর প্রবেশাধিকারের মেয়াদ')}
+                      onChange={(e) =>
+                        setModeratorTtlDays(Number(e.target.value))
+                      }
+                      aria-label={tr(
+                        'Moderator access duration',
+                        'মডারেটর প্রবেশাধিকারের মেয়াদ',
+                      )}
                       className="mt-1 min-h-11 w-full"
                     >
                       <option value={30}>{tr('30 days', '৩০ দিন')}</option>
@@ -2203,7 +2359,9 @@ export default function AdminConsole({
                           <div className="flex flex-wrap gap-1.5">
                             <button
                               type="button"
-                              onClick={() => void handleRemoveModerator(mod.email)}
+                              onClick={() =>
+                                void handleRemoveModerator(mod.email)
+                              }
                               className="min-h-11 rounded-lg bg-rosesoft-300/20 px-3 text-xs font-semibold text-rosesoft-300"
                             >
                               {t('admin.confirmRemove')}
