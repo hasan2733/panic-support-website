@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import AboutPage from './AboutPage';
 import { isAboutLocation } from '../lib/aboutRoute';
+import { APP_VERSION } from '../lib/appVersion';
 
 describe('AboutPage (guest accessible)', () => {
   it('renders story, mission and contributors without login', () => {
@@ -16,6 +17,7 @@ describe('AboutPage (guest accessible)', () => {
     expect(screen.getByText(/not a substitute for professional care/i)).toBeInTheDocument();
     expect(screen.getByText(/call 999 first \(free, 24\/7\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Kaan Pete Roi 09612-119911/)).toBeInTheDocument();
+    expect(screen.getByText(`Version ${APP_VERSION}`)).toBeInTheDocument();
   });
 
   it('primary CTAs use the AA-contrast accent pairing and 44px targets', () => {

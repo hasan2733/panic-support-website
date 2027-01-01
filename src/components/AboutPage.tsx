@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LogoMark, NewTabHint } from './ui';
 import AppFooter from './AppFooter';
+import { APP_VERSION } from '../lib/appVersion';
 import {
   FALLBACK_CONTRIBUTORS,
   fetchContributors,
@@ -385,6 +386,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
         <Reveal>
           <h2 className="font-display text-mist-50 text-3xl font-semibold">{c.aboutTitle}</h2>
           <p className="text-mist-300 mt-4 leading-loose">{c.about}</p>
+          <p className="text-mist-500 mt-3 text-sm">{tr(`Version ${APP_VERSION}`, `ভার্সন ${APP_VERSION}`)}</p>
         </Reveal>
       </section>
 
