@@ -91,6 +91,15 @@ const copy = {
     aboutTitle: 'About the maker',
     about:
       'I am Abid Hasan, a computer science student from Bangladesh, learning in public and building in the open. This app is my recovery space, and now, I hope, a little bit yours too.',
+    accessibilityTitle: 'Accessibility statement',
+    accessibilityBody:
+      'We support text-size changes, reduced motion, keyboard navigation, and core screen-reader journeys in English and Bangla. Crisis access is available without signing in: call 999 first.',
+    accessibilityLimits:
+      'Known limits include incomplete real-device screen-reader coverage, browser differences, and parts of the companion still being in beta. This is not a claim of full WCAG conformance.',
+    accessibilityReviewed: 'Last reviewed 2027-01-01.',
+    accessibilityReport:
+      'If something blocks you, open a GitHub issue and describe the barrier without sharing journal, contact, or other personal data.',
+    accessibilityDetails: 'Read the contributor accessibility checks',
     supportTitle: 'Contribute and support us',
     supportBody:
       'This app is free and open source, and it grows with kind people. Pick a small good first issue, star the repo so others can find it, join the discussion about what comes next, or simply share it with someone who might need a calmer night. Every bit of support helps it reach the next person.',
@@ -146,6 +155,15 @@ const copy = {
     aboutTitle: 'নির্মাতা সম্পর্কে',
     about:
       'আমি আবিদ হাসান, বাংলাদেশের একজন কম্পিউটার সায়েন্স শিক্ষার্থী, প্রকাশ্যে শিখছি আর খোলামেলাভাবে বানাচ্ছি। এই অ্যাপ আমার রিকভারি স্পেস, এখন আশা করি, একটুখানি আপনারও।',
+    accessibilityTitle: 'অ্যাক্সেসিবিলিটি বিবৃতি',
+    accessibilityBody:
+      'আমরা বাংলা ও ইংরেজিতে টেক্সট বড় করা, কম মোশন, কীবোর্ড নেভিগেশন এবং মূল স্ক্রিন-রিডার ব্যবহারের পথ সমর্থন করি। সাইন ইন ছাড়াই জরুরি সহায়তা পাওয়া যায়: প্রথমে 999-এ কল করুন।',
+    accessibilityLimits:
+      'পরিচিত সীমার মধ্যে আছে বাস্তব ডিভাইসে অসম্পূর্ণ স্ক্রিন-রিডার কভারেজ, ব্রাউজারের পার্থক্য এবং এখনও বিটা থাকা কম্প্যানিয়নের কিছু অংশ। এটি পূর্ণ WCAG কনফরম্যান্সের দাবি নয়।',
+    accessibilityReviewed: 'শেষ পর্যালোচনা ২০২৭-০১-০১।',
+    accessibilityReport:
+      'কোনো বাধা পেলে GitHub issue খুলুন এবং জার্নাল, যোগাযোগ বা অন্য ব্যক্তিগত তথ্য ছাড়া সমস্যাটি লিখুন।',
+    accessibilityDetails: 'কন্ট্রিবিউটর অ্যাক্সেসিবিলিটি চেক পড়ুন',
     supportTitle: 'কন্ট্রিবিউট করুন, পাশে থাকুন',
     supportBody:
       'এই অ্যাপ ফ্রি আর ওপেন সোর্স, আর এটি বড় হয় সদয় মানুষের হাতে। ছোট একটা গুড ফার্স্ট ইস্যু নিন, রিপোতে স্টার দিন যাতে অন্যরা খুঁজে পায়, পরের আপডেট নিয়ে আলোচনায় যোগ দিন, অথবা শুধু শেয়ার করুন এমন কারো কাছে যার শান্ত একটা রাত দরকার। আপনার প্রতিটি সাপোর্ট এটিকে পরের মানুষের কাছে পৌঁছে দেয়।',
@@ -387,6 +405,27 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
           <h2 className="font-display text-mist-50 text-3xl font-semibold">{c.aboutTitle}</h2>
           <p className="text-mist-300 mt-4 leading-loose">{c.about}</p>
           <p className="text-mist-500 mt-3 text-sm">{tr(`Version ${APP_VERSION}`, `ভার্সন ${APP_VERSION}`)}</p>
+        </Reveal>
+      </section>
+
+      <section className="py-14" aria-labelledby="accessibility-title">
+        <Reveal>
+          <h2 id="accessibility-title" className="font-display text-mist-50 text-3xl font-semibold">
+            {c.accessibilityTitle}
+          </h2>
+          <p className="text-mist-300 mt-4 leading-loose">{c.accessibilityBody}</p>
+          <p className="text-mist-300 mt-3 leading-loose">{c.accessibilityLimits}</p>
+          <p className="text-mist-500 mt-3 text-sm">{c.accessibilityReviewed}</p>
+          <p className="text-mist-300 mt-3 leading-loose">{c.accessibilityReport}</p>
+          <a
+            className="text-glow-300 mt-3 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+            href="https://github.com/hasan2733/panic-support-website/blob/main/docs/ACCESSIBILITY_CI.md"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {c.accessibilityDetails}
+            <NewTabHint />
+          </a>
         </Reveal>
       </section>
 
