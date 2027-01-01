@@ -49,6 +49,7 @@ import { runLearningAi, type LearningAiKind } from '../lib/learningAi';
 import { useFeatureFlags } from '../context/FeatureFlagsContext';
 import { preferredScrollBehavior } from '../lib/scroll';
 import { useLanguage } from '../i18n/LanguageContext';
+import { toBengaliDigits } from '../i18n/digits';
 import {
   Card,
   GhostButton,
@@ -777,7 +778,7 @@ export default function ArticleReader({
         <p className="mb-3 text-sm font-medium text-mist-300" aria-live="polite">
           {tr(
             `Welcome back — reopened at chapter ${safeChapterIndex + 1}.`,
-            `আবার স্বাগতম — অধ্যায় ${safeChapterIndex + 1} থেকে খোলা হয়েছে।`,
+            `আবার স্বাগতম — অধ্যায় ${toBengaliDigits(safeChapterIndex + 1)} থেকে খোলা হয়েছে।`,
           )}
         </p>
       )}
@@ -794,9 +795,9 @@ export default function ArticleReader({
                 onClick={() => goToChapter(i)}
                 className="flex min-h-12 w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl px-2 py-2 text-left text-[15px] font-medium text-mist-100 underline decoration-glow-400/0 decoration-2 underline-offset-4 hover:bg-night-850 hover:text-glow-300 hover:decoration-glow-400/60"
               >
-                <span className="min-w-6 shrink-0 font-semibold text-glow-300">{i + 1}.</span>
+                <span className="min-w-6 shrink-0 font-semibold text-glow-300">{readerLang === 'bn' ? toBengaliDigits(i + 1) : i + 1}.</span>
                 <span className="sr-only">
-                  {tr(`Chapter ${i + 1}: `, `অধ্যায় ${i + 1}: `)}
+                  {tr(`Chapter ${i + 1}: `, `অধ্যায় ${toBengaliDigits(i + 1)}: `)}
                 </span>
                 <span
                   className={`min-w-0 flex-1 basis-[9rem] break-words ${readerLang === 'bn' ? 'font-bengali' : ''}`}
@@ -853,7 +854,7 @@ export default function ArticleReader({
             <p className="border-t-2 border-glow-400/30 pt-5 text-xs font-semibold uppercase tracking-[0.16em] text-glow-300">
               {tr(
                 `Chapter ${safeChapterIndex + 1} of ${doc.sections.length}`,
-                `অধ্যায় ${safeChapterIndex + 1} / ${doc.sections.length}`,
+                `অধ্যায় ${toBengaliDigits(safeChapterIndex + 1)} / ${toBengaliDigits(doc.sections.length)}`,
               )}
             </p>
             <h2
@@ -1166,7 +1167,7 @@ export default function ArticleReader({
               <p className="text-[13px] font-semibold text-mist-300">
                 {tr(
                   `Question ${qIndex + 1} of ${questions.length}`,
-                  `প্রশ্ন ${qIndex + 1} / ${questions.length}`,
+                  `প্রশ্ন ${toBengaliDigits(qIndex + 1)} / ${toBengaliDigits(questions.length)}`,
                 )}
               </p>
               <p className="text-[13px] font-semibold text-glow-300">
@@ -1335,7 +1336,7 @@ export default function ArticleReader({
                     className="rounded-2xl border border-night-700/60 bg-night-900/40 p-3.5"
                   >
                     <p className="text-[15px] font-medium text-mist-50">
-                      {tr(`Question ${i + 1}: `, `প্রশ্ন ${i + 1}: `)}
+                      {tr(`Question ${i + 1}: `, `প্রশ্ন ${toBengaliDigits(i + 1)}: `)}
                       {q.question}
                     </p>
                     <p className="mt-1.5 text-sm leading-relaxed text-mist-300">
