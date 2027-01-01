@@ -7,61 +7,53 @@ placeholder/alt/label attributes. Known false positives are allowlisted with
 reasons in `scripts/hardcoded-strings-allowlist.json`. Fixing entries is
 follow-up work; this report is the inventory.
 
-Total: 47 hard-coded string(s) in 5 file(s); 14 allowlist entries.
-
-## src/components/AIChat.tsx (1)
-
-- src/components/AIChat.tsx:832 [jsx-text] "new Map"
+Total: 46 hard-coded string(s) in 4 file(s); 16 allowlist entries.
 
 ## src/components/AdminConsole.tsx (43)
 
-- src/components/AdminConsole.tsx:895 [jsx-text] "Back to Panic Support"
-- src/components/AdminConsole.tsx:931 [jsx-text] "Access denied for current session"
-- src/components/AdminConsole.tsx:1004 [placeholder] "Firebase account email"
-- src/components/AdminConsole.tsx:1005 [aria-label] "Firebase admin email"
-- src/components/AdminConsole.tsx:1012 [placeholder] "Password"
-- src/components/AdminConsole.tsx:1013 [aria-label] "Firebase admin password"
-- src/components/AdminConsole.tsx:1036 [jsx-text] "Back to Panic Support"
-- src/components/AdminConsole.tsx:1088 [title] "Admin Console"
-- src/components/AdminConsole.tsx:1107 [aria-label] "Admin sections"
-- src/components/AdminConsole.tsx:1269 [jsx-text] "Search users"
-- src/components/AdminConsole.tsx:1274 [placeholder] "Search by name, email, provider, or UID…"
-- src/components/AdminConsole.tsx:1282 [aria-label] "Sort users"
-- src/components/AdminConsole.tsx:1314 [title] "No matching members yet"
-- src/components/AdminConsole.tsx:1464 [label] "Target section"
-- src/components/AdminConsole.tsx:1470 [aria-label] "Content section"
-- src/components/AdminConsole.tsx:1480 [label] "Title *"
-- src/components/AdminConsole.tsx:1485 [placeholder] "e.g. Gentle paced breathing note"
-- src/components/AdminConsole.tsx:1486 [aria-label] "Note title"
-- src/components/AdminConsole.tsx:1490 [label] "Subtitle / quick tag (optional)"
-- src/components/AdminConsole.tsx:1495 [placeholder] "e.g. For sudden chest tightness"
-- src/components/AdminConsole.tsx:1496 [aria-label] "Note subtitle"
-- src/components/AdminConsole.tsx:1501 [label] "Reference / duration / source"
-- src/components/AdminConsole.tsx:1506 [placeholder] "e.g. 5 min · Grounding"
-- src/components/AdminConsole.tsx:1507 [aria-label] "Note reference"
-- src/components/AdminConsole.tsx:1510 [label] "Verified link (optional)"
-- src/components/AdminConsole.tsx:1515 [placeholder] "https://..."
-- src/components/AdminConsole.tsx:1516 [aria-label] "Verified source URL"
-- src/components/AdminConsole.tsx:1521 [label] "Note content *"
-- src/components/AdminConsole.tsx:1527 [placeholder] "Write the guidance, study summary, or reflection note…"
-- src/components/AdminConsole.tsx:1528 [aria-label] "Note content"
-- src/components/AdminConsole.tsx:1541 [label] "Faith path (optional)"
-- src/components/AdminConsole.tsx:1547 [aria-label] "Faith path"
-- src/components/AdminConsole.tsx:1549 [jsx-text] "Everyone / not faith-specific"
-- src/components/AdminConsole.tsx:1550 [jsx-text] "Islam only"
-- src/components/AdminConsole.tsx:1551 [jsx-text] "Hinduism only"
-- src/components/AdminConsole.tsx:1552 [jsx-text] "Christianity only"
-- src/components/AdminConsole.tsx:1553 [jsx-text] "Secular / agnostic only"
-- src/components/AdminConsole.tsx:1557 [label] "Title in Bangla (বাংলা শিরোনাম)"
-- src/components/AdminConsole.tsx:1562 [aria-label] "Note title in Bangla"
-- src/components/AdminConsole.tsx:1566 [label] "Subtitle in Bangla (বাংলা উপশিরোনাম)"
-- src/components/AdminConsole.tsx:1571 [aria-label] "Note subtitle in Bangla"
-- src/components/AdminConsole.tsx:1575 [label] "Note content in Bangla (বাংলা বিষয়বস্তু)"
-- src/components/AdminConsole.tsx:1581 [aria-label] "Note content in Bangla"
-
-## src/components/OneMinuteReset.tsx (1)
-
-- src/components/OneMinuteReset.tsx:86 [jsx-text] "goTo(stepIndex"
+- src/components/AdminConsole.tsx:964 [jsx-text] "Back to Panic Support"
+- src/components/AdminConsole.tsx:1000 [jsx-text] "Access denied for current session"
+- src/components/AdminConsole.tsx:1073 [placeholder] "Firebase account email"
+- src/components/AdminConsole.tsx:1074 [aria-label] "Firebase admin email"
+- src/components/AdminConsole.tsx:1081 [placeholder] "Password"
+- src/components/AdminConsole.tsx:1082 [aria-label] "Firebase admin password"
+- src/components/AdminConsole.tsx:1105 [jsx-text] "Back to Panic Support"
+- src/components/AdminConsole.tsx:1157 [title] "Admin Console"
+- src/components/AdminConsole.tsx:1176 [aria-label] "Admin sections"
+- src/components/AdminConsole.tsx:1357 [jsx-text] "Search users"
+- src/components/AdminConsole.tsx:1362 [placeholder] "Search by name, email, provider, or UID…"
+- src/components/AdminConsole.tsx:1370 [aria-label] "Sort users"
+- src/components/AdminConsole.tsx:1402 [title] "No matching members yet"
+- src/components/AdminConsole.tsx:1552 [label] "Target section"
+- src/components/AdminConsole.tsx:1558 [aria-label] "Content section"
+- src/components/AdminConsole.tsx:1568 [label] "Title *"
+- src/components/AdminConsole.tsx:1573 [placeholder] "e.g. Gentle paced breathing note"
+- src/components/AdminConsole.tsx:1574 [aria-label] "Note title"
+- src/components/AdminConsole.tsx:1578 [label] "Subtitle / quick tag (optional)"
+- src/components/AdminConsole.tsx:1583 [placeholder] "e.g. For sudden chest tightness"
+- src/components/AdminConsole.tsx:1584 [aria-label] "Note subtitle"
+- src/components/AdminConsole.tsx:1589 [label] "Reference / duration / source"
+- src/components/AdminConsole.tsx:1594 [placeholder] "e.g. 5 min · Grounding"
+- src/components/AdminConsole.tsx:1595 [aria-label] "Note reference"
+- src/components/AdminConsole.tsx:1598 [label] "Verified link (optional)"
+- src/components/AdminConsole.tsx:1603 [placeholder] "https://..."
+- src/components/AdminConsole.tsx:1604 [aria-label] "Verified source URL"
+- src/components/AdminConsole.tsx:1609 [label] "Note content *"
+- src/components/AdminConsole.tsx:1615 [placeholder] "Write the guidance, study summary, or reflection note…"
+- src/components/AdminConsole.tsx:1616 [aria-label] "Note content"
+- src/components/AdminConsole.tsx:1629 [label] "Faith path (optional)"
+- src/components/AdminConsole.tsx:1635 [aria-label] "Faith path"
+- src/components/AdminConsole.tsx:1637 [jsx-text] "Everyone / not faith-specific"
+- src/components/AdminConsole.tsx:1638 [jsx-text] "Islam only"
+- src/components/AdminConsole.tsx:1639 [jsx-text] "Hinduism only"
+- src/components/AdminConsole.tsx:1640 [jsx-text] "Christianity only"
+- src/components/AdminConsole.tsx:1641 [jsx-text] "Secular / agnostic only"
+- src/components/AdminConsole.tsx:1645 [label] "Title in Bangla (বাংলা শিরোনাম)"
+- src/components/AdminConsole.tsx:1650 [aria-label] "Note title in Bangla"
+- src/components/AdminConsole.tsx:1654 [label] "Subtitle in Bangla (বাংলা উপশিরোনাম)"
+- src/components/AdminConsole.tsx:1659 [aria-label] "Note subtitle in Bangla"
+- src/components/AdminConsole.tsx:1663 [label] "Note content in Bangla (বাংলা বিষয়বস্তু)"
+- src/components/AdminConsole.tsx:1669 [aria-label] "Note content in Bangla"
 
 ## src/components/PinLockScreen.tsx (1)
 
@@ -69,4 +61,8 @@ Total: 47 hard-coded string(s) in 5 file(s); 14 allowlist entries.
 
 ## src/features/community/CommunityHost.tsx (1)
 
-- src/features/community/CommunityHost.tsx:2735 [placeholder] "BMDC-..."
+- src/features/community/CommunityHost.tsx:3728 [placeholder] "BMDC-..."
+
+## src/features/companion/CompanionDebugOverlay.tsx (1)
+
+- src/features/companion/CompanionDebugOverlay.tsx:79 [aria-label] "Companion sync debug overlay"
