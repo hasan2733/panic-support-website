@@ -396,3 +396,31 @@ If an issue already covers your topic, add a comment there instead of opening a 
 ## Important Note
 
 This application provides self-help grounding tools and CBT-inspired tracking logs, **not medical advice or emergency care**. Please keep UI copy calm, non-judgmental, and supportive, and avoid adding diagnostic claims or clinical recommendations.
+
+## Where to change what
+
+Use this map before choosing a file. Paths are relative to the repository root and are checked on every documentation update.
+
+| Area | Main folders and entry files | Required checks | Safety invariants |
+| --- | --- | --- | --- |
+| Community | `src/features/community/`, especially `CommunityHost.tsx` and `communityStore.ts` | `npm test -- src/features/community`; `npm run check:i18n` for copy | 999 first, no diagnosis claims, guests cannot read private reports |
+| Companion and chat safety | `src/features/companion/`, `src/lib/ai*` and `src/components/` chat screens | `npm test -- src/features/companion`; `npm run check:i18n` | 999 first, guarded copy, no diagnosis or medication advice |
+| Reports and journal | `src/report/`, `src/components/` report screens | `npm test -- src/report`; `npm run build` | private data stays device-only for guests, exports warn before private notes leave the device |
+| Internationalisation | `src/i18n/`, `src/data/`, and user-facing component copy | `npm run check:i18n`; `npm test` | English, Bangla (আপনি) and Roman Bangla parity |
+| PWA and offline | `src/pwa/`, `public/`, `vite.config.ts`, `firebase.json` | `npm test -- src/pwa`; `npm run build`; `npm run check:bundle` | free-only, offline calm tools remain available, no private data is added to precache |
+| Documentation | `README.md`, `docs/`, `CONTRIBUTING.md` | `npm run check:docs`; `git diff --check` | no diagnosis claims, no invented sponsor links, 999-first wording |
+
+The browser SPA talks to Firebase and device-only storage. Firebase Rules remain the authorization boundary for signed-in data. Guest data and local calm tools stay on the device. External free APIs are optional and must never be required for the panic path.
+
+```mermaid
+flowchart LR
+    U[User] --> SPA[Browser SPA and PWA]
+    SPA --> LOCAL[Device-only storage and offline calm tools]
+    SPA --> FIREBASE[Firebase Auth and Firestore Rules]
+    SPA --> EXT[Optional free external APIs]
+    FIREBASE --> DATA[Signed-in user data]
+```
+
+### Diagram in plain text
+
+A user reaches the browser SPA. The SPA can use device-only storage for guest data and offline calm tools. Signed-in data crosses the Firebase Auth and Firestore Rules boundary. Optional free external APIs support maps or outreach and are not required for the panic path. Every area keeps 999-first crisis routing, free-only operation and no diagnosis claims. Guest data remains device-only.
