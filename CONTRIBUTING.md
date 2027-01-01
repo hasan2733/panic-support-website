@@ -396,3 +396,7 @@ If an issue already covers your topic, add a comment there instead of opening a 
 ## Important Note
 
 This application provides self-help grounding tools and CBT-inspired tracking logs, **not medical advice or emergency care**. Please keep UI copy calm, non-judgmental, and supportive, and avoid adding diagnostic claims or clinical recommendations.
+
+## Issue forms
+
+Please use the issue chooser so bug reports, feature requests, translations and community reports stay structured. Forms require a privacy check and never ask for journal content, phone numbers, tokens or other personal data. Community reports are not emergency channels. In immediate danger, call 999 first.

@@ -1,0 +1,39 @@
+name: Community content or moderation report
+description: Report a public post or suggest a safe community-content improvement
+title: "[Community] "
+labels: [community]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include names, phone numbers, email addresses, private messages, journal text or screenshots containing personal data. Do not request diagnosis or treatment. In immediate danger, call 999 first.
+  - type: input
+    id: post
+    attributes:
+      label: Public post link or ID
+      description: Link only to the public post. Do not paste its private text here.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Community area
+      options: [Safety concern, Privacy concern, Translation, Accessibility, Content quality, Moderation workflow]
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Redacted summary
+      description: Describe the issue without copying personal or sensitive content.
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: I removed personal information and did not include journal, medical or emergency details.
+          required: true
+        - label: I understand this form is not an emergency channel and will call 999 first in immediate danger.
+          required: true
