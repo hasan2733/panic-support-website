@@ -732,8 +732,12 @@ describe('CommunityHost UI fixes (slice A)', () => {
   it('guest UI is honestly labelled not-live and offers Hot/Top/Saved, no DMs', () => {
     renderHost();
     expect(screen.getByText(/Guest · local prototype, not live/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Hot' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Top' })).toBeInTheDocument();
+    const hot = screen.getByRole('button', { name: 'Hot' });
+    const top = screen.getByRole('button', { name: 'Top' });
+    expect(hot).toHaveAttribute('aria-describedby', 'community-sort-hot-help');
+    expect(top).toHaveAttribute('aria-describedby', 'community-sort-top-help');
+    expect(screen.getByText(/Hot shows posts with recent activity/i)).toBeInTheDocument();
+    expect(screen.getByText(/Top shows posts with the highest vote/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Saved \(0\)/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /direct message|\bDM\b/i })).not.toBeInTheDocument();
     // Doctor answer is pinned above the higher-threaded member comment.

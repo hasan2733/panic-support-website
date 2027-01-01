@@ -2443,6 +2443,7 @@ export default function CommunityHost({
                       type="button"
                       onClick={() => setSort('hot')}
                       aria-pressed={sort === 'hot'}
+                      aria-describedby="community-sort-hot-help"
                       className={`min-h-11 rounded-full px-3 text-xs font-semibold ${FOCUS_RING} ${
                         sort === 'hot'
                           ? 'bg-night-850 text-mist-50'
@@ -2455,6 +2456,7 @@ export default function CommunityHost({
                       type="button"
                       onClick={() => setSort('top')}
                       aria-pressed={sort === 'top'}
+                      aria-describedby="community-sort-top-help"
                       className={`min-h-11 rounded-full px-3 text-xs font-semibold ${FOCUS_RING} ${
                         sort === 'top'
                           ? 'bg-night-850 text-mist-50'
@@ -2464,6 +2466,12 @@ export default function CommunityHost({
                       {tr('Top', 'সেরা')}
                     </button>
                   </div>
+                  <span id="community-sort-hot-help" className="sr-only">
+                    {tr('Hot shows posts with recent activity and votes.', 'হট সাম্প্রতিক কার্যকলাপ ও ভোট পাওয়া পোস্ট দেখায়।')}
+                  </span>
+                  <span id="community-sort-top-help" className="sr-only">
+                    {tr('Top shows posts with the highest vote scores.', 'সেরা সর্বোচ্চ ভোট পাওয়া পোস্ট দেখায়।')}
+                  </span>
                   <button
                     type="button"
                     aria-pressed={savedOnly}
