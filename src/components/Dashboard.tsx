@@ -18,6 +18,7 @@ import {
   type ComponentType,
 } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { localeForLanguage } from '../i18n/format';
 import { preferredScrollBehavior } from '../lib/scroll';
 import { applyAmbientBreathing } from '../lib/comfortPrefs';
 import { useCollection } from '../hooks/useCollection';
@@ -520,7 +521,7 @@ export default function Dashboard({
   }, []);
 
   const weekday = (date: Date) =>
-    date.toLocaleDateString(language === 'bn' ? 'bn-BD' : undefined, {
+    date.toLocaleDateString(localeForLanguage(language), {
       weekday: 'short',
     });
 
