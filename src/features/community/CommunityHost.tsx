@@ -2624,8 +2624,11 @@ export default function CommunityHost({
                   </label>
                   {postContentWarningOn && (
                     <label className="mt-2 block text-sm">
-                      <span className="mb-1 block font-medium text-mist-100">
-                        {tr('Warning label', 'সতর্কতার লেবেল')}
+                      <span className="mb-1 flex items-center justify-between font-medium text-mist-100">
+                        <span>{tr('Warning label', 'সতর্কতার লেবেল')}</span>
+                        <span className="text-xs tabular-nums text-mist-400">
+                          {postContentWarning.length}/80
+                        </span>
                       </span>
                       <input
                         type="text"
@@ -2635,6 +2638,12 @@ export default function CommunityHost({
                         placeholder={tr('e.g. Panic symptoms described', 'যেমন: প্যানিকের লক্ষণ বর্ণনা করা হয়েছে')}
                         className={`min-h-11 w-full rounded-xl border border-night-700/70 bg-night-950 px-3 text-sm text-mist-50 placeholder:text-mist-500 ${FOCUS_RING}`}
                       />
+                      <span className="mt-1 block text-xs leading-relaxed text-mist-400">
+                        {tr(
+                          'Examples: “Panic symptoms described”, “Hospital visit mentioned”, or “Difficult night”. These are examples only and are not filled in automatically.',
+                          'উদাহরণ: “প্যানিকের লক্ষণ বর্ণনা”, “হাসপাতালে যাওয়ার কথা”, বা “কঠিন রাত”। এগুলো শুধু উদাহরণ, নিজে থেকে ঘরে বসবে না।',
+                        )}
+                      </span>
                     </label>
                   )}
                 </div>

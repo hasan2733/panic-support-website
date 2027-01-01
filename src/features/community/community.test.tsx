@@ -766,6 +766,18 @@ describe('CommunityHost UI fixes (slice A)', () => {
     expect(screen.queryByText(/Holding something cold/i)).not.toBeInTheDocument();
   });
 
+  it('content-warning composer shows a counter and non-filling examples', () => {
+    renderHost();
+    fireEvent.click(screen.getByRole('button', { name: 'New post' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Add a content warning/i }));
+    expect(screen.getByText('0/80')).toBeInTheDocument();
+    expect(screen.getByText(/Panic symptoms described/)).toBeInTheDocument();
+    const warningInput = screen.getByPlaceholderText('e.g. Panic symptoms described');
+    expect(warningInput).toHaveValue('');
+    fireEvent.change(warningInput, { target: { value: 'A difficult night' } });
+    expect(screen.getByText('17/80')).toBeInTheDocument();
+  });
+
   it('own post: self-vote disabled, negative score hidden, edit shows edited marker', () => {
     const initial = createInitialCommunityState();
     const mine = mkPost({
