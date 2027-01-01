@@ -142,6 +142,27 @@ describe('TabBar guest mode', () => {
   });
 });
 
+describe('TabBar emergency label', () => {
+  it('keeps the emergency number in Latin digits', () => {
+    render(
+      <TabBar
+        tab="more"
+        moreView={null}
+        onTab={() => {}}
+        moreOpen={false}
+        onMoreOpen={() => {}}
+        onMoreSelect={() => {}}
+        navExpanded={false}
+        onNavToggle={() => {}}
+        onEmergency={() => {}}
+      />,
+    );
+    const button = screen.getByRole('button', { name: /Emergency/ });
+    expect(button.getAttribute('aria-label')).toContain('999');
+    expect(button.getAttribute('aria-label')).not.toContain('৯৯৯');
+  });
+});
+
 describe('TabBar overlap layout (#139)', () => {
   it('keeps the mobile bar fixed, desktop-hidden, and safe-area padded', () => {
     render(<Harness />);

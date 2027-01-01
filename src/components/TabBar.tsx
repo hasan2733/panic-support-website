@@ -345,8 +345,8 @@ export default function TabBar({
               <button
                 type="button"
                 onClick={onEmergency}
-                title={tr('Emergency — call, message, or 999', 'জরুরি — কল, মেসেজ বা ৯৯৯')}
-                aria-label={tr('Emergency — call, message, or 999', 'জরুরি — কল, মেসেজ বা ৯৯৯')}
+                title={tr('Emergency — call, message, or 999', 'জরুরি — কল, মেসেজ বা 999')}
+                aria-label={tr('Emergency — call, message, or 999', 'জরুরি — কল, মেসেজ বা 999')}
                 className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-rosesoft-300/50 bg-rosesoft-300/25 px-0 text-rosesoft-300 hover:bg-rosesoft-300/35"
               >
                 <IconHeart className="h-5 w-5 shrink-0" />
