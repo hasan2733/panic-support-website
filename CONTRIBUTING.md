@@ -32,6 +32,41 @@ Questions on the issue are welcome before you write code. Asking early is
 better than guessing, especially for anything touching crisis wording,
 helplines, privacy, or Bangla copy.
 
+## Where to Change What
+
+Use this map before choosing a file. Paths in the table are part of the current
+repository layout, and the checks column names the smallest useful verification
+for that area.
+
+| Area | Main folders or entry files | Checks to run |
+| --- | --- | --- |
+| Community | `src/features/community/CommunityHost.tsx`, `src/features/community/` | `npm test -- --run src/features/community` and `npm run build` |
+| Companion | `src/features/companion/`, `src/features/skillsPath/` | `npm test -- --run src/features/companion` and `npm run build` |
+| Chat and safety | `src/components/AIChat.tsx`, `src/components/PanicMode.tsx`, `src/lib/safetyPolicy.ts` | `npm test -- --run src/components/PanicMode.test.tsx` and `npm run lint` |
+| Reports | `src/report/`, `src/report/ReportView.tsx` | `npm test -- --run src/report` and `npm run build` |
+| English and Bangla | `src/i18n/`, `src/data/` | `npm run check:i18n` and the changed component test |
+| PWA and offline | `src/pwa/`, `public/manifest.webmanifest`, `service-worker.ts` | `npm test -- --run src/pwa` and `npm run build` |
+| Documentation | `docs/`, `README.md`, `CONTRIBUTING.md` | `npm run check:docs` and `git diff --check` |
+
+```mermaid
+flowchart LR
+  Browser[Browser] --> SPA[React and Vite SPA]
+  SPA --> Device[Device-only guest data]
+  SPA --> Firebase[Firebase Auth and Firestore]
+  SPA --> PWA[PWA and service worker]
+  SPA --> External[Explicit free external APIs]
+```
+
+The same map in plain text is that a browser runs the React/Vite SPA. Guest
+records stay on the device. Signed-in records may cross the Firebase Auth and
+Firestore boundary. The PWA and service worker provide offline entry points,
+and explicitly configured free APIs are separate external dependencies.
+
+Keep these invariants in mind in every area. Crisis wording keeps 999 first.
+The project remains usable on the free tier. Copy must not make diagnosis or
+treatment claims. Guest data stays device-only unless a user signs in and
+chooses the existing sync path.
+
 ## Local Development
 
 1. Fork this repository and clone your fork locally.
