@@ -11,7 +11,9 @@ assignees: ""
 ## Proposed behavior
 
 ## Privacy / safety considerations
-Do not include personal data, API keys, exports, or journal/episode content.
+- [ ] This request works on the free Firebase Spark tier and does not require a paid service.
+- [ ] It does not add diagnosis or treatment claims.
+- [ ] I did not include personal data, API keys, exports, or journal/episode content.
 
 This app is not medical advice or emergency care.
 
