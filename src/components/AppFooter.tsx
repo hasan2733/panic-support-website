@@ -16,6 +16,9 @@ export default function AppFooter({ className = '' }: { className?: string }) {
         <a href="/about" className={linkClass}>
           {t('about.link')}
         </a>
+        <a href="/help" className={linkClass}>
+          {tr('Help centre', 'সহায়তা কেন্দ্র')}
+        </a>
         <a
           href="https://github.com/hasan2733/panic-support-website"
           target="_blank"

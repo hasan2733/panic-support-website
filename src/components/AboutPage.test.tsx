@@ -76,6 +76,7 @@ describe('AppFooter (all pages)', () => {
   it('shows About, contact links and maker credit', () => {
     render(<AppFooter />);
     expect(screen.getByRole('link', { name: /About this app/i })).toHaveAttribute('href', '/about');
+    expect(screen.getByRole('link', { name: /Help centre/i })).toHaveAttribute('href', '/help');
     expect(screen.getByRole('link', { name: /GitHub \(opens in a new tab\)/ })).toHaveAttribute(
       'href',
       'https://github.com/hasan2733/panic-support-website',
