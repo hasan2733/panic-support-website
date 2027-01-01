@@ -262,6 +262,13 @@ npm run dev
 
 Then open the local URL shown in the terminal (typically http://localhost:5173). Guest mode works immediately — no Firebase project needed to explore.
 
+### GitHub Codespaces and Dev Containers
+
+The repository includes a free dev-container configuration. Open the repository in GitHub
+Codespaces or VS Code Dev Containers and it will install dependencies, start Vite on port 5173,
+and forward the browser automatically. Guest mode works without Firebase credentials or a paid
+service.
+
 | Command | What it does |
 |---|---|
 | `npm run dev` | Local dev server |

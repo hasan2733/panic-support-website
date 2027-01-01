@@ -189,6 +189,15 @@ const REPORT_REASONS: { id: ModerationReason; en: string; bn: string }[] = [
   { id: 'other', en: 'Other concern', bn: 'অন্য কোনো উদ্বেগ' },
 ];
 
+type ReportReceipt = {
+  targetType: 'post' | 'comment';
+  targetId: string;
+  label: string;
+  reason: ModerationReason;
+  createdAt: number;
+  status: 'received' | 'action-taken' | 'no-action';
+};
+
 const ROLE_OPTIONS: { id: CommunityRole; en: string; bn: string }[] = [
   { id: 'member', en: 'Member', bn: 'সদস্য' },
   { id: 'verified_doctor', en: 'Verified Dr (demo)', bn: 'যাচাইকৃত ডাক্তার (ডেমো)' },
@@ -917,6 +926,7 @@ export default function CommunityHost({
   // Moderation reason note
   const [modReason, setModReason] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [reportReceipt, setReportReceipt] = useState<ReportReceipt | null>(null);
 
   // Dialogs
   const [badgeDialog, setBadgeDialog] = useState<DoctorVerification | null>(null);
@@ -2145,6 +2155,16 @@ export default function CommunityHost({
   };
 
   const openReports = state.reports.filter((r) => r.status === 'open');
+  const receiptStatus = reportReceipt
+    ? state.reports.find(
+        (r) =>
+          r.reporterId === actorId &&
+          r.targetType === reportReceipt.targetType &&
+          r.targetId === reportReceipt.targetId,
+      )?.status === 'resolved'
+      ? 'action-taken'
+      : reportReceipt.status
+    : null;
   const pendingPosts = state.posts.filter(
     (p) => p.status === 'pending' || p.status === 'crisis_hold',
   );
@@ -2330,6 +2350,33 @@ export default function CommunityHost({
             >
               ×
             </button>
+          </div>
+        )}
+
+        {reportReceipt && receiptStatus && (
+          <div
+            role="status"
+            aria-label={tr('Your report receipt', 'আপনার রিপোর্টের রসিদ')}
+            className="rounded-2xl border border-night-700/70 bg-night-900 px-4 py-3 text-sm text-mist-100"
+          >
+            <p className="font-semibold text-mist-50">
+              {tr('Your report receipt', 'আপনার রিপোর্টের রসিদ')}
+            </p>
+            <p className="mt-1 text-mist-300">{reportReceipt.label}</p>
+            <p className="mt-1 text-xs text-mist-400">
+              {formatTime(reportReceipt.createdAt, language)} ·{' '}
+              {tr(
+                REPORT_REASONS.find((r) => r.id === reportReceipt.reason)?.en ?? 'Report',
+                REPORT_REASONS.find((r) => r.id === reportReceipt.reason)?.bn ?? 'রিপোর্ট',
+              )}
+            </p>
+            <p className="mt-1 text-xs text-mist-300">
+              {receiptStatus === 'action-taken'
+                ? tr('Status: action taken', 'অবস্থা: ব্যবস্থা নেওয়া হয়েছে')
+                : receiptStatus === 'no-action'
+                  ? tr('Status: no action', 'অবস্থা: কোনো ব্যবস্থা নয়')
+                  : tr('Status: received', 'অবস্থা: গ্রহণ করা হয়েছে')}
+            </p>
           </div>
         )}
 
@@ -3798,6 +3845,16 @@ export default function CommunityHost({
                     reason,
                     note,
                   );
+                  if (!res.duplicate) {
+                    setReportReceipt({
+                      targetType: reportTarget.targetType,
+                      targetId: reportTarget.targetId,
+                      label: reportTarget.label,
+                      reason,
+                      createdAt: Date.now(),
+                      status: 'received',
+                    });
+                  }
                   setReportTarget(null);
                   setFeedback(
                     res.duplicate
@@ -3820,6 +3877,16 @@ export default function CommunityHost({
                   reason,
                   note,
                 });
+                if (!res.duplicate) {
+                  setReportReceipt({
+                    targetType: reportTarget.targetType,
+                    targetId: reportTarget.targetId,
+                    label: reportTarget.label,
+                    reason,
+                    createdAt: Date.now(),
+                    status: 'received',
+                  });
+                }
                 lastWriteRef.current.report = Date.now();
                 updateLocalState(res.state);
                 setReportTarget(null);
