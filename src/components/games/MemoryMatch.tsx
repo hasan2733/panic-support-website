@@ -1,6 +1,7 @@
 /** MemoryMatch — split from CalmGames (#347); behaviour, copy (EN/BN via tr) and test ids preserved. Timers/effects are owned here and cleaned up on tab switch/unmount. */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { toBengaliDigits } from '../../i18n/digits';
 import {
   IconGround,
   IconHeart,
@@ -108,7 +109,7 @@ export default function MemoryMatch({ playTone, playChord, onSessionComplete }: 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-mist-100" role="status" aria-live="polite">
               {tr(matchFeedback.en, matchFeedback.bn)}{' '}
-              {tr(`(${matched.length}/${pairCount} pairs)`, `(${matched.length}/${pairCount} জোড়া)`)}
+              {tr(`(${matched.length}/${pairCount} pairs)`, `(${toBengaliDigits(matched.length)}/${toBengaliDigits(pairCount)} জোড়া)`)}
             </p>
             <div className="flex items-center gap-1.5">
               <button
@@ -121,7 +122,7 @@ export default function MemoryMatch({ playTone, playChord, onSessionComplete }: 
                     : 'border-night-700 text-mist-500'
                 }`}
               >
-                {tr('4 pairs', '4 জোড়া')}
+                {tr('4 pairs', `${toBengaliDigits(4)} জোড়া`)}
               </button>
               <button
                 type="button"
@@ -133,7 +134,7 @@ export default function MemoryMatch({ playTone, playChord, onSessionComplete }: 
                     : 'border-night-700 text-mist-500'
                 }`}
               >
-                {tr('6 pairs', '6 জোড়া')}
+                {tr('6 pairs', `${toBengaliDigits(6)} জোড়া`)}
               </button>
               <button
                 type="button"
@@ -161,7 +162,7 @@ export default function MemoryMatch({ playTone, playChord, onSessionComplete }: 
                       ? tr(`${card.label} card, matched`, `${card.labelBn} কার্ড, মিলেছে`)
                       : isOpen
                         ? tr(`${card.label} card`, `${card.labelBn} কার্ড`)
-                        : tr(`Hidden card ${idx + 1}`, `লুকানো কার্ড ${idx + 1}`)
+                        : tr(`Hidden card ${idx + 1}`, `লুকানো কার্ড ${toBengaliDigits(idx + 1)}`)
                   }
                   aria-pressed={isOpen}
                   className={`flex min-h-20 flex-col items-center justify-center rounded-2xl border-2 p-2 transition-[color,background-color,border-color,transform] active:scale-95 ${

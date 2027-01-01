@@ -1,6 +1,7 @@
 /** CalmRipples — split from CalmGames (#347); behaviour, copy (EN/BN via tr) and test ids preserved. Timers/effects are owned here and cleaned up on tab switch/unmount. */
 import { useRef, useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { toBengaliDigits } from '../../i18n/digits';
 import { PENTATONIC_HZ, type CalmGameProps } from './shared';
 
 interface Orb {
@@ -149,7 +150,7 @@ export default function CalmRipples({ playTone, playChord, reportGame }: CalmGam
               {tr(activePhrase.en, activePhrase.bn)}
             </p>
             <span className="shrink-0 text-xs font-semibold text-glow-300">
-              {tr(`${tapCount} ${tapCount === 1 ? 'ripple' : 'ripples'}`, `${tapCount}টি ঢেউ`)}
+              {tr(`${tapCount} ${tapCount === 1 ? 'ripple' : 'ripples'}`, `${toBengaliDigits(tapCount)}টি ঢেউ`)}
             </span>
           </div>
 
