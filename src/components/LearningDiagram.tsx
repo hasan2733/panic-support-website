@@ -11,6 +11,7 @@
  * (reduced-motion safe), EN/BN labels. Educational only — never
  * diagnostic.
  */
+import { useId } from 'react';
 import type { ReaderLang, ReaderSection } from '../data/learning';
 import { diagramForChapter, type DiagramNode } from '../data/learningDiagrams';
 
@@ -23,19 +24,25 @@ export default function LearningDiagram({
   section: ReaderSection;
   lang: ReaderLang;
 }) {
+  const id = useId();
   const diagram = diagramForChapter(docId, section);
   const title = lang === 'bn' ? diagram.titleBn : diagram.titleEn;
   const caption = lang === 'bn' ? diagram.captionBn : diagram.captionEn;
   const label = (node: DiagramNode) => (lang === 'bn' ? node.bn : node.en);
   const bnClass = lang === 'bn' ? 'font-bengali' : '';
-  const ariaLabel = `${title}. ${diagram.nodes.map(label).join(' → ')}. ${caption}`;
+  const titleId = `${id}-title`;
+  const captionId = `${id}-caption`;
 
   const box = (node: DiagramNode, i: number, extra = '') => (
     <span
       className={`flex min-h-14 min-w-0 flex-col items-center justify-center rounded-2xl border border-night-600/60 bg-night-850/70 px-3 py-2.5 text-center ${extra}`}
     >
-      <span className="text-base font-bold leading-tight text-glow-300">{i + 1}</span>
-      <span className={`wrap-anywhere text-[13px] font-medium leading-snug ${bnClass}`}>
+      <span className="text-base font-bold leading-tight text-glow-300">
+        {i + 1}
+      </span>
+      <span
+        className={`wrap-anywhere text-[13px] font-medium leading-snug ${bnClass}`}
+      >
         {label(node)}
       </span>
     </span>
@@ -52,7 +59,10 @@ export default function LearningDiagram({
     body = (
       <ol className="mx-auto flex max-w-sm flex-col items-stretch gap-1.5">
         {diagram.nodes.map((node, i) => (
-          <li key={`${node.en}-${i}`} className="flex flex-col items-center gap-1.5">
+          <li
+            key={`${node.en}-${i}`}
+            className="flex flex-col items-center gap-1.5"
+          >
             {box(node, i, 'w-full')}
             {i < diagram.nodes.length - 1 && arrow('↓')}
           </li>
@@ -65,7 +75,9 @@ export default function LearningDiagram({
         {diagram.nodes.map((node, i) => (
           <li
             key={`${node.en}-${i}`}
-            className={i === 0 ? 'col-span-2 flex justify-center' : 'flex justify-center'}
+            className={
+              i === 0 ? 'col-span-2 flex justify-center' : 'flex justify-center'
+            }
           >
             {box(node, i, 'w-full max-w-[10.5rem] sm:w-36')}
           </li>
@@ -77,7 +89,9 @@ export default function LearningDiagram({
     body = (
       <div className="flex flex-col items-center gap-1.5">
         <span className="flex min-h-14 w-44 max-w-full flex-col items-center justify-center rounded-[2rem] border-2 border-glow-400/60 bg-glow-500/10 px-3 py-2 text-center">
-          <span className="text-base font-bold leading-tight text-glow-300">?</span>
+          <span className="text-base font-bold leading-tight text-glow-300">
+            ?
+          </span>
           <span className={`text-[13px] font-semibold leading-snug ${bnClass}`}>
             {label(first)}
           </span>
@@ -85,10 +99,16 @@ export default function LearningDiagram({
         {arrow('↓')}
         <ol className="flex w-full flex-col items-stretch justify-center gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-stretch">
           {branches.map((node, i) => (
-            <li key={`${node.en}-${i}`} className="flex flex-col items-center gap-1.5 sm:flex-row sm:gap-2">
+            <li
+              key={`${node.en}-${i}`}
+              className="flex flex-col items-center gap-1.5 sm:flex-row sm:gap-2"
+            >
               {box(node, i + 1, 'w-full sm:w-36')}
               {i < branches.length - 1 && (
-                <span aria-hidden="true" className="hidden shrink-0 text-mist-500 sm:inline">
+                <span
+                  aria-hidden="true"
+                  className="hidden shrink-0 text-mist-500 sm:inline"
+                >
                   ·
                 </span>
               )}
@@ -118,7 +138,10 @@ export default function LearningDiagram({
           ))}
         </ol>
         {diagram.shape === 'cycle' && (
-          <p aria-hidden="true" className="mt-2 text-center text-sm text-mist-500">
+          <p
+            aria-hidden="true"
+            className="mt-2 text-center text-sm text-mist-500"
+          >
             ↺
           </p>
         )}
@@ -130,14 +153,18 @@ export default function LearningDiagram({
     <figure
       className="mx-auto mb-5 rounded-3xl border border-night-600/50 bg-night-900/40 px-4 py-4 text-mist-100"
       style={{ maxWidth: 560 }}
-      role="img"
-      aria-label={ariaLabel}
+      aria-labelledby={titleId}
+      aria-describedby={captionId}
     >
-      <figcaption className="mb-3 text-center text-sm font-semibold text-glow-300">
+      <figcaption
+        id={titleId}
+        className="mb-3 text-center text-sm font-semibold text-glow-300"
+      >
         <span className={bnClass}>{title}</span>
       </figcaption>
       {body}
       <p
+        id={captionId}
         className={`mx-auto mt-3 max-w-[62ch] text-center text-sm leading-relaxed text-mist-300 ${bnClass}`}
       >
         {caption}

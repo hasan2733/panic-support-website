@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import { useLanguage } from '../i18n/LanguageContext';
+import { formatScaleValue } from '../i18n/format';
 import { addItem, deleteItem, updateItem } from '../lib/db';
 import { preferredScrollBehavior } from '../lib/scroll';
 import {
@@ -579,6 +580,7 @@ function ThoughtJournalScope() {
                     max={10}
                     value={intensity}
                     onChange={(e) => setIntensity(Number(e.target.value))}
+                    aria-valuetext={formatScaleValue(intensity, 10, language)}
                   />
                 </div>
               </div>

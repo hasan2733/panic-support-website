@@ -44,6 +44,7 @@ import { useSiteContent } from '../hooks/useSiteContent';
 import { Card, Chip, EmptyState, Field, GhostButton, LoadErrorNotice, PageHeader, PrimaryButton, SafetyNote, Screen, SectionTitle, confirmDialog } from './ui';
 import { IconLeaf, IconHeadphones, IconSearch } from './icons';
 import { useLanguage } from '../i18n/LanguageContext';
+import { formatScaleValue } from '../i18n/format';
 import { localeForLanguage } from '../i18n/format';
 import {
   CopingCapturePrompt,
@@ -833,7 +834,7 @@ export { SyncedMeditationCard };
 
 /** Guided exposure hierarchy: small chosen steps, rated and practised gently. */
 function ExposureHierarchy({ uid, onSignIn }: { uid: string | null; onSignIn?: () => void }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
   const { items } = useCollection<ExposureStep>(uid, 'exposureSteps');
   const steps = [...items].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
   const [title, setTitle] = useState('');
@@ -954,7 +955,14 @@ function ExposureHierarchy({ uid, onSignIn }: { uid: string | null; onSignIn?: (
           <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('Describe the step', 'ধাপটি বর্ণনা করুন')} />
         </Field>
         <Field label={tr(`Expected fear: ${fear}/10`, `প্রত্যাশিত ভয়: ${fear}/10`)}>
-          <input type="range" min={0} max={10} value={fear} onChange={(e) => setFear(Number(e.target.value))} />
+          <input
+            type="range"
+            min={0}
+            max={10}
+            value={fear}
+            onChange={(e) => setFear(Number(e.target.value))}
+            aria-valuetext={formatScaleValue(fear, 10, language)}
+          />
         </Field>
         {error && <p role="alert" className="mb-2 text-sm text-rosesoft-300">{error}</p>}
         <PrimaryButton onClick={() => void add()} disabled={!title.trim()}>{tr('Add step', 'ধাপ যোগ করুন')}</PrimaryButton>
