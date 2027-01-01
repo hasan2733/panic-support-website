@@ -312,7 +312,10 @@ export default function SleepLogCard({
                           · {t(`sleep.${row.sleep.quality}` as StringKey)}
                         </span>
                       ) : (
-                        <span aria-label={t('sleep.noEntry')}>—</span>
+                        <>
+                          <span aria-hidden="true">—</span>
+                          <span className="sr-only">{t('sleep.noEntry')}</span>
+                        </>
                       )}
                     </td>
                     <td data-label={t('sleep.moodThatDay')} className="px-3 py-2">
@@ -321,7 +324,10 @@ export default function SleepLogCard({
                           `dash.mood${row.mood[0].toUpperCase()}${row.mood.slice(1)}` as StringKey,
                         )
                       ) : (
-                        <span aria-label={t('sleep.noMood')}>—</span>
+                        <>
+                          <span aria-hidden="true">—</span>
+                          <span className="sr-only">{t('sleep.noMood')}</span>
+                        </>
                       )}
                     </td>
                   </tr>
