@@ -8,6 +8,22 @@ when changes landed in the repository, not when they were deployed.
 
 ### Added
 
+- 2027-01-01: Development dependencies refreshed (#721), including Playwright,
+  Vite, the React plugin, TypeScript ESLint and the related tooling updates.
+  The application behavior and free-tier deployment model are unchanged.
+
+- 2026-12-31: Joy and Joya companion presentation and guided-practice updates
+  (#726). Existing 2D/3D avatars now share pause, expression and transcript
+  timing, with four calm themes, two accent families, desktop layout polish,
+  and three short non-clinical guided sessions in EN/BN. The shipped avatar
+  assets remain the existing models, with the visual improvements applied in
+  the current rendering pipeline.
+
+- 2026-12-31: UI polish across text-size labels, language and key toggles,
+  Roman Bangla mobile navigation, the Kaan Pete Roi action, guest CTAs and
+  community sorting (#725). The changes keep existing crisis routing and
+  44px touch targets while improving wrapping and spacing on narrow screens.
+
 - 2026-12-30: Accessibility profiles, voice guidance, and local tool
   feedback (#375, blueprint F12/F10/F34/F32). Settings gains one
   Accessibility profile entry (Standard / Low stimulation / Large
