@@ -1,6 +1,9 @@
 /**
- * Local-only prescription vault & patient profile (device-scoped via
- * IndexedDB, never uploaded to any third-party AI or server).
+ * Prescription vault & patient profile. Local IndexedDB cache
+ * (account/guest-scoped); for signed-in verified users records
+ * also sync to their own private Firestore tree
+ * (users/{uid}/prescriptions, owner-only rules — see
+ * lib/prescriptionSync). Never sent to any third-party AI.
  *
  * Safety boundary: the app NEVER auto-reads, guesses, recommends, or
  * modifies medicine dosages from uploaded photos/PDFs. Users attach
@@ -136,6 +139,16 @@ function emitChanged(): void {
   }
 }
 
+/** Best-effort cloud push for a signed-in scope; guest stays local. */
+function syncToCloud(scope: DataScope, run: (uid: string) => Promise<void>): void {
+  if (!scope) return;
+  void import('./prescriptionSync')
+    .then(() => run(scope))
+    .catch(() => {
+      /* offline / rules not published yet: local cache stays, sign-in sync retries */
+    });
+}
+
 function openVaultDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -215,6 +228,13 @@ export async function readPrescriptionVault(
   });
 }
 
+export async function writePrescriptionVaultState(
+  state: PrescriptionStoreState,
+  scope: DataScope = getActiveDataScope(),
+): Promise<void> {
+  return writePrescriptionVault(state, scope);
+}
+
 async function writePrescriptionVault(
   state: PrescriptionStoreState,
   scope: DataScope = getActiveDataScope(),
@@ -255,6 +275,10 @@ export async function savePatientProfile(
     },
   };
   await writePrescriptionVault(next, scope);
+  syncToCloud(scope, async (uid) => {
+    const m = await import('./prescriptionSync');
+    await m.pushPatientProfile(uid, next.profile);
+  });
   return next;
 }
 
@@ -309,6 +333,15 @@ export async function savePrescriptionRecord(
     prescriptions: [record, ...rest],
   };
   await writePrescriptionVault(next, scope);
+  syncToCloud(scope, async (uid) => {
+    const m = await import('./prescriptionSync');
+    for (const r of next.prescriptions) {
+      const before = current.prescriptions.find((p) => p.id === r.id);
+      if (!before || before.updatedAt !== r.updatedAt) {
+        await m.pushPrescriptionRecord(uid, r);
+      }
+    }
+  });
   return next;
 }
 
@@ -330,6 +363,15 @@ export async function setPrescriptionStatus(
     }),
   };
   await writePrescriptionVault(next, scope);
+  syncToCloud(scope, async (uid) => {
+    const m = await import('./prescriptionSync');
+    for (const r of next.prescriptions) {
+      const before = current.prescriptions.find((p) => p.id === r.id);
+      if (!before || before.updatedAt !== r.updatedAt) {
+        await m.pushPrescriptionRecord(uid, r);
+      }
+    }
+  });
   return next;
 }
 
@@ -343,6 +385,10 @@ export async function deletePrescriptionRecord(
     prescriptions: current.prescriptions.filter((p) => p.id !== id),
   };
   await writePrescriptionVault(next, scope);
+  syncToCloud(scope, async (uid) => {
+    const m = await import('./prescriptionSync');
+    await m.deleteCloudPrescription(uid, id);
+  });
   return next;
 }
 

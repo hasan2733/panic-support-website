@@ -1,6 +1,8 @@
 /**
- * PrescriptionVault — local-only prescription record manager & patient
- * profile inside Medicine & Routine (device IndexedDB, account-scoped).
+ * PrescriptionVault — prescription record manager & patient profile
+ * inside Medicine & Routine. Local IndexedDB cache (account/guest-
+ * scoped); signed-in verified users also sync to their own private
+ * Firestore tree (owner-only). Large attachments stay device-only.
  *
  * - Mobile camera (`capture="environment"`), gallery photo, or PDF upload
  * - Side-by-side attachment preview + medicine entry on laptop/desktop,
@@ -251,7 +253,7 @@ export default function PrescriptionVault({
     const next = await savePatientProfile(profileDraft);
     setVault(next);
     setEditingProfile(false);
-    setStatusMsg(tr('Patient profile saved on this device.', 'রোগীর প্রোফাইল এই ডিভাইসে সংরক্ষিত হয়েছে।'));
+    setStatusMsg(tr('Patient profile saved. Signed in, it also syncs to your private account database.', 'রোগীর প্রোফাইল সংরক্ষিত হয়েছে। সাইন ইন থাকলে এটি আপনার ব্যক্তিগত অ্যাকাউন্ট ডাটাবেসেও সিঙ্ক হয়।'));
   };
 
   const handleFile = async (file: File | undefined) => {
@@ -334,8 +336,8 @@ export default function PrescriptionVault({
     setRxDraft(null);
     setStatusMsg(
       tr(
-        'Prescription saved on this device.',
-        'প্রেসক্রিপশন এই ডিভাইসে সংরক্ষিত হয়েছে।',
+        'Prescription saved. Signed in, it also syncs to your private account database (a very large photo/PDF stays on this device only).',
+        'প্রেসক্রিপশন সংরক্ষিত হয়েছে। সাইন ইন থাকলে এটি আপনার ব্যক্তিগত অ্যাকাউন্ট ডাটাবেসেও সিঙ্ক হয় (খুব বড় ছবি/PDF শুধু এই ডিভাইসেই থাকে)।',
       ),
     );
   };
@@ -540,8 +542,8 @@ export default function PrescriptionVault({
       <Card className="border-glow-400/20 bg-glow-500/5">
         <p className="text-xs leading-relaxed text-mist-300">
           {tr(
-            'Private local record: photos and PDFs stay only on this device (never uploaded to any AI or server). This app never guesses or adjusts dosages from photos — check every name and dose against your doctor’s written prescription. Never stop or change clonazepam / sedatives without your doctor.',
-            'ব্যক্তিগত লোকাল রেকর্ড: ছবি ও PDF শুধু এই ডিভাইসেই থাকে (কোনো AI বা সার্ভারে যায় না)। এই অ্যাপ ছবি থেকে মাত্রা অনুমান বা পরিবর্তন করে না — প্রতিটি নাম ও মাত্রা চিকিৎসকের লেখা প্রেসক্রিপশনের সঙ্গে মিলিয়ে নিন। চিকিৎসক ছাড়া ক্লোনাজেপাম বা ঘুমের ওষুধ বদলাবেন বা হঠাৎ বন্ধ করবেন না।',
+            'Private record: signed in, your prescription records sync to your own private account database (only you can read them — no doctor, psychologist or admin access). A very large photo/PDF stays on this device only. Nothing is sent to any AI. This app never guesses or adjusts dosages from photos — check every name and dose against your doctor’s written prescription. Never stop or change clonazepam / sedatives without your doctor.',
+            'ব্যক্তিগত রেকর্ড: সাইন ইন থাকলে আপনার প্রেসক্রিপশনের রেকর্ড আপনার নিজের ব্যক্তিগত অ্যাকাউন্ট ডাটাবেসে সিঙ্ক হয় (শুধু আপনিই পড়তে পারবেন — চিকিৎসক, মনোবিজ্ঞানী বা অ্যাডমিনের প্রবেশ নেই)। খুব বড় ছবি/PDF শুধু এই ডিভাইসেই থাকে। কোনো AI-তে কিছু পাঠানো হয় না। এই অ্যাপ ছবি থেকে মাত্রা অনুমান বা পরিবর্তন করে না — প্রতিটি নাম ও মাত্রা চিকিৎসকের লেখা প্রেসক্রিপশনের সঙ্গে মিলিয়ে নিন। চিকিৎসক ছাড়া ক্লোনাজেপাম বা ঘুমের ওষুধ বদলাবেন বা হঠাৎ বন্ধ করবেন না।',
           )}
         </p>
       </Card>
@@ -1289,8 +1291,8 @@ export default function PrescriptionVault({
         <p className="flex items-center gap-1.5 text-xs text-mist-500">
           <IconCheck className="h-3.5 w-3.5 text-glow-300" />
           {tr(
-            'Stored only on this device in your account’s local browser storage (IndexedDB).',
-            'শুধু এই ডিভাইসে আপনার ব্রাউজারের লোকাল স্টোরেজে (IndexedDB) সংরক্ষিত।',
+            'Saved in this device’s local cache; signed in, records also sync to your private account database. Sign-out clears this device’s copy.',
+            'এই ডিভাইসের লোকাল ক্যাশে সংরক্ষিত; সাইন ইন থাকলে রেকর্ড আপনার ব্যক্তিগত অ্যাকাউন্ট ডাটাবেসেও সিঙ্ক হয়। সাইন আউট করলে এই ডিভাইসের কপি মুছে যায়।',
           )}
         </p>
       )}

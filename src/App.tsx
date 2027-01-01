@@ -633,6 +633,34 @@ function Shell() {
     };
   }, [user]);
 
+  // Signed-in prescription vault sync: pull the account's private
+  // Firestore copy and push local records; retry on reconnect.
+  // Guest vault records are never adopted into the account.
+  // Failure (offline / rules not published yet) keeps the local
+  // IndexedDB cache working.
+  useEffect(() => {
+    if (!user || needsEmailVerification(user)) return;
+    const uid = user.uid;
+    let retryTimer: number | undefined;
+    const run = () => {
+      void import('./lib/prescriptionSync')
+        .then((m) => m.syncPrescriptionsWithCloud(uid))
+        .then(({ remaining }) => {
+          if (remaining > 0) {
+            window.clearTimeout(retryTimer);
+            retryTimer = window.setTimeout(run, 15000);
+          }
+        })
+        .catch(() => {});
+    };
+    run();
+    window.addEventListener('online', run);
+    return () => {
+      window.removeEventListener('online', run);
+      window.clearTimeout(retryTimer);
+    };
+  }, [user]);
+
   useEffect(() => {
     const handleEmergencyAlert = () => {
       setShowEmergencyAlert(true);

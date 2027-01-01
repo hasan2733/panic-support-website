@@ -169,7 +169,8 @@ service cloud.firestore {
         'thoughtRecords', 'episodes', 'reflections', 'practiceSessions',
         'favorites', 'faithNotes', 'chatMessages', 'plans', 'copingCards',
         'moodLogs', 'sleepLogs', 'settings', 'exposureSteps', 'dailyCheckins',
-        'routineItems', 'routineLog', 'copingFeedback', 'consents'
+        'routineItems', 'routineLog', 'copingFeedback', 'consents',
+        'prescriptions', 'prescriptionProfile'
       ];
     }
     function validCreatedAt(data) {
@@ -356,6 +357,66 @@ service cloud.firestore {
           || (data.revokedAt is number && data.revokedAt > 0))
       );
     }
+
+    // Prescription vault: owner-only like every users/{uid}
+    // collection (no other patient, doctor, psychologist, admin or
+    // moderator read path), tight caps because this is sensitive
+    // health data. Attachment data URLs are capped well under the
+    // 1 MiB document limit; larger attachments stay device-only and
+    // the cloud copy says so via attachmentLocalOnly.
+    function validPrescription(collection, document, data) {
+      return (collection != 'prescriptions' || (
+          document.size() <= 128
+          && data.keys().hasOnly([
+            'id', 'doctorName', 'specialty', 'hospital', 'visitDate',
+            'nextVisitDate', 'notes', 'status', 'attachment',
+            'attachmentLocalOnly', 'medicines', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasAll([
+            'id', 'status', 'attachmentLocalOnly', 'medicines',
+            'createdAt', 'updatedAt'
+          ])
+          && data.id is string && data.id == document
+          && validStringField(data, 'doctorName', 120)
+          && validStringField(data, 'specialty', 120)
+          && validStringField(data, 'hospital', 160)
+          && validStringField(data, 'visitDate', 20)
+          && validStringField(data, 'nextVisitDate', 20)
+          && validStringField(data, 'notes', 1200)
+          && data.status in ['active', 'archived']
+          && data.attachmentLocalOnly is bool
+          && data.medicines is list && data.medicines.size() <= 30
+          && (!('attachment' in data) || (
+            data.attachment is map
+            && data.attachment.keys().hasOnly([
+              'name', 'mimeType', 'size', 'dataUrl'
+            ])
+            && data.attachment.name is string
+            && data.attachment.name.size() <= 200
+            && data.attachment.mimeType is string
+            && data.attachment.mimeType.size() <= 80
+            && data.attachment.size is number
+            && data.attachment.size >= 0
+            && data.attachment.dataUrl is string
+            && data.attachment.dataUrl.size() <= 700000
+          ))
+          && data.createdAt is number && data.createdAt > 0
+          && data.updatedAt is number && data.updatedAt >= data.createdAt
+        ))
+        && (collection != 'prescriptionProfile' || (
+          document == 'default'
+          && data.keys().hasOnly([
+            'fullName', 'ageText', 'bloodGroup', 'allergies',
+            'emergencyNote', 'updatedAt'
+          ])
+          && validStringField(data, 'fullName', 120)
+          && validStringField(data, 'ageText', 20)
+          && validStringField(data, 'bloodGroup', 12)
+          && validStringField(data, 'allergies', 400)
+          && validStringField(data, 'emergencyNote', 400)
+          && data.updatedAt is number && data.updatedAt > 0
+        ));
+    }
     function isValidStatInt(val) {
       return val is int && val >= 0 && val <= 100000;
     }
@@ -536,7 +597,8 @@ service cloud.firestore {
         && validPilotWrite(userId, collection, request.resource.data)
         && (!('e2ee' in request.resource.data)
           || validE2eeEnvelope(collection, request.resource.data))
-        && validConsent(collection, document, request.resource.data);
+        && validConsent(collection, document, request.resource.data)
+        && validPrescription(collection, document, request.resource.data);
     }
 
     match /adminUsers/{userId} {

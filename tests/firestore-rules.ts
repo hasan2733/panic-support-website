@@ -62,6 +62,8 @@ const KNOWN_COLLECTIONS = [
   'routineLog',
   'copingFeedback',
   'consents',
+  'prescriptions',
+  'prescriptionProfile',
 ] as const;
 
 /** A minimal valid document for a collection (fixed-shape docs differ). */
@@ -117,6 +119,32 @@ function validDoc(col: string): Record<string, unknown> {
       revokedAt: null,
     };
   }
+  if (col === 'prescriptions') {
+    return {
+      id: 'doc1',
+      doctorName: 'Dr Example',
+      specialty: '',
+      hospital: '',
+      visitDate: '2027-01-01',
+      nextVisitDate: '',
+      notes: '',
+      status: 'active',
+      attachmentLocalOnly: false,
+      medicines: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+  }
+  if (col === 'prescriptionProfile') {
+    return {
+      fullName: 'Alice',
+      ageText: '',
+      bloodGroup: '',
+      allergies: '',
+      emergencyNote: '',
+      updatedAt: 1,
+    };
+  }
   return { text: 'hello', createdAt: 1 };
 }
 
@@ -124,6 +152,7 @@ function validDocId(col: string): string {
   if (col === 'plans') return 'safety-plan';
   if (col === 'copingCards') return 'default';
   if (col === 'consents') return 'ai-sharing-1';
+  if (col === 'prescriptionProfile') return 'default';
   return 'doc1';
 }
 
@@ -4641,6 +4670,85 @@ describe('roleProfiles/{uid} (role sign-in)', () => {
     await assertFails(getDoc(userDoc(adminDb(), PATIENT, 'thoughtRecords', 'doc1')));
     await assertSucceeds(
       getDoc(userDoc(verifiedDb(PATIENT), PATIENT, 'thoughtRecords', 'doc1')),
+    );
+  });
+});
+
+
+describe('prescription vault (users/{uid}/prescriptions)', () => {
+  it('is owner-only: other patient, doctor/psychologist accounts, admin, moderator, anon and unverified cannot read or write', async () => {
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(userDoc(aliceDb, ALICE, 'prescriptions', 'doc1'), validDoc('prescriptions')),
+    );
+    await assertSucceeds(
+      setDoc(
+        userDoc(aliceDb, ALICE, 'prescriptionProfile', 'default'),
+        validDoc('prescriptionProfile'),
+      ),
+    );
+    await assertSucceeds(getDoc(userDoc(aliceDb, ALICE, 'prescriptions', 'doc1')));
+
+    const admin = dbOf(
+      testEnv.authenticatedContext('admin', {
+        email: 'hasan.tng33@gmail.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    const anonDb = dbOf(testEnv.unauthenticatedContext());
+    const unverifiedDb = dbOf(
+      testEnv.authenticatedContext(ALICE, {
+        email: 'alice@example.com',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    // BOB stands in for any other verified account, including a
+    // doctor/psychologist role account: roleProfiles grant no read
+    // path into another user's private tree.
+    for (const other of [anonDb, unverifiedDb, verifiedDb(BOB), admin]) {
+      await assertFails(getDoc(userDoc(other, ALICE, 'prescriptions', 'doc1')));
+      await assertFails(getDocs(collection(other, 'users', ALICE, 'prescriptions')));
+      await assertFails(
+        getDoc(userDoc(other, ALICE, 'prescriptionProfile', 'default')),
+      );
+      await assertFails(
+        setDoc(userDoc(other, ALICE, 'prescriptions', 'doc2'), {
+          ...validDoc('prescriptions'),
+          id: 'doc2',
+        }),
+      );
+      await assertFails(deleteDoc(userDoc(other, ALICE, 'prescriptions', 'doc1')));
+    }
+  });
+
+  it('rejects oversized attachments, bad status and non-default profile docs', async () => {
+    const db = verifiedDb(ALICE);
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'prescriptions', 'big'), {
+        ...validDoc('prescriptions'),
+        id: 'big',
+        attachment: {
+          name: 'rx.jpg',
+          mimeType: 'image/jpeg',
+          size: 900000,
+          dataUrl: 'x'.repeat(700001),
+        },
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'prescriptions', 'bad'), {
+        ...validDoc('prescriptions'),
+        id: 'bad',
+        status: 'deleted',
+      }),
+    );
+    await assertFails(
+      setDoc(
+        userDoc(db, ALICE, 'prescriptionProfile', 'other'),
+        validDoc('prescriptionProfile'),
+      ),
     );
   });
 });
