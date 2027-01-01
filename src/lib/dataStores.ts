@@ -1055,13 +1055,16 @@ export async function clearMemoryCaches(
     import('./dramaReflectionStore').then((m) =>
       m.clearDramaReflectionCache(scope),
     ),
-    // Coping feedback is retained on logout (clearOnLogout: false);
-    // clearing its cache then would bump the write generation and
-    // could drop an in-flight encrypted write. Wipe only.
+    // Coping feedback and local-only prescriptions are retained on
+    // logout (account-scoped so no other account sees them, and
+    // unsynced files/ratings are not lost on sign-out); wipe removes both.
     ...(reason === 'wipe'
       ? [
           import('./copingFeedback').then((m) =>
             m.clearCopingFeedbackCache(scope),
+          ),
+          import('./prescriptions').then((m) =>
+            m.clearPrescriptionVault(scope),
           ),
         ]
       : []),

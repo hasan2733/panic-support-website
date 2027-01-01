@@ -1286,6 +1286,52 @@ export default function AdminConsole({
             ))}
           </div>
 
+          <Card>
+            <SectionTitle
+              sub={tr(
+                'Jump straight to post approvals, report triage, and professional verification.',
+                'সরাসরি পোস্ট অনুমোদন, রিপোর্ট যাচাই এবং চিকিৎসক/মনোবিজ্ঞানী ভেরিফিকেশনে যান।',
+              )}
+            >
+              {tr('Moderation & verification', 'মডারেশন ও যাচাইকরণ')}
+            </SectionTitle>
+            <div className="flex flex-wrap gap-2.5">
+              {canModerateCommunity(effectiveRole) && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('community')}
+                  className="min-h-11 rounded-full border border-glow-400/40 bg-glow-500/15 px-4 text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
+                >
+                  {tr(
+                    'Review & approve posts / comments',
+                    'পোস্ট ও মন্তব্য পর্যালোচনা / অনুমোদন',
+                  )}
+                </button>
+              )}
+              {mayManageModerators && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('community-admin')}
+                  className="min-h-11 rounded-full border border-glow-400/40 bg-glow-500/15 px-4 text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
+                >
+                  {tr(
+                    'Verify doctors & psychologists / badges',
+                    'চিকিৎসক ও মনোবিজ্ঞানী যাচাই / ব্যাজ',
+                  )}
+                </button>
+              )}
+              {mayViewDirectory && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('users')}
+                  className="min-h-11 rounded-full border border-night-700 px-4 text-xs font-semibold text-mist-100 hover:bg-night-850"
+                >
+                  {tr('Open member directory', 'সদস্য ডিরেক্টরি খুলুন')}
+                </button>
+              )}
+            </div>
+          </Card>
+
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <SectionTitle
@@ -1378,6 +1424,27 @@ export default function AdminConsole({
               Members appear automatically once they open the app after this update. Showing{' '}
               {visibleUsers.length} of {users.length} member(s).
             </p>
+            {mayManageModerators && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('community-admin')}
+                  className="min-h-11 rounded-full border border-glow-400/35 bg-glow-500/10 px-3.5 text-xs font-semibold text-glow-300 hover:bg-glow-500/20"
+                >
+                  {tr(
+                    'Verify doctors & psychologists',
+                    'চিকিৎসক ও মনোবিজ্ঞানী যাচাই করুন',
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('community')}
+                  className="min-h-11 rounded-full border border-night-700 px-3.5 text-xs font-semibold text-mist-100 hover:bg-night-850"
+                >
+                  {tr('Approve posts & comments', 'পোস্ট ও মন্তব্য অনুমোদন')}
+                </button>
+              </div>
+            )}
             {!mayDeleteUserSummary && (
               <p className="mt-1.5 text-xs text-mist-400">
                 {t('admin.directoryReadOnly')}
@@ -2090,9 +2157,12 @@ export default function AdminConsole({
                 )}
                 <form
                   onSubmit={handleAppointByEmail}
-                  className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end"
+                  className="grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem_auto] md:items-end"
                 >
-                  <Field label={t('admin.moderatorEmailLabel')}>
+                  <Field
+                    label={t('admin.moderatorEmailLabel')}
+                    className="mb-0 min-w-0"
+                  >
                     <input
                       type="email"
                       value={newModeratorEmail}
@@ -2100,23 +2170,29 @@ export default function AdminConsole({
                       placeholder={t('admin.moderatorEmailPlaceholder')}
                       aria-label={t('admin.moderatorEmailLabel')}
                       autoComplete="email"
-                      className="min-h-11"
+                      className="min-h-11 w-full"
                     />
                   </Field>
-                  <label className="block text-xs text-mist-400">
-                    {tr('Access expires after', 'প্রবেশাধিকারের মেয়াদ')}
+                  <Field
+                    label={tr('Access expires after', 'প্রবেশাধিকারের মেয়াদ')}
+                    className="mb-0 min-w-0"
+                  >
                     <select
                       value={moderatorTtlDays}
                       onChange={(e) => setModeratorTtlDays(Number(e.target.value))}
                       aria-label={tr('Moderator access duration', 'মডারেটর প্রবেশাধিকারের মেয়াদ')}
-                      className="mt-1 min-h-11 w-full"
+                      className="min-h-11 w-full"
                     >
                       <option value={30}>{tr('30 days', '৩০ দিন')}</option>
                       <option value={90}>{tr('90 days', '৯০ দিন')}</option>
                       <option value={365}>{tr('1 year', '১ বছর')}</option>
                     </select>
-                  </label>
-                  <PrimaryButton type="submit" disabled={moderatorBusy}>
+                  </Field>
+                  <PrimaryButton
+                    type="submit"
+                    disabled={moderatorBusy}
+                    className="min-h-11 w-full whitespace-nowrap px-5 md:w-auto"
+                  >
                     {moderatorBusy ? t('admin.appointing') : t('admin.appoint')}
                   </PrimaryButton>
                 </form>

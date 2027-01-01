@@ -6,7 +6,7 @@
  * Copy stays short; the limits (open tab only, no medical advice)
  * are stated once, where they matter.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   DATA_SCOPE_CHANGED_EVENT,
@@ -66,6 +66,8 @@ import {
   Switch,
   confirmDialog,
 } from './ui';
+
+const PrescriptionVault = lazy(() => import('./PrescriptionVault'));
 
 interface Draft {
   id?: string;
@@ -152,6 +154,7 @@ export default function RoutineReminders() {
   const { language, tr } = useLanguage();
   // Scope switches reload this screen (below), so this stays current.
   const signedIn = getActiveDataScope() !== null;
+  const [activeSection, setActiveSection] = useState<'reminders' | 'prescriptions'>('reminders');
   const [items, setItems] = useState<RoutineItem[]>(() => readRoutineItems());
   const [log, setLog] = useState(() => readRoutineLog());
   const [now, setNow] = useState(() => new Date());
@@ -472,18 +475,68 @@ export default function RoutineReminders() {
       <PageHeader
         title={tr('Medicine & routine', 'ওষুধ ও রুটিন')}
         action={
-          <PrimaryButton
-            className="!w-auto"
-            onClick={() => {
-              setDraft(blankDraft());
-              setFormError('');
-              setFieldErrors({});
-            }}
-          >
-            {tr('Add reminder', 'রিমাইন্ডার যোগ করুন')}
-          </PrimaryButton>
+          activeSection === 'reminders' ? (
+            <PrimaryButton
+              className="!w-auto"
+              onClick={() => {
+                setDraft(blankDraft());
+                setFormError('');
+                setFieldErrors({});
+              }}
+            >
+              {tr('Add reminder', 'রিমাইন্ডার যোগ করুন')}
+            </PrimaryButton>
+          ) : undefined
         }
       />
+
+      <div
+        role="tablist"
+        aria-label={tr('Medicine and prescription sections', 'ওষুধ ও প্রেসক্রিপশন বিভাগ')}
+        className="mb-5 flex flex-wrap gap-2"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'reminders'}
+          onClick={() => setActiveSection('reminders')}
+          className={`min-h-11 rounded-full border px-4 text-xs font-semibold ${
+            activeSection === 'reminders'
+              ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+              : 'border-night-700 text-mist-400 hover:text-mist-100'
+          }`}
+        >
+          {tr('Today & reminders', 'আজ ও রিমাইন্ডার')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'prescriptions'}
+          onClick={() => setActiveSection('prescriptions')}
+          className={`min-h-11 rounded-full border px-4 text-xs font-semibold ${
+            activeSection === 'prescriptions'
+              ? 'border-glow-400 bg-glow-500/20 text-glow-300'
+              : 'border-night-700 text-mist-400 hover:text-mist-100'
+          }`}
+        >
+          {tr('Prescriptions & profile', 'প্রেসক্রিপশন ও রোগীর প্রোফাইল')}
+        </button>
+      </div>
+
+      {activeSection === 'prescriptions' ? (
+        <Suspense
+          fallback={
+            <Card>
+              <p role="status" className="text-sm text-mist-400">
+                {tr('Loading prescriptions…', 'প্রেসক্রিপশন লোড হচ্ছে…')}
+              </p>
+            </Card>
+          }
+        >
+          <PrescriptionVault onRoutineAdded={reload} />
+        </Suspense>
+      ) : (
+        <>
 
       {statusMsg && (
         <p role="status" className="mb-4 text-sm text-mist-300">
@@ -1215,6 +1268,8 @@ export default function RoutineReminders() {
           </Card>
         </div>
       </div>
+        </>
+      )}
     </Screen>
   );
 }

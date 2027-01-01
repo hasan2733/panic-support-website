@@ -348,6 +348,11 @@ export function ModerationQueueTab({
                     : tr('Pinned', 'পিন করা')}
                 </span>
               )}
+              {snapshot?.badges?.[item.authorId]?.status === 'verified' && (
+                <span className="rounded-full border border-glow-400/45 bg-glow-500/20 px-2 py-0.5 font-semibold text-glow-300">
+                  {tr('Verified doctor', 'যাচাইকৃত চিকিৎসক')}
+                </span>
+              )}
               <span className="text-mist-500">
                 {item.authorHandle} ·{' '}
                 {item.createdAt ? fmtDate(item.createdAt) : '—'} ·{' '}

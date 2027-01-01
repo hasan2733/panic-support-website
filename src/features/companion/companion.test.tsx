@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../../context/AuthContext';
 import { LanguageProvider } from '../../i18n/LanguageContext';
@@ -1794,6 +1794,50 @@ describe('voice reconsent migration, online toggle, no-voice notice', () => {
         screen.queryByRole('button', { name: 'Replay last reply' }),
       ).toBeNull();
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('4–6 breathing practice speaks counts and displays a live 1–4 / 1–6 counter', () => {
+    vi.useFakeTimers();
+    const { speak } = stubVoiceAndAudio([{ name: 'Zira', lang: 'en-US' }]);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({
+        prefsVersion: 2,
+        muted: false,
+        onlineVoice: false,
+        needsVoiceReconsent: false,
+      }),
+    );
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: /Controls/i }));
+      fireEvent.click(
+        screen.getByRole('button', { name: '4–6 calm breathing' }),
+      );
+      expect(
+        screen.getByText(/One\. Two\. Three\. Four\./i),
+      ).toBeInTheDocument();
+      const firstUtterance = speak.mock.calls[0]?.[0] as
+        | { onstart?: () => void }
+        | undefined;
+      expect(firstUtterance).toBeDefined();
+      act(() => {
+        firstUtterance?.onstart?.();
+      });
+      const counter = screen.getByTestId('companion-breath-count');
+      expect(counter).toHaveTextContent('In · 1 / 4');
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(counter).toHaveTextContent('In · 3 / 4');
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(counter).toHaveTextContent('Out · 1 / 6');
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

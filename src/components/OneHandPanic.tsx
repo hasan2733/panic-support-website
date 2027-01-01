@@ -73,6 +73,7 @@ export default function OneHandPanic({
   const [screen, setScreen] = useState<Screen>('home');
   const [side, setSide] = useState<OneHandSide>(readOneHandSide);
   const [phase, setPhase] = useState<'in' | 'out'>('in');
+  const [phaseSecond, setPhaseSecond] = useState(1);
   const [cycles, setCycles] = useState(0);
   const [stepIdx, setStepIdx] = useState(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -94,6 +95,19 @@ export default function OneHandPanic({
       phase === 'in' ? 4000 : 6000,
     );
     return () => window.clearTimeout(timer);
+  }, [screen, phase]);
+
+  useEffect(() => {
+    if (screen !== 'breathe') {
+      setPhaseSecond(1);
+      return;
+    }
+    setPhaseSecond(1);
+    const maxCount = phase === 'in' ? 4 : 6;
+    const tick = window.setInterval(() => {
+      setPhaseSecond((s) => (s < maxCount ? s + 1 : s));
+    }, 1000);
+    return () => window.clearInterval(tick);
   }, [screen, phase]);
 
   const chooseSide = (next: OneHandSide) => {
@@ -251,13 +265,20 @@ export default function OneHandPanic({
           <div className="flex flex-1 flex-col items-center justify-center py-8">
             <div
               aria-hidden="true"
-              className="breathing-orb rounded-full transition-[width,height] ease-in-out motion-reduce:transition-none"
+              className="breathing-orb grid place-items-center rounded-full transition-[width,height] ease-in-out motion-reduce:transition-none"
               style={{
                 width: phase === 'in' ? 184 : 124,
                 height: phase === 'in' ? 184 : 124,
                 transitionDuration: phase === 'in' ? '4s' : '6s',
               }}
-            />
+            >
+              <span
+                data-testid="one-hand-breath-count"
+                className="font-display text-5xl font-semibold tabular-nums text-mist-50"
+              >
+                {phaseSecond}
+              </span>
+            </div>
             <p
               aria-live={announcePhases ? 'polite' : undefined}
               aria-atomic={announcePhases ? true : undefined}

@@ -81,6 +81,7 @@ import {
   type AvatarExpression,
   type CompanionExitKind,
   type CompanionId,
+  type CompanionLang,
   type FixedLineKind,
 } from './companionTypes';
 import { SCRIPT_LINES, lineText, type ScriptLine } from './scriptLibrary';
@@ -612,8 +613,8 @@ const COMPANION_PRACTICE_SESSIONS: readonly {
     id: 'breathing',
     title: { en: '4–6 calm breathing', bn: '৪–৬ শান্ত শ্বাস অনুশীলন' },
     script: {
-      en: 'Let us take one quiet minute together. Breathe in gently through your nose for four counts. Now breathe out slowly through your mouth for six counts. Again, inhale softly, letting your chest rise. Exhale slowly and let your shoulders settle. You do not need to force anything.',
-      bn: 'চলুন এক মিনিট শান্তভাবে একসাথে থাকি। নাক দিয়ে ধীরে চার গুনতে গুনতে শ্বাস নিন। এবার মুখ দিয়ে ধীরে ছয় গুনতে গুনতে শ্বাস ছাড়ুন। আবার নরমভাবে শ্বাস নিন, বুকটা আলতো উঠতে দিন। ধীরে শ্বাস ছাড়ুন এবং কাঁধ দুটি নামতে দিন। কোনো কিছু জোর করার দরকার নেই।',
+      en: 'Let us take one quiet minute together. Breathe in gently through your nose for four counts. One. Two. Three. Four. Now breathe out slowly through your mouth for six counts. One. Two. Three. Four. Five. Six. Again, inhale softly. One. Two. Three. Four. Exhale slowly and let your shoulders settle. One. Two. Three. Four. Five. Six. You do not need to force anything.',
+      bn: 'চলুন এক মিনিট শান্তভাবে একসাথে থাকি। নাক দিয়ে ধীরে চার গুনতে গুনতে শ্বাস নিন। এক। দুই। তিন। চার। এবার মুখ দিয়ে ধীরে ছয় গুনতে গুনতে শ্বাস ছাড়ুন। এক। দুই। তিন। চার। পাঁচ। ছয়। আবার নরমভাবে শ্বাস নিন। এক। দুই। তিন। চার। ধীরে শ্বাস ছাড়ুন এবং কাঁধ দুটি নামতে দিন। এক। দুই। তিন। চার। পাঁচ। ছয়। কোনো কিছু জোর করার দরকার নেই।',
     },
   },
   {
@@ -633,6 +634,48 @@ const COMPANION_PRACTICE_SESSIONS: readonly {
     },
   },
 ];
+
+const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+const toLangDigit = (n: number, lang: CompanionLang): string =>
+  lang === 'bn'
+    ? String(n)
+        .split('')
+        .map((ch) => BN_DIGITS[Number(ch)] ?? ch)
+        .join('')
+    : String(n);
+
+function BreathCountCue({
+  language,
+  paused,
+}: {
+  language: CompanionLang;
+  paused: boolean;
+}) {
+  // 10-second calm cycle: 4s inhale (1–4), 6s exhale (1–6).
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (paused) return;
+    const id = window.setInterval(() => setTick((t) => (t + 1) % 10), 1000);
+    return () => window.clearInterval(id);
+  }, [paused]);
+  const inhaling = tick < 4;
+  const count = inhaling ? tick + 1 : tick - 3;
+  const total = inhaling ? 4 : 6;
+  return (
+    <div
+      className="cp-breath-cue"
+      role="status"
+      data-testid="companion-breath-count"
+    >
+      <span aria-hidden className="cp-breath-dot" />
+      <span className="tabular-nums">
+        {language === 'bn'
+          ? `${inhaling ? 'শ্বাস নিন' : 'শ্বাস ছাড়ুন'} · ${toLangDigit(count, 'bn')} / ${toLangDigit(total, 'bn')}`
+          : `${inhaling ? 'In' : 'Out'} · ${count} / ${total}`}
+      </span>
+    </div>
+  );
+}
 
 function StreamingCaption({
   fallbackText,
@@ -1926,7 +1969,10 @@ export default function CompanionPrototype({
             progressRef.current = 0;
             audioProgressRef.current = 0;
             timelineClockRef.current.resume();
+            const startSnap = timelineClockRef.current.snapshot();
             setSpeechPaused(false);
+            setActiveSpokenText(startSnap.segment?.spokenText ?? line);
+            setActiveExpressionState(startSnap.expressionState);
             setSpeechStartedAt(performance.now());
             setSpeaking(true);
           },
@@ -2061,7 +2107,10 @@ export default function CompanionPrototype({
             progressRef.current = 0;
             audioProgressRef.current = 0;
             timelineClockRef.current.resume();
+            const startSnap = timelineClockRef.current.snapshot();
             setSpeechPaused(false);
+            setActiveSpokenText(startSnap.segment?.spokenText ?? text);
+            setActiveExpressionState(startSnap.expressionState);
             setSpeechStartedAt(performance.now());
             setSpeaking(true);
           },
@@ -2918,8 +2967,9 @@ export default function CompanionPrototype({
           excludeFromProvider: true,
         },
       ]);
+      const greetLine = fixedLineText('greeting', language, id);
       captionSourceRef.current = { kind: 'fixed', line: 'greeting' };
-      setCaption(fixedLineText('greeting', language, id));
+      setCaption(greetLine);
       setExpression('smile');
       setEmotion('warm');
       // Exactly one greeting utterance, inside the pick gesture,
@@ -2929,28 +2979,68 @@ export default function CompanionPrototype({
         !voiceResolution.muted &&
         !prefs.lowData
       ) {
-        speechRef.current = playFixedLine(id, language, 'greeting', {
-          onAmplitude: (v) => {
-            mouthRef.current = v;
+        timelineClockRef.current.start(
+          buildSpeechTimeline({
+            displayText: greetLine,
+            spokenText: greetLine,
+            lang: language,
+            pace: 'greeting',
+            mode: 'greeting',
+          }),
+          { awaitingAudio: true },
+        );
+        speechRef.current = playFixedLine(
+          id,
+          language,
+          'greeting',
+          {
+            onAmplitude: (v) => {
+              mouthRef.current = timelineClockRef.current.snapshot()
+                .mouthAllowed
+                ? v
+                : 0;
+            },
+            onProgress: (prog, durMs) => {
+              progressRef.current = prog;
+              audioProgressRef.current = prog;
+              timelineClockRef.current.syncAudioProgress(prog, durMs);
+            },
+            onStart: () => {
+              progressRef.current = 0;
+              audioProgressRef.current = 0;
+              timelineClockRef.current.resume();
+              const startSnap = timelineClockRef.current.snapshot();
+              setSpeechPaused(false);
+              setActiveSpokenText(startSnap.segment?.spokenText ?? greetLine);
+              setActiveExpressionState(startSnap.expressionState);
+              setSpeechStartedAt(performance.now());
+              setSpeaking(true);
+            },
+            onEnd: () => {
+              timelineClockRef.current.end();
+              progressRef.current = null;
+              segmentProgressRef.current = null;
+              audioProgressRef.current = null;
+              mouthRef.current = 0;
+              setSpeechPaused(false);
+              setSpeaking(false);
+              setActiveSpokenText(undefined);
+              setSpeechStartedAt(undefined);
+            },
+            onError: () => {
+              timelineClockRef.current.end();
+              progressRef.current = null;
+              segmentProgressRef.current = null;
+              audioProgressRef.current = null;
+              mouthRef.current = 0;
+              setSpeechPaused(false);
+              setSpeaking(false);
+              setActiveSpokenText(undefined);
+              setSpeechStartedAt(undefined);
+            },
           },
-          onProgress: (prog) => {
-            progressRef.current = prog;
-          },
-          onStart: () => {
-            progressRef.current = 0;
-            setSpeechStartedAt(performance.now());
-            setSpeaking(true);
-          },
-          onEnd: () => {
-            progressRef.current = null;
-            setSpeaking(false);
-            setSpeechStartedAt(undefined);
-          },
-          onError: () => {
-            setSpeaking(false);
-            setSpeechStartedAt(undefined);
-          },
-        });
+          { allowOnlineVoice: voiceResolution.onlineVoice },
+        );
       }
     }
     setGuideMode(false);
@@ -3000,9 +3090,35 @@ export default function CompanionPrototype({
       line.category === 'breathing' || line.category === 'grounding',
     );
     stopSpeech();
+    const scriptCaption = lineText(line, language, choice);
     captionSourceRef.current = { kind: 'script', line };
-    setCaption(lineText(line, language, choice));
+    setCaption(scriptCaption);
     setNoticeState(null);
+    const scriptPace: SpeechPace =
+      line.category === 'breathing' ||
+      line.category === 'grounding' ||
+      line.category === 'panic-guide'
+        ? 'panic-guide'
+        : line.category === 'welcome'
+          ? 'greeting'
+          : 'normal';
+    timelineClockRef.current.start(
+      buildSpeechTimeline({
+        displayText: scriptCaption,
+        spokenText: scriptCaption,
+        lang: language,
+        pace: scriptPace,
+        mode:
+          line.category === 'breathing' || line.category === 'grounding'
+            ? 'panic-guide'
+            : line.category,
+        emotion:
+          line.category === 'breathing' || line.category === 'grounding'
+            ? 'calm-guide'
+            : undefined,
+      }),
+      { awaitingAudio: !prefs.muted || Boolean(opts.forceUnmuted) },
+    );
     if (opts.recordReplay !== false) {
       setLastReplay({
         kind: 'script',
@@ -3018,19 +3134,35 @@ export default function CompanionPrototype({
       {
         onRoute: announceRouteNotice,
         onAmplitude: (v) => {
-          mouthRef.current = v;
+          mouthRef.current = timelineClockRef.current.snapshot().mouthAllowed
+            ? v
+            : 0;
         },
-        onProgress: (p) => {
+        onProgress: (p, durMs) => {
           progressRef.current = p;
+          audioProgressRef.current = p;
+          timelineClockRef.current.syncAudioProgress(p, durMs);
         },
         onStart: () => {
           progressRef.current = 0;
+          audioProgressRef.current = 0;
+          timelineClockRef.current.resume();
+          const startSnap = timelineClockRef.current.snapshot();
+          setSpeechPaused(false);
+          setActiveSpokenText(startSnap.segment?.spokenText ?? scriptCaption);
+          setActiveExpressionState(startSnap.expressionState);
           setSpeechStartedAt(performance.now());
           setSpeaking(true);
         },
         onEnd: () => {
+          timelineClockRef.current.end();
           progressRef.current = null;
+          segmentProgressRef.current = null;
+          audioProgressRef.current = null;
+          mouthRef.current = 0;
+          setSpeechPaused(false);
           setSpeaking(false);
+          setActiveSpokenText(undefined);
           setSpeechStartedAt(undefined);
         },
         onError: () =>
@@ -5395,18 +5527,9 @@ export default function CompanionPrototype({
                 </div>
               )}
               {speaking &&
-                !speechPaused &&
                 !crisisActive &&
                 activeExpressionState === 'speaking-guide' && (
-                  <div className="cp-breath-cue" role="status">
-                    <span aria-hidden className="cp-breath-dot" />
-                    <span>
-                      {tr(
-                        'In 4 · out 6 · follow softly',
-                        '৪ গুনুন · ছাড়ুন ৬ · ধীরে চলুন',
-                      )}
-                    </span>
-                  </div>
+                  <BreathCountCue language={language} paused={speechPaused} />
                 )}
               {(speaking || thinking) && (
                 <div className="cp-barge-in pointer-events-auto flex items-center justify-center gap-2">

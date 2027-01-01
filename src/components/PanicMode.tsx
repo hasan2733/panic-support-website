@@ -109,6 +109,7 @@ function BreathingGuide({
     onPatternChange?.(next);
   };
   const [phase, setPhase] = useState<Phase>('in');
+  const [phaseSecond, setPhaseSecond] = useState(1);
   const timer = useRef<number | null>(null);
   const startedAt = useRef<number | null>(null);
 
@@ -168,12 +169,27 @@ function BreathingGuide({
     };
   }, [running, phase, pattern]);
 
+  useEffect(() => {
+    if (!running) {
+      setPhaseSecond(1);
+      return;
+    }
+    setPhaseSecond(1);
+    const maxCount = Math.max(1, Math.ceil(durationOf(phase)));
+    const tick = window.setInterval(() => {
+      setPhaseSecond((s) => (s < maxCount ? s + 1 : s));
+    }, 1000);
+    return () => window.clearInterval(tick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, phase, pattern]);
+
   const stop = () => {
     const ranMs =
       startedAt.current !== null ? Date.now() - startedAt.current : 0;
     startedAt.current = null;
     setRunning(false);
     setPhase('in');
+    setPhaseSecond(1);
     if (timer.current) window.clearTimeout(timer.current);
     // Only the calm 4-6 pattern maps to the slow-breathing rating;
     // box / 4-7-8 never prompt (no honest id for them here).
@@ -235,13 +251,20 @@ function BreathingGuide({
           />
           <div
             aria-hidden="true"
-            className="breathing-orb relative rounded-full"
+            className="breathing-orb relative grid place-items-center rounded-full"
             style={{
               width: expanded ? 196 : 128,
               height: expanded ? 196 : 128,
               transition: `width ${durationOf(phase)}s ease-in-out, height ${durationOf(phase)}s ease-in-out`,
             }}
-          />
+          >
+            <span
+              data-testid="breathing-count"
+              className="font-display text-4xl font-semibold tabular-nums text-mist-50"
+            >
+              {phaseSecond}
+            </span>
+          </div>
         </div>
       </div>
       {/* #308: phase word is announced only when the user opted in

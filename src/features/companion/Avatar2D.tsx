@@ -243,9 +243,15 @@ export function mouthTarget2D(input: {
   const amp = Math.max(0, Math.min(1, input.amplitude));
   const silent = (input.amplitudeSeen && amp < 0.035) || !input.audioActive;
   if (input.guideSpeaking) {
+    // Keep concerned-speaking (never a smiling plate in guide/crisis),
+    // but close cleanly on lip closures, pauses, and low amplitude so
+    // the mouth articulates with speech instead of staying frozen open.
+    if (silent || input.shape === 'closed' || (input.amplitudeSeen && amp < 0.16)) {
+      return { layer: 'concerned-speaking', opacity: 0 };
+    }
     return {
       layer: 'concerned-speaking',
-      opacity: silent ? 0 : Math.min(1, 0.72 + 0.35 * amp),
+      opacity: Math.min(1, 0.25 + 0.85 * amp),
     };
   }
   if (silent) {
@@ -254,7 +260,7 @@ export function mouthTarget2D(input: {
   if (!input.visemeAllowed) {
     return {
       layer: 'speaking',
-      opacity: amp < 0.05 ? 0 : Math.min(1, 0.32 + 0.75 * amp),
+      opacity: amp < 0.14 ? 0 : Math.min(1, 0.2 + 0.85 * amp),
     };
   }
   if (input.shape === 'closed') {
@@ -264,7 +270,7 @@ export function mouthTarget2D(input: {
   }
   return {
     layer: mouthLayerForShape(input.shape),
-    opacity: Math.min(1, 0.72 + 0.32 * amp),
+    opacity: Math.min(1, Math.max(0.45, 0.32 + 0.76 * amp)),
   };
 }
 
@@ -421,6 +427,7 @@ export default function Avatar2D({
   const nodEl = useRef<HTMLDivElement | null>(null);
   const mouthShape = useRef<AvatarLayer>('speaking');
   const failedShapes = useRef(new Set<AvatarLayer>());
+  const warmedKeyRef = useRef('');
 
   const sequence = useMemo(
     () => (spokenText ? visemeSequence(spokenText) : []),
@@ -436,7 +443,22 @@ export default function Avatar2D({
     setExtrasReady(false);
     failedShapes.current = new Set();
     mouthShape.current = 'speaking';
+    warmedKeyRef.current = '';
   }, [companion]);
+
+  // Warm viseme plates right away when speech starts before idle-prefetch
+  // completes, so first-syllable swaps never stall waiting for network.
+  useEffect(() => {
+    if (still || !speaking || !visemeAllowed || reducedMotion) return;
+    const key = `${companion}-${width}`;
+    if (warmedKeyRef.current === key) return;
+    warmedKeyRef.current = key;
+    (['oo', 'ee', 'closed', 'concerned-speaking', 'speaking'] as AvatarLayer[]).forEach((layer) => {
+      const img = new Image();
+      img.src = companionLayerSrc(companion, layer, width);
+      img.decode?.().catch(() => undefined);
+    });
+  }, [still, speaking, visemeAllowed, reducedMotion, companion, width]);
 
   // Idle-prefetch after first paint: mount expression + mouth layers
   // (blink + speaking) and, on fast connections, warm oo/ee/closed
@@ -640,16 +662,17 @@ export default function Avatar2D({
       }
       // React may have reset src (idle-smile closed -> speaking) while
       // mouthShape still names the old plate; verify the actual src.
+      const currentSrc = el.getAttribute('src') ?? el.src;
       const srcMatchesLayer = new RegExp(
         `-${layer}(?:-480w)?\\.webp$`,
-      ).test(el.src);
+      ).test(currentSrc);
       if (target > 0 && (layer !== mouthShape.current || !srcMatchesLayer)) {
         mouthShape.current = layer;
         el.src = companionLayerSrc(companion, layer, width);
-        fadeStart = now;
+        fadeStart = picked.layer === 'closed' ? 0 : now;
       }
       const fade =
-        fadeStart > 0 ? 0.7 + 0.3 * Math.min(1, (now - fadeStart) / 60) : 1;
+        fadeStart > 0 ? 0.8 + 0.2 * Math.min(1, (now - fadeStart) / 45) : 1;
       const tau = target === 0 ? 32 : 40; // slightly firmer close on silence
       const alpha = 1 - Math.exp(-dt / tau);
       opacity += (target * fade - opacity) * alpha;
@@ -875,8 +898,8 @@ export default function Avatar2D({
                   draggable={false}
                   width={720}
                   height={900}
-                  loading="lazy"
-                  fetchPriority="low"
+                  loading="eager"
+                  fetchPriority="high"
                   decoding="async"
                   onError={() => {
                     // A failed shape never retries; speaking frame stays.
@@ -932,7 +955,7 @@ export default function Avatar2D({
                   className={`${layerClass} ${animate ? 'transition-opacity duration-75 ease-out' : ''}`}
                   style={{
                     opacity: blinking ? 1 : 0,
-                    clipPath: 'inset(23% 0 60% 0)',
+                    clipPath: 'inset(28% 0 58% 0)',
                   }}
                 />
               )}

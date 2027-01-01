@@ -288,7 +288,7 @@ describe('gaze / listening presence', () => {
         closedFailed: false,
       }).opacity,
     ).toBe(0);
-    // Panic-guide pause -> opacity 0 (no 0.55 frozen mouth).
+    // Panic-guide pause / closed shape / low amp -> opacity 0 (no frozen mouth).
     expect(
       mouthTarget2D({
         amplitude: 0,
@@ -300,6 +300,39 @@ describe('gaze / listening presence', () => {
         closedFailed: false,
       }).opacity,
     ).toBe(0);
+    expect(
+      mouthTarget2D({
+        amplitude: 0.7,
+        amplitudeSeen: true,
+        audioActive: true,
+        guideSpeaking: true,
+        visemeAllowed: true,
+        shape: 'closed',
+        closedFailed: false,
+      }).opacity,
+    ).toBe(0);
+    expect(
+      mouthTarget2D({
+        amplitude: 0.1,
+        amplitudeSeen: true,
+        audioActive: true,
+        guideSpeaking: true,
+        visemeAllowed: true,
+        shape: 'open',
+        closedFailed: false,
+      }).opacity,
+    ).toBe(0);
+    const guideOpen = mouthTarget2D({
+      amplitude: 0.8,
+      amplitudeSeen: true,
+      audioActive: true,
+      guideSpeaking: true,
+      visemeAllowed: true,
+      shape: 'open',
+      closedFailed: false,
+    });
+    expect(guideOpen.layer).toBe('concerned-speaking');
+    expect(guideOpen.opacity).toBeGreaterThan(0.85);
     // Failed closed.webp -> opacity 0 instead of wide-open speaking fallback.
     expect(
       mouthTarget2D({
