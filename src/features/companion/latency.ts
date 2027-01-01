@@ -8,7 +8,15 @@
  * a clock and sink to assert ordering deterministically.
  */
 export type LatencyStage =
-  'submit' | 'first-sentence' | 'voice-start' | 'lips' | 'done';
+  | 'mic-end'
+  | 'stt-final'
+  | 'submit'
+  | 'first-sentence'
+  | 'voice-start'
+  | 'lips'
+  | 'done'
+  | 'barge-candidate'
+  | 'barge-stopped';
 
 export interface LatencyMark {
   stage: LatencyStage;
@@ -33,6 +41,7 @@ export interface LatencyTraceOptions {
   sink?: (label: string, marks: LatencyMark[]) => void;
 }
 
+/** Core turn stages; mic/barge marks are extra measurements. */
 const STAGES: LatencyStage[] = [
   'submit',
   'first-sentence',
@@ -40,6 +49,11 @@ const STAGES: LatencyStage[] = [
   'lips',
   'done',
 ];
+
+function originOf(seen: Map<LatencyStage, number>, order: LatencyStage[]): number {
+  // Speech-end is the honest origin for live turns when present.
+  return seen.get('mic-end') ?? seen.get('submit') ?? seen.get(order[0]) ?? 0;
+}
 
 function defaultEnabled(): boolean {
   try {
@@ -68,7 +82,7 @@ export function createLatencyTrace({
       order.push(stage);
     },
     marks: () => {
-      const origin = seen.get('submit') ?? seen.get(order[0]) ?? 0;
+      const origin = originOf(seen, order);
       return order.map((stage) => {
         const at = seen.get(stage) ?? 0;
         return { stage, at, ms: Math.max(0, Math.round(at - origin)) };
@@ -80,7 +94,7 @@ export function createLatencyTrace({
       sink(
         label,
         order.map((stage) => {
-          const origin = seen.get('submit') ?? seen.get(order[0]) ?? 0;
+          const origin = originOf(seen, order);
           const at = seen.get(stage) ?? 0;
           return { stage, at, ms: Math.max(0, Math.round(at - origin)) };
         }),

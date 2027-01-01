@@ -19,6 +19,9 @@ import {
   visemeMorphWeights,
 } from './avatar3dEngine';
 
+const w2browDown = () =>
+  expressionMorphWeights('neutral', false, 'concerned').browDownLeft ?? 0;
+
 const baseProps = {
   companion: 'joya' as const,
   language: 'en' as const,
@@ -125,7 +128,12 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
       speaking: true,
     });
     expect(open.viseme_PP).toBe(0);
-    expect(open.jawOpen).toBeGreaterThan(0.3);
+    // Mouth-open capped: wide vowel jaw stays ≤0.30 (no gaping).
+    expect(open.jawOpen).toBeGreaterThan(0.15);
+    expect(visemeMorphWeights('wide', 1).jawOpen).toBeLessThanOrEqual(0.3);
+    expect(visemeMorphWeights('ff', 1).viseme_CH).toBeGreaterThan(0.25);
+    expect(visemeMorphWeights('ff', 1).jawOpen).toBeLessThan(0.05);
+    expect(visemeMorphWeights('ch', 1).viseme_CH).toBeGreaterThan(0.7);
   });
 
   it('face modes are distinct; concerned wins over speaking', () => {
@@ -146,7 +154,8 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     const thinking = expressionMorphWeights('neutral', false, 'thinking');
     const calm = expressionMorphWeights('smile', false, 'calm');
     expect(listening.browInnerUp).toBeGreaterThan(thinking.browInnerUp ?? 0);
-    expect(thinking.browDownLeft).toBeGreaterThan(0.2);
+    expect(thinking.browDownLeft).toBeGreaterThan(0.1);
+    expect(thinking.browDownLeft).toBeLessThan(0.25); // softened, not stern
     expect(thinking.mouthSmileLeft ?? 0).toBe(0);
     expect(calm.mouthSmileLeft).toBeGreaterThan(listening.mouthSmileLeft ?? 0);
     expect(calm.mouthSmileLeft).toBeLessThan(0.75); // calm, not a grin
@@ -192,12 +201,28 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     const w = expressionMorphWeights('smile', true);
     expect(w.browInnerUp).toBeGreaterThan(0.4);
     expect(w.eyeWideLeft ?? 0).toBe(0);
-    expect(expressionMorphWeights('smile', false).mouthSmile).toBeGreaterThan(
-      0.2,
-    );
-    expect(expressionMorphWeights('smile', false).mouthSmile).toBeLessThan(
+    expect(
+      expressionMorphWeights('smile', false).mouthSmileLeft,
+    ).toBeGreaterThan(0.2);
+    expect(expressionMorphWeights('smile', false).mouthSmileLeft).toBeLessThan(
       0.35,
     );
+    // No dead morph names (absent from the GLB rig) are driven.
+    for (const mode of [
+      'idle',
+      'listening',
+      'thinking',
+      'speaking',
+      'concerned',
+      'calm',
+    ] as const) {
+      const w = expressionMorphWeights('neutral', false, mode);
+      expect(w.mouthSmile).toBeUndefined();
+      expect(w.mouthFrown).toBeUndefined();
+      expect(w.browOuterUpLeft).toBeUndefined();
+    }
+    // Concerned brow-down is soft, never stern.
+    expect(w2browDown()).toBeLessThan(0.08);
   });
 
   it('blink envelope closes fast, reopens slow; irregular delays', () => {
@@ -219,7 +244,7 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     expect(specular.match(/else if \(eye\)/g)).toHaveLength(1);
     expect(specular.match(/else if \(teeth\)/g)).toHaveLength(1);
     expect(AVATAR3D_FRAGMENT_SHADER).not.toContain('pow(ndh, 150.0) * 2.0');
-    expect(AVATAR3D_FRAGMENT_SHADER).toContain('skin || cloth ? 0.06');
+    expect(AVATAR3D_FRAGMENT_SHADER).toContain('skin || cloth ? 0.035');
   });
 
   it('framing zooms out on narrow canvases, unchanged on the phone plate', () => {
@@ -251,9 +276,9 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
       'interrupted',
     );
     // Crisis/concerned always outranks interrupted.
-    expect(
-      faceModeOf({ expression: 'concerned', interrupted: true }),
-    ).toBe('concerned');
+    expect(faceModeOf({ expression: 'concerned', interrupted: true })).toBe(
+      'concerned',
+    );
     const expr = expressionMorphWeights('neutral', false, 'interrupted');
     expect(expr.browInnerUp).toBeGreaterThan(0.15);
     expect(expr.viseme_PP).toBeGreaterThan(0.1);
@@ -291,7 +316,8 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
       }),
     ).toBe('offline-error');
     expect(
-      expressionMorphWeights('neutral', false, 'speaking-guide').mouthSmile ?? 0,
+      expressionMorphWeights('neutral', false, 'speaking-guide').mouthSmile ??
+        0,
     ).toBe(0);
     expect(
       expressionMorphWeights('neutral', false, 'offline-error').mouthSmile ?? 0,
@@ -308,5 +334,94 @@ describe('lip-sync morph mapping (voice amplitude + viseme)', () => {
     const root = container.querySelector('[data-avatar3d]');
     expect(root?.getAttribute('data-avatar-state')).toBe('paused');
     expect(root?.getAttribute('data-expression-state')).toBe('speaking-guide');
+  });
+});
+
+import {
+  avatar3dGate,
+  avatar3dStatusText,
+  shouldAutoRetry3D,
+} from './avatar3dEntry';
+import { fireEvent } from '@testing-library/react';
+
+describe('3D entry states (loading / gate / error / retry)', () => {
+  it('gate names the reason instead of silently staying on the picture', () => {
+    expect(avatar3dGate({ enabled: false })).toBe('off');
+    expect(avatar3dGate({ enabled: true, lowData: true })).toBe(
+      'blocked-low-data',
+    );
+    expect(avatar3dGate({ enabled: true, offline: true })).toBe(
+      'blocked-offline',
+    );
+    expect(avatar3dGate({ enabled: true })).toBe('load');
+    expect(avatar3dStatusText('blocked-low-data', 'bn')).toContain('কম ডেটা');
+    expect(avatar3dStatusText('loading', 'en', 0.42)).toContain('42%');
+  });
+
+  it('exactly one automatic retry, then the user decides', () => {
+    expect(shouldAutoRetry3D(0)).toBe(true);
+    expect(shouldAutoRetry3D(1)).toBe(false);
+  });
+
+  it('low-data gate shows a visible reason pill and reports status', () => {
+    const onStatus3D = vi.fn();
+    const { container } = render(
+      <Avatar3D {...baseProps} enable3D lowData onStatus3D={onStatus3D} />,
+    );
+    expect(container.querySelector('canvas')).toBeNull();
+    const pill = container.querySelector(
+      '[data-avatar3d-pill="blocked-low-data"]',
+    );
+    expect(pill?.textContent).toContain('Low data');
+    expect(onStatus3D).toHaveBeenCalledWith('blocked-low-data');
+  });
+
+  it('offline gate shows its own reason pill', () => {
+    const { container } = render(
+      <Avatar3D {...baseProps} enable3D offline language="bn" />,
+    );
+    const pill = container.querySelector(
+      '[data-avatar3d-pill="blocked-offline"]',
+    );
+    expect(pill?.textContent).toContain('অফলাইন');
+  });
+
+  it('opted-in load shows loading pill + Direction-A poster, no canvas flash', () => {
+    const { container } = render(<Avatar3D {...baseProps} enable3D />);
+    const pill = container.querySelector('[data-avatar3d-pill="loading"]');
+    expect(pill?.textContent).toContain('Loading 3D');
+    const poster = container.querySelector(
+      'img[data-companion-poster="joya"]',
+    );
+    expect(poster).toBeTruthy();
+    expect(
+      container.querySelector('[data-avatar3d-status="loading"]'),
+    ).not.toBeNull();
+  });
+
+  it('error state offers a 44px retry that returns to loading', async () => {
+    // jsdom has no WebGL2: engine creation throws, auto-retry fires
+    // once, then the error pill with Retry appears.
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<Avatar3D {...baseProps} enable3D />);
+      await vi.waitFor(() => {
+        expect(
+          container.querySelector('[data-avatar3d-pill="loading"]'),
+        ).not.toBeNull();
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      const retry = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Try 3D again'),
+      );
+      expect(retry).toBeTruthy();
+      expect(retry?.style.minHeight).toBe('44px');
+      fireEvent.click(retry!);
+      expect(
+        container.querySelector('[data-avatar3d-status="loading"]'),
+      ).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
