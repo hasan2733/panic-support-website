@@ -20,6 +20,18 @@ describe('AboutPage (guest accessible)', () => {
     expect(screen.getByText(`Version ${APP_VERSION}`)).toBeInTheDocument();
   });
 
+  it('renders the accessibility statement and contributor detail link', () => {
+    render(<AboutPage onExit={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: /Accessibility statement/i })).toBeInTheDocument();
+    expect(screen.getByText(/not a claim of full WCAG conformance/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /contributor accessibility checks/i }),
+    ).toHaveAttribute(
+      'href',
+      'https://github.com/hasan2733/panic-support-website/blob/main/docs/ACCESSIBILITY_CI.md',
+    );
+  });
+
   it('primary CTAs use the AA-contrast accent pairing and 44px targets', () => {
     render(<AboutPage onExit={vi.fn()} />);
     // bg-glow-500 + text-white was 3.03:1; bg-glow-400 + text-on-accent is
