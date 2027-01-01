@@ -26,7 +26,12 @@ export function readCalmRehearsals(): CalmRehearsalRecord {
       if (
         parsed.practice === true &&
         typeof parsed.count === 'number' &&
-        typeof parsed.lastAt === 'number'
+        Number.isFinite(parsed.count) &&
+        Number.isInteger(parsed.count) &&
+        parsed.count >= 0 &&
+        typeof parsed.lastAt === 'number' &&
+        Number.isFinite(parsed.lastAt) &&
+        parsed.lastAt >= 0
       ) {
         return { practice: true, count: parsed.count, lastAt: parsed.lastAt };
       }
