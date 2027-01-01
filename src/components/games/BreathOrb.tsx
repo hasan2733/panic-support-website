@@ -1,6 +1,7 @@
 /** BreathOrb — split from CalmGames (#347); behaviour, copy (EN/BN via tr) and test ids preserved. Timers/effects are owned here and cleaned up on tab switch/unmount. */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { toBengaliDigits } from '../../i18n/digits';
 import {
   GAME_SESSION_THRESHOLDS,
   reachedGameThreshold,
@@ -253,7 +254,7 @@ export default function BreathOrb({ playTone, onSessionComplete }: CalmGameProps
             <span className="text-xs text-mist-500">
               {tr(
                 `${breathCycles} ${breathCycles === 1 ? 'breath' : 'breaths'} completed`,
-                `${breathCycles}টি শ্বাস সম্পন্ন হয়েছে`,
+                `${toBengaliDigits(breathCycles)}টি শ্বাস সম্পন্ন হয়েছে`,
               )}
             </span>
           </div>

@@ -1,6 +1,7 @@
 /** ZenGrid — split from CalmGames (#347); behaviour, copy (EN/BN via tr) and test ids preserved. Timers/effects are owned here and cleaned up on tab switch/unmount. */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { toBengaliDigits } from '../../i18n/digits';
 import {
   GAME_SESSION_THRESHOLDS,
   reachedGameThreshold,
@@ -88,7 +89,7 @@ export default function ZenGrid({ playTone, reportGame }: CalmGameProps) {
                   type="button"
                   onClick={() => tapZenTile(idx)}
                   aria-pressed={on}
-                  aria-label={tr(`Zen tile ${idx + 1}${on ? ' lit' : ''}`, `জেন টাইল ${idx + 1}${on ? ' জ্বলছে' : ''}`)}
+                  aria-label={tr(`Zen tile ${idx + 1}${on ? ' lit' : ''}`, `জেন টাইল ${toBengaliDigits(idx + 1)}${on ? ' জ্বলছে' : ''}`)}
                   className={`aspect-square min-h-14 rounded-2xl border-2 transition-[color,background-color,border-color,transform] duration-200 active:scale-90 ${
                     on
                       ? 'border-glow-400 bg-glow-500/35 shadow-[0_6px_18px_rgba(36,56,43,0.14)]'

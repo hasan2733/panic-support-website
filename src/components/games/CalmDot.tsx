@@ -1,6 +1,7 @@
 /** CalmDot — split from CalmGames (#347); behaviour, copy (EN/BN via tr) and test ids preserved. Timers/effects are owned here and cleaned up on tab switch/unmount. */
 import { useState } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { toBengaliDigits } from '../../i18n/digits';
 import {
   DOT_GOAL,
   DOT_POSITIONS,
@@ -78,7 +79,7 @@ export default function CalmDot({ playTone, playChord, onSessionComplete }: Calm
                     )
                   : tr(
                       `Calm dot, tap ${dot.taps + 1} of ${DOT_GOAL}`,
-                      `শান্ত বিন্দু, ${DOT_GOAL}টির মধ্যে ${dot.taps + 1} নম্বর ট্যাপ`,
+                      `শান্ত বিন্দু, ${toBengaliDigits(DOT_GOAL)}টির মধ্যে ${toBengaliDigits(dot.taps + 1)} নম্বর ট্যাপ`,
                     )
               }
               style={{
