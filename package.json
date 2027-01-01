@@ -58,6 +58,9 @@
   },
   "type": "module",
   "version": "1.0.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "overrides": {
     "@grpc/grpc-js": "1.13.7"
   }

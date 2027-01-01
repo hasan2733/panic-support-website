@@ -250,7 +250,7 @@ Deeper reading: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/README.md]
 
 ## Run locally
 
-Requirements: Node.js 20.19+ or 22.12+, npm.
+Requirements: Node.js 22.12+, npm. The repository pins the major version in `.nvmrc`.
 
 ```bash
 git clone https://github.com/hasan2733/panic-support-website.git
