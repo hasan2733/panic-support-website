@@ -386,6 +386,7 @@ export const LOCAL_STORES: readonly LocalStore[] = [
       ['companionChoice', 'string', 'psw_companion_choice'],
       ['companionPrefs', 'json', 'psw_companion_prefs'],
       ['companionMicConsent', 'string', 'psw_companion_mic_consent_v1'],
+      ['companionLiveConsent', 'string', 'psw_companion_live_consent_v1'],
       ['companionBetaAck', 'string', 'psw_companion_beta_ack'],
       // Day-wise journey progress (companion/dayJourney.ts): dates,
       // completion, homework ticks and optional check-in ratings only,

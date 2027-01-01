@@ -58,7 +58,7 @@ describe('viseme-lite mapping', () => {
     const shapes = (text: string) => visemeSequence(text).map((s) => s.shape);
     expect(shapes('you')).toContain('oo');
     expect(shapes('me')).toContain('ee');
-    expect(shapes('mama')).toEqual(['closed', 'open', 'closed', 'open']);
+    expect(shapes('mama')).toEqual(['closed', 'wide', 'closed', 'wide']);
     expect(shapes('breathe slowly.')).toContain('closed'); // pause
   });
 
@@ -76,13 +76,16 @@ describe('viseme-lite mapping', () => {
   it('progress picks shapes in order and closes at the end', () => {
     const seq = visemeSequence('mama');
     expect(visemeAtProgress(seq, 0)).toBe('closed');
-    expect(visemeAtProgress(seq, 0.4)).toBe('open');
+    expect(visemeAtProgress(seq, 0.4, 600)).toBe('wide');
     expect(visemeAtProgress(seq, 1)).toBe('closed');
     expect(
       estimateSpeechMs('hello there, breathe slowly with me', 'en'),
     ).toBeGreaterThan(600);
     expect(amplitudeViseme(0)).toBe('closed');
     expect(amplitudeViseme(0.9)).toBe('open');
+    expect(mouthLayerForShape('ff')).toBe('ee');
+    expect(mouthLayerForShape('ch')).toBe('ee');
+    expect(mouthLayerForShape('wide')).toBe('speaking');
     expect(mouthLayerForShape('open')).toBe('speaking');
     expect(mouthLayerForShape('oo')).toBe('oo');
     // Bengali dari (।) closes the mouth for a sentence-end breath pause.

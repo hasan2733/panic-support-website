@@ -69,6 +69,7 @@ describe('companion prefs', () => {
       reducedMotion: true,
       lowData: true,
       onlineVoice: true,
+      voiceChoiceRecorded: true,
       avatar3d: true,
       replyLanguage: 'rb' as const,
       liveMic: true,
@@ -161,6 +162,22 @@ describe('companion prefs', () => {
     });
     expect(readCompanionPrefs().needsVoiceReconsent).toBe(false);
     expect(readCompanionPrefs().prefsVersion).toBe(COMPANION_PREFS_VERSION);
+  });
+
+  it('voiceChoiceRecorded: legacy/default prefs have no recorded voice choice', () => {
+    expect(readCompanionPrefs().voiceChoiceRecorded).toBe(false);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ muted: false, onlineVoice: false }),
+    );
+    // Online-off here is a default, not a decision: the panel may
+    // ask once if the device has no voice for the language.
+    expect(readCompanionPrefs().voiceChoiceRecorded).toBe(false);
+    localStorage.setItem(
+      'psw_companion_prefs',
+      JSON.stringify({ onlineVoice: false, voiceChoiceRecorded: true }),
+    );
+    expect(readCompanionPrefs().voiceChoiceRecorded).toBe(true);
   });
 
   it('first run: defaults are versioned with no reconsent ask', () => {

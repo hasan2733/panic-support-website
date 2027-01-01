@@ -40,17 +40,20 @@ keeping 2.5D is a successful gate outcome.
   entry bundle or PWA precache). Morph deltas (incl. Blender sparse
   accessors) are packed into an RGBA32F texture and blended in the
   vertex shader. ACES tone mapping, wrap-diffuse + fresnel SSS for
-  skin, three-point studio lighting, DPR capped at 1.75, pauses
+  skin, three-point studio lighting, DPR capped at 2 (phone-size) / 1.5 (large), pauses
   off-screen/hidden, FPS watchdog, full dispose.
-- `public/companion/3d/joya.glb.b64` (1.93 MB,
-  sha256 `91ad3654c2c498e26952eca6eaab8eaa8ece93bcd05899623d01cec92f2e105b`)
-  and `public/companion/3d/joy.glb.b64` (1.68 MB,
-  sha256 `16165ff415b81d6134294eb5a040ce003c9eea7b8cf81a75e400f2f7ede671ad`).
-  Shipped as base64 text (`.glb.b64`, ~2.6/2.3 MB on the wire, decoded
-  in the engine) following this repo's binary-asset posture. Lazy,
-  chosen-character-only, never precached. Above the ~1.2 MB
-  research target; acceptable only because opt-in and lazy — a
-  meshopt/quantisation pass is the next size step if it ships.
+- `public/companion/3d/joya.glb.b64` (1.57 MB decoded,
+  sha256 `47deedf9087fe04a71746c24d0134fd5133db97b04fa30963996e2ff5d62f3a9`)
+  and `public/companion/3d/joy.glb.b64` (1.34 MB decoded,
+  sha256 `f9c17a75756ac33cc79ba11e53b67a507103dc4ba53733c83b0b75a54e5bb49f`).
+  Shipped as base64 text (`.glb.b64`, ~2.10/1.79 MB on the wire,
+  decoded in the engine) following this repo's binary-asset posture.
+  Lazy, chosen-character-only, never precached. Texture pass
+  2027-01-01 (`avatar3d/build/optimize_glb.py`: hair PNG-8, cloth
+  768 q80; geometry/morph bytes verified identical) cut
+  1.93→1.57 MB and 1.68→1.34 MB. **Still above the ≤1.2 MB
+  target** — geometry + 24 morphs alone are ~1.0 MB, so the rest
+  needs meshopt/quantisation or decimation in the Blender build.
 - `src/features/companion/avatar3d/preview.html` + `previewMain.tsx`
   — screenshot-gate harness (not imported by the app): 3D vs 2.5D
   side by side, expression/state/blink/gaze/progress query params,
@@ -95,16 +98,16 @@ Recorded MPFB macro sliders (race asian/caucasian/african
 Assets (all CC0; pack pages are the licence proof, per-asset
 headers checked where present):
 
-| Part | Asset | Source pack |
-|---|---|---|
-| Base mesh + targets | MPFB2 bundled | CC0 (add-on code GPLv3, build-time only) |
-| Joya skin | `cutoff3d_indian_female_enhanced`, retoned warm brown | Skins 01 (CC0) |
-| Joy skin | `young_asian_male`, retoned to match | System assets (CC0) |
-| Hair | `long01` (Joya), `short02` (Joy), near-black | System assets (CC0) |
-| Eyes/brows/lashes/teeth/tongue | high-poly eyes (brown, iris darkened), eyebrow002/003, eyelashes02/01, teeth_base, tongue01 | System assets (CC0) |
-| Joya outfit | `toigo_shift_dress` geometry retextured as deep-teal kurti with tonal jamdani diamond motif + hem border (original texture paint) | Dress 01 (CC0) |
-| Joy outfit | `namuhekam_male_polo_shirt` (real polo collar/placket), repainted deep green, no logo | Shirts 01 (CC0) |
-| Face morphs | 24 kept: 7 Meta visemes + blink/squint/brow/jaw/smile/frown/pucker/stretch/cheek | Visemes 02 + Faceunits 01 (CC0) |
+| Part                           | Asset                                                                                                                             | Source pack                              |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Base mesh + targets            | MPFB2 bundled                                                                                                                     | CC0 (add-on code GPLv3, build-time only) |
+| Joya skin                      | `cutoff3d_indian_female_enhanced`, retoned warm brown                                                                             | Skins 01 (CC0)                           |
+| Joy skin                       | `young_asian_male`, retoned to match                                                                                              | System assets (CC0)                      |
+| Hair                           | `long01` (Joya), `short02` (Joy), near-black                                                                                      | System assets (CC0)                      |
+| Eyes/brows/lashes/teeth/tongue | high-poly eyes (brown, iris darkened), eyebrow002/003, eyelashes02/01, teeth_base, tongue01                                       | System assets (CC0)                      |
+| Joya outfit                    | `toigo_shift_dress` geometry retextured as deep-teal kurti with tonal jamdani diamond motif + hem border (original texture paint) | Dress 01 (CC0)                           |
+| Joy outfit                     | `namuhekam_male_polo_shirt` (real polo collar/placket), repainted deep green, no logo                                             | Shirts 01 (CC0)                          |
+| Face morphs                    | 24 kept: 7 Meta visemes + blink/squint/brow/jaw/smile/frown/pucker/stretch/cheek                                                  | Visemes 02 + Faceunits 01 (CC0)          |
 
 No anime/VRoid, Mixamo, MetaHuman, Ready Player Me, Rocketbox or
 marketplace models. No orna/bindi (Abid's choice, not added
@@ -122,6 +125,50 @@ python3 prep_textures.py
 blender -b --factory-startup --python build_characters.py -- both
 # -> out/joya.glb, out/joy.glb  (copy to public/companion/3d/)
 ```
+
+## Direction A (soft realistic) — Abid's pick, 2027-01-01
+
+Abid chose **Direction A — soft realistic** for both characters
+(original fictional Bengali adults, never his likeness; Joya fully
+sleeved/modest, no bindi). Poster assets ship at
+`public/companion/{joy,joya}-poster.webp.b64` (base64 text, like
+the GLB models — binary assets travel as base64 in this repo) and show
+while the 3D model loads. Best-feasible in-engine steps landed
+2027-01-01: softer frontal key + wider skin wrap, deep-teal
+panjabi tone for Joy's covered shoulders (Joya's shader sleeves
+already teal), gentler chin AO + wider neck-seam repair, capped
+mouth-open (jaw ≤0.30), softened brow-down (no stern read), dead
+morph names removed. **This is not photoreal and not a Blender
+rebuild.** Remainder that only a Blender/MPFB rebuild can do:
+sculpted wavy hair + alpha hair cards (current solid shell),
+modelled sleeved kurti/panjabi meshes (current shader coverage),
+hand-painted skin texture, orna drape, meshopt/quantisation to
+≤1.2 MB. Until that rebuild passes Abid's phone check, 3D stays
+opt-in beta and 2.5D stays default.
+
+## Entry states + lip-sync (2027-01-01)
+
+Entry is a named status end-to-end (`avatar3d/avatar3dEntry.ts`):
+`loading` (pill + % + poster, 20 s timeout, chunked decode, shared
+model cache), `ready` (only after the first rendered frame),
+`error` (visible pill + 44 px Retry; one silent auto-retry heals
+the first-load race; failure never latches across companion
+switch), `blocked-low-data` / `blocked-offline` (gate reason in
+place, EN/BN). The coordinator mirrors the same status for its
+chip/status line.
+
+Lip-sync (`src/features/companion/lipSync.ts`, shared 2D+3D):
+7 shapes (closed/ff/ch/ee/oo/open/wide), Bengali orthographic-
+syllable segmentation (কি → ee directly; closure/ff/ch onsets only
+where lips visibly move), ~55 ms min-hold, 30 ms anticipation,
+60 ms coarticulation blend into 3D morphs, shape-capped amount on
+synthetic-amplitude routes (device/cross-origin TTS); the MP3
+route keeps real AnalyserNode amplitude + `currentTime` clock.
+Selector drift measured at 60 fps against the weighted timeline
+(EN/BN/Roman greetings): **median 20–23 ms, p95 28–30 ms** —
+inside the ≤60/≤120 ms targets at selector level. Real
+mouth-vs-audio drift is **unmeasured** (needs forced alignment /
+device recording); do not quote the selector numbers as audio sync.
 
 ## Gate checklist for Abid
 

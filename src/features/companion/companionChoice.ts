@@ -59,6 +59,16 @@ export interface CompanionPrefs {
   /** Opt-in: reply text may go to Google Translate TTS. Default off
    *  until the chooser voice consent (auto-on) records a choice. */
   onlineVoice: boolean;
+  /**
+   * True only after an explicit voice choice (chooser start-with-
+   * voice / device-only, reconsent answer, online-voice toggle,
+   * mute toggle). Stored prefs without it predate the auto-on
+   * consent or only ever toggled an unrelated pref, so
+   * onlineVoice:false there is a default, not a decision: if the
+   * device also has no voice for the language, the panel asks
+   * once instead of leaving replies silently caption-only.
+   */
+  voiceChoiceRecorded: boolean;
   /** Opt-in 3D beta avatar. Default OFF: 2.5D stays default until
    *  Abid approves the 3D gate; never auto-enabled. */
   avatar3d: boolean;
@@ -86,6 +96,7 @@ export const DEFAULT_COMPANION_PREFS: CompanionPrefs = {
   reducedMotion: false,
   lowData: false,
   onlineVoice: false,
+  voiceChoiceRecorded: false,
   avatar3d: false,
   replyLanguage: 'auto',
   liveMic: false,
@@ -170,6 +181,7 @@ export function readCompanionPrefs(
       reducedMotion: parsed.reducedMotion === true,
       lowData: parsed.lowData === true,
       onlineVoice,
+      voiceChoiceRecorded: parsed.voiceChoiceRecorded === true,
       avatar3d: parsed.avatar3d === true,
       replyLanguage:
         parsed.replyLanguage === 'en' ||
@@ -231,6 +243,40 @@ export function writeCompanionMicConsent(
       localStorage.setItem(companionMicConsentStorageKey(scope), '1');
     } else {
       localStorage.removeItem(companionMicConsentStorageKey(scope));
+    }
+  } catch {
+    // Storage unavailable: consent lasts this session only.
+  }
+}
+
+/** Live-talk consent is separate: push-to-talk consent never
+ *  silently upgrades to continuous listening + auto-send. */
+export const COMPANION_LIVE_CONSENT_STORAGE_KEY =
+  'psw_companion_live_consent_v1';
+
+export const companionLiveConsentStorageKey = (
+  scope: DataScope = getActiveDataScope(),
+): string => scopedKey(COMPANION_LIVE_CONSENT_STORAGE_KEY, scope);
+
+export function readCompanionLiveConsent(
+  scope: DataScope = getActiveDataScope(),
+): boolean {
+  try {
+    return localStorage.getItem(companionLiveConsentStorageKey(scope)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeCompanionLiveConsent(
+  consented: boolean,
+  scope: DataScope = getActiveDataScope(),
+): void {
+  try {
+    if (consented) {
+      localStorage.setItem(companionLiveConsentStorageKey(scope), '1');
+    } else {
+      localStorage.removeItem(companionLiveConsentStorageKey(scope));
     }
   } catch {
     // Storage unavailable: consent lasts this session only.

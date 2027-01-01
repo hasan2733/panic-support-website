@@ -69,7 +69,7 @@ describe.each(['en', 'bn'] as const)('companion help (%s)', (lang) => {
     );
   }
 
-  function checkHelp(dialog: HTMLElement) {
+  async function checkHelp(dialog: HTMLElement) {
     const companion = within(dialog);
     const toggle = companion.getByRole('button', {
       name: local('About & help', 'সম্পর্কে ও সাহায্য'),
@@ -77,10 +77,14 @@ describe.each(['en', 'bn'] as const)('companion help (%s)', (lang) => {
     });
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // Help content is lazy-loaded into its own chunk (bundle budget),
+    // so wait for the region instead of assuming a synchronous render.
     const help = within(
-      companion.getByRole('region', {
-        name: local('About Joya and Joy', 'জয়া ও জয় সম্পর্কে'),
-      }),
+      await companion.findByRole(
+        'region',
+        { name: local('About Joya and Joy', 'জয়া ও জয় সম্পর্কে') },
+        { timeout: 5000 },
+      ),
     );
 
     function expand(label: string) {
@@ -144,6 +148,7 @@ describe.each(['en', 'bn'] as const)('companion help (%s)', (lang) => {
     return call;
   }
 
+  // Full-App render + lazy help chunk: slow under full-suite load.
   it('reaches chooser help from Settings without a choice', async () => {
     const dialog = await fromSettings('none');
     expect(
@@ -151,8 +156,8 @@ describe.each(['en', 'bn'] as const)('companion help (%s)', (lang) => {
         name: local('Choose your companion', 'আপনার সঙ্গী বেছে নিন'),
       }),
     ).toBeVisible();
-    checkHelp(dialog);
-  });
+    await checkHelp(dialog);
+  }, 20000);
 
   it('reaches panel help and the emergency link from Settings', async () => {
     const dialog = await fromSettings('joya');
@@ -182,9 +187,9 @@ describe.each(['en', 'bn'] as const)('companion help (%s)', (lang) => {
         expanded: false,
       }),
     );
-    const call = checkHelp(dialog);
+    const call = await checkHelp(dialog);
     const targets = document.querySelectorAll(skip.getAttribute('href')!);
     expect(targets).toHaveLength(1);
     expect(targets[0]).toBe(call);
-  });
+  }, 20000);
 });
