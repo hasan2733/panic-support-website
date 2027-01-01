@@ -134,6 +134,10 @@ flowchart LR
     F --> G[Auto-hide +<br/>mod review]
 ```
 
+Plain-text summary: A member's post or comment enters pre-moderation before it can be seen by
+others. Approved content is visible to guests, while crisis content is held for moderator care and
+rejected content notifies its author. Three reports can hide approved content for moderator review.
+
 ## Languages
 
 | Language | Coverage |
@@ -156,6 +160,11 @@ flowchart TD
     C --> I[Never sent online<br/>never replayed]
 ```
 
+Plain-text summary: Text and speech are classified on the device first. Crisis or medical red flags
+use a fixed script with **999 first**, followed by Kaan Pete Roi at 09612-119911, daily 3pm–3am,
+with normal call charges possibly applying. Distress and everyday messages use guarded support, and
+unsafe sentences are removed or replaced before anything is shown.
+
 - **999 is free and 24 hours.** Kaan Pete Roi is daily 3pm–3am; a normal call charge may apply.
 - **No diagnosis or treatment claims** anywhere in code, copy, docs or tests.
 - **Emergency guidance is never personalised away** — adaptive suggestions, personalisation and chat all yield to red-flag symptoms.
@@ -177,6 +186,10 @@ flowchart LR
     G -.->|only with your consent| F
     E --> F
 ```
+
+Plain-text summary: Guest data, encrypted local caches, and the offline guide stay on the device
+until you consent to an account sync. Signed-in records live under the user's Firestore path and are
+protected by security rules. The app does not claim end-to-end encryption for synced data.
 
 - **Guest mode needs no account**; guest data lives only on this device in a separate scope that signing in does not wipe.
 - **Signed-in data is per-user** under `users/{uid}/...`, locked down by `firestore.rules`, with offline persistence and a sign-out cache wipe.
@@ -214,6 +227,10 @@ flowchart TB
     SW --- UI
     HOST --- Client
 ```
+
+Plain-text summary: The React PWA connects the interface, local stores, service worker, Firebase
+authentication, Firestore, hosting, optional AI, and map services. Safety-critical tools and offline
+packs run on the device, while Firebase remains within the free Spark-tier design.
 
 | Area | How it works |
 |---|---|
