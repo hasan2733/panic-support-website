@@ -24,6 +24,8 @@
 
 **⭐ If this helps you or someone you love, please [star the repo](https://github.com/hasan2733/panic-support-website) — it helps people in panic find it.**
 
+*What's new: see [Releases](https://github.com/hasan2733/panic-support-website/releases). The Joya/Joy companion is in beta — voice and 3D are still being improved, so a speaking demo GIF will be added only after that fix is verified on a real phone; the screenshots below are real guest-mode screens, not mockups.*
+
 [Features](#features) · [Screenshots](#screenshots) · [Companion](#meet-joya-and-joy-the-companion) · [Community](#community) · [Safety](#safety-first-always) · [Architecture](#architecture) · [Run locally](#run-locally) · [Contribute](#contribute)
 
 </div>
