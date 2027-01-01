@@ -32,6 +32,7 @@ export const RULES = new Set([
   'crisis-number',
   'crisis-hours',
   'crisis-availability',
+  'docs-index',
 ]);
 
 /** Repo-relative paths of every doc this check reads, in a stable order. */
@@ -219,6 +220,27 @@ function checkBacktickedPaths(file, content, ctx, issues) {
   });
 }
 
+function checkDocsIndex(docs, issues) {
+  const index = docs.find((doc) => doc.path === 'docs/README.md');
+  if (!index) return;
+  const listed = new Set(
+    [...index.content.matchAll(/\]\(([^)#]+\.md)(?:#[^)]+)?\)/g)].map(
+      (match) => `docs/${match[1]}`,
+    ),
+  );
+  for (const doc of docs) {
+    if (!doc.path.startsWith('docs/') || doc.path === 'docs/README.md') continue;
+    if (listed.has(doc.path)) continue;
+    issues.push({
+      rule: 'docs-index',
+      file: 'docs/README.md',
+      line: 1,
+      message: `Guide \`${doc.path}\` is missing from the documentation index`,
+      expected: `add a link to \`${doc.path}\` in docs/README.md`,
+    });
+  }
+}
+
 const KAAN = /kaan/gi;
 const EMERGENCY = /\b999\b/g;
 const NEGATION = /\b(?:not|never|no|nor|none|cannot|without)\b|n't\b|non-/i;
@@ -381,6 +403,7 @@ export function checkDocs({ docs, exists, read, scripts, allowlist = [] }) {
       checkBacktickedPaths(doc.path, doc.content, ctx, issues);
     }
   }
+  checkDocsIndex(docs, issues);
 
   const failures = [];
   let allowlisted = 0;

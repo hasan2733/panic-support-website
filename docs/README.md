@@ -30,6 +30,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [AUDIO-LICENSING.md](AUDIO-LICENSING.md) — living inventory: audio provenance status; do not assume the MIT licence covers audio.
 - [companion-rollback-rehearsal.md](companion-rollback-rehearsal.md) — living checklist: companion flag-flip rollback steps.
 - [SHARE_TARGET_DEVICE_QA.md](SHARE_TARGET_DEVICE_QA.md) — living checklist: installed-PWA share-target/file-handler device verification still outstanding for #391.
+- [INDEXEDDB_MIGRATION.md](INDEXEDDB_MIGRATION.md) — living: IndexedDB migration and recovery notes.
 
 ## Safety and privacy
 
@@ -49,10 +50,12 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [CRDT_JOURNAL_DESIGN.md](CRDT_JOURNAL_DESIGN.md) — design + isolated merge prototype for #454 multi-device journal editing; not wired into sync, maintainer decisions listed.
 - [ON_DEVICE_PERSONALISATION_SPIKE.md](ON_DEVICE_PERSONALISATION_SPIKE.md) — research spike for #453: existing adaptive ranking / coping feedback / pattern intelligence audit, heuristics vs WASM models, recommendation heuristics-only; no production code.
 - [DP_AGGREGATE_STATS_DESIGN.md](DP_AGGREGATE_STATS_DESIGN.md) — design only for #450: opt-in local-DP aggregate statistics, epsilon/budget, free-tier aggregation, suppression and threat model; recommendation not to build until cohort gate passes, no collection code.
+- [SEMANTIC_SEARCH_DESIGN.md](SEMANTIC_SEARCH_DESIGN.md) — design only: local semantic-search evaluation, privacy boundaries and rollout constraints.
 
 ## Companion (beta, opt-in)
 
 - [COMPANION_DEVICE_QA.md](COMPANION_DEVICE_QA.md) — living: real-device keyboard/mic QA matrix for the companion.
+- [COMPANION_RELEASE_ALT_TEXT.md](COMPANION_RELEASE_ALT_TEXT.md) — snapshot: companion release alt-text review and remaining accessibility checks.
 - [SCREEN_READER_QA.md](SCREEN_READER_QA.md) — living: screen-reader journey policy, #339 fixes, device checklist (real SR pass pending).
 - [companion-3d-avatar.md](companion-3d-avatar.md) — status dated 2026-12-29: opt-in 3D avatar beta, default off.
 - [COMMUNITY_DESIGN.md](COMMUNITY_DESIGN.md) — design/spec: community prototype status and production backend notes.
@@ -65,3 +68,7 @@ acting on them. Crisis facts wherever they appear: 999 first; Kaan Pete Roi
 - [COMPANION_PRODUCTION_REPORT.md](COMPANION_PRODUCTION_REPORT.md) — snapshot dated 2026-12-29: companion production audit at `main` `cf17844`.
 - [COMPANION_EVAL_REPORT.md](COMPANION_EVAL_REPORT.md) — snapshot: companion reply eval harness and CI gate status.
 - [TIER1_RETRIEVAL_EVAL.md](TIER1_RETRIEVAL_EVAL.md) — snapshot: Tier-1 embedding retrieval evaluation; recommendation was not to adopt.
+- [COMPANION_EVAL_REPORT.md](COMPANION_EVAL_REPORT.md) — snapshot: companion evaluation harness and CI gate status.
+- [FULLSCAN_380_FOLLOWUPS.md](FULLSCAN_380_FOLLOWUPS.md) — snapshot: follow-up findings from the 380-item full scan.
+- [HARDCODED_STRINGS_AUDIT.md](HARDCODED_STRINGS_AUDIT.md) — snapshot: generated hard-coded string inventory.
+- [TABLET_LAYOUT_PROPOSAL.md](TABLET_LAYOUT_PROPOSAL.md) — design proposal: tablet layout and responsive follow-ups.
