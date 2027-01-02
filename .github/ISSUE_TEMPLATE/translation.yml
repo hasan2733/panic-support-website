@@ -14,18 +14,20 @@ body:
       options:
         - label: I have not included personal data, journal text, phone numbers or credentials.
           required: true
+        - label: The wording is respectful, non-diagnostic and keeps emergency routing 999-first.
+          required: true
   - type: dropdown
     id: language
     attributes:
       label: Language
-      options: [English, বাংলা, Roman Bangla]
+      options: [English, বাংলা, Roman Bangla, Other]
     validations:
       required: true
   - type: dropdown
     id: area
     attributes:
       label: Area
-      options: [UI copy, Accessibility label, Safety copy, Learning content, README or docs]
+      options: [UI copy, Accessibility label, Safety copy, Companion, Learning content, README or docs, Other]
     validations:
       required: true
   - type: textarea

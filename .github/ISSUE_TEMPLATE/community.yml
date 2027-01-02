@@ -17,11 +17,13 @@ body:
           required: true
         - label: I understand moderators cannot provide diagnosis or treatment advice.
           required: true
+        - label: I understand this form is not an emergency channel and will call 999 first in immediate danger.
+          required: true
   - type: dropdown
     id: area
     attributes:
       label: Community area
-      options: [Post, Comment, Content warning, Search or sorting, Moderation or report flow, Accessibility]
+      options: [Safety concern, Privacy concern, Post, Comment, Content warning, Search or sorting, Moderation or report flow, Accessibility, Content quality]
     validations:
       required: true
   - type: input
